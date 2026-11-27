@@ -52,6 +52,20 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
   `PATH`; `/usr/bin/cargo` is 1.93.1 and mixes with clippy's compiler. pnpm: `corepack pnpm` with
   `~/.nvm/versions/node/v22.22.0/bin` first.
 
+## Status
+
+- **2026-11-27, Tasks 0 (step 2), 1 and 2:** task 0165 created and built, pull request
+  [#276](https://github.com/rumblefishdev/stellar-x402/pull/276) open. Tasks 3 and 4 pin its
+  merge commit; write its full hash here when it merges.
+- **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
+  decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
+  just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as
+  `@x402/express` does, 502 with the message when the answer is late or unreadable and 500
+  `{"error": "Internal Server Error"}` otherwise, a network the facilitator does not settle
+  included; a failed read is not remembered, so each request during an outage waits up to 5 s.
+- **Task 5 moves next to Task 4:** its rule names paths that exist only after Task 4, and whether
+  the Free plan takes `starts_with` in a rate-limit expression shows only in akot's dry run.
+
 ## Review Focus
 
 1. **An asset id with a colon or percent-encoding in the path** (`USDC:GA5Z…`, `USDC%3AGA5Z…`):
@@ -353,8 +367,8 @@ references in the spec were read on 2026-11-27.
 
 - Consumes: `PaymentGate::lazy`, `Facilitator::new(url)?.with_timeout(25 s)`, `.with_api_key`,
   `gate.base_url(API_BASE_URL)`, `gate.charge(Network, pay_to, Price::usdc(text)?)?`,
-  `.description`, `.mime_type`, `.listing(Listing::query(…).path_schema(…).output(…))`,
-  `on_event` for the logs.
+  `.description`, `.mime_type`, `.listing(Listing::query(…).output(…))`,
+  `on_event` for the logs (log `PaymentEvent::Unsupported` as an error: every request is 500).
 - Produces, settings (environment): `X402_PAY_TO` (unset: no paid routes), `X402_NETWORK`
   (`stellar:testnet` or `stellar:pubnet`), `X402_FACILITATOR_URL` (default
   `https://x402-facilitator.sorobanscan.com`), `X402_FACILITATOR_API_KEY` (optional),

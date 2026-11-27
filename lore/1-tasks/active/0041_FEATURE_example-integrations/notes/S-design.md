@@ -97,8 +97,9 @@ SorobanScan the other.
 11. **A gate that asks the facilitator on the first paid request, not at start.** The crate gains
     `PaymentGate::lazy`, as upstream's middleware works: no call at cold start, so key holders'
     cold starts don't wait for the facilitator; a facilitator that doesn't answer gets the paid
-    route 502 with upstream's message, asked again on a later request, while the rest of the API
-    serves. `PaymentGate::connect` at start would leave one Lambda environment without paid
+    route upstream's answer (502 with its message, or 500; 0165), asked again on a later request,
+    while the rest of the API serves. Each seller's 5xx alarm must not count the paid prefix as
+    the API's own failures. `PaymentGate::connect` at start would leave one Lambda environment without paid
     routes for hours after a facilitator restart (builder check, 2026-11-27).
 12. **Prices API's Lambda timeout goes from 15 s to 29 s** (API Gateway's own limit), and each
     seller's facilitator timeout is 25 s a call. A settlement takes about 6 s and may take up to
@@ -184,7 +185,8 @@ commit of `develop` that has the route templates.
   `payer_busy`.
 - **Tests**: the router in process with a facilitator mocked on loopback: 402 without a payment,
   200 with `PAYMENT-RESPONSE` with one, no settlement for each 4xx of the tables, the sandbox
-  scope, no routes without settings, 502 while the facilitator doesn't answer.
+  scope, no routes without settings, 502 or 500 (as upstream, see 0165) while the facilitator
+  doesn't answer.
 
 ## What changes in this repository
 
