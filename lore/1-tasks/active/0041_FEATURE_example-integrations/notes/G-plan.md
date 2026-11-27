@@ -54,9 +54,16 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
 
 ## Status
 
-- **2026-11-27, Tasks 0 (step 2), 1 and 2:** task 0165 created and built, pull request
-  [#276](https://github.com/rumblefishdev/stellar-x402/pull/276) open. Tasks 3 and 4 pin its
-  merge commit; write its full hash here when it merges.
+- **2026-11-27, Tasks 0 (step 2), 1 and 2:** task 0165, pull request
+  [#276](https://github.com/rumblefishdev/stellar-x402/pull/276), merged and closed. Tasks 3 and
+  4 pin `rev = "ff5933c2b8648b327fe09f7c0369df88efea37d3"`.
+- **2026-11-27, Task 0 steps 1 and 4:** akot has the SorobanScan maintainers' agreement. The two
+  testnet receiving accounts exist, funded, with a trustline to testnet USDC; their keys are in
+  AWS Secrets Manager (profile `stellar`, eu-central-1) and nowhere else:
+  - Prices API: `GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN`, secret
+    `prices/production/x402/testnet-pay-to`;
+  - SorobanScan testnet: `GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC`, secret
+    `soroban/testnet/x402/pay-to`.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as
