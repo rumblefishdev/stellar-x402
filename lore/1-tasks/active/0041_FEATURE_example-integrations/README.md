@@ -46,7 +46,12 @@ and records the evidence.
 
 ## Status: Active
 
-**Current state:** designed and planned on 2026-11-27, nothing built. Next: the plan's Task 0.
+**Current state (2026-11-27):** the crate (0165), both sellers and the Cloudflare rule are built;
+the sellers' pull requests are open and not deployed. The buyer, its evidence run and its README
+are in `examples/pay-per-request`. The whole path ran on this machine with real testnet
+settlements: six routes paid, six listings in a local catalog, two refusals that cost nothing
+(the record is in the plan's "Status"). Next: akot merges and deploys the sellers; then one
+evidence run against the public addresses, which is what the criteria below ask for.
 
 - Design, with every decision and who made it: [notes/S-design.md](notes/S-design.md)
 - Plan, task by task across four repositories: [notes/G-plan.md](notes/G-plan.md)
@@ -65,8 +70,14 @@ and records the evidence.
 
 ## Open
 
-- akot: whether SorobanScan's maintainers agree to a keyless prefix and explicit gateway methods.
 - akot: Claude's calls 11 and 14 to 16 in the design, made after the builder check.
+- akot: the buyer's SDK reports a request the seller refused without a settlement (403, 404, 5xx)
+  as `payment_unknown`, counts its price against the budget and drops the seller's answer. So a
+  buyer never reads `sandbox_scope` or `no_data`. Decide before pubnet: leave it, or let the
+  seller say in the answer that it did not settle.
+- The RFP's tranche plan, as `docs/scf/milestone-1-evidence.md` quotes it, puts the example
+  integrations in Tranche #3, and 0132 (the M2 package) does not list them. In M2 this work is
+  evidence of D4 and D5 in use.
 
 ## Acceptance Criteria
 

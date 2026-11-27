@@ -83,8 +83,34 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     turned into the error by the paid route; a paid answer is `no-store`; a wrong setting
     leaves the API running without paid routes.
   - Both production 5xx alarms count the paid routes while the facilitator cannot be read.
-- **Next:** akot merges and deploys Tasks 3 to 5; then Task 6. Its buyer needs a testnet
-  account with testnet USDC (`BUYER_SECRET`), which this session did not have.
+- **2026-11-27, Task 5 applied:** the Terraform state of 14:08 UTC holds the rule with the Prices
+  API's `/x402/` paths; the Free plan took `starts_with`. Its effect was not measured.
+- **2026-11-27, Task 6 steps 1 and 4, and a local run of step 3.** The buyer, the evidence run
+  and the README are in `examples/pay-per-request`. Before any deploy the whole path ran on one
+  machine: both sellers from their pull requests' commits (Prices API's `serve`; SorobanScan's
+  API with its `main()` patched to a plain ClickHouse client and a TCP listener, nothing else),
+  a local ClickHouse (Prices: prices entered by hand; SorobanScan: testnet ledgers 5949440 to
+  5949620 from the public archive), the buyer's account of `.env.e2e-testnet`.
+  - Through the public testnet facilitator: three Prices routes settled (`0d632b58…`,
+    `1697ec46…`, `c03dbe57…`); the catalog answered `resource_not_public`, as it must for
+    `127.0.0.1`.
+  - Through a local facilitator with `CATALOG_LIST_LOCAL=true` (the MCP e2e's harness, a
+    pgvector PostgreSQL on 15433): the evidence run passed every check. Settlements, ledgers
+    5953405 to 5953415: `prices.price` `3030e589…541e99`, `prices.ohlcv` `93b95f33…1ac84b`,
+    `prices.batch` `91a94533…71aa58`, `sorobanscan.events` `a9543fa3…bba744`,
+    `sorobanscan.interface` `866adbcf…0e6759`, `sorobanscan.transaction` `128337e7…369dbf`.
+    The catalog held six listings, one a route (`…/x402/v1/assets/:/price` and so on); two
+    assets on `price` made one listing. Two refused requests settled nothing, and the buyer's
+    balance fell by exactly 0.014 USDC.
+  - This is not the evidence the criteria ask for: the sellers were not public, so nothing is in
+    the testnet Bazaar, and Prices answered entered prices. No result file is committed.
+  - Found: the buyer's SDK reports every refusal after a sent payment as `payment_unknown` and
+    drops the answer (0041's "Open"); `pathParams` in a 402 carries a `:` percent-encoded
+    (`USDC%3AG…`); the small local index has no row for testnet USDC's contract, so the run
+    takes `SOROBANSCAN_CONTRACT`. Check on the deployment that
+    `…/contracts/CBIELTK6…/events` has data before the evidence run.
+- **Next:** akot merges and deploys Tasks 3 and 4; then the evidence run against the public
+  addresses (`BUYER_SECRET` from `.env.e2e-testnet`), its result files, and Task 6 step 5.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as
