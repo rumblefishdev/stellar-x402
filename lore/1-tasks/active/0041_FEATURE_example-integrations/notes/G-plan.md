@@ -64,6 +64,26 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     `prices/production/x402/testnet-pay-to`;
   - SorobanScan testnet: `GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC`, secret
     `soroban/testnet/x402/pay-to`.
+- **2026-11-27, Tasks 3, 4 and 5: built, pull requests open, none merged or deployed.**
+  - Task 4, Prices API: task 0356 there,
+    [stellar-prices-api#437](https://github.com/rumblefishdev/stellar-prices-api/pull/437), CI
+    green with its ClickHouse tests. Gateway: one `/x402/{proxy+}` with `GET` and `POST`, not
+    three resources. No `AppConfig` field and no `auth::is_exempt` change: the routes are added
+    after `auth::apply`. Not in the OpenAPI document; no facilitator API key setting.
+  - Task 3, SorobanScan: task 0682 there,
+    [soroban-block-explorer#765](https://github.com/rumblefishdev/soroban-block-explorer/pull/765),
+    stacked on [#764](https://github.com/rumblefishdev/soroban-block-explorer/pull/764), which
+    fixes six infra tests that failed on its `develop` since 2026-11-23 and block every commit
+    there. No wrapper handlers: the keyed handlers behind `map_response`.
+  - Task 5, Cloudflare:
+    [soroban-infrastructure#28](https://github.com/rumblefishdev/soroban-infrastructure/pull/28).
+    `terraform fmt`, `validate` and `plan` were not run: no Terraform and no token here.
+  - In both sellers an empty `200` is marked by a response extension in the keyed handler and
+    turned into the error by the paid route; a paid answer is `no-store`; a wrong setting
+    leaves the API running without paid routes.
+  - Both production 5xx alarms count the paid routes while the facilitator cannot be read.
+- **Next:** akot merges and deploys Tasks 3 to 5; then Task 6. Its buyer needs a testnet
+  account with testnet USDC (`BUYER_SECRET`), which this session did not have.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as
