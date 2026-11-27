@@ -11,6 +11,8 @@
  * SOROBANSCAN_API_URL      default https://api-testnet.sorobanscan.com
  * FACILITATOR_URL          the catalog to read, default https://x402-facilitator.sorobanscan.com
  * SOROBANSCAN_TRANSACTION  the transaction to buy; default: this run's first settlement
+ * SOROBANSCAN_CONTRACT     the contract whose events and interface to buy; default: testnet
+ *                          USDC for the events, UptoProxy for the interface
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -139,10 +141,15 @@ async function refused(name: string, route: RouteName, args: string[]): Promise<
 const first = await paid("prices.price", ["native"], (body) => typeof body.price_usd === "string");
 await paid("prices.ohlcv", ["native", "24h"], (body) => list(body.data).length > 0);
 await paid("prices.batch", ["native", USDC], (body) => list(body.prices).length > 0);
-await paid("sorobanscan.events", [USDC_TESTNET_ADDRESS], (body) => list(body.data).length > 0);
+const contract = process.env.SOROBANSCAN_CONTRACT;
+await paid(
+  "sorobanscan.events",
+  [contract ?? USDC_TESTNET_ADDRESS],
+  (body) => list(body.data).length > 0,
+);
 await paid(
   "sorobanscan.interface",
-  [UPTO_PROXY],
+  [contract ?? UPTO_PROXY],
   (body) => list((body.interface_metadata as Json | undefined)?.functions).length > 0,
 );
 const hash = process.env.SOROBANSCAN_TRANSACTION ?? first ?? "";
