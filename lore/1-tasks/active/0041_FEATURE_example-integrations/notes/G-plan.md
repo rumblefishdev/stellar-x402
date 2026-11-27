@@ -77,7 +77,8 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     there. No wrapper handlers: the keyed handlers behind `map_response`.
   - Task 5, Cloudflare:
     [soroban-infrastructure#28](https://github.com/rumblefishdev/soroban-infrastructure/pull/28).
-    `terraform fmt`, `validate` and `plan` were not run: no Terraform and no token here.
+    merged on 2026-11-27 (618714cf), not applied. `terraform fmt`, `validate` and `plan` were
+    not run: no Terraform and no token here, so akot's plan is the first check of it.
   - In both sellers an empty `200` is marked by a response extension in the keyed handler and
     turned into the error by the paid route; a paid answer is `no-store`; a wrong setting
     leaves the API running without paid routes.
