@@ -25,7 +25,8 @@
   rise by 256 MiB) and 2026-11-25 (task 0139: the switch went out as three deploys about 8
   minutes apart, not one change; Grafana is at monitoring.sorobanscan.com behind Cloudflare
   Access, for every @rumblefish.pl address) and 2026-11-30 (task 0026: pgBackRest runs from our
-  own image as a one-off container beside Postgres, and the WAL alarms watch its push)
+  own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
+  run as uid 5432, since 999 is the server's `pcp`)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -513,7 +514,7 @@ One request or one stop must never outlast the layer in front of it:
   mainnet at 10,000 payments a day. `pg_wal` stays small, since each segment leaves as it closes
   (below) and Postgres recycles it.
 - **Backups leave the server with pgBackRest,** on testnet as on mainnet:
-  - Postgres copies each WAL segment into a WAL folder volume (`archive_command`), and a `.path`
+  - Postgres copies each WAL segment into a WAL folder (`archive_command`), and a `.path`
     unit runs pgBackRest's `archive-push` on each waiting segment, which compresses, encrypts and
     pushes it within seconds (amended 2026-11-30: not `archive-async`, which reads
     `pg_wal/archive_status`). `archive_timeout` stays 60 s, so a hardware fault loses about a
@@ -532,12 +533,20 @@ One request or one stop must never outlast the layer in front of it:
   - how the database reaches the box (settled in 0026, 2026-11-30): through neither a second
     network for Postgres nor pgBackRest on the host. pgBackRest 2.60.1 runs from our own image
     (`debian:trixie-slim` and the PostgreSQL project's package, built in CI, pinned by digest) as
-    uid 999, the files' owner, in a one-off Compose service our units start with
+    uid 5432, the files' owner, in a one-off Compose service our units start with
     `docker compose run --rm`, on `edge`. Postgres stays on `db`, with no route out, and never
     holds the box's key or the passphrase. The service mounts the data volume read-only, the WAL
-    folder, and Postgres's socket, a tmpfs volume owned by 999 with mode 0700, since `pg_hba`
-    trusts the local socket. Ubuntu 24.04's package (2.50) predates Postgres 17 support, and since
-    2.59.0 pgBackRest refuses to run as root;
+    folder (a host directory, `/var/lib/x402/wal/testnet`, mode 0700, under a root-only
+    `/var/lib/x402/wal`), and Postgres's socket, a tmpfs volume owned by 5432 with mode 0700,
+    since `pg_hba` trusts the local socket. The passphrase reaches it as a pgBackRest config
+    file, an encrypted credential mounted as a Compose secret in `/etc/pgbackrest/conf.d/`, never
+    an environment variable. Ubuntu 24.04's package (2.50) predates Postgres 17 support, and
+    since 2.59.0 pgBackRest refuses to run as root;
+  - Postgres and pgBackRest run as 5432:5432, not the image's 999 (amended 2026-11-30): on the
+    server 999 is `pcp`, Performance Co-Pilot's account, whose network daemon could then signal
+    Postgres. Signals compare only the uid. The playbook reserves 5432 with a system user and
+    group that can't log in. The data volume's owner changes in the restart that turns on
+    `archive_mode`, and a new volume needs the same change before its first start;
   - an S3 bucket in the company AWS account is the fallback. Using it needs its own named,
     write-only role, never the logging role;
   - a restore drill, with `pgbackrest check` and `pgbackrest verify`, runs on testnet before

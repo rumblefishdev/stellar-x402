@@ -424,6 +424,34 @@ history:
       as the ed25519 one already there does. The push stays a .path unit (11-05). ADR 0011
       amended. The roles finding goes into 0022's separate-roles option below, not a task
       (okarcz). Left: the build, rolled out with 0120's Postgres image.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      Postgres and pgBackRest move from uid 999 to 5432 (okarcz, picker). On the server uid 999
+      is pcp (Performance Co-Pilot, gid 988) and gid 999 is systemd-journal; pcp's pmcd is active
+      and listens on 0.0.0.0 and [::] port 44321, and ps shows postgres-testnet as pcp. Checked
+      READ-ONLY by okarcz: sudo -u pcp kill -0 on Postgres's pid answers allowed, since signals
+      compare only the uid, so a pmcd break-in or an admin's pkill -u pcp stops testnet's
+      Postgres; sudo -u pcp can't read /proc/<pid>/root (denied by the gid, not AppArmor: no
+      denial logged), so the files are out of its reach. 5432 is free on the server (no user,
+      group or process; deploy's subuid and subgid range is 100000+65536; UID_MIN 1000, UID_MAX
+      60000), above the system range that packages fill downward from 999, as pcp took 999.
+      Moved now, while PR 1's image and PR 2 are not on the server: the pgBackRest image makes
+      postgres 5432:5432; compose's user:, the postgres-password.testnet credential's owner, the
+      WAL folder and the socket tmpfs follow in PR 2, with a chown -R of the data volume in the
+      archive_mode restart that rides with 0120, never before it (the compose file and units
+      reach the server through the playbook). The playbook reserves 5432 with a system user and
+      group that can't log in (okarcz, picker), like the x402 user, so no new user takes it and
+      ps names it. Open for PR 2: a new volume gets the image's /var/lib/postgresql owned by
+      999, so a first start (mainnet, a rebuilt server) needs its own chown step; and check in
+      the local rig that the image's entrypoint and postgres run as a uid its /etc/passwd lacks.
+      PR 2's other two decisions (okarcz, pickers): the WAL folder is a host directory,
+      /var/lib/x402/wal/testnet (owner 5432, 0700) under a root-only /var/lib/x402/wal (0700),
+      bind-mounted, not a named volume; the passphrase is an encrypted credential that
+      decrypts to a pgBackRest config file ([global] and repo1-cipher-pass=…), mounted as a
+      Compose secret at /etc/pgbackrest/conf.d/cipher.conf, never environment:. ADR 0011
+      amended.
 ---
 
 # Public testnet deployment
@@ -568,7 +596,7 @@ CloudWatch change, as backlog task 0118.
     testnet's files;
   - no TLS to `postgres-testnet` on the internal network; `scram-sha-256` passwords.
 - From 0039: backups of `postgres-testnet` go off the server with pgBackRest. `archive_command`
-  copies each WAL segment into a WAL folder volume (`archive_timeout` 60 s), and a `.path` unit
+  copies each WAL segment into a WAL folder (`archive_timeout` 60 s), and a `.path` unit
   pushes what waits there; a timer runs a daily `pgbackrest backup`. The repository is of type
   `sftp`, in `pgbackrest/` on our own sub-account on the company's existing Storage Box (beside
   Borg's `openbao/`), compressed and encrypted, kept 14 days. Its passphrase and the Storage Box
@@ -576,13 +604,19 @@ CloudWatch change, as backlog task 0118.
   backup secret in AWS Secrets Manager. The restore drill adds `pgbackrest check` and
   `pgbackrest verify`.
   - Since 2026-11-30 (history): pgBackRest 2.60.1 runs from our own image
-    (`debian:trixie-slim` and PGDG's package, GHCR, pinned by digest) as uid 999, a one-off
+    (`debian:trixie-slim` and PGDG's package, GHCR, pinned by digest) as uid 5432, a one-off
     Compose service started by our units with `docker compose run --rm`, on `edge`; Postgres
-    stays on `db` only. It mounts the data volume read-only, the WAL folder, and the socket
-    volume (a tmpfs owned by 999, mode 0700, since `pg_hba` trusts the local socket). The push
+    stays on `db` only. It mounts the data volume read-only, the WAL folder (a host directory,
+    `/var/lib/x402/wal/testnet`, under a root-only `/var/lib/x402/wal`), and the socket volume
+    (a tmpfs owned by 5432, mode 0700, since `pg_hba` trusts the local socket). The passphrase
+    reaches it as a config file in `/etc/pgbackrest/conf.d/`, a Compose secret. The push
     runs `archive-push` in sync mode once per waiting segment; `archive-timeout` is 5 minutes;
     `wal-failing` fires above 10 waiting segments; `storage-box.known_hosts` gains the box's
     ECDSA key.
+  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999,
+    which is the server's `pcp` (it could signal Postgres). The data volume is chowned in the
+    `archive_mode` restart with 0120, and the playbook reserves 5432 with a system user and
+    group that can't log in. A new volume needs its own chown before its first start.
 - From 0039: the public URL is `x402-facilitator.sorobanscan.com` through Cloudflare Tunnel
   (ADR 0011; one hostname for both networks, task 0076). Prerequisites, set up by task 0062: the
   `sorobanscan.com` zone on Cloudflare, and the tunnel `x402` with its routing (the hostname to
