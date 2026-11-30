@@ -7,6 +7,9 @@
 #
 #   FACILITATOR_IMAGE  the facilitator's image; `x402-compose` sets it from `digest`
 #   SECRETS_DIR        the decrypted credentials, /run/x402/production unless set (local runs)
+#   WAL_DIR_TESTNET    testnet's WAL folder, /var/lib/x402/wal/testnet unless set (local runs)
+#   X402_KNOWN_HOSTS   the Storage Box's host keys, /etc/x402/storage-box.known_hosts unless set
+#   PGBACKREST_IMAGE   only for local runs of the unpinned pgBackRest image
 #   FACILITATOR_ADDRESS_TESTNET, CHANNELS_TESTNET, OPENBAO_KEY_TESTNET, OPENBAO_KEY_VERSION_TESTNET
 #                      this directory's .env (see the facilitator's environment below)
 name: x402-production
@@ -133,11 +136,28 @@ services:
   postgres-testnet:
     # PostgreSQL 18 with pgvector (ADR 0014), the image's index digest.
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
-    # Started as `postgres` (999), the entrypoint skips its root step (the chown and gosu) and
-    # reads the password secret, 0400 and owned by 999 (x402-creds), as its owner, so it needs no
-    # capability. A new volume gets /var/lib/postgresql from the image, already 999's. Run as root
-    # it would need CHOWN, SETUID, SETGID and DAC_READ_SEARCH, the last outside Docker's defaults.
-    user: "999:999"
+    # Started as 5432, not the image's `postgres` (999, the server's `pcp`; ADR 0011), the
+    # entrypoint skips its root step (the chown and gosu) and reads the password secret, 0400 and
+    # owned by 5432 (x402-creds), as its owner, so it needs no capability. A new volume is
+    # root's (nocopy, below): chown it to 5432 before its first start (runbook, pgBackRest). Run as root it would need CHOWN, SETUID, SETGID and DAC_READ_SEARCH,
+    # the last outside Docker's defaults.
+    user: "5432:5432"
+    # WAL leaves through the WAL folder (ADR 0011): Postgres copies each finished segment into
+    # /pgbackrest-wal, and x402-pgbackrest-push sends it to the repository and deletes it. The
+    # copy refuses to overwrite a different file and succeeds on an identical one (a retry after a
+    # crash), is synced before and after its rename so a power cut can't lose a segment Postgres
+    # has let go, and the push never sees a half-written file. Any failure keeps the segment in
+    # pg_wal and Postgres retries. archive_mode needs a restart; archive_timeout closes a segment
+    # each minute. The folder's name puts `pgbackrest` in the command, which pgBackRest's backup
+    # and check require of it.
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=if [ -f /pgbackrest-wal/%f ]; then cmp -s %p /pgbackrest-wal/%f; else cp %p /pgbackrest-wal/.%f && sync /pgbackrest-wal/.%f && mv /pgbackrest-wal/.%f /pgbackrest-wal/%f && sync /pgbackrest-wal; fi
+      - -c
+      - archive_timeout=60
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 1g
@@ -148,11 +168,49 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password.testnet
     secrets:
       - postgres-password.testnet
-    # 18 keeps PGDATA in /var/lib/postgresql/18/docker and refuses a mount at …/data.
+    # 18 keeps PGDATA in /var/lib/postgresql/18/docker and refuses a mount at …/data. nocopy: Docker
+    # would otherwise copy the image's empty /var/lib/postgresql, owned by 999, into an empty volume
+    # on every mount, and its owner with it, undoing the chown a new volume gets.
     volumes:
-      - postgres-testnet:/var/lib/postgresql
+      - type: volume
+        source: postgres-testnet
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - ${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal
+      # pg_hba trusts the local socket, so its directory is 5432's alone (ADR 0011).
+      - postgres-socket-testnet:/var/run/postgresql
     networks:
       - db
+
+  # pgBackRest for testnet's Postgres (ADR 0011): `docker compose run --rm pgbackrest-testnet
+  # <command>`, from x402-pgbackrest-push and the backup timer only. On `edge` for the Storage Box;
+  # it reaches Postgres through the socket alone. Reads the data volume, never writes it.
+  pgbackrest-testnet:
+    # TODO(0026): pin the digest the image workflow reports after #291 merges.
+    image: ${PGBACKREST_IMAGE:-ghcr.io/rumblefishdev/x402-pgbackrest:unpinned}
+    profiles: [pgbackrest]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    # The lock path, /tmp/pgbackrest; the config turns the log file off.
+    tmpfs:
+      - /tmp:mode=1777
+    volumes:
+      - postgres-testnet:/var/lib/postgresql:ro
+      - ${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal
+      - postgres-socket-testnet:/var/run/postgresql
+      - ./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ${X402_KNOWN_HOSTS:-/etc/x402/storage-box.known_hosts}:/etc/pgbackrest/known_hosts:ro
+    secrets:
+      - storage-box-ssh-key
+      # The repository's passphrase, a config file pgBackRest includes, never an environment
+      # variable (ADR 0011).
+      - source: pgbackrest-cipher.conf
+        target: /etc/pgbackrest/conf.d/cipher.conf
+    networks:
+      - edge
 
   cloudflared:
     image: cloudflare/cloudflared:2026.10.1@sha256:a15a3b50b8dabd57ac2090e9484c0247dba9dfa1f0df4d298d4317f9d69eb2d5
@@ -202,6 +260,14 @@ volumes:
   postgres-testnet:
     external: true
     name: x402-production-postgres-testnet
+  # Postgres's socket, shared with pgBackRest. A tmpfs: nothing in it outlives the socket, and
+  # its owner and mode come from these options.
+  postgres-socket-testnet:
+    name: x402-production-postgres-socket-testnet
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=5432,gid=5432,mode=0700
   # OpenBao's own Compose project makes it and puts testnet's socket in it (0077 decision 4).
   openbao-testnet:
     external: true
@@ -221,3 +287,7 @@ secrets:
     file: ${SECRETS_DIR:-/run/x402/production}/postgres-password.testnet
   tunnel-token:
     file: ${SECRETS_DIR:-/run/x402/production}/tunnel-token
+  storage-box-ssh-key:
+    file: ${SECRETS_DIR:-/run/x402/production}/storage-box-ssh-key
+  pgbackrest-cipher.conf:
+    file: ${SECRETS_DIR:-/run/x402/production}/pgbackrest-cipher.conf
