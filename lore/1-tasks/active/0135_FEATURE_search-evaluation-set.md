@@ -58,13 +58,35 @@ curated order.
 
 ## Acceptance Criteria
 
-- [ ] 25 seeded resources (HTTP and MCP) and 50 queries with 0–3 grades are in the repo
-- [ ] Given the repo history, when it is read, then the grades were committed before the ranking
+- [x] 25 seeded resources (HTTP and MCP) and 50 queries with 0–3 grades are in the repo
+- [x] Given the repo history, when it is read, then the grades were committed before the ranking
       was first scored against them
-- [ ] Given a running facilitator with the seed, when the script runs, then it prints nDCG@10 per
+- [x] Given a running facilitator with the seed, when the script runs, then it prints nDCG@10 per
       query and overall, with one command
-- [ ] The Tranche #2 result is recorded with the commit of the query set and of the ranking
-- [ ] Given a result under 0.75, when search ships, then it uses curated order, and the task says so
+- [x] The Tranche #2 result is recorded with the commit of the query set and of the ranking
+- [x] Given a result under 0.75, when search ships, then it uses curated order, and the task says so —
+      not triggered: 0.819
+
+## Tranche #2 result (2026-11-30)
+
+nDCG@10 is **0.819** over the 50 queries, with linear gain as 0134 scores it; with exponential
+gain it is 0.890. The threshold is 0.75.
+
+| Class | Queries | Linear | Exponential |
+| --- | --- | --- | --- |
+| keyword | 10 | 0.823 | 0.905 |
+| paraphrase | 10 | 0.768 | 0.874 |
+| typo | 8 | 0.756 | 0.816 |
+| long | 10 | 0.839 | 0.912 |
+| mcp | 6 | 0.894 | 0.947 |
+| broad | 6 | 0.873 | 0.897 |
+
+- The best-graded listing is first in 49 of the 50 queries; q24 ("tokn rugpul scaner", three
+  typos) returns nothing.
+- Set: grades, queries and resources in e3a0ee66, the 25 listings in 8fdfca72. Ranking: develop
+  at 779d775f. Command: `cd apps/facilitator && npx tsx test/live/search-eval.ts`.
+- The same ranking scored 0.726 on 0134's 40 queries over 3,000 real listings (ADR 0014): real
+  sellers' listings, many alike, against 25 written for this set.
 
 ## Future Work
 
