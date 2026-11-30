@@ -67,7 +67,7 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
       "command": "node",
       "args": ["/absolute/path/to/stellar-x402/apps/mcp-local/dist/index.js"],
       "env": {
-        "STELLAR_X402_DISCOVERY_URL": "https://your-catalog.example.com",
+        "STELLAR_X402_DISCOVERY_URL": "https://x402-facilitator.sorobanscan.com",
         "STELLAR_X402_SECRET_KEY": "S... (a testnet-only key)",
         "STELLAR_X402_MAX_PER_CALL": "10000",
         "STELLAR_X402_DAILY_BUDGET": "100000"
@@ -76,6 +76,15 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
   }
 }
 ```
+
+`https://x402-facilitator.sorobanscan.com` is this project's public catalog; any server with the
+two discovery routes works in its place. On testnet it lists two services that sell real data per
+request: the Prices API (`prices-api.sorobanscan.com`: an asset's price for 0.001 USDC, its OHLCV
+candles and a batch of prices for 0.005) and SorobanScan (`api-testnet.sorobanscan.com`: a
+transaction, a contract's events and its interface, 0.001 each). With the limits above, ask the
+agent for something like "search the catalog for the price of a Stellar asset and buy XLM's": it
+finds `…/x402/v1/assets/:/price`, calls `…/assets/native/price` and pays 0.001 USDC. The 0.005
+routes need `STELLAR_X402_MAX_PER_CALL` of at least `50000`.
 
 Without `STELLAR_X402_SECRET_KEY` the server only lists and previews, and its log says so at the
 start; the payment settings are then not used.
