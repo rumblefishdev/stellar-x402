@@ -97,6 +97,7 @@ once, by the task that turns it on.
 | `channel-held`       | `channelHeld`   | 0089 builds `channel_longest_hold_seconds`; 0027 owns the alarm (alarm list, Deferred) |
 | `hub-uptime`         | `hubUptime`     | 0106, once the hub's backend is in the explorer's distribution and its probe reads 1   |
 | `portal-uptime`      | `portalUptime`  | 0106, `make check-series GROUP=portalUptime` once its probe has published              |
+| `sellers`            | `sellers`       | 0042, `make check-series GROUP=sellers` once the sellers probe has published           |
 | `wal-failing`        | `backups`       | 0026, once pgBackRest archives WAL (its decision-71 criterion)                         |
 | `wal-stale`          | `backups`       | 0026, as above                                                                         |
 
@@ -171,6 +172,33 @@ alarms, on its Lambda's `Throttles` and `Url5xxCount`, are being added in its re
 (`rumblefishdev/sorobanscan-api-portal`), publishing to this repo's `x402-production-alarms`
 topic, so they reach the same channel.
 
+### The sellers probe
+
+A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+(`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
+([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
+two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
+depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`, in this order:
+
+1. **seller:** an unpaid `GET` of one of its routes answers 402 with a `PAYMENT-REQUIRED` header
+   that offers `exact` in testnet USDC to the seller's `payTo`;
+2. **catalog:** `/discovery/resources`, filtered by that `payTo`, lists the route (a `:` segment of
+   a listed template takes any value, as in the CLI) with the same `payTo`, at a price the 402
+   does not exceed: the CLI refuses a 402 above its listing;
+3. **horizon:** the `payTo` account exists and holds an authorized USDC trustline. A testnet reset
+   removes it while the 402 and the listing stay as they were.
+
+It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all three, else 0.
+Nothing is paid, so it does not prove a settlement: the facilitator's own alarms cover that. Its
+log is `/aws/lambda/x402-production-sellers-probe`, one `sellers_probe` line per seller and run,
+with `ok` and a `reason` that starts with the step that failed. A run by hand:
+
+```sh
+aws lambda invoke --function-name x402-production-sellers-probe --payload '{}' \
+  --cli-binary-format raw-in-base64-out --profile stellar --region eu-central-1 /dev/stdout
+aws logs tail /aws/lambda/x402-production-sellers-probe --since 30m --profile stellar --region eu-central-1
+```
+
 ### The uptime figure
 
 A minute counts as up only when the probe read `ready` (decision 5; a missing point counts as
@@ -242,6 +270,39 @@ down.
    `Url5xxCount`, being added there) post to this channel too.
 2. If the hub answers and the probe still reads 0, read the probe's log,
    `/aws/lambda/x402-production-hub-uptime-probe`.
+
+### sellers
+
+The sellers probe read 0, or published nothing, for 15 minutes (3 runs): an agent set up from the
+MCP CLI's README could not have paid one of the testnet catalog's sellers. Neither seller runs on
+our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
+`soroban-block-explorer`'s. Read the probe's log
+([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
+
+1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
+   sellers at once: testnet was reset. Bring the accounts back:
+   [After a testnet reset](runbook.md#after-a-testnet-reset).
+2. `horizon: status 5xx` or a timeout: Horizon (`uptime.sellers.horizonUrl`) is down, the sellers
+   may be fine. It usually passes by itself; payments don't use Horizon.
+3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
+   down or no longer asks for a payment on that route. Open the URL from the log line, then tell
+   the service's owners; nothing here fixes it.
+4. `seller: the 402 names payTo …` or `has no exact offer in USDC`: the seller changed its account
+   or its terms. If that was meant, the old listing is now wrong: put the new `payTo` in
+   `uptime.sellers`, deploy the Uptime stack, and pay the route once so the catalog lists it
+   again (5).
+5. `catalog: not listed for payTo …`: the catalog dropped or never had the listing. A listing is
+   written when a payment settles through our facilitator, so pay each of the seller's routes
+   once, with the MCP CLI or with `examples/pay-per-request` (task 0041), and read
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
+   refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
+   the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
+7. `catalog: status …` or a timeout: the facilitator's catalog route is failing;
+   [uptime](#uptime) and [http-500](#http-500) say more.
+8. No lines at all: the probe isn't running. Check its schedule (`aws scheduler get-schedule
+--name x402-production-sellers-probe`: `ENABLED`, `cron(0/5 * * * ? *)`) and the function's
+   errors; a bad `SELLERS` setting fails every run at start, with the field's name.
 
 ## The off-server check
 
@@ -1069,6 +1130,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
+| `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers) (off)                                                                                     |
 | `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
 | `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |

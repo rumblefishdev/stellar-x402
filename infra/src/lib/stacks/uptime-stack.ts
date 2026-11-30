@@ -4,6 +4,9 @@
 // check's dependencies (RPC, Horizon) can't stop them, and apart from each other, so one target's
 // probe failing can't silence another's. Their alarms are in the Alarms stack and find each
 // metric by name.
+//
+// The sellers probe (task 0042) is one more function of the same kind with its own code: every 5
+// minutes it reads the sellers the MCP CLI's README promises in the testnet catalog.
 import { join } from "node:path";
 import type { MetricName } from "@stellar-x402/metrics-catalog";
 import * as cdk from "aws-cdk-lib";
@@ -18,6 +21,8 @@ import { INFRA_ROOT, names } from "../names.js";
 
 /** The probe's code, plain ES modules: no bundling, so synth stays offline and fast. */
 export const UPTIME_PROBE_DIR = join(INFRA_ROOT, "lambdas", "uptime-probe");
+/** The sellers probe's code (task 0042), plain ES modules too, in its own asset. */
+export const SELLERS_PROBE_DIR = join(INFRA_ROOT, "lambdas", "sellers-probe");
 /** The only namespace the probes may publish to. */
 export const PROBE_NAMESPACE = "x402-watch";
 
@@ -108,6 +113,24 @@ export class UptimeStack extends cdk.Stack {
         every: "every minute",
         task: t.task,
       });
+
+    // The sellers the README's reader is promised (task 0042): one function for all of them, so
+    // one point says whether the promise holds, and its log names the seller that broke it.
+    const { sellers } = props.config.uptime;
+    this.probe({
+      idPrefix: "Sellers",
+      functionName: names(props.config.envName).sellersProbe,
+      description: `Reads ${sellers.targets.map((t) => t.name).join(", ")} as a paying agent would, every 5 minutes, and publishes sellers_ready to ${PROBE_NAMESPACE} (task 0042)`,
+      code: lambda.Code.fromAsset(SELLERS_PROBE_DIR),
+      // Three reads in a row per seller, 10 s each at most (probe.mjs); the rest is for the publish.
+      timeout: cdk.Duration.seconds(60),
+      // The variable's name is the probe's SELLERS_ENV (a test reads it back through the probe).
+      environment: { SELLERS: JSON.stringify(sellers) },
+      // On the clock, so each point lands in its own 5-minute period of the alarm.
+      minute: "0/5",
+      every: "every 5 minutes",
+      task: "0042",
+    });
   }
 
   private probe(p: ProbeFunction): void {

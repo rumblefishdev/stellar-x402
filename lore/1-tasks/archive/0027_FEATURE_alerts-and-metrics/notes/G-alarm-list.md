@@ -69,6 +69,10 @@ history:
     status: developing
     who: karolkow
     note: "Task 0120: search-slow, an Event on every search by meaning over 1 s, in the facilitator group."
+  - date: "2026-11-30"
+    status: developing
+    who: akot
+    note: "Task 0042: sellers, a Level on the sellers probe's sellers_ready, in a group of its own."
 ---
 
 # The alarms 0027 builds
@@ -127,6 +131,15 @@ CloudFront distribution and its probe reads 1. Neither has a flapping alarm yet.
 | --- | --- | --- | --- | --- |
 | `portal-uptime` | The portal's probe's `portal_ready`: its `/health`'s `ready` | Level, `Minimum` below 1, 7 of 7 one-minute periods | Not 1 for 7 minutes in a row, `uptime`'s run: the hub's x402 tab can't show, issue or revoke a key | Breaching: a missing point counts as down |
 | `hub-uptime` | The hub's probe's `hub_ready`: 1 for a 200 from `https://sorobanscan.com/api/hub/me` whose JSON says `"authenticated": false` | Level, `Minimum` below 1, 7 of 7 one-minute periods | Not 1 for 7 minutes in a row, read through the explorer's CloudFront: no member can sign in or use a tab. The distribution answers a path it doesn't route with a redirect or its HTML, so a status alone proves nothing | Breaching: as `portal-uptime` |
+
+The sellers probe (task 0042) is one more function of the Uptime stack, with its own code and a
+5-minute schedule. It reads the sellers the MCP CLI's README promises in the testnet catalog, as a
+paying agent depends on them, into one metric and the group `sellers`, on once the probe has
+published.
+
+| Alarm | Signal | Shape | Fires when | Missing data |
+| --- | --- | --- | --- | --- |
+| `sellers` | The sellers probe's `sellers_ready`: 1 when every seller answers an unpaid request with a 402 naming its `payTo`, the catalog lists that route at a price the 402 does not exceed, and the `payTo` account holds the asset's trustline | Level, `Minimum` below 1, 3 of 3 five-minute periods | Not 1 for 15 minutes: an agent with the README's config could not pay a seller. A testnet reset does it, by removing the `payTo` accounts | Breaching: a missing point counts as down |
 
 ## Money and security
 
