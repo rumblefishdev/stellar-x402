@@ -240,6 +240,7 @@ move to their own tasks.
 | 13 | The settlement tests run on real time with budgets of at least 1 s, the production minimum; the fake clock leaves them, and a test that needs the budget to end at one step holds that step until the real budget is over | grilling, measured 2026-11-30 | matches ("fixed in the test") | not checked upstream | — | — |
 | 14 | The shortest real budget in a test is 1 s, the production minimum; it replaces decision 10's 5 s floor. Measured 2026-11-30: 30 runs of the converted settle, settle-pool and refusals tests with a busy loop on every core, all clean | grilling, measured 2026-11-30 | changes decision 10 | not checked upstream | — | — |
 | 15 | Once this task closes, a push to `develop` that changes only docs and lore runs only the format and board checks; until then those runs keep measuring whether the flaky tests are fixed | grilling | beyond it | not checked upstream | — | — |
+| 16 | Every settlement test that ends the budget waits the real budget, so the file ends a budget one way; only the two tests that set a calendar date for daily spend windows keep an injected time | grilling | matches decision 13 | not checked upstream | — | — |
 
 ## Not yet decided
 
