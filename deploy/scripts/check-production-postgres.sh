@@ -1,8 +1,9 @@
 #!/bin/sh
 # Starts production's Postgres from deploy/production/compose.yaml as x402-db-testnet@ would (task
 # 0091), so a change that breaks its start fails CI instead of the server. It takes the password
-# secret's owner from the unit's x402-creds line and writes it 0400, as x402-creds does, and waits
-# with the unit's own readiness command. So it fails when the compose file's `user:` and the unit's
+# secret's owner from the unit's x402-creds line and writes it 0400, as x402-creds does, gives the
+# new data volume to the compose file's `user:` as the unit's x402-pg-owner does, and waits with
+# the unit's own readiness command. So it fails when the compose file's `user:` and the unit's
 # owner disagree, when Postgres starts as root without the capabilities its entrypoint needs, or
 # when an image needs more than the compose file gives. It starts on a new volume, restarts, and is
 # recreated on the used volume, as a new image would be. Not covered: the facilitator, the units
@@ -16,6 +17,10 @@ cd production
 volume=x402-production-postgres-testnet
 secrets=$(mktemp -d)
 export SECRETS_DIR="$secrets"
+# Archiving goes to a folder of this run's, never the server's /var/lib/x402/wal/testnet, which
+# Compose would otherwise make as root on the machine running the check. Nothing pushes it; a
+# readiness check doesn't need it to.
+export WAL_DIR_TESTNET="$secrets/wal"
 # The unit's own Environment= line: Compose reads the whole file, and these are the facilitator's.
 export $(sed -n 's/^Environment=//p' "../$unit")
 
@@ -39,7 +44,7 @@ cleanup() {
   docker compose down --timeout 30 > /dev/null 2>&1 || true
   docker volume rm "$volume" > /dev/null 2>&1 || true
   # The secret belongs to $owner now; root in a container removes it.
-  docker run --rm -v "$secrets:/s" --entrypoint rm "$image" -f /s/postgres-password.testnet || true
+  docker run --rm -v "$secrets:/s" --entrypoint rm "$image" -rf /s/postgres-password.testnet /s/wal || true
   rmdir "$secrets" || true
 }
 trap cleanup EXIT
@@ -48,6 +53,10 @@ printf 'ci-only' > "$secrets/postgres-password.testnet"
 docker run --rm -v "$secrets:/s" --entrypoint sh "$image" \
   -c "chown $owner:$owner /s/postgres-password.testnet && chmod 0400 /s/postgres-password.testnet"
 docker volume create "$volume" > /dev/null
+# The unit's x402-pg-owner, without root on this machine: a root container chowns the volume at a
+# path the image doesn't have, so Docker copies nothing into it first. The data mount is nocopy, so
+# Postgres keeps that owner.
+docker run --rm --user 0 -v "$volume:/v" --entrypoint chown "$image" "$user" /v
 
 # The unit's ExecStartPost, with its 50 s.
 ready() {
