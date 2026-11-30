@@ -1,0 +1,18 @@
+# Starts x402-wal-testnet@<environment>.service whenever testnet's WAL folder holds a segment
+# (ADR 0011, task 0026): Postgres's archive_command copies each finished segment there, about one a
+# minute, and the service pushes them to the Storage Box. While the folder stays full, systemd
+# starts the service again each time it ends.
+#
+# Enabled by the playbook and started by the runbook's admin step (pgBackRest, first run) once
+# stanza-create has made the repository and written the marker below. Until then it doesn't start,
+# at boot either, and the segments wait in the folder.
+[Unit]
+Description=x402 testnet WAL waiting for its push (%i)
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
+ConditionPathExists=/var/lib/x402/pgbackrest-stanza.testnet
+
+[Path]
+DirectoryNotEmpty=/var/lib/x402/wal/testnet
+
+[Install]
+WantedBy=paths.target

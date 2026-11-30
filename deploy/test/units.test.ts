@@ -66,6 +66,7 @@ describe("the timers", () => {
     ["x402-logrotate", "*:00/10:20"],
     ["x402-cloudwatch-credentials", "hourly"],
     ["x402-openbao-snapshot", "*-*-* 03:15:00 UTC"],
+    ["x402-backup-testnet@", "*-*-* 02:30:00 UTC"],
   ])("%s runs at %s, to the second, and its oneshot has a timeout", (name, calendar) => {
     const timer = unit(`${name}.timer`);
     expect(settings(timer, "OnCalendar")).toEqual([calendar]);
@@ -458,20 +459,78 @@ describe("the units that run compose without the facilitator", () => {
     (m) => m[1]!,
   );
 
-  test.each(["x402-db-testnet@.service", "x402-tunnel@.service"])(
-    "%s sets every variable compose.yaml requires",
-    (name) => {
-      const set = settings(unit(name), "Environment")
-        .flatMap((line) => line.split(/\s+/))
-        .map((pair) => pair.split("=")[0]);
-      expect(required.length).toBeGreaterThan(0);
-      expect(set).toEqual(expect.arrayContaining(required));
-    },
-  );
+  test.each([
+    "x402-db-testnet@.service",
+    "x402-tunnel@.service",
+    "x402-wal-testnet@.service",
+    "x402-backup-testnet@.service",
+  ])("%s sets every variable compose.yaml requires", (name) => {
+    const set = settings(unit(name), "Environment")
+      .flatMap((line) => line.split(/\s+/))
+      .map((pair) => pair.split("=")[0]);
+    expect(required.length).toBeGreaterThan(0);
+    expect(set).toEqual(expect.arrayContaining(required));
+  });
 
   test("the playbook checks .env for every one compose.yaml reads from it", () => {
     const fromEnv = required.filter((name) => name !== "FACILITATOR_IMAGE");
     const playbook = read("ansible/playbook.yaml");
     for (const name of fromEnv) expect(playbook).toContain(`- ${name}\n`);
+  });
+});
+
+// pgBackRest's units (ADR 0011, task 0026).
+describe("pgBackRest's units", () => {
+  const MARKER = "/var/lib/x402/pgbackrest-stanza.testnet";
+
+  test("Postgres's data becomes 5432's before Postgres or its password file is touched", () => {
+    expect(settings(unit("x402-db-testnet@.service"), "ExecStartPre")).toEqual([
+      "/usr/local/libexec/x402/x402-pg-owner %i testnet",
+      "/usr/local/libexec/x402/x402-creds %i postgres-password.testnet:5432",
+    ]);
+    const script = read("libexec/x402-pg-owner");
+    // The top directory last: its owner says the whole chown finished.
+    expect(script.indexOf("find ")).toBeLessThan(script.indexOf('chown 5432:5432 "$dir"'));
+  });
+
+  test("nothing runs before stanza-create's marker, at boot either", () => {
+    for (const file of [
+      "x402-wal-testnet@.path",
+      "x402-wal-testnet@.service",
+      "x402-backup-testnet@.service",
+    ])
+      expect(settings(unit(file), "ConditionPathExists"), file).toEqual([MARKER]);
+  });
+
+  test("the push runs when a segment waits, and waits a minute after a failure", () => {
+    expect(settings(unit("x402-wal-testnet@.path"), "DirectoryNotEmpty")).toEqual([
+      "/var/lib/x402/wal/testnet",
+    ]);
+    const push = unit("x402-wal-testnet@.service");
+    expect(settings(push, "ExecStart")).toEqual([
+      "/usr/local/libexec/x402/x402-pgbackrest-push testnet",
+    ]);
+    expect(settings(push, "ExecStopPost")).toEqual([
+      `/bin/sh -c 'test "$$SERVICE_RESULT" = success || sleep 60'`,
+    ]);
+  });
+
+  test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
+    const backup = unit("x402-backup-testnet@.service");
+    expect(settings(backup, "ExecStart")[0]).toMatch(
+      / pgbackrest-testnet --stanza=testnet --type=full backup$/,
+    );
+    expect(settings(backup, "ExecStartPost")).toEqual([
+      "/usr/bin/touch /var/lib/x402/last-ok/pgbackrest-backup",
+    ]);
+    expect(settings(backup, "Restart")).toEqual(["on-failure"]);
+    expect(settings(backup, "StartLimitBurst")).toEqual(["3"]);
+  });
+
+  test("both decrypt the key and the passphrase for 5432", () => {
+    for (const file of ["x402-wal-testnet@.service", "x402-backup-testnet@.service"])
+      expect(settings(unit(file), "ExecStartPre"), file).toEqual([
+        "/usr/local/libexec/x402/x402-creds %i storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432",
+      ]);
   });
 });
