@@ -1,0 +1,70 @@
+# run.sh's override of deploy/production/compose.yaml: the real postgres-testnet and
+# pgbackrest-testnet services, renamed so nothing touches an `x402-production-*` network or volume,
+# with an SFTP server in place of the Storage Box and a second Postgres for the restore. Docker picks
+# the subnets. RIG is this directory's temporary state (keys, known_hosts, secrets), set by run.sh.
+networks:
+  edge:
+    name: x402-pgbtest-edge
+    ipam: !reset {}
+  db:
+    name: x402-pgbtest-db
+    ipam: !reset {}
+  search:
+    name: x402-pgbtest-search
+    ipam: !reset {}
+  metrics:
+    name: x402-pgbtest-metrics
+    external: false
+
+volumes:
+  postgres-testnet:
+    name: x402-pgbtest-postgres-testnet
+  postgres-socket-testnet:
+    name: x402-pgbtest-postgres-socket-testnet
+  openbao-testnet:
+    name: x402-pgbtest-openbao-testnet
+    external: false
+  # The WAL folder, a host directory on the server: a volume here, made and chowned by run.sh
+  # as the playbook does on the server.
+  wal-testnet:
+    name: x402-pgbtest-wal-testnet
+    external: true
+  restored:
+    name: x402-pgbtest-restored
+    external: true
+  wal-restore:
+    name: x402-pgbtest-wal-restore
+    external: true
+
+services:
+  pgbackrest-testnet:
+    environment:
+      PGBACKREST_REPO1_SFTP_HOST: sftp
+      PGBACKREST_REPO1_SFTP_HOST_PORT: "22"
+      PGBACKREST_REPO1_SFTP_HOST_USER: pgbackrest
+      PGBACKREST_REPO1_PATH: /home/pgbackrest/repo
+    volumes:
+      - wal-restore:/wal-restore
+
+  sftp:
+    image: x402-pgbtest-sftp
+    volumes:
+      - ${RIG:?set by run.sh}/client.pub:/etc/ssh/authorized_keys/pgbackrest:ro
+    networks:
+      - edge
+
+  # The restore's Postgres: the restored data directory, and WAL from /wal-restore (filled with
+  # archive-get, since the Postgres image has no pgBackRest), replayed until it runs out.
+  postgres-restored:
+    image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
+    user: "5432:5432"
+    profiles: [restore]
+    volumes:
+      - type: volume
+        source: restored
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - wal-restore:/wal-restore:ro
+    networks:
+      - db
