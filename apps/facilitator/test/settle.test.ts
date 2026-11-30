@@ -11,6 +11,13 @@ import {
   xdr,
   rpc,
 } from "@stellar/stellar-sdk";
+import {
+  PostgresAccountPlanStore,
+  PostgresAccountUsageReader,
+  apiKeyHash,
+  newApiKey,
+  parseAccountPlans,
+} from "@stellar-x402/api-keys";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import {
   FallbackRpc,
@@ -26,6 +33,8 @@ import {
   SimulationCheckError,
   SimulationError,
   SourceAccountAuthError,
+  failureCause,
+  type FailureCause,
   type SorobanRpc,
   type SubmitOptions,
   type SubmitResult,
@@ -42,12 +51,17 @@ import {
 } from "../src/ports/index.js";
 import type { SettlementHooks } from "../src/settlement/hooks.js";
 import { createLeaseKeeper } from "../src/settlement/lease.js";
+import {
+  NONCE_CONSUMED_REASON,
+  NONCE_CONSUMED_SETTLE_REASON,
+} from "../src/settlement/nonce-used.js";
 import { createReconciler } from "../src/settlement/reconcile.js";
 import { createRecords } from "../src/settlement/records.js";
+import { SETTLE_REASONS } from "../src/settlement/reasons.js";
 import {
   LeaseLostError,
   PayerNotAuthorizedError,
-  SETTLE_REASONS,
+  REFUSAL_HORIZON_LEDGERS,
   createSettler,
   expectTransfer,
   fingerprintOf,
@@ -58,20 +72,17 @@ import {
 } from "../src/settlement/settle.js";
 import {
   PAYER_AUTH_REASON,
+  PAY_TO_BALANCE_MISSING,
+  PAY_TO_BALANCE_MISSING_MESSAGE,
   UpstreamTimeoutError,
   createChecker,
   payerNonce,
   type Check,
 } from "../src/settlement/verify.js";
+import { createSpendPolicy } from "../src/spend/policy.js";
 import { testDatabase } from "./database.js";
+import measured from "./fixtures/nonce-consumed-elsewhere.json" with { type: "json" };
 import { holdLease } from "./port-contracts.js";
-
-// `attemptsOf` reads a private WeakMap that only the real submitter fills; these tests put the
-// attempts on the error instead. `settle-pool.test.ts` runs the real pool's.
-vi.mock("@stellar-x402/signer-pool", async (original) => ({
-  ...(await original<typeof import("@stellar-x402/signer-pool")>()),
-  attemptsOf: (error: unknown) => (error as { attempts?: unknown[] })?.attempts ?? [],
-}));
 
 const network = STELLAR_NETWORKS.testnet;
 const asset = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -299,6 +310,7 @@ function setup(behaviour: Behaviour = landing(), overrides: Partial<SettlerDeps>
     }),
     onFinal: vi.fn<SettlementHooks["onFinal"]>(async () => {}),
     onSuccess: vi.fn<SettlementHooks["onSuccess"]>(async () => {}),
+    listingOf: vi.fn<SettlementHooks["listingOf"]>(() => undefined),
   };
   const lines: string[] = [];
   const metrics = memoryMetrics();
@@ -316,6 +328,7 @@ function setup(behaviour: Behaviour = landing(), overrides: Partial<SettlerDeps>
     budgetMs: 5_000,
     pollMs: 5,
     latestLedger: async () => CURRENT,
+    nonceUsed: async () => false,
     lease: () => fence,
     ...overrides,
   });
@@ -365,6 +378,20 @@ describe("reopenedLabels (0027)", () => {
 });
 
 describe("createSettler", () => {
+  it("hands beforeSubmit the request's caller (0105)", async () => {
+    const { settle, hooks } = setup();
+    await settle(payload(), requirements, undefined, { owner: "operator:acme" });
+    expect(hooks.beforeSubmit).toHaveBeenCalledTimes(1);
+    expect(hooks.beforeSubmit.mock.calls[0]![0].caller).toEqual({ owner: "operator:acme" });
+  });
+
+  it("hands beforeSubmit no caller for a request without one (0105)", async () => {
+    const { settle, hooks } = setup();
+    await settle(payload(), requirements);
+    expect(hooks.beforeSubmit).toHaveBeenCalledTimes(1);
+    expect(hooks.beforeSubmit.mock.calls[0]![0]).not.toHaveProperty("caller");
+  });
+
   it("claims, runs beforeSubmit, submits the client's call bounded by its auth, and answers success", async () => {
     const { settle, store, submit, hooks, order } = setup();
     const p = payload();
@@ -696,7 +723,7 @@ describe("createSettler", () => {
     expect(await store.listNonFinal(network)).toEqual([]);
   });
 
-  it("answers a failed check with its reason, without claiming", async () => {
+  it("answers a failed check with its reason and records it refused, without claiming (0086)", async () => {
     const check: Check = async () => ({
       response: {
         isValid: false,
@@ -705,14 +732,84 @@ describe("createSettler", () => {
         payer,
       },
     });
-    const { settle, submit } = setup(landing(), { check });
+    const { settle, submit, store } = setup(landing(), { check });
     expect((await settle(payload(), requirements)).response).toMatchObject({
       success: false,
       errorReason: "invalid_exact_stellar_payload_wrong_amount",
-      errorMessage: "what the check found",
+      errorMessage: `${untilExpiry.errorMessage}; what the check found`,
+      extra: untilExpiry.extra,
       payer,
     });
     expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(key)).toMatchObject({
+      state: "refused",
+      errorReason: "invalid_exact_stellar_payload_wrong_amount",
+      errorMessage: "what the check found",
+      hashes: [],
+      reopened: 0,
+    });
+    // It holds no slot: no record is left open.
+    expect(await store.listNonFinal(network)).toEqual([]);
+  });
+
+  it("records nothing for an auth entry past the horizon, and still gives the ended advice (0156)", async () => {
+    const check: Check = async () => ({
+      response: {
+        isValid: false,
+        invalidReason: "invalid_exact_stellar_payload_wrong_amount",
+        invalidMessage: "what the check found",
+        payer,
+      },
+    });
+    const ledgersLeft = REFUSAL_HORIZON_LEDGERS + 1;
+    const { settle, submit, store, lines } = setup(landing(), {
+      check,
+      latestLedger: async () => EXPIRATION - ledgersLeft,
+    });
+    lines.length = 0;
+    expect((await settle(payload(), requirements)).response).toMatchObject({
+      success: false,
+      errorReason: "invalid_exact_stellar_payload_wrong_amount",
+      errorMessage: `${untilExpiry.errorMessage}; what the check found`,
+      extra: untilExpiry.extra,
+      payer,
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(key)).toBeUndefined();
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        event: "settlement_refusal_unrecorded",
+        settlementKey: key,
+        expirationLedger: EXPIRATION,
+        ledgersLeft,
+      }),
+    );
+  });
+
+  it.each([
+    ["exactly at the horizon is recorded", REFUSAL_HORIZON_LEDGERS, "refused"],
+    ["one past it is not", REFUSAL_HORIZON_LEDGERS + 1, undefined],
+  ] as const)("an auth entry %s, with one ledger read (0156)", async (_, ledgersLeft, state) => {
+    const check: Check = async () => ({
+      response: { isValid: false, invalidReason: "invalid_exact_stellar_payload_x", payer },
+    });
+    const latestLedger = vi.fn(async () => EXPIRATION - ledgersLeft);
+    const { settle, store } = setup(landing(), { check, latestLedger });
+    await settle(payload(), requirements);
+    expect((await store.get(key))?.state).toBe(state);
+    expect(latestLedger).toHaveBeenCalledTimes(1);
+  });
+
+  it("records the refusal when the ledger can't be read, as before 0156", async () => {
+    const check: Check = async () => ({
+      response: { isValid: false, invalidReason: "invalid_exact_stellar_payload_x", payer },
+    });
+    const { settle, store } = setup(landing(), {
+      check,
+      latestLedger: () => Promise.reject(new Error("down")),
+    });
+    await settle(payload(), requirements);
+    expect(await store.get(key)).toMatchObject({ state: "refused" });
   });
 
   it("answers settlement_pending with the hash when the pool reports pending, and stays open", async () => {
@@ -746,6 +843,190 @@ describe("createSettler", () => {
     });
     expect(await store.get(key)).toMatchObject({ state: status, errorReason: reason });
     expect(hooks.onFinal).toHaveBeenCalledTimes(1);
+  });
+
+  describe("when another transaction used the payer's nonce first (0141)", () => {
+    /** The payer's nonce entry is on chain: another transaction used the nonce (decision 11). */
+    const entry = { nonceUsed: async () => true };
+    /** What our transaction's failure says when the nonce was used: the host's error, in the token's frame. */
+    const usedNonce: FailureCause = {
+      opCode: "invokeHostFunctionTrapped",
+      error: { type: "sceAuth", code: "scecExistingValue" },
+      contract: asset,
+    };
+    const failedOnUsedNonce: Behaviour = async (opts) => {
+      await opts.onSigned?.(HASH, BOUNDS);
+      return { ...result("failed"), failure: usedNonce };
+    };
+    const consumed = {
+      success: false,
+      errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      payer,
+      network,
+    };
+
+    it("answers its own reason for our failed transaction, without advice to sign again", async () => {
+      const { settle, store, hooks } = setup(failedOnUsedNonce, entry);
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: HASH,
+      });
+      expect(await store.get(key)).toMatchObject({
+        state: "failed",
+        errorReason: NONCE_CONSUMED_SETTLE_REASON,
+        feeCharged: 41_000n,
+      });
+      expect(hooks.onFinal).toHaveBeenCalledTimes(1);
+      expect(hooks.onSuccess).not.toHaveBeenCalled();
+    });
+
+    it.each(measured.cases.map((c) => [c.case, c] as const))(
+      "answers it when, on testnet, %s",
+      async (_name, c) => {
+        // The failure the pool reads from our failed transaction, as testnet answered it.
+        const failure = failureCause({
+          status: "FAILED",
+          resultXdr: xdr.TransactionResult.fromXDR(c.resultXdr, "base64"),
+          diagnosticEventsXdr: c.diagnosticEventsXdr.map((e) =>
+            xdr.DiagnosticEvent.fromXDR(e, "base64"),
+          ),
+        } as unknown as rpc.Api.GetFailedTransactionResponse);
+        // Its payer's nonce entry was on chain: the front-run wrote it.
+        const { settle } = setup(async (opts) => {
+          await opts.onSigned?.(HASH, BOUNDS);
+          return { ...result("failed"), failure };
+        }, entry);
+        expect((await settle(payload(), requirements)).response).toEqual({
+          ...consumed,
+          transaction: HASH,
+        });
+      },
+    );
+
+    it("tells it from the nonce entry when the RPC gives no error event (0141 decision 5)", async () => {
+      const nonceUsed = vi.fn(async () => true);
+      const { settle } = setup(
+        async (opts) => {
+          await opts.onSigned?.(HASH, BOUNDS);
+          return { ...result("failed"), failure: { opCode: "invokeHostFunctionTrapped" } };
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: HASH,
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+    });
+
+    it("keeps …_transaction_failed when the RPC gives no error event and the nonce is unused", async () => {
+      const nonceUsed = vi.fn(async () => false);
+      const { settle } = setup(
+        async (opts) => {
+          await opts.onSigned?.(HASH, BOUNDS);
+          return { ...result("failed"), failure: { opCode: "invokeHostFunctionTrapped" } };
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        success: false,
+        errorReason: SETTLE_REASONS.failed,
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+    });
+
+    it("keeps …_transaction_failed when the error names a used nonce but the payer's entry is absent (0141 decision 11)", async () => {
+      const nonceUsed = vi.fn(async () => false);
+      const { settle } = setup(failedOnUsedNonce, { nonceUsed });
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        errorReason: SETTLE_REASONS.failed,
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+    });
+
+    it("logs and counts it with the fee our transaction was charged", async () => {
+      const { settle, lines, metrics } = setup(failedOnUsedNonce, entry);
+      await settle(payload(), requirements);
+      expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+        expect.objectContaining({
+          event: "settlement_nonce_consumed_elsewhere",
+          network,
+          settlementKey: key,
+          transaction: HASH,
+          feeCharged: "41000",
+        }),
+      );
+      expect(metrics.value("settlement_nonce_consumed_elsewhere_total", { window: "settle" })).toBe(
+        1,
+      );
+    });
+
+    it("answers it from the pool's result when the store fails to record it", async () => {
+      const { settle, store } = setup(failedOnUsedNonce, entry);
+      vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
+      const settled = await settle(payload(), requirements);
+      // `toEqual`: no `extra`, so no wait before "sign a new payment".
+      expect(settled.response).toEqual({ ...consumed, transaction: HASH });
+      expect(settled.record).toBeUndefined();
+    });
+
+    it("answers a repeat of the payload the same way", async () => {
+      const { settle } = setup(failedOnUsedNonce, entry);
+      await settle(payload(), requirements);
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: HASH,
+      });
+    });
+
+    it("keeps …_transaction_failed for the same error in the payer's own contract", async () => {
+      // A C-account wallet's own nested auth: the payment's nonce entry is absent.
+      const { settle } = setup(
+        async (opts) => {
+          await opts.onSigned?.(HASH, BOUNDS);
+          return { ...result("failed"), failure: { ...usedNonce, contract: payer } };
+        },
+        { nonceUsed: async () => false },
+      );
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        errorReason: SETTLE_REASONS.failed,
+        ...untilExpiry,
+      });
+    });
+
+    it("answers its own reason when the pool's simulation failed on a used nonce", async () => {
+      const nonceUsed = vi.fn(async () => true);
+      const { settle, store, submit } = setup(
+        async () => {
+          throw new SimulationError("HostError: Error(Auth, ExistingValue)");
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: "",
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+      expect(submit).toHaveBeenCalledOnce();
+      expect(await store.get(key)).toMatchObject({
+        state: "rejected",
+        errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      });
+    });
+
+    it("doesn't read the nonce after any other refusal", async () => {
+      const nonceUsed = vi.fn(async () => true);
+      const { settle } = setup(
+        async () => {
+          throw new FeeLimitError("x");
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        errorReason: SETTLE_REASONS.fee,
+      });
+      expect(nonceUsed).not.toHaveBeenCalled();
+    });
   });
 
   it("keeps …_record_write_failed when addHash fails for a reason other than the lease", async () => {
@@ -885,6 +1166,57 @@ describe("createSettler", () => {
     );
   });
 
+  it("answers payTo's missing balance from its re-check with nothing signed, a fee refusal too (0107)", async () => {
+    // The real checks, over a SAC and a C-address payTo whose balance entry isn't there.
+    const check = createChecker({
+      network,
+      metrics: memoryMetrics().for({ network }),
+      upstream: {
+        verify: async () => ({
+          isValid: false,
+          invalidReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
+          invalidMessage: "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
+          payer,
+        }),
+      },
+      facilitator: Keypair.random().publicKey(),
+      channels: [Keypair.random().publicKey()],
+      minValidityLedgers: 2,
+      maxValidityLedgers: 66,
+      latestLedger: async () => CURRENT,
+      missingTrustline: async () => undefined,
+      nonceUsed: async () => false,
+      assets: { kind: async () => "sac" },
+      rpc: { getLedgerEntries: async () => ({ entries: [], latestLedger: CURRENT }) },
+    });
+    const { settle, submit, hooks, metrics } = setup(landing(), { check });
+    const toContract = { ...requirements, payTo: StrKey.encodeContract(Buffer.alloc(32, 9)) };
+    const expected = {
+      success: false,
+      errorReason: PAY_TO_BALANCE_MISSING,
+      errorMessage: `${untilExpiry.errorMessage}; ${PAY_TO_BALANCE_MISSING_MESSAGE}`,
+      extra: untilExpiry.extra,
+    };
+    const first = await settle(payload(), toContract);
+    expect(first.response).toMatchObject(expected);
+    // Upstream's message, with the fee, for the `settled` log only.
+    expect(first.upstreamMessage).toBe(
+      "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
+    );
+    expect(JSON.stringify(first.response)).not.toContain("302000");
+    // A repeat answers from the record.
+    expect((await settle(payload(), toContract)).response).toMatchObject(expected);
+    expect(hooks.beforeSubmit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    // The fee went over the ceiling, as for upstream's own code.
+    expect(
+      metrics.value("settlement_refused_after_verify_total", {
+        reason: PAY_TO_BALANCE_MISSING,
+        stage: "check",
+      }),
+    ).toBe(1);
+  });
+
   it("warns and counts a fee or ledger refusal, which means the pool disagreed with /verify", async () => {
     for (const [error, reason] of [
       [new FeeLimitError("x"), "settle_exact_stellar_fee_exceeds_maximum"],
@@ -922,6 +1254,7 @@ describe("createSettler", () => {
     // Upstream reads `payer` from `from` before any signature check; the client picks its type.
     const check = createChecker({
       network,
+      metrics: memoryMetrics().for({ network }),
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -935,6 +1268,9 @@ describe("createSettler", () => {
       maxValidityLedgers: 66,
       latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
+      nonceUsed: async () => false,
+      assets: { kind: async () => "wasm" },
+      rpc: { getLedgerEntries: async () => ({ entries: [], latestLedger: CURRENT }) },
     });
     const { settle, submit } = setup(landing(), { check });
     const { response } = await settle(payload(), requirements);
@@ -943,6 +1279,7 @@ describe("createSettler", () => {
       errorReason: "invalid_exact_stellar_payload_wrong_recipient",
       transaction: "",
       network,
+      ...untilExpiry,
     });
     // As the route sends it: `payer` is left out, not a number.
     expect(JSON.parse(JSON.stringify(response))).not.toHaveProperty("payer");
@@ -1278,7 +1615,7 @@ describe("createSettler", () => {
   });
 
   it("counts every answer by its outcome: result success or error (0027)", async () => {
-    // `result` is the outcome's only dimension set: without it the EMF line has no valid set.
+    // `result` is the outcome's only dimension: without it the series is written as `other`.
     const { settle, metrics } = setup();
     await settle(payload(), requirements);
     await settle(payload(), requirements);
@@ -2654,7 +2991,7 @@ describe("createSettler", () => {
       expect(await store.get(key)).toMatchObject({ state: "rejected", reopened: 0 });
     });
 
-    it("answers the checks' refusal and leaves the record when the payment no longer passes them", async () => {
+    it("answers the checks' refusal and moves the record to refused when the payment no longer passes them (0086)", async () => {
       let failing = false;
       const check = vi.fn<Check>(async (p, r) =>
         failing
@@ -2675,13 +3012,19 @@ describe("createSettler", () => {
         success: false,
         errorReason: "invalid_exact_stellar_payload_simulation_failed",
       });
-      expect(settled).toMatchObject({ key, replay: true });
+      expect(settled).toMatchObject({ key });
       expect(submit).toHaveBeenCalledTimes(1);
       expect(await store.get(key)).toMatchObject({
-        state: "rejected",
-        errorReason: SETTLE_REASONS.noChannelInTime,
+        state: "refused",
+        errorReason: "invalid_exact_stellar_payload_simulation_failed",
         reopened: 0,
       });
+      // It passes again, but never reopens.
+      failing = false;
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        errorReason: "invalid_exact_stellar_payload_simulation_failed",
+      });
+      expect(submit).toHaveBeenCalledTimes(1);
     });
 
     it("never reopens a record with a hash, and answers it as stored", async () => {
@@ -2728,8 +3071,11 @@ describe("createSettler", () => {
       const get = store.get.bind(store);
       let reads = 0;
       vi.spyOn(store, "get").mockImplementation(async (k) => {
-        // After the repeat's first read: the earlier claim ends and another call reopens it.
-        if (reads++ === 1) {
+        const read = await get(k);
+        // Right after the repeat's first read: the earlier claim ends and another call reopens
+        // it. Whether the repeat reads again before the claim's budget ends depends on the
+        // runner's speed, so the reopen doesn't wait for a second read.
+        if (reads++ === 0) {
           await store.transition(key, "claimed", {
             state: "rejected",
             errorReason: SETTLE_REASONS.noChannelInTime,
@@ -2737,7 +3083,7 @@ describe("createSettler", () => {
           });
           await store.reopen(key, fingerprint, [SETTLE_REASONS.noChannelInTime], Date.now());
         }
-        return get(k);
+        return read;
       });
       expect((await settle(payload(), requirements)).response).toMatchObject({
         success: false,
@@ -2947,6 +3293,268 @@ describe("createSettler", () => {
   });
 });
 
+/** Hands each `keyed()` setup nonces of its own, so a late `onFinal` can't reach another's ids. */
+let keyedNonces = 0;
+
+describe("an account's quota and fee budget (0107)", () => {
+  /** Keyed settlements' time: late in November 2026, UTC. */
+  const NOVEMBER = Date.UTC(2026, 10, 24, 12);
+  const DECEMBER = Date.UTC(2026, 11, 1);
+  const DAY = 86_400_000;
+  const CEILING = 250_000n;
+  const OWNER = "discord:1";
+  const QUOTA_MESSAGE =
+    "the account's monthly quota of 2 payments is used up until 2026-12-01T00:00:00Z; " +
+    "contact us for a higher plan";
+
+  /**
+   * `/settle` with the real spend policy, over the test database's spend store and account plans,
+   * on a network that requires an API key; the free plan allows 2 payments a month. Each payment
+   * the pool gets ends as `outcomes` says in turn, then `success`, under a hash of its own, and is
+   * charged `fee`; for `noChannel` the pool finds no channel in time, so nothing is sent.
+   * `onFinal`, if given, decides when the policy's `onFinal` runs, if at all.
+   */
+  function keyed(
+    opts: {
+      freeStroops?: bigint;
+      fee?: bigint;
+      outcomes?: (SubmitResult["status"] | "noChannel")[];
+      check?: Check;
+      onFinal?: (run: () => Promise<void>) => Promise<void>;
+    } = {},
+  ) {
+    const clock = { now: NOVEMBER };
+    const stores = db.stores();
+    const plans = new PostgresAccountPlanStore(db.pool);
+    const policy = createSpendPolicy({
+      store: stores.spend,
+      assets: { tier: () => "known", kind: async () => "sac", confirmed: () => true },
+      floor: { below: () => false },
+      budgets: {
+        windowMs: DAY,
+        globalStroops: 500_000_000n,
+        freeStroops: opts.freeStroops ?? 250_000_000n,
+        perPayerStroops: 20_000_000n,
+        perPayToStroops: 100_000_000n,
+        perKnownAssetStroops: 250_000_000n,
+        perOtherAssetStroops: 20_000_000n,
+        tierOtherStroops: 100_000_000n,
+      },
+      plans,
+      accountPlans: parseAccountPlans("free:2:20000000,basic:10000:25000000"),
+      keyed: true,
+      logger: jsonLogger("error", () => {}),
+      metrics: memoryMetrics(),
+      now: () => clock.now,
+    });
+    const outcomes = [...(opts.outcomes ?? [])];
+    let sent = 0;
+    const { settle, submit } = setup(
+      async (submitOpts) => {
+        const outcome = outcomes.shift() ?? "success";
+        if (outcome === "noChannel") throw new QueueTimeoutError("x");
+        const hash = (++sent).toString(16).padStart(64, "0");
+        await submitOpts.onSigned?.(hash, BOUNDS);
+        return { ...result(outcome, hash), feeCharged: opts.fee ?? 41_000n };
+      },
+      {
+        hooks: {
+          beforeSubmit: policy.beforeSubmit,
+          onFinal: (record, origin) => {
+            const run = () => policy.onFinal(record, origin);
+            return opts.onFinal ? opts.onFinal(run) : run();
+          },
+          onSuccess: async () => {},
+          listingOf: () => undefined,
+        },
+        now: () => clock.now,
+        ...(opts.check && { check: opts.check }),
+      },
+    );
+    const base = (keyedNonces += 100);
+    /** Payment `n` of the payer, sent to `/settle` with a key of `owner`'s. */
+    const pay = (n: number, owner = OWNER) =>
+      settle(payload([authEntry(payer, String(base + n))]), requirements, undefined, { owner });
+    const keyOf = (n: number) => `${network}:${payer}:${base + n}` as const;
+    return { pay, keyOf, submit, plans, stores, clock };
+  }
+
+  it("an account past its quota is refused with nothing signed", async () => {
+    const { pay, keyOf, submit, stores } = keyed();
+    expect((await pay(1)).response.success).toBe(true);
+    expect((await pay(2)).response.success).toBe(true);
+
+    // The advice of every answer that ended a payment, then the quota's own message.
+    expect((await pay(3)).response).toEqual({
+      success: false,
+      errorReason: SETTLE_REASONS.quotaExhausted,
+      errorMessage: `${untilExpiry.errorMessage}; ${QUOTA_MESSAGE}`,
+      payer,
+      transaction: "",
+      network,
+      extra: { resetsAt: "2026-12-01T00:00:00Z", ...untilExpiry.extra },
+    });
+    // Refused before anything was signed: the pool never saw it (criterion 2).
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(await stores.settlements.get(keyOf(3))).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.quotaExhausted,
+      errorMessage: QUOTA_MESSAGE,
+      hashes: [],
+    });
+  });
+
+  it("the same payment again answers the same refusal", async () => {
+    const { pay, submit, clock } = keyed();
+    await pay(1);
+    await pay(2);
+    const first = await pay(3);
+    expect(first.response).toMatchObject({
+      errorReason: SETTLE_REASONS.quotaExhausted,
+      errorMessage: expect.stringContaining(QUOTA_MESSAGE),
+      extra: { resetsAt: "2026-12-01T00:00:00Z" },
+    });
+
+    // From the record, without the hook: the same reason, message and `extra.resetsAt`, byte for
+    // byte, once the month has rolled too.
+    const again = await pay(3);
+    expect(again.replay).toBe(true);
+    expect(JSON.stringify(again.response)).toBe(JSON.stringify(first.response));
+    clock.now = DECEMBER;
+    expect(JSON.stringify((await pay(3)).response)).toBe(JSON.stringify(first.response));
+    expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  it("the quota carries over to a new key", async () => {
+    const { pay, stores } = keyed();
+    /** The owner `admit` lets a request with `key` in as. */
+    const ownerOf = async (key: string) => (await stores.apiKeys.ownerOf(apiKeyHash(key)))!;
+    const first = newApiKey();
+    await stores.apiKeys.issue({ hash: apiKeyHash(first), owner: OWNER, now: NOVEMBER });
+    expect((await pay(1, await ownerOf(first))).response.success).toBe(true);
+    expect((await pay(2, await ownerOf(first))).response.success).toBe(true);
+
+    // 0106's third criterion: a revoke and a new key start no new count.
+    await stores.apiKeys.revoke(OWNER, NOVEMBER);
+    const second = newApiKey();
+    await stores.apiKeys.issue({ hash: apiKeyHash(second), owner: OWNER, now: NOVEMBER });
+    expect(await stores.apiKeys.ownerOf(apiKeyHash(first))).toBeUndefined();
+    expect((await pay(3, await ownerOf(second))).response.errorReason).toBe(
+      SETTLE_REASONS.quotaExhausted,
+    );
+  });
+
+  it("the month's roll gives the quota back", async () => {
+    const { pay, clock } = keyed();
+    await pay(1);
+    await pay(2);
+    clock.now = DECEMBER - 1;
+    expect((await pay(3)).response.errorReason).toBe(SETTLE_REASONS.quotaExhausted);
+    // The 1st at 00:00:00.000 UTC is the new month's.
+    clock.now = DECEMBER;
+    expect((await pay(4)).response.success).toBe(true);
+  });
+
+  it("a raised plan settles at once", async () => {
+    const { pay, plans } = keyed();
+    await pay(1);
+    await pay(2);
+    expect((await pay(3)).response.errorReason).toBe(SETTLE_REASONS.quotaExhausted);
+    // The operator's `keys plan`: the account's next request reads it (criterion 2).
+    await plans.setPlan({ owner: OWNER, plan: "basic", now: NOVEMBER, setBy: "operator:test" });
+    expect((await pay(4)).response.success).toBe(true);
+  });
+
+  it("free accounts fill free; a raised account still settles", async () => {
+    // Each settlement is charged the ceiling, so two fill `free` (criterion 3).
+    const { pay, plans } = keyed({ freeStroops: 2n * CEILING, fee: CEILING });
+    const raised = { owner: "operator:acme", plan: "basic", now: NOVEMBER, setBy: "operator:test" };
+    await plans.setPlan(raised);
+    expect((await pay(1, "discord:1")).response.success).toBe(true);
+    expect((await pay(2, "discord:2")).response.success).toBe(true);
+
+    const refused = (await pay(3, "discord:3")).response;
+    expect(refused).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.spendLimitFree,
+      errorMessage:
+        `${untilExpiry.errorMessage}; the free plan's shared allowance is used up for now; ` +
+        "try again later, or contact us for a higher plan",
+    });
+    expect(refused.extra).toEqual(untilExpiry.extra);
+    expect((await pay(4, raised.owner)).response.success).toBe(true);
+  });
+
+  it("a failed, included settlement counts as a payment; a refused one doesn't", async () => {
+    const check = vi.fn(passing);
+    const { pay, submit } = keyed({ outcomes: ["failed"], check });
+    // Included and failed: the network charged its fee, so it is one of the month's payments.
+    expect((await pay(1)).response.errorReason).toBe(SETTLE_REASONS.failed);
+    // Refused by the checks: never claimed, so never reserved.
+    const invalidReason = "invalid_exact_stellar_payload_fee_exceeds_maximum";
+    check.mockResolvedValueOnce({ response: { isValid: false, invalidReason, payer } });
+    expect((await pay(2)).response.errorReason).toBe(invalidReason);
+    expect((await pay(3)).response.success).toBe(true);
+    expect((await pay(4)).response.errorReason).toBe(SETTLE_REASONS.quotaExhausted);
+    expect(submit).toHaveBeenCalledTimes(2);
+  });
+
+  it("a payment the policy refused isn't one of the month's payments", async () => {
+    // `free` holds one ceiling a day, and each settlement is charged the ceiling.
+    const { pay, clock } = keyed({ freeStroops: CEILING, fee: CEILING });
+    /** The account's payments this month, as the portal's view counts them. */
+    const payments = () =>
+      new PostgresAccountUsageReader(db.pool).paymentsSince(OWNER, Date.UTC(2026, 10, 1));
+    expect((await pay(1)).response.success).toBe(true);
+    expect((await pay(2)).response.errorReason).toBe(SETTLE_REASONS.spendLimitFree);
+    expect(await payments()).toBe(1);
+
+    // A day on, `free` has room again, and the refusal left the month a payment short of its 2.
+    clock.now += DAY;
+    expect((await pay(3)).response.success).toBe(true);
+    clock.now += DAY;
+    expect((await pay(4)).response.errorReason).toBe(SETTLE_REASONS.quotaExhausted);
+    // Nor does the quota's own refusal count.
+    expect(await payments()).toBe(2);
+  });
+
+  // The review of #236: `/settle` doesn't wait for a claim's `onFinal`, and a claim may never get
+  // one (0073 decision 26), so the reopened claim gives up the earlier claim's reservation itself.
+  it.each([
+    ["comes after the repeat", true],
+    ["never comes", false],
+  ])("a reopened payment counts once when the earlier claim's onFinal %s", async (_, late) => {
+    const held: (() => Promise<void>)[] = [];
+    let hold = false;
+    const { pay, submit } = keyed({
+      outcomes: ["success", "noChannel"],
+      onFinal: async (run) => {
+        if (hold) held.push(run);
+        else await run();
+      },
+    });
+    const payments = () =>
+      new PostgresAccountUsageReader(db.pool).paymentsSince(OWNER, Date.UTC(2026, 10, 1));
+    expect((await pay(1)).response.success).toBe(true);
+
+    // The month's last payment: reserved, then the pool finds no channel, so nothing is sent.
+    hold = true;
+    expect((await pay(2)).response).toMatchObject({
+      errorReason: SETTLE_REASONS.noChannelInTime,
+      extra: { retryable: true },
+    });
+    hold = false;
+    // The client repeats it, as the answer says: the same payment, not a third one.
+    expect((await pay(2)).response.success).toBe(true);
+    expect(held).toHaveLength(1);
+    if (late) await held[0]!();
+
+    expect(await payments()).toBe(2);
+    expect((await pay(3)).response.errorReason).toBe(SETTLE_REASONS.quotaExhausted);
+    expect(submit).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("an answer that ended a payment (0082)", () => {
   it("says to sign again only once the expiration ledger has closed, on a repeat too", async () => {
     let ledger = EXPIRATION - 1;
@@ -2986,7 +3594,7 @@ describe("an answer that ended a payment (0082)", () => {
     expect((await settle(payload(), requirements)).response).toMatchObject(expected);
   });
 
-  it("answers the checks' refusal of a reopen as nothing sent, and a later repeat settles", async () => {
+  it("records the checks' refusal of a reopen as refused, so a later repeat never settles (0086)", async () => {
     const check = vi.fn(passing);
     let calls = 0;
     const { settle, store } = setup(
@@ -3007,16 +3615,50 @@ describe("an answer that ended a payment (0082)", () => {
     });
     const refused = await settle(payload(), requirements);
     // The checks' message stays last: a client reads the archived entries at its end (0066).
-    expect(refused.response).toMatchObject({
+    const expected = {
       errorReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
-      errorMessage:
-        `nothing was sent: repeat the same payment while the latest ledger is at most ` +
-        `${EXPIRATION - 2}; once the network is past ledger ${EXPIRATION}, sign a new payment ` +
-        `instead; lists 1 archived entry to restore: AAAA`,
-      extra: { retryable: true, expirationLedger: EXPIRATION },
+      errorMessage: `${untilExpiry.errorMessage}; lists 1 archived entry to restore: AAAA`,
+      extra: untilExpiry.extra,
+    };
+    expect(refused.response).toMatchObject(expected);
+    expect(await store.get(key)).toMatchObject({
+      state: "refused",
+      errorReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
+      reopened: 0,
     });
-    expect(await store.get(key)).toMatchObject({ errorReason: SETTLE_REASONS.noChannels });
-    expect((await settle(payload(), requirements)).response).toMatchObject({ success: true });
+    // Fees dropped: the checks would pass, but the payment is answered from its record.
+    expect((await settle(payload(), requirements)).response).toMatchObject(expected);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds no advice when the checks refuse a reopen because another transaction used the nonce (0141)", async () => {
+    const check = vi.fn(passing);
+    let calls = 0;
+    const { settle } = setup(
+      async (opts) => {
+        if (calls++ === 0) throw new NoChannelsError("x");
+        return landing()(opts);
+      },
+      { check },
+    );
+    await settle(payload(), requirements);
+    check.mockResolvedValueOnce({
+      response: {
+        isValid: false,
+        invalidReason: NONCE_CONSUMED_REASON,
+        invalidMessage: "what the check found",
+        payer,
+      },
+    });
+    const { response } = await settle(payload(), requirements);
+    expect(response).toEqual({
+      success: false,
+      errorReason: NONCE_CONSUMED_REASON,
+      errorMessage: "what the check found",
+      payer,
+      transaction: "",
+      network,
+    });
   });
 
   it("reads the latest ledger once for a reopen that ends", async () => {
@@ -3048,16 +3690,18 @@ describe("an answer that ended a payment (0082)", () => {
     expect(response.errorMessage).toBeUndefined();
   });
 
-  it("leaves a first payment the checks refused as it was, with no ledger read", async () => {
+  it("gives a first payment the checks refused the ended advice, with one ledger read (0086)", async () => {
     const latestLedger = vi.fn(async () => CURRENT);
     const check: Check = async () => ({
       response: { isValid: false, invalidReason: "invalid_exact_stellar_payload_x", payer },
     });
     const { settle } = setup(landing(), { check, latestLedger });
     const { response } = await settle(payload(), requirements);
-    expect(response).toMatchObject({ errorReason: "invalid_exact_stellar_payload_x" });
-    expect(response).not.toHaveProperty("extra");
-    expect(latestLedger).not.toHaveBeenCalled();
+    expect(response).toMatchObject({
+      errorReason: "invalid_exact_stellar_payload_x",
+      ...untilExpiry,
+    });
+    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   it("reads the latest ledger once for one answer", async () => {
@@ -3077,6 +3721,169 @@ describe("an answer that ended a payment (0082)", () => {
     expect(response).toMatchObject({ errorReason });
     expect(response).not.toHaveProperty("extra");
     expect(latestLedger).not.toHaveBeenCalled();
+  });
+});
+
+describe("a check refusal (0086)", () => {
+  const FEE = "invalid_exact_stellar_payload_fee_exceeds_maximum";
+  const feeSpike = () => {
+    let spike = true;
+    const check = vi.fn<Check>(async (p, r) =>
+      spike
+        ? { response: { isValid: false, invalidReason: FEE, invalidMessage: "too high", payer } }
+        : passing(p, r),
+    );
+    return { check, drop: () => (spike = false) };
+  };
+
+  it("never settles the refused payment once fees drop, while a new signature settles", async () => {
+    const { check, drop } = feeSpike();
+    const { settle, submit, store } = setup(landing(), { check });
+    const first = await settle(payload(), requirements);
+    expect(first.response).toMatchObject({ errorReason: FEE, ...{ extra: untilExpiry.extra } });
+    drop();
+    // The seller asked for a new signature: P2, another nonce, settles.
+    const p2 = payload([authEntry(payer, "8")]);
+    expect((await settle(p2, requirements)).response).toMatchObject({ success: true });
+    // The retry queue sends P1 again: it is answered from its record and never submitted.
+    const again = await settle(payload(), requirements);
+    expect(again.response).toMatchObject({
+      success: false,
+      errorReason: FEE,
+      errorMessage: `${untilExpiry.errorMessage}; too high`,
+    });
+    expect(again.replay).toBe(true);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(await store.get(key)).toMatchObject({ state: "refused", errorReason: FEE });
+  });
+
+  it("answers another payload with the refused key nonce_already_used, as AD-6 does", async () => {
+    const { check, drop } = feeSpike();
+    const { settle, submit } = setup(landing(), { check });
+    await settle(payload(), requirements);
+    drop();
+    const other = { ...requirements, extra: { merchant: "another" } };
+    expect((await settle({ ...payload(), accepted: other }, other)).response).toMatchObject({
+      errorReason: SETTLE_REASONS.nonceUsed,
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("throws, for the route's 500, when the refusal can't be recorded", async () => {
+    const { check } = feeSpike();
+    const real = db.stores().settlements;
+    const store = Object.assign(Object.create(real) as typeof real, {
+      refuse: async () => {
+        throw new Error("store down");
+      },
+    });
+    const { settle } = setup(landing(), { check, store });
+    await expect(settle(payload(), requirements)).rejects.toThrow("store down");
+  });
+});
+
+describe("settle, the listing of a payment (0154)", () => {
+  const listing = { method: "GET", resourceUrl: "https://seller.example.com/data" };
+  /** Each settlement's listing columns, in key order. */
+  const listings = async () =>
+    (
+      await db.pool.query<Record<string, unknown>>(
+        "SELECT key, listing_method, listing_url FROM settlements ORDER BY key",
+      )
+    ).rows;
+  /** `store.claim`, recorded in `order` and still claiming. */
+  const recordClaims = (store: SettlementStore, order: string[]) => {
+    const claim = store.claim.bind(store);
+    return vi.spyOn(store, "claim").mockImplementation(async (settlement) => {
+      order.push("claim");
+      return claim(settlement);
+    });
+  };
+
+  it("asks listingOf for the payment's listing right before the claim, and claims with it (0154)", async () => {
+    const { settle, store, hooks, order } = setup();
+    hooks.listingOf.mockImplementation(() => {
+      order.push("listingOf");
+      return listing;
+    });
+    const claims = recordClaims(store, order);
+    const p = payload();
+    const settled = await settle(p, requirements);
+    expect(settled.response).toEqual({ success: true, transaction: HASH, network, payer });
+    expect(order).toEqual(["listingOf", "claim", "beforeSubmit", "submit"]);
+    expect(hooks.listingOf).toHaveBeenCalledTimes(1);
+    expect(hooks.listingOf).toHaveBeenCalledWith(p, requirements);
+    expect(claims.mock.calls[0]![0].listing).toEqual(listing);
+    expect(await listings()).toEqual([
+      { key, listing_method: "GET", listing_url: "https://seller.example.com/data" },
+    ]);
+  });
+
+  it("claims with no listing when listingOf names none (0154)", async () => {
+    const { settle, store, order } = setup();
+    const claims = recordClaims(store, order);
+    expect((await settle(payload(), requirements)).response.success).toBe(true);
+    expect(claims.mock.calls[0]![0].listing).toBeUndefined();
+    expect(await listings()).toEqual([{ key, listing_method: null, listing_url: null }]);
+  });
+
+  it("settles as without the hook when listingOf throws: no listing claimed, settlement_hook_failed logged and counted (0154)", async () => {
+    const { settle, store, submit, hooks, order, lines, metrics } = setup();
+    hooks.listingOf.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    const claims = recordClaims(store, order);
+    const settled = await settle(payload(), requirements);
+    expect(settled.response).toEqual({ success: true, transaction: HASH, network, payer });
+    expect(await store.get(key)).toMatchObject({ state: "success", hashes: [HASH] });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(claims).toHaveBeenCalledTimes(1);
+    expect(claims.mock.calls[0]![0].listing).toBeUndefined();
+    expect(await listings()).toEqual([{ key, listing_method: null, listing_url: null }]);
+    expect(metrics.value("settlement_hook_failures_total", { hook: "listingOf" })).toBe(1);
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({ event: "settlement_hook_failed", hook: "listingOf" }),
+    );
+  });
+
+  it("asks listingOf once per settle call, every claim attempt carrying its listing (0154)", async () => {
+    // The first payment holds its payer and asset's slot until `land()`: the second's claim is
+    // answered busy and tried again.
+    let land!: () => void;
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    let signed!: () => void;
+    const isSigned = new Promise<void>((resolve) => (signed = resolve));
+    let calls = 0;
+    const { settle, store, hooks, order } = setup(async (opts) => {
+      if (calls++ > 0) return landing("success", "b".repeat(64))(opts);
+      await opts.onSigned?.(HASH, BOUNDS);
+      signed();
+      await landed;
+      return result();
+    });
+    hooks.listingOf.mockReturnValue(listing);
+    const claims = recordClaims(store, order);
+    const first = settle(payload(), requirements);
+    await isSigned;
+    const waiting = settle(payload([authEntry(payer, "8")]), requirements);
+    await delay(50);
+    land();
+    expect((await first).response.success).toBe(true);
+    expect((await waiting).response.success).toBe(true);
+    const secondKey = `${network}:${payer}:8`;
+    expect(claims.mock.calls.filter(([s]) => s.key === secondKey).length).toBeGreaterThan(1);
+    // One call per `/settle`: a claim tried again carries the same payment's listing.
+    expect(hooks.listingOf).toHaveBeenCalledTimes(2);
+    expect(claims.mock.calls.map(([s]) => s.listing)).toEqual(claims.mock.calls.map(() => listing));
+  });
+
+  it("asks listingOf nothing for a payment the checks refuse, as nothing is claimed (0154)", async () => {
+    const check: Check = async () => ({
+      response: { isValid: false, invalidReason: "invalid_exact_stellar_payload", payer },
+    });
+    const { settle, hooks } = setup(landing(), { check });
+    expect((await settle(payload(), requirements)).response.success).toBe(false);
+    expect(hooks.listingOf).not.toHaveBeenCalled();
   });
 });
 
@@ -3185,6 +3992,7 @@ describe("with reconciliation (0019)", () => {
         logger,
         metrics,
         budgetMs: 5_000,
+        nonceUsed: async () => false,
       });
     return { store, hooks, logger, metrics, records, settle, reconcilerOn };
   }

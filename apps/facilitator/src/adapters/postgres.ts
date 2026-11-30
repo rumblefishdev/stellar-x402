@@ -1,4 +1,5 @@
-import type { StellarNetwork } from "@stellar-x402/config";
+import { PostgresAccountPlanStore, PostgresApiKeyStore } from "@stellar-x402/api-keys";
+import { SEARCH_MODEL_ID, type StellarNetwork } from "@stellar-x402/config";
 import pg from "pg";
 import {
   HashConflictError,
@@ -12,6 +13,7 @@ import {
   type ClaimResult,
   type ReopenResult,
   type NewSettlement,
+  type Refusal,
   type RateLimitHit,
   type RateLimitStore,
   type ReserveResult,
@@ -37,11 +39,14 @@ import {
   windowEnd,
 } from "./rules.js";
 import { PostgresCatalogAttemptStore, PostgresCatalogStore } from "./postgres-catalog.js";
+import { createPostgresCurationStore } from "./postgres-curation.js";
+import { PostgresSearchCardStore } from "./postgres-search-cards.js";
 
 /**
  * PostgreSQL adapters of the ports (AD-7, ADR 0012), on the schema in `postgres-schema.ts`.
- * They share one pool, except `reserve`, the rate limiter's `hit` and the catalog's `list`, which
- * can each run on their own; concurrent calls run on separate connections.
+ * They share one pool, except `reserve`, the rate limiter's `hit`, the catalog's `list` and the
+ * API key registry's `ownerOf`, which can each run on their own; concurrent calls run on separate
+ * connections.
  *
  * - Every time comes from the caller; the SQL never reads the database's clock.
  * - Every statement runs at Read Committed, so a role or server default can't change it: each
@@ -60,17 +65,31 @@ import { PostgresCatalogAttemptStore, PostgresCatalogStore } from "./postgres-ca
  *   must not take the connections `/settle` needs. Catalog writes stay on the main pool. `main()`
  *   gives that pool a short statement timeout, so a few slow listings can't hold it for long.
  * - `prune` runs on the main pool for both, so pruning a flood's keys takes nothing from `hit`.
+ * - The API key registry's `ownerOf` runs on `pools.apiKeys`: it is read before a request is let
+ *   in, and a request refused for its key counts nowhere, so made-up keys can arrive without end.
+ *   Its own pool keeps that queue off `/settle`'s connections and off `hit`, which every request
+ *   on a network without keys still needs. A request with a real key waits in that queue too.
+ *   Its writes, the operator's and the portal's, stay on the main pool.
+ * - An account's plan is read on `pools.apiKeys` too, once per keyed settlement (0107), beside
+ *   the registry read that let the request in. The service never sets a plan: the operator's
+ *   script does, on a pool of its own.
  */
 export function postgresStores(
   pool: pg.Pool,
-  pools: { reserve?: pg.Pool; rateLimits?: pg.Pool; discovery?: pg.Pool } = {},
+  pools: { reserve?: pg.Pool; rateLimits?: pg.Pool; discovery?: pg.Pool; apiKeys?: pg.Pool } = {},
+  /** The model of the search cards' vectors (ADR 0014); tests that stand in another pass it. */
+  searchModel: string = SEARCH_MODEL_ID,
 ): Stores {
   return {
     settlements: new PostgresSettlementStore(pool),
-    catalog: new PostgresCatalogStore(pool, pools.discovery ?? pool),
+    catalog: new PostgresCatalogStore(pool, pools.discovery ?? pool, searchModel),
     catalogAttempts: new PostgresCatalogAttemptStore(pool),
+    curation: createPostgresCurationStore(pool),
+    searchCards: new PostgresSearchCardStore(pool, searchModel),
     rateLimits: new PostgresRateLimitStore(pools.rateLimits ?? pool, pool),
     spend: new PostgresSpendStore(pool, pools.reserve ?? pool),
+    apiKeys: new PostgresApiKeyStore(pools.apiKeys ?? pool, pool),
+    accountPlans: new PostgresAccountPlanStore(pools.apiKeys ?? pool),
   };
 }
 
@@ -157,6 +176,10 @@ interface SettlementRow {
   ledger: string | null;
   fee_charged: string | null;
   error_reason: string | null;
+  /** Absent on a database `0015_settlement_refused` hasn't reached (`SELECT s.*`). */
+  error_message?: string | null;
+  /** Absent on a database `0015_settlement_refused` hasn't reached (`SELECT s.*`). */
+  error_detail?: string | null;
   /** Absent on a database `0010_settlement_failure` hasn't reached (`SELECT s.*`). */
   failure?: SettlementRecord["failure"] | null;
   /** Absent on a database `0002_success_answered` hasn't reached (`SELECT s.*`). */
@@ -191,6 +214,8 @@ function toRecord(row: SettlementRow, hashes = row.hashes ?? []): SettlementReco
   if (row.ledger !== null) record.ledger = Number(row.ledger);
   if (row.fee_charged !== null) record.feeCharged = BigInt(row.fee_charged);
   if (row.error_reason !== null) record.errorReason = row.error_reason;
+  if (row.error_message != null) record.errorMessage = row.error_message;
+  if (row.error_detail != null) record.errorDetail = row.error_detail;
   if (row.failure != null) record.failure = row.failure;
   if (row.success_answered_at != null) record.successAnsweredAt = Number(row.success_answered_at);
   return record;
@@ -267,6 +292,7 @@ const UPDATE_COLUMNS = {
   ledger: "ledger",
   feeCharged: "fee_charged",
   errorReason: "error_reason",
+  errorMessage: "error_message",
   failure: "failure",
 } as const;
 
@@ -331,8 +357,8 @@ export class PostgresSettlementStore implements SettlementStore {
       claimed = await inTransaction(this.pool, async (client) => {
         const { rows } = await client.query<SettlementRow>(
           `INSERT INTO settlements (key, network, payer, nonce, fingerprint, state, payment_payload,
-             payment_requirements, created_at, updated_at, reopened)
-           VALUES ($1, $2, $3, $4, $5, 'claimed', $6, $7, $8, $8, 0)
+             payment_requirements, created_at, updated_at, reopened, listing_method, listing_url)
+           VALUES ($1, $2, $3, $4, $5, 'claimed', $6, $7, $8, $8, 0, $9, $10)
            ON CONFLICT (key) DO NOTHING
            RETURNING *`,
           [
@@ -344,6 +370,8 @@ export class PostgresSettlementStore implements SettlementStore {
             JSON.stringify(s.paymentPayload),
             JSON.stringify(s.paymentRequirements),
             s.createdAt,
+            s.listing?.method ?? null,
+            s.listing?.resourceUrl ?? null,
           ],
         );
         if (!rows[0]) return undefined;
@@ -409,8 +437,8 @@ export class PostgresSettlementStore implements SettlementStore {
          FOR UPDATE
        ), ins AS (
          INSERT INTO settlement_hashes
-           (hash, key, state, max_time, max_ledger, inner_hash, updated_at)
-         SELECT $2, key, 'stored', $4::bigint, $5::bigint, $9::text, $3 FROM rec
+           (hash, key, state, max_time, max_ledger, inner_hash, channel, updated_at)
+         SELECT $2, key, 'stored', $4::bigint, $5::bigint, $9::text, $10::text, $3 FROM rec
          WHERE state IN (${NON_FINAL_SQL})
          ON CONFLICT (hash) DO NOTHING
          RETURNING key
@@ -436,6 +464,7 @@ export class PostgresSettlementStore implements SettlementStore {
         lease.name,
         lease.token,
         innerHash ?? null,
+        bounds?.channel ?? null,
       ],
     );
     const { fenced, state, added, owner } = rows[0]!;
@@ -586,7 +615,8 @@ export class PostgresSettlementStore implements SettlementStore {
       return await inTransaction(this.pool, async (client) => {
         const { rows } = await client.query<SettlementRow>(
           `UPDATE settlements s
-           SET state = 'claimed', error_reason = NULL, reopened = s.reopened + 1,
+           SET state = 'claimed', error_reason = NULL, error_message = NULL,
+               reopened = s.reopened + 1,
                version = s.version + 1, created_at = $4, updated_at = $4
            WHERE s.key = $1 AND s.state = 'rejected' AND s.fingerprint = $2
              AND s.error_reason = ANY ($3::text[]) AND s.reopened >= 0
@@ -604,6 +634,85 @@ export class PostgresSettlementStore implements SettlementStore {
       if (error instanceof PayerBusy) return { busy: error.blocker };
       throw error;
     }
+  }
+
+  /**
+   * Two statements, each atomic on its own: the insert-if-absent, then, if the key had a record,
+   * the conditional move of a reopenable `rejected` one to `refused`. Its row lock orders it
+   * against a concurrent `reopen`, whose condition then fails, or the other way round. Then the
+   * key's record as a new statement sees it.
+   */
+  async refuse(
+    settlement: NewSettlement,
+    refusal: Refusal,
+    unsent: readonly string[],
+    now: number,
+  ): Promise<SettlementRecord> {
+    const s = settlement;
+    const message = refusal.errorMessage ?? null;
+    const detail = refusal.errorDetail ?? null;
+    const expiration = refusal.expirationLedger ?? null;
+    const { rows } = await this.pool.query<SettlementRow>(
+      `INSERT INTO settlements (key, network, payer, nonce, fingerprint, state, payment_payload,
+         payment_requirements, error_reason, error_message, error_detail, expiration_ledger,
+         created_at, updated_at, reopened)
+       VALUES ($1, $2, $3, $4, $5, 'refused', $6, $7, $8, $9, $10, $13, $11, $12, 0)
+       ON CONFLICT (key) DO NOTHING
+       RETURNING *`,
+      [
+        s.key,
+        s.network,
+        s.payer,
+        s.nonce,
+        s.fingerprint,
+        JSON.stringify(s.paymentPayload),
+        JSON.stringify(s.paymentRequirements),
+        refusal.errorReason,
+        message,
+        detail,
+        s.createdAt,
+        now,
+        expiration,
+      ],
+    );
+    if (rows[0]) return toRecord(rows[0], []);
+    const moved = await this.pool.query<SettlementRow>(
+      `UPDATE settlements s
+       SET state = 'refused', error_reason = $3, error_message = $4, error_detail = $7,
+           expiration_ledger = $8, version = s.version + 1, updated_at = $6
+       WHERE s.key = $1 AND s.state = 'rejected' AND s.fingerprint = $2
+         AND s.error_reason = ANY ($5::text[]) AND s.reopened >= 0
+         AND NOT EXISTS (SELECT 1 FROM settlement_hashes h WHERE h.key = s.key)
+       RETURNING *`,
+      [s.key, s.fingerprint, refusal.errorReason, message, [...unsent], now, detail, expiration],
+    );
+    if (moved.rows[0]) return toRecord(moved.rows[0], []);
+    const existing = await this.get(s.key);
+    if (!existing) throw new Error("settlement refusal conflicted but the existing record is gone");
+    return existing;
+  }
+
+  /**
+   * The partial index `settlements_refused` holds only these rows, oldest first; one whose
+   * expiration ledger is still open is read again on every tick, a few at most. The batch is a
+   * materialized CTE: as a subquery of `IN`, Postgres may run the `LIMIT … SKIP LOCKED` more
+   * than once and delete more than `limit`.
+   */
+  async pruneRefusals(
+    before: number,
+    ledger: { network: StellarNetwork; latest: number } | undefined,
+    limit: number,
+  ): Promise<number> {
+    const { rowCount } = await this.pool.query(
+      `WITH batch AS MATERIALIZED (
+         SELECT key FROM settlements
+         WHERE state = 'refused' AND created_at < $1
+           AND (expiration_ledger IS NULL OR (network = $3 AND expiration_ledger <= $4))
+         ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       DELETE FROM settlements s USING batch b WHERE s.key = b.key AND s.state = 'refused'`,
+      [before, limit, ledger?.network ?? null, ledger?.latest ?? null],
+    );
+    return rowCount ?? 0;
   }
 
   async listNonFinal(network: StellarNetwork): Promise<SettlementRecord[]> {
@@ -738,9 +847,22 @@ const STRIKES_NOW =
 const WINDOW_SUM = `SELECT coalesce(sum(amount), 0)::text AS used
   FROM spend_reservation_scopes WHERE scope = $1 AND at > $2`;
 
+/**
+ * Reservations in one scope stamped at or after `$2`, as text: a count limit's, which counts from
+ * the start of its period, that instant included. Served by the same index as
+ * {@link WINDOW_SUM}, though where the scope holds a large share of the table the planner may
+ * scan the table instead (0107 measured a parallel sequential scan with the scope half of it). A
+ * released reservation has no scope rows, so it counts nothing; a committed one keeps them.
+ */
+const SINCE_COUNT = `SELECT count(*)::text AS count
+  FROM spend_reservation_scopes WHERE scope = $1 AND at >= $2`;
+
 /** Thrown inside `reserve`'s transaction so a breach rolls the reservation back. */
 class LimitExceeded extends Error {
-  constructor(readonly scope: SpendScope) {
+  constructor(
+    readonly scope: SpendScope,
+    readonly limit: "stroops" | "count",
+  ) {
     super("spend limit exceeded");
   }
 }
@@ -754,13 +876,30 @@ export class PostgresSpendStore implements SpendStore {
   /**
    * One transaction: insert the reservation (a repeated id is a no-op), create or lock the scope
    * rows in one statement and sorted order so two reservations can't deadlock, then sum each
-   * limit's window in a statement of its own, which sees every reservation committed before the
-   * locks were granted. A wait on any lock longer than `RESERVE_LOCK_TIMEOUT_MS` rejects with
-   * `55P03` and reserves nothing.
+   * stroop limit's window, or count a count limit's reservations, in a statement of its own and
+   * in the limits' order. Each sees every reservation committed before the locks were granted. A
+   * scope two limits share is locked, and written for the reservation, once. A wait on any lock
+   * longer than `RESERVE_LOCK_TIMEOUT_MS` rejects with `55P03` and reserves nothing.
    */
   async reserve({ id, amount, limits, now }: SpendReservation): Promise<ReserveResult> {
     assertStroops(amount, "amount");
-    for (const limit of limits) assertStroops(limit.maxStroops, "maxStroops");
+    for (const limit of limits) {
+      if (!("maxCount" in limit)) {
+        assertStroops(limit.maxStroops, "maxStroops");
+        continue;
+      }
+      // A NaN or infinite count would compare false, and a missing `since` (SQL NULL) would match
+      // no row: either lets every reservation past the limit.
+      if (
+        !Number.isSafeInteger(limit.maxCount) ||
+        limit.maxCount < 0 ||
+        !Number.isSafeInteger(limit.since)
+      ) {
+        throw new RangeError(
+          "a count limit needs a non-negative integer maxCount and an integer since",
+        );
+      }
+    }
     const scopes = [...new Set(limits.map((limit) => limit.scope))].sort();
     try {
       return await inTransaction<ReserveResult>(this.reservePool, async (client) => {
@@ -800,13 +939,28 @@ export class PostgresSpendStore implements SpendStore {
         // reservations one row at a time, about 6 times slower at 100 000 rows (0022 decision 22).
         const usage: ScopeUsage[] = [];
         for (const limit of limits) {
+          if ("maxCount" in limit) {
+            const { rows } = await client.query<{ count: string }>(SINCE_COUNT, [
+              limit.scope,
+              limit.since,
+            ]);
+            // This reservation's own scope rows are written below, after every check.
+            if (Number(rows[0]!.count) + 1 > limit.maxCount)
+              throw new LimitExceeded(limit.scope, "count");
+            continue;
+          }
           const { rows } = await client.query<{ used: string }>(WINDOW_SUM, [
             limit.scope,
             now - limit.windowMs,
           ]);
           const usedStroops = BigInt(rows[0]!.used) + amount;
-          if (usedStroops > limit.maxStroops) throw new LimitExceeded(limit.scope);
-          usage.push({ scope: limit.scope, usedStroops, maxStroops: limit.maxStroops });
+          if (usedStroops > limit.maxStroops) throw new LimitExceeded(limit.scope, "stroops");
+          usage.push({
+            scope: limit.scope,
+            usedStroops,
+            maxStroops: limit.maxStroops,
+            windowMs: limit.windowMs,
+          });
         }
         await client.query(
           `INSERT INTO spend_reservation_scopes (id, scope, at, amount)
@@ -816,7 +970,8 @@ export class PostgresSpendStore implements SpendStore {
         return { reserved: true, usage };
       });
     } catch (error) {
-      if (error instanceof LimitExceeded) return { reserved: false, scope: error.scope };
+      if (error instanceof LimitExceeded)
+        return { reserved: false, scope: error.scope, limit: error.limit };
       throw error;
     }
   }

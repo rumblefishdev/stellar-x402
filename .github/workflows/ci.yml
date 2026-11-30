@@ -14,7 +14,8 @@ jobs:
     # Every facilitator test runs on PostgreSQL and fails without a reachable database.
     services:
       postgres:
-        image: postgres:18
+        # The digest production pins (deploy/production/compose.yaml): PostgreSQL 18 with pgvector.
+        image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -54,6 +55,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # The board script stops on an owner that isn't in team.yaml (0144): here, so a typo fails
+      # the pull request instead of every board deploy after it.
+      - run: pnpm board
 
   # Production's Postgres from its own compose file, as its unit starts it (task 0091). On every
   # pull request, not only those under deploy/: a job skipped by a paths filter can't be required.
@@ -62,6 +66,61 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: deploy/scripts/check-production-postgres.sh
+
+  # The search model in the facilitator's image, built for the server's amd64 and run with
+  # production's limits (ADR 0014): a model that loads on a laptop can still fail there.
+  search-model-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/scripts/check-search-model-image.sh
+
+  # The monitoring VM's rule file (0139 step 6): the tests compare it with what `make rules`
+  # writes, but only promtool parses its PromQL, and Prometheus refuses a whole file it can't load.
+  prometheus-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # What loads the file is the monitoring VM's Prometheus, v3.16.0 (soroban-infrastructure,
+      # monitoring/ansible/playbook.yml, prometheus_version); the agent runs --agent and never
+      # evaluates rules. The digest is the agent's image of that tag: raise the two together.
+      - run: >-
+          docker run --rm --entrypoint promtool
+          -v "$PWD/deploy/metrics/rules:/rules:ro"
+          prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+          check rules /rules/x402-production.yml
+      # When the rules fire, not only whether they parse: a scenario fails when a change to the
+      # generator makes a rule fire later, earlier, for longer or not at all. Every *.test.yml.
+      - run: >-
+          docker run --rm --entrypoint sh
+          -v "$PWD/deploy/metrics/rules:/rules:ro" -w /rules
+          prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+          -c 'promtool test rules *.test.yml'
+
+  # The Rust SDK (task 0136), apart from contracts/, which builds WASM with its own profile.
+  sdk-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Same version as packages/sdk/rust/rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - run: cargo fmt --manifest-path packages/sdk/rust/Cargo.toml --all --check
+      # With the axum layer and without it: the core must build alone. `--locked`: a stale
+      # Cargo.lock fails here and not only on 1.81.
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features -- -D warnings
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
+      # The oldest Rust the crate promises, `rust-version` in its Cargo.toml, with Cargo.lock's
+      # versions, with the layer and without it.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.81.0
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
 
   contracts:
     runs-on: ubuntu-latest

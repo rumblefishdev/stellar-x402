@@ -3,7 +3,7 @@ import type pg from "pg";
 import type { Logger } from "../logger.js";
 
 /**
- * The PostgreSQL schema of the four ports (ADR 0012), as ordered migrations that `migrate` applies
+ * The PostgreSQL schema of the ports (ADR 0012), as ordered migrations that `migrate` applies
  * once each.
  *
  * Expand/contract: a deploy runs the new migrations while the previous release still serves, so a
@@ -252,6 +252,196 @@ CREATE TABLE settlement_in_flight (
     // alone, as before. A row a rewrap adds copies its inner hash from ours.
     name: "0012_settlement_inner_hash",
     sql: "ALTER TABLE settlement_hashes ADD COLUMN inner_hash text;",
+  },
+  {
+    // 0105: the API key registry. A key's SHA-256, never the key; its owner (`operator:<name>`,
+    // or `discord:<id>` from 0106); active or revoked. The partial unique index gives an owner one
+    // active key, whoever writes the row: the operator's script or the portal. A revoked key keeps
+    // its row. The CHECKs repeat `assertApiKey`, so a row written past the adapter can't put a key
+    // in the hash column. A new table, so the release before it keeps working: it reads no key.
+    name: "0013_api_keys",
+    sql: `
+CREATE TABLE api_keys (
+  key_hash text PRIMARY KEY CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+  owner text NOT NULL
+    CHECK (owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(owner) <= 128),
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'revoked')),
+  created_at bigint NOT NULL,
+  revoked_at bigint,
+  CHECK ((state = 'revoked') = (revoked_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX api_keys_one_active ON api_keys (owner) WHERE state = 'active';
+`,
+  },
+  {
+    // 0106: the portal shows an owner its key again, and the registry holds a hash, so each key
+    // the portal issues has a copy here, sealed with a key only the portal holds. The portal
+    // deletes it when the key is revoked. Nothing in the facilitator reads the table, and a key
+    // the operator's script issues has no row. A new table, so the release before it keeps
+    // working.
+    name: "0014_api_key_copies",
+    sql: `
+CREATE TABLE api_key_copies (
+  key_hash text PRIMARY KEY REFERENCES api_keys (key_hash),
+  sealed bytea NOT NULL CHECK (octet_length(sealed) BETWEEN 1 AND 1024)
+);
+`,
+  },
+  {
+    // 0086: a check refusal is recorded as a `refused` record, with the checks' message, our
+    // own code next to upstream's reason (`extra.reason`) and the payer's expiration ledger, so
+    // the same payment never settles here once it would pass; the pruner deletes it once that
+    // ledger has closed, through the partial index. Transactional, as online migrations wait for
+    // 0080: `ADD COLUMN` takes ACCESS EXCLUSIVE until the group commits, so reads and writes of
+    // `settlements` wait for as long as one scan of it, milliseconds on testnet's few thousand
+    // rows and nothing on a new mainnet database. The group has 1 s a statement and 1.5 s in all,
+    // and one that runs out fails the run (`25P04`, not retried). Nullable columns and a new
+    // index, so the release before keeps working: it never writes `refused`, and reads such a
+    // record as not final, so it answers a repeat `settlement_pending` and never settles it.
+    name: "0015_settlement_refused",
+    sql: `
+ALTER TABLE settlements ADD COLUMN error_message text;
+ALTER TABLE settlements ADD COLUMN error_detail text;
+ALTER TABLE settlements ADD COLUMN expiration_ledger bigint;
+CREATE INDEX settlements_refused ON settlements (created_at) WHERE state = 'refused';
+`,
+  },
+  {
+    // 0155: a seeded listing has no settlement behind it, so neither a ledger nor a payer. Each
+    // statement only changes the catalog, without a scan. The release before keeps working: it
+    // always writes both, and never reads either.
+    name: "0016_catalog_seed",
+    sql: `
+ALTER TABLE catalog ALTER COLUMN ledger DROP NOT NULL;
+ALTER TABLE catalog_attempts ALTER COLUMN payer DROP NOT NULL;
+`,
+  },
+  {
+    // 0120: each listing's search card (ADR 0014): its four fields, built by `searchFields` in
+    // `@stellar-x402/bazaar`, and their weighted words. A table of its own, which the catalog's
+    // write fills along with the listing, and which each release rewrites once as it starts, so a
+    // change to the field rules never rewrites `catalog` under its lock. A new table, so the
+    // release before keeps working: it never reads it. The GIN index lets a query read only the
+    // cards that hold its words: over CDP's 39,579 real listings and 0134's 40 queries it took the
+    // median from 23.8 ms to 10.3 ms, and a query of rare words from about 10 ms to under 2 ms
+    // (measured locally on 18, 2026-11-24).
+    name: "0017_catalog_search",
+    sql: `
+CREATE TABLE catalog_search (
+  seq bigint PRIMARY KEY REFERENCES catalog (seq) ON DELETE CASCADE,
+  name text NOT NULL,
+  tags text NOT NULL,
+  description text NOT NULL,
+  parameters text NOT NULL,
+  -- Weights A to D; search ranks them 1.0, 0.67, 0.5, 0.33.
+  words tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', name), 'A')
+      || setweight(to_tsvector('english', tags), 'B')
+      || setweight(to_tsvector('english', description), 'C')
+      || setweight(to_tsvector('english', parameters), 'D')
+  ) STORED
+);
+CREATE INDEX catalog_search_words ON catalog_search USING gin (words);
+`,
+  },
+  {
+    // 0107: the plan the operator gives an account (a key's owner) by hand; one without a row is
+    // on `free`, and the plans themselves are config. `account_usage` is the account's payments as
+    // `reserve` counts them: each `account:<owner>` scope row, which `release` deletes. It finds
+    // the account's scope in `spend_scopes`, whose row `reserve` writes with the scope rows, so
+    // the window index serves one owner's scope rows: over the scope rows alone the owner is an
+    // expression no index serves, and the read scanned them all (about 90 ms at 3,000,000 rows).
+    // The owner's own row is still found by a scan of `spend_scopes`, for the same reason: 0.5 ms
+    // at 72 rows, 1.5 ms at 3,500 and 5.5 ms at 50,000 (measured in the review of #236), on a
+    // table that holds a row per account and per breaker scope on a network that requires a key.
+    // A view that also gave `scope` would let the read name it and use the primary key (0.4 ms at
+    // any size). `pruneScopes` keeps the row while the scope has a reservation in the
+    // pruner's horizon, which the quota's own count needs to cover the month. One race is left:
+    // a `pruneScopes` statement that began before the next `reserve` of an account idle for the
+    // whole horizon committed still deletes the account's row, and the view then misses its
+    // payments until a later `reserve` writes the row again; the store's count, which enforces
+    // the quota, reads the scope rows and is unaffected. The portal reads the two with `SELECT`
+    // on them alone: the view reads its tables as the view's owner. A new table and a view, so
+    // the release before keeps working: it reads neither. The view takes ACCESS SHARE on the two
+    // spend tables, which no write waits for and which waits for none. A later migration that
+    // changes a column it reads must drop the view and make it again.
+    name: "0018_account_plans",
+    sql: `
+CREATE TABLE account_plans (
+  owner text PRIMARY KEY,
+  plan text NOT NULL,
+  set_at bigint NOT NULL,
+  set_by text NOT NULL,
+  note text
+);
+CREATE VIEW account_usage AS
+  SELECT substr(s.scope, length('account:') + 1) AS owner, rs.at
+  FROM spend_scopes s JOIN spend_reservation_scopes rs ON rs.scope = s.scope
+  WHERE s.scope LIKE 'account:%';
+`,
+  },
+  {
+    // 0154: the listing a settled payment paid for, so the search's quality score counts its payer
+    // (ADR 0014). The rest of the key, the payer and the asset are already in the row. Nullable
+    // columns without a default change only the table's metadata (16.5 ms under its lock at
+    // 600,000 rows, measured locally on 18), and the release before never reads them.
+    name: "0019_settlement_listing",
+    sql: `
+ALTER TABLE settlements ADD COLUMN listing_method text, ADD COLUMN listing_url text;
+`,
+  },
+  {
+    // 0120: each card's vector (ADR 0014), the model that made it, and the hash of the text it was
+    // made from. The database keeps `text_hash` of the card's current text itself, whatever writes
+    // it (the release before included), and `model`, the model of a vector of that text, empty
+    // otherwise: readers read `model` alone, no writer clears an old vector, and `model` can't be
+    // written. A generated column can't read another, so `model` repeats the hash beside it. pgvector's extension lives in
+    // `public`, so every schema sees the type. The vector is kept in the row (`PLAIN`), as
+    // pgvector's README suggests for an exact scan: a 384-number vector fits a page. The generated
+    // column rewrites the table once: 1 listing in production (2026-11-23).
+    name: "0020_catalog_search_vector",
+    sql: `
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
+ALTER TABLE catalog_search
+  ADD COLUMN text_hash text GENERATED ALWAYS AS (
+    md5(name || E'\n' || tags || E'\n' || description || E'\n' || parameters)
+  ) STORED,
+  ADD COLUMN embedded_model text,
+  ADD COLUMN embedded_hash text,
+  ADD COLUMN embedding public.vector(384),
+  ADD COLUMN model text GENERATED ALWAYS AS (
+    CASE WHEN embedded_hash = md5(name || E'\n' || tags || E'\n' || description || E'\n' || parameters)
+         THEN embedded_model END
+  ) STORED;
+ALTER TABLE catalog_search ALTER COLUMN embedding SET STORAGE PLAIN;
+`,
+  },
+  {
+    // 0154: the listing's host on its card, which the search's quality factor reads for a tunnel
+    // (ADR 0014); the card's writers take it from the WHATWG URL parser. A column with a constant
+    // default changes only the table's metadata. A card written before it, or by the release
+    // before, holds '' and gets no tunnel penalty until the card rewrite at start writes it.
+    name: "0021_catalog_search_host",
+    sql: `
+ALTER TABLE catalog_search ADD COLUMN host text NOT NULL DEFAULT '';
+`,
+  },
+  {
+    // 0070: each host's `stellar.toml` proof of the account it is paid to, which a paid call
+    // checks at most once per 6 h. A table of its own: the proof is about a host and an account,
+    // which many listings share. A new table, so the release before keeps working: it never
+    // reads it.
+    name: "0022_catalog_curation",
+    sql: `
+CREATE TABLE catalog_curation (
+  network text NOT NULL,
+  host text NOT NULL,
+  pay_to text NOT NULL,
+  curated boolean NOT NULL,
+  checked_at bigint CHECK (checked_at >= 0),
+  PRIMARY KEY (network, host, pay_to)
+);
+`,
   },
 ];
 

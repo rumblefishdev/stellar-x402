@@ -15,7 +15,8 @@ import { jsonLogger } from "../src/logger.js";
 import { compose } from "../src/main.js";
 import { start } from "../src/start.js";
 import { LEASE_SKEW_MARGIN_MS } from "../src/ports/index.js";
-import { SETTLE_REASONS, keyOf } from "../src/settlement/settle.js";
+import { SETTLE_REASONS } from "../src/settlement/reasons.js";
+import { keyOf } from "../src/settlement/settle.js";
 import { testDatabase } from "./database.js";
 import { transferPayload, usedNonces } from "./payment.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
@@ -130,6 +131,7 @@ async function composed(rpc: SorobanRpc, lease: boolean) {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
     DATABASE_URL: db.urlFor(db.schema),
     CLIENT_IP: "socket",
+    SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: channel,
     SETTLE_BUDGET_MS: "1000",
     LEASE_TTL_MS: "1000",

@@ -7,7 +7,11 @@
   2026-10-22 (task 0039: pgBackRest; migrations before the old facilitator stops) and 2026-10-26
   (task 0032: a pool for listings; task 0064: no memory store, tests run on PostgreSQL) and
   2026-10-27 (task 0067: online migrations) and 2026-10-29 (task 0077: one facilitator for both
-  networks, still with a database per network)
+  networks, still with a database per network) and 2026-11-16 (task 0105: a pool for the API key
+  registry's reads) and 2026-11-18 (task 0106: the portal's sealed key copies and its role) and
+  2026-11-20 (task 0155: one catalog for both networks) and 2026-11-23 (task 0107: the portal's
+  role also reads each account's plan and payment times) and 2026-11-26 (task 0155: each
+  network's catalog holds only that network's listings)
 
 ## Context
 
@@ -48,12 +52,32 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     and `catalog_attempts` carry the network, but `settlement_hashes` (AD-16's lookup by any of a
     settlement's hashes), `leases`, `rate_limits` and the three spend tables don't, so a shared
     database would need it in their keys and queries. A testnet reset wipes only testnet's
-    database, and backups, restores and migrations stay per network.
+    database, and backups, restores and migrations stay per network. The catalog follows the
+    same rule: testnet's database holds testnet's listings only, and mainnet sellers are seeded
+    into pubnet's database once it exists (task 0126).
+    - The API key registry (`api_keys`, task 0105) carries no network either: a key is for the
+      callers of the network whose database holds it. Only pubnet requires one, so only pubnet's
+      registry is read; testnet's holds only the keys the portal issues for testing until pubnet
+      has a database (0106 decision 19).
+    - Beside it, `api_key_copies` (task 0106, migration `0014`) holds a sealed copy of each key
+      the portal issues, so the API hub can show it again: AES-256-GCM under the portal's
+      `KEY_ENCRYPTION_KEY`, which the database never holds, bound to the key's owner and hash,
+      and deleted when the portal revokes the key. The portal's backend connects as a role of its
+      own, `x402_portal`, which reads and writes these two tables. Since 0107 it also reads, for
+      the usage the hub shows, `account_plans` (every account's plan row, the operator's note
+      included) and the view `account_usage` (the time of every account's payment the store
+      still keeps, about two months on pubnet, with its owner but no amount, fee or address), and
+      nothing else. The facilitator connects as the database's owner and never reads the copies,
+      so they are closed to it by the encryption, not by grants.
     - Each network's spend budgets count only its own fees, paid from its own fee account.
-    - Still open, decided with the code in 0126: which database holds the catalog, since
-      `/discovery/resources` without a `network` filter lists both networks with an exact
-      `total` and an `offset` up to 1 000 000, and the IP rate limiter's counters, which are
-      counted before the request's network is known.
+    - Each listing carries its network, and `/discovery/resources` filters by `network` (task
+      0155), but a network's catalog holds only that network's listings: mainnet's go into
+      pubnet's database, not testnet's (amended 2026-11-26). Still open, decided with the code in
+      0126: how one process serves both networks' catalogs, and the IP rate
+      limiter's counters. Since 0105
+      `/verify` and `/settle` count a request after its body named the network, so their counters
+      can sit in that network's database; `/discovery/*` and a body that names no network still
+      count before any network is known.
   - Backups: pgBackRest pushes each WAL segment as it closes, compressed and encrypted, and takes
     a daily backup, to our own sub-account on the company's existing Hetzner Storage Box over
     SFTP, kept 14 days (ADR 0011). They allow point-in-time restore and lose about a minute. An
@@ -62,17 +86,19 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     and `verify`, runs on testnet before mainnet.
   - The volume isn't encrypted at rest, and nothing here relies on disk encryption. The database
     holds mostly what the chain already shows (transaction hashes, payer addresses, amounts)
-    plus budgets and limits, never keys; the secrets are encrypted on their own (systemd
-    credentials, OpenBao's seal, pgBackRest's repository); and only root on the server reaches
-    the volume, who reaches everything else anyway. LUKS, if the disks have it, is an extra
-    layer, not a requirement. The 14 days of backups off the server stand in for RDS's deletion
-    protection.
+    plus budgets, limits and API keys' hashes; the only keys in it are the portal's sealed
+    copies, which open only with a key it never holds; the secrets are encrypted on their own
+    (systemd credentials, OpenBao's seal, pgBackRest's repository); and only root on the server
+    reaches the volume, who reaches everything else anyway. LUKS, if the disks have it, is an
+    extra layer, not a requirement. The 14 days of backups off the server stand in for RDS's
+    deletion protection.
   - Minor upgrades are a digest bump in a planned window; a major upgrade is planned on its own.
 - **Access.**
   - The `pg` driver and small fixed pools per process: 10 connections, plus 3 for
-    `reserve`, 3 for the rate limiter and 3 for `/discovery/resources` listings, so reservations
-    queued on the global scope's lock, a flood's hits on its key's row lock, or a burst of public
-    listings can't starve the other stores. 19 connections per process and network. The
+    `reserve`, 3 for the rate limiter, 3 for `/discovery/resources` listings and 3 for the API
+    key registry's reads (task 0105), so reservations queued on the global scope's lock, a flood's
+    hits on its key's row lock, a burst of public listings or a flood of made-up API keys can't
+    starve the other stores. 22 connections per process and network. The
     listings' pool has a 2 s statement timeout instead of 10 s, so a few slow listings hold it
     only briefly.
   - No TLS: the connection stays on one host's internal Docker network (ADR 0011). Passwords use
@@ -140,6 +166,8 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     [G-postgres-port-mapping](../../lore/1-tasks/archive/0013_RESEARCH_facilitator-state-store/notes/G-postgres-port-mapping.md).
 - **Search (T2).** It can use the same database: core full-text search, `pg_trgm` and `pgvector`.
   The official `postgres` image has no `pgvector`, so T2 needs an image that does.
+  [ADR 0014](0014-bazaar-search.md) decides what search uses: full-text search and `pgvector`,
+  without `pg_trgm`.
 
 ## Rationale
 

@@ -98,7 +98,7 @@ graph TD
     - A call cut off by its 10 s keeps running, since upstream's clients can't be cancelled. `main()` sets undici's global header and body timeouts to 10 s, which stellar-sdk's `fetch` uses, so the abandoned request ends instead of holding its socket for undici's default 300 s.
     - Upstream's Horizon read of the ledger close time has no URL of ours to fail over to. It falls back to upstream's default on an error. Upstream reads it after its RPC calls, so a Horizon that hangs takes the URL being tried past its 10 s, which counts as that URL's timeout and moves the shared URL: `rpc_failover` with `by: "verify"` blames an RPC URL for Horizon's delay. With healthy RPCs the probe that the last URL's timeout starts brings calls back (`rpc_failback`), so while Horizon hangs the two lines repeat. Every URL times out, `rpc_exhausted` lists them, and the answer is a 503 `rpc_unavailable`, from the `UpstreamTimeoutError` of the first URL tried, the active one, not always `RPC_URLS[0]`: it blames the RPC for Horizon's delay too. Payments are unaffected: the pool's reads and sends answer on either URL.
   - **`/verify`** = upstream `verify()`, then address credentials only, the AD-5 channel check, the AD-6 one-payer-entry check, then the AD-22 validity check. The first rejection returns `isValid: false` with its reason.
-    - Address credentials only: an auth entry with source-account credentials would authorize as the call's source, which the pool makes a channel. Upstream refuses it too (`…_unsupported_credential_type`); we check it again because the pin `~2.28.0` lets upstream patches float, and the pool refuses such a call as well.
+    - Address credentials only: an auth entry with source-account credentials would authorize as the call's source, which the pool makes a channel. Upstream refuses it too (`…_unsupported_credential_type`); we check it again because the pin `~2.31.0` lets upstream patches float, and the pool refuses such a call as well.
     - A network check runs first: the requirements' `network` picks that network's RPC endpoints, pool, key and store, and a network the process doesn't serve is `invalid_network`, since upstream would verify its payload against that network's default RPC. One process serves both networks (task 0077); until 0126's code, it serves the one in `NETWORK`. A V0 envelope is rejected as malformed there too: upstream parses it, but can't assemble its simulation onto it.
     - Upstream answers its own exceptions, such as a failed RPC call, with `unexpected_verify_error`. It says nothing about the payment, and the cause it hides may be the RPC or the payload, so it is no verdict, like a URL that gives no answer within 10 s (upstream's RPC and Horizon clients have no timeout). When no URL gives a verdict, whichever failed first, or our ledger read fails on every URL, `/verify` answers 503 `rpc_unavailable` with `Retry-After: 5`, and `http_requests_total` counts each in its `[route, status]` set for the `verify-rpc-unavailable` alarm. The payment wasn't judged, so the seller may send the same request again.
     - A request whose `amount` isn't a whole number is a 400: upstream's `BigInt(amount)` would throw, which would be a 500.
@@ -203,7 +203,9 @@ graph TD
 - **Rule:**
   - One middleware, with separate budgets for `/verify`, `/settle` and `/discovery/*`. Exceeding a budget returns HTTP 429.
   - **Client IP.** It comes only from the header the edge sets (`CF-Connecting-IP` behind Cloudflare Tunnel, ADR 0011; `CLIENT_IP=cloudflare`), never from `X-Forwarded-For`. An IPv6 client is counted per /56.
-  - **API key.** On testnet an API key is ignored, in T1 and after. On pubnet (M2) `/verify` and `/settle` require one, issued by our portal after Discord sign-in, and the limiter counts a caller by its key instead of its IP (tasks 0105, 0106; ADR 0007's amendment of 2026-11-03).
+  - **API key.** On testnet an API key is ignored, in T1 and after: the `Authorization` header isn't read. A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:pubnet` requires one, as `Authorization: Bearer <key>` (task 0105; ADR 0007's amendments of 2026-11-03 and 2026-11-13). The rule follows the network the request names, not the process's configuration. Without an active key the answer is 401 `missing_api_key` or `invalid_api_key`, before any check of the payment, and the request counts in no budget. With one, the limiter counts the request under the key's owner instead of its IP, and `/settle` hands the owner to the spend policy, which counts the settlement in the owner's account (AD-18, task 0107). `/supported` and `/discovery/*` take no key on any network.
+  - **Key registry.** A key is 32 random bytes; the registry holds its SHA-256, its owner (`operator:<name>` for a key issued by hand, `discord:<id>` for one from the portal, task 0106) and whether it is active or revoked, never the key. An owner has one active key. The registry is read on every request that needs a key, so a revocation holds from the next request on every instance.
+  - **Order.** `/verify` and `/settle` read the body, within the body limit, before they count the request: the body names the network, which decides what the request is counted under. A body that names no network (malformed, oversized, not JSON) counts under the client's IP. `/discovery/*` counts before anything else.
   - **Storage.** Counters go through `RateLimitStore`.
   - **Payer, recipient and asset.** Limits on these are AD-18's job, not the IP limiter's.
 
@@ -215,6 +217,7 @@ graph TD
   - **Key.** Each network has one facilitator key. It signs for the channels and pays fee bumps, and it reaches the pool only as a `TransactionSigner`, the OpenBao Transit signer ([ADR 0013](../adr/0013-facilitator-key-custody.md), task 0036).
   - **Config.** The Transit key, its version and the fee account's address (ADR 0013), plus `CHANNELS` (addresses, never secrets).
   - **Startup check.** The service refuses to start unless every channel has its master key weight at 0 and the facilitator key as its only signer (`checkChannel`).
+  - **Power.** Thresholds stay at 0, so the key can do anything on the fee account and the channels, signer changes included. Accepted until the float and reserves pass 500 XLM or `upto` nears mainnet ([ADR 0015](../adr/0015-hot-key-full-power.md)).
   - **Separation.** Testnet and mainnet never share a key or a channel. They share the facilitator process and OpenBao, but each network has its own key, Transit policy, OpenBao socket, channels, RPC endpoints and database ([ADR 0011](../adr/0011-facilitator-hosting.md), [ADR 0013](../adr/0013-facilitator-key-custody.md), task 0077).
 
 ### AD-13: Wire protocol is x402 v2 only [ADOPTED]
@@ -234,9 +237,10 @@ graph TD
 - **Binds:** all workspace `package.json` files
 - **Prevents:** two copies of `@x402/core` or `@stellar/stellar-sdk` in one process.
 - **Rule:**
-  - All `@x402/*` packages share one pinned minor, `~2.28.0` from T1.
-  - `@stellar/stellar-sdk` stays on `^16.3.0`. `@x402/stellar` 2.28 requires 16.x, and our code uses the XDR accessor API.
-  - A protocol-29 XDR fixture test (`AddressV2`) guards this rule.
+  - All `@x402/*` packages share one pinned minor: `~2.28.0` from T1, `~2.31.0` from 0145.
+  - `@stellar/stellar-sdk` stays on 16.x, on the range `@x402/stellar` 2.31 asks for (`^16.4.1`), so no install can give our code an older copy than upstream's, and our code uses the XDR accessor API.
+  - A protocol-29 XDR fixture test (`AddressV2`) guards this rule, and checks that upstream loads the copy of `@stellar/stellar-sdk` we load.
+  - `zod` is not one version: `packages/bazaar` is on the major `@x402/core` builds its schemas with (4 from 2.31), because it extends them, and a field of another major throws on every parse; a test there compares the two. The rest of the repo parses with its own zod 3 schemas (0145).
 
 ### AD-15: The gate runs from our repo against a clean upstream checkout
 
@@ -261,6 +265,7 @@ graph TD
 - **Rule:**
   - **One owner.** A single settlement module in `apps/facilitator` owns every write to `SettlementStore`. Handlers and event listeners call it; they never write to the store themselves.
   - **States.** They only move forward: `claimed → signed → pending → success | failed | rejected | expired`. Each write is a compare-and-set, so a write that would move a record backwards is dropped. One written exception (task 0073): a record closed `rejected` with nothing sent (no hash, one of the "nothing sent" reasons) moves back to `claimed` when the identical payload returns while the payer's auth entry is valid. `reopen` does it by compare-and-set, counts it in `reopened`, and restarts the record's budget from the reopening call.
+  - **Refused.** A second start (task 0086): when the checks refuse a payment whose payload has a key, in `/verify` or in `/settle` before the claim, `refuse` writes a final `refused` record, so the payment never settles here once it would pass, after its payer may have signed another. Nothing follows `refused`, and it holds no payer and asset slot. The second written exception: such a refusal of a `rejected` record with nothing sent, the identical payload, moves it to `refused` instead of reopening it. The pruner deletes a `refused` record once its auth entry can't land anywhere: an hour after it was created at the earliest, and only once the payer's expiration ledger, stored with it, has closed. A payload refused for its fee was never checked for how far its expiration lies, so one signed for thousands of ledgers can pass later. That ledger comes from the payload alone, before any signature check, so a refusal whose auth entry expires more than 720 ledgers after the latest ledger gets no record (task 0156) and is answered with the same wait; a record without an expiration ledger goes after the hour.
   - **Hashes.** A record keeps every hash it was signed with, because a rebuild produces a new one. It can be found by any of them.
   - **Durable write.** The hash is stored durably before the first send. This requires `signer-pool` to await an async `onSigned` and to abort the send if it rejects; that change to the library is a T1 prerequisite.
   - **Attempts.** Each hash keeps its own state, `stored → sent | unknown → landed | dead`, and its time and ledger bounds. `stored` and `sent` are hints that can lag the network; only `landed` and `dead` are its answers.
@@ -280,22 +285,25 @@ graph TD
 
 - **Binds:** `/settle`, `/verify`, `SpendStore`, alerts
 - **Prevents:** someone draining the facilitator's XLM through valid self-payments, junk tokens or payments that fail on chain, which IP limits can't stop.
-- **Rule** (task 0024, [S-design](../../lore/1-tasks/active/0024_FEATURE_spend-budgets-and-breakers/notes/S-design.md)):
+- **Rule** (task 0024, [S-design](../../lore/1-tasks/archive/0024_FEATURE_spend-budgets-and-breakers/notes/S-design.md)):
   - **Payer proof.** `/settle` refuses a settlement whose simulation didn't use the payer's auth entry (its nonce key isn't in the read-write footprint), so the payer every budget is keyed by signed the payment.
   - **One at a time.** At most one settlement per (network, payer, asset) is in flight; another waits within the settle budget, then gets `settle_exact_stellar_payer_busy`, retryable with the same payment.
   - **Order.** In the `beforeSubmit` hook: the fee account's balance floor, then the breakers, then the budgets.
   - **Budgets.** `/settle` reserves the fee ceiling against the payment's network's budgets, kept in that network's store, so they count only the fees its own fee account pays (task 0077). Narrowest first: the payer and the `payTo` (each one scope for the known assets, one per other asset), the asset (a high budget for a known asset, USDC; a low one for any other), `tier:other` (every other asset together) and a global budget. All or none.
-  - **Over budget.** Returns `success: false` with a reason naming the narrowest full budget, and submits nothing.
+  - **Accounts** (task 0107, ADR 0007 amended 2026-11-23). A settlement with an API key (pubnet) counts instead in its caller's account, the key's owner: its plan's payments this calendar month (UTC), then its fees in the last 24 h; then `free`, every account on the free plan together, for such an account; then the global budget. Never in the payer, `payTo`, asset or tier budgets, which another caller's payments could fill for it. The plans are config; an account's plan is a row the operator sets, and one without a row is on `free`. The account is the one whose request sends the payment, on a reopen too. A pubnet settlement without a caller is refused.
+  - **Over budget.** Returns `success: false` with a reason naming the narrowest full budget, and submits nothing. A spent quota's answer carries the next month's start (`extra.resetsAt`).
   - **Accounting.** When the record is final, the reservation is lowered to the fee charged, or released when nothing was charged. A release leaves a tombstone, so a reserve that arrives after it counts nothing. A store that doesn't answer refuses the settlement (fail closed).
   - **Windows.** A budget sums what was reserved or paid in its rolling window, exact to the
     millisecond. A committed fee keeps its reservation's time, however late the commit. The store
     keeps reservations for twice the longest window or 7 days, whichever is longer (task 0050).
-    Every budget has the same 24 h window.
+    Every budget has the same 24 h window. An account's payments are counted from the 1st of the
+    month instead, so on a network that requires a key the longest window is the 31-day month,
+    and the store keeps 62 days (task 0107).
   - **Circuit breakers.** Per payer, per `payTo` and per wasm asset, never per SAC. Only included, charged failures count, against the party that caused them; a payment whose nonce someone else used first counts against nobody. A breaker opens after repeated failures for a time that grows on each reopening. `/settle` and `/verify` refuse while one is open.
   - **Balance floor.** `/settle` refuses while the fee account's spendable balance (balance minus reserve and selling liabilities), read in the background, is below `SPEND_FLOOR_STROOPS`, or before its first reading.
-  - **What it bounds.** Per-party budgets bound one address, which is free. The global and per-asset budgets bound the total loss; they don't keep the shared budgets available against self-payments from many addresses (ADR 0007, amended 2026-10-30).
+  - **What it bounds.** Per-party budgets bound one address, which is free. The global and per-asset budgets bound the total loss; they don't keep the shared budgets available against self-payments from many addresses (ADR 0007, amended 2026-10-30). On pubnet an account's plan bounds one Discord account, and `free` all free accounts together; `global` holds `free` plus every raised account's fee budget, so raised accounts keep settling while the free ones are refused (ADR 0007, amended 2026-11-23).
   - **Alerts.** These raise alerts:
-    - a budget nearing its limit (80 %)
+    - a shared budget nearing its limit (80 %), `free` included; an account's own never does
     - an open breaker
     - a low facilitator balance (the floor, and `checkFacilitatorBalance`)
     - quarantined channels
@@ -328,7 +336,8 @@ graph TD
   - The response uses the upstream discovery list types.
   - Filters: `type`, `payTo`, `network`, `extensions`, `limit`, `offset`. Upstream's client also
     sends `scheme`: `exact` (all T1 settles) matches every entry and any other scheme none, until
-    `upto` is cataloged (0015). A well-formed network we don't serve matches nothing.
+    `upto` is cataloged (0015). The catalog holds both Stellar networks (task 0155): `network`
+    narrows it to one, and a well-formed network that isn't Stellar's matches nothing.
   - `limit` is bounded, with a fixed default (20, at most 100); `offset` at most 1 000 000, and
     `total` is exact.
   - Malformed values are a 400; an empty value counts as absent, `limit=0` gives the total alone,
@@ -379,10 +388,10 @@ graph TD
 | Node.js                                     | >=22.12 (22 LTS, maintenance until 2027-04; CI also runs 24)       |
 | pnpm                                        | 11.5.2                                                             |
 | TypeScript                                  | ~6.0.3 (ESM, NodeNext, strict; staying on 6.x in T1 is deliberate) |
-| @x402/core, @x402/stellar, @x402/extensions | ~2.28.0                                                            |
-| @stellar/stellar-sdk                        | ^16.3.0                                                            |
-| express                                     | ^5.2.1                                                             |
-| zod                                         | ^3.25.76 (to be added to `apps/facilitator`)                       |
+| @x402/core, @x402/stellar, @x402/extensions | ~2.31.0                                                            |
+| @stellar/stellar-sdk                        | ^16.4.1                                                            |
+| express                                     | ^5.3.0                                                             |
+| zod                                         | ^3.25.76; ^4.6.7 in `packages/bazaar`, as `@x402/core` (AD-14)     |
 | vitest                                      | ^5.0.2                                                             |
 | x402 protocol                               | v2                                                                 |
 | soroban-sdk / Rust / stellar-cli            | 28.0.0 / 1.97.1 / 28.1.0                                           |

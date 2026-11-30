@@ -34,18 +34,24 @@ describe("the rotation", () => {
     }
   });
 
-  test("copies and truncates, bounded in size and count, its own state elsewhere", () => {
+  test("copies and truncates, bounded in size, count and age, its own state elsewhere", () => {
     for (const directive of [
       "copytruncate",
-      "size 100M",
+      "daily",
+      "maxsize 100M",
       "rotate 10",
+      "maxage 30",
       "compress",
       "delaycompress",
       "missingok",
-      "notifempty",
+      "ifempty",
     ])
       expect(conf).toMatch(new RegExp(`^\\s+${directive}$`, "m"));
     expect(conf).not.toMatch(/^\s+(create|su|postrotate)\b/m);
+    // The hub's privacy policy keeps log lines up to 30 days (0106). `size` would override
+    // `daily`, and maxage is read only when a file rotates: a quiet file must still rotate daily,
+    // empty or not, so its old rotations go.
+    expect(conf).not.toMatch(/^\s+(size|notifempty|weekly|monthly|yearly)\b/m);
     const service = unit("x402-logrotate.service");
     expect(settings(service, "ExecStart")).toEqual([
       "/usr/sbin/logrotate --state /var/lib/x402-logrotate/status /etc/x402/logrotate.conf",
@@ -121,6 +127,23 @@ describe("the signing helper's unit", () => {
     expect(flag("private-key")).toBe("%d/cloudwatch-agent-key");
   });
 
+  test("the probe writes its textfiles where node_exporter reads them", () => {
+    const dir = read("metrics/compose.yaml").match(
+      /--collector\.textfile\.directory=\/host(\S+)/,
+    )![1]!;
+    expect(read("ansible/playbook.yaml")).toContain(
+      `- { path: ${dir}, owner: root, mode: "0755" }`,
+    );
+    expect(read("libexec/x402-host-probe")).toContain(`: "\${X402_TEXTFILE:=${dir}}"`);
+  });
+
+  test("reads the metrics agent's certificate where the playbook puts it", () => {
+    const dest = read("ansible/playbook.yaml").match(
+      /- name: The metrics agent's certificate\n[\s\S]*?dest: (\S+)/,
+    )![1]!;
+    expect(read("libexec/x402-host-probe")).toContain(`: "\${X402_METRICS_CERT:=${dest}}"`);
+  });
+
   test("reads the one certificate path the probe watches", () => {
     expect(flag("certificate")).toBe("/srv/x402/production/cloudwatch-agent.crt");
     expect(read("libexec/x402-host-probe")).toContain(`: "\${X402_CERT:=${flag("certificate")}}"`);
@@ -187,7 +210,12 @@ describe("the units' output", () => {
     "x402-tunnel@.service": "cloudflared",
     "x402-openbao.service": "openbao",
     "x402-deploy@.service": "deploy",
+    "x402-portal@.service": "portal",
+    "x402-portal-deploy@.service": "portal-deploy",
+    "x402-metrics.service": "metrics-agent",
   };
+  /** The oneshots that start no container of their own. */
+  const deploys = ["x402-deploy@.service", "x402-portal-deploy@.service"];
 
   test("every file a unit appends to is a row, and every unit's row has its unit", () => {
     const rows = new Set(FILES.map(absolute));
@@ -211,7 +239,11 @@ describe("the units' output", () => {
   });
 
   test("every docker compose up writes raw lines", () => {
-    for (const file of Object.keys(writers).filter((f) => f !== "x402-deploy@.service")) {
+    // The metrics agent's file runs two containers: the prefix says which one wrote a line.
+    const prefixed = ["x402-metrics.service"];
+    for (const file of Object.keys(writers).filter(
+      (f) => !deploys.includes(f) && !prefixed.includes(f),
+    )) {
       const ups = settings(unit(file), "ExecStart").filter((e) => / up /.test(e));
       expect(ups, file).toHaveLength(1);
       expect(ups[0], file).toMatch(/ up --no-log-prefix --no-color /);
@@ -243,6 +275,45 @@ describe("the units' output", () => {
     expect(settings(unit("x402@.service"), "SuccessExitStatus")).toEqual(["130"]);
   });
 
+  test("x402@ starts the facilitator with the search model it depends on (ADR 0014)", () => {
+    // `--no-deps` would skip depends_on, and the model would never start on the server.
+    expect(settings(unit("x402@.service"), "ExecStart")).toEqual([
+      "/usr/local/libexec/x402/x402-compose %i up --no-log-prefix --no-color --pull never --exit-code-from facilitator facilitator",
+    ]);
+  });
+
+  test("no two networks on the server share a subnet: Docker refuses the second one", () => {
+    const subnets = ["production/compose.yaml", "metrics/compose.yaml"].flatMap((path) =>
+      [...read(path).matchAll(/subnet: (\S+)/g)].map((m) => m[1]!),
+    );
+    expect(subnets.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(subnets).size).toBe(subnets.length);
+  });
+
+  test("the search model runs from the facilitator's image, capped, restarted, on its own network, never waited for (ADR 0014)", () => {
+    const compose = read("production/compose.yaml");
+    const model = compose.match(/^ {2}search-model:\n((?: {4}.*\n|\n)*)/m)?.[1] ?? "";
+    expect(model).toContain("image: ${FACILITATOR_IMAGE:?set from digest by x402-compose}");
+    expect(model).toContain("command: [node, /search-model/dist/main.js]");
+    expect(model).toContain("restart: unless-stopped");
+    expect(model).toContain("mem_limit: 768m");
+    expect(model).toContain("cpus: 1");
+    expect(compose).toMatch(/depends_on:\n\s+search-model:\n\s+condition: service_started/);
+    expect(model).toMatch(/networks:\n\s+- search\n/);
+    // Its health is checked as the facilitator's is, on its own port.
+    expect(model).toContain(
+      "fetch('http://127.0.0.1:8080/health',{signal:AbortSignal.timeout(5000)})",
+    );
+    expect(model).toMatch(/interval: 10s\n\s+timeout: 5s\n\s+start_period: 30s\n\s+retries: 3\n/);
+    // The facilitator alone reaches it, over a network with no way out.
+    const facilitator = compose.match(/^ {2}facilitator:\n((?: {4}.*\n|\n)*)/m)?.[1] ?? "";
+    expect(facilitator).toMatch(/networks:\n(?:\s+- \w+\n)*\s+- search\n/);
+    expect(compose).toMatch(
+      /^ {2}search:\n {4}name: x402-production-search\n {4}internal: true\n/m,
+    );
+    expect(read("../apps/facilitator/Dockerfile")).toContain("ENV ORT_DISABLE_TELEMETRY=1");
+  });
+
   test("every count the scripts write is a host counter of the catalog", () => {
     const calls = readdirSync(`${DEPLOY}/libexec`).flatMap((f) => [
       ...read(`libexec/${f}`).matchAll(/x402-host-probe count ([a-z0-9_]+)/g),
@@ -263,12 +334,15 @@ describe("the units' output", () => {
   });
 
   // Under set -e, a failed echo into a full disk ended the deploy before its rollback.
-  test("the deploy prints only through say, which ignores a failed write", () => {
-    const script = read("libexec/x402-deploy");
-    expect(script).toContain(`say() { printf '%s\\n' "$*" || :; }`);
-    expect(script).not.toMatch(/^\s*(echo|printf '%s\\n' "\$\w+" >&2)\b/m);
-    expect(script.match(/\becho\b/g)).toBeNull();
-  });
+  test.each(["x402-deploy", "x402-portal-deploy"])(
+    "%s prints only through say, which ignores a failed write",
+    (name) => {
+      const script = read(`libexec/${name}`);
+      expect(script).toContain(`say() { printf '%s\\n' "$*" || :; }`);
+      expect(script).not.toMatch(/^\s*(echo|printf '%s\\n' "\$\w+" >&2)\b/m);
+      expect(script.match(/\becho\b/g)).toBeNull();
+    },
+  );
 });
 
 // OpenBao's snapshot job against the probe, the playbook and ADR 0013 (task 0026).
@@ -300,6 +374,39 @@ describe("the snapshot job", () => {
     const service = unit("x402-openbao-snapshot.service");
     expect(settings(service, "Restart")).toEqual(["on-failure"]);
     expect(settings(service, "RestartSec")).toEqual(["20min"]);
+  });
+
+  // Without the limit a failure that lasts retried every 20 minutes all day, each try a login to
+  // OpenBao and an SSH session to the shared box (0123, D2).
+  test("stops after the run and two retries, until the next night's timer", () => {
+    const service = unit("x402-openbao-snapshot.service");
+    const inUnit = service.slice(service.indexOf("[Unit]"), service.indexOf("[Service]"));
+    expect(settings(inUnit, "StartLimitIntervalSec")).toEqual(["3h"]);
+    expect(settings(inUnit, "StartLimitBurst")).toEqual(["3"]);
+    // The limit counts starts inside the window, from a burst's first. A window shorter than
+    // three whole tries lets the first start leave it before the fourth, and the retries never
+    // stop; one of a day or more refuses every next night's run after a failed one.
+    const minutes = (key: string, unset?: number) => {
+      const value = settings(service, key)[0];
+      if (value === undefined && unset !== undefined) return unset;
+      const [, n, unitOfTime] = /^(\d+)(h|min|s)$/.exec(value ?? "") ?? [];
+      expect(unitOfTime, key).toBeDefined();
+      return Number(n) * ({ h: 60, min: 1, s: 1 / 60 }[unitOfTime as "h" | "min" | "s"] ?? 0);
+    };
+    const tries = Number(settings(inUnit, "StartLimitBurst")[0]);
+    // A try that reaches its timeout is stopped, which takes up to TimeoutStopSec (systemd's 90 s
+    // when the unit sets none), before the wait for the next one starts.
+    const wholeTry =
+      minutes("TimeoutStartSec") + minutes("TimeoutStopSec", 1.5) + minutes("RestartSec");
+    expect(minutes("StartLimitIntervalSec")).toBeGreaterThan(tries * wholeTry);
+    expect(minutes("StartLimitIntervalSec")).toBeLessThan(24 * 60);
+  });
+
+  // x402-creds decrypts into a dot file and renames it: a decrypt that stops between the two
+  // leaves the dot file, which the script's own test can't reach (it runs on plain files).
+  test("cleans up a half-decrypted credential too", () => {
+    expect(read("libexec/x402-creds")).toContain('mv -f "$dst/.$name" "$dst/$name"');
+    expect(script).toContain('rm -f "$run/$c" "$run/.$c"');
   });
 
   test("fails on any step, and keeps both AppRole IDs off the command line", () => {
@@ -340,5 +447,31 @@ describe("the snapshot job", () => {
       "sys/storage/raft/snapshot",
     ]);
     expect(policy).toContain('capabilities = ["read"]');
+  });
+});
+
+// Compose interpolates the whole file, so a unit that runs `docker compose` without the facilitator
+// must set every variable `production/compose.yaml` requires (code review of 0048: CI's
+// production-postgres job checks only the database unit).
+describe("the units that run compose without the facilitator", () => {
+  const required = [...read("production/compose.yaml").matchAll(/\$\{([A-Z0-9_]+):\?/g)].map(
+    (m) => m[1]!,
+  );
+
+  test.each(["x402-db-testnet@.service", "x402-tunnel@.service"])(
+    "%s sets every variable compose.yaml requires",
+    (name) => {
+      const set = settings(unit(name), "Environment")
+        .flatMap((line) => line.split(/\s+/))
+        .map((pair) => pair.split("=")[0]);
+      expect(required.length).toBeGreaterThan(0);
+      expect(set).toEqual(expect.arrayContaining(required));
+    },
+  );
+
+  test("the playbook checks .env for every one compose.yaml reads from it", () => {
+    const fromEnv = required.filter((name) => name !== "FACILITATOR_IMAGE");
+    const playbook = read("ansible/playbook.yaml");
+    for (const name of fromEnv) expect(playbook).toContain(`- ${name}\n`);
   });
 });

@@ -2,8 +2,8 @@
 
 Written so far: the `upto` contract, `/verify` RPC failover, auth-entry expiry, settlement fees
 (what `/settle` can cost the facilitator: spend budgets, breakers, fee griefing with failed
-transactions) and the facilitator key. Planned: catalog integrity, auth-entry validation, SSRF in
-Bazaar metadata, API key abuse.
+transactions), API keys and the facilitator key. Planned: catalog integrity, auth-entry
+validation, SSRF in Bazaar metadata.
 
 ## `upto` contract
 
@@ -14,9 +14,10 @@ itself is covered separately.
 ### Assets and trust
 
 - **The payer's tokens.** The client authorizes up to `max_amount` of one token, to one
-  recipient, through one facilitator, within a time window.
-- **The seller's payment.** The seller serves first and relies on the facilitator to settle the
-  amount it asks for afterwards.
+  recipient, with one receiver authorizer, within a time window.
+- **The seller's payment.** The seller serves first. In self-managed mode it signs the actual
+  amount itself; in facilitator-delegated mode it relies on the facilitator to settle the amount
+  it asks for.
 - **The facilitator's XLM.** It pays every transaction fee and fee bump.
 
 What each party must trust:
@@ -34,33 +35,51 @@ What each party must trust:
 
 - **Attack:** Someone who sees the client's signed entry (in the payload, or in a pending
   transaction) settles it first, for example for 1 stroop, cheating the seller.
-- **Mitigation:** The client signs `facilitator`, and the contract calls
-  `facilitator.require_auth()`; the facilitator's authorization covers `actual_amount`. Another
-  submitter fails with `Error(Auth, InvalidAction)` (spike S5, and the 0004 "different facilitator"
-  scenario). Another facilitator that rewrites `facilitator` to itself breaks the client's
-  signature (0004 tampering scenario).
+- **Mitigation:** The client signs `receiver_authorizer`, and the contract calls
+  `receiver_authorizer.require_auth()`; that authorization covers `actual_amount`. Without the
+  receiver authorizer's signature, a submitter fails with `Error(Auth, InvalidAction)` (spike S5,
+  and the e2e "different facilitator" scenario). Another facilitator that rewrites
+  `receiver_authorizer` to itself breaks the client's signature (e2e tampering scenario).
 - **Residual risk:** None found.
 
 #### Replay of a signed entry
 
 - **Attack:** Submitting the same signed entry a second time.
-- **Mitigation:** Soroban makes each auth entry single-use: `Error(Auth, ExistingValue)`. Shown on
-  testnet in 0004.
+- **Mitigation:** Soroban makes each auth entry single-use: `Error(Auth, ExistingValue)`. This is
+  the only single-use check; the contract stores no nonce of its own (ADR 0010, D6). Shown on
+  testnet in 0004 and again on 2026-11-12. The facilitator records `(from, auth nonce)` before
+  every settlement and refuses the entry afterwards: a zero settlement never reaches the chain, and
+  the record keeps concurrent `/settle` calls from paying for a duplicate (spec §8.1). The record
+  reopens only when nothing was sent or the transaction ended `FAILED`; either way the host's
+  nonce is unused, so the entry still settles at most once.
 - **Residual risk:** None.
 
-#### Replay of a payment nonce
+#### Reuse of a payment ID
 
-- **Attack:** A client (or a facilitator holding two entries) signs two payments with the same x402
-  nonce.
-- **Mitigation:** The contract stores `(from, nonce)` until at least `allowance_expiration_ledger`
-  and refuses a second settlement with `NonceUsed` (shown in 0004). After the entry expires, the
-  facilitator's durable record of settled pairs refuses reuse at verify and settle (spec §8.1).
-- **Residual risk:** The contract keys the nonce by `(from, nonce)`, without the facilitator, and
-  each facilitator's record covers only its own settlements. A client can sign the same nonce for
-  two sellers on different facilitators: both pass `/verify`, both sellers serve, the first
-  settles, and the second's `settle_upto` fails with `NonceUsed` while the first entry is live.
-  This doesn't move extra funds, but it leaves the second seller unpaid; see
-  [Seller not paid](#seller-not-paid).
+- **Attack:** A client signs two entries with the same x402 `nonce`.
+- **Mitigation:** None needed: `nonce` is only a payment ID, and two signed entries are two
+  payments the client authorized. Both settle (e2e, 2026-11-12). Until 2026-11-12 the contract
+  stored the nonce and refused the second with `NonceUsed`, which left a second seller who had
+  already served unpaid.
+- **Residual risk:** An indexer or seller that treats `nonce` as unique sees two settlements under
+  one ID. Use the transaction hash, or `(from, auth nonce)`, as the unique key.
+
+#### Receiver authorizer key
+
+- **Attack:** In self-managed mode the resource server holds a hot key that authorizes the actual
+  amount. Someone who steals it authorizes charges on open authorizations.
+- **Mitigation:** The key can only authorize `settle_upto` calls the client already signed: the
+  money goes to the signed `payTo`, at most the signed ceiling, within the signed window. It holds
+  no funds. In facilitator-delegated mode the facilitator holds this authority instead, and the
+  server trusts it to charge only the amount asked for; a stolen facilitator key is covered under
+  "Facilitator key" below.
+- **Residual risk:** A stolen key can charge every open authorization up to its ceiling, to the
+  seller's own `payTo`. The exposure is the same as a dishonest seller's (see the trust note
+  above), bounded by the ceilings and windows. Open authorizations are bound to the key, so it
+  can't be revoked before they expire, and rotating it strands them; short windows limit both.
+  Each facilitator's settlement record is its own, so in self-managed mode a server that
+  zero-settled an entry at one facilitator can still charge it, within its ceiling, through
+  another.
 
 #### Blind signing by the client
 
@@ -103,7 +122,7 @@ What each party must trust:
   the payer until `allowance_expiration_ledger`; after a zero settlement, the full ceiling. 0004
   measured 750,000 left after settling 250,000 of a 1,000,000 ceiling.
 - **Mitigation:** Only the proxy is the spender, and it calls `transfer_from` only inside
-  `settle_upto`, after a new client signature, an unused nonce and the facilitator's authorization.
+  `settle_upto`, after a new client signature and the receiver authorizer's authorization.
   The next settlement's `approve` overwrites the value. The allowance expires with the ledger the
   client signed, at most about `maxTimeoutSeconds` ahead.
 - **Residual risk:** A wallet or explorer shows an open allowance to the proxy for a few minutes. A
@@ -114,8 +133,8 @@ What each party must trust:
 
 - **Attack:** A token contract re-enters the proxy, lies in events, charges transfer fees or ignores
   expiry.
-- **Mitigation:** Soroban forbids re-entry, and the nonce is written before any token call. The
-  proxy holds no funds or shared state a token could reach; its only state is nonces keyed by payer.
+- **Mitigation:** Soroban forbids re-entry. The proxy holds no funds and stores no contract data a
+  token could reach.
   The facilitator lists accepted tokens in `/supported` and checks balance changes in the
   settle-time simulation, not only events.
 - **Residual risk:** A bad token can only harm the payer and seller who chose it, for example a
@@ -125,7 +144,7 @@ What each party must trust:
 
 - **Attack:** In `upto` the seller serves before settlement, so a client can receive the service
   and then make the settlement fail: move its balance away between `/verify` and `/settle`, or
-  reuse its nonce with another facilitator so the second settlement fails with `NonceUsed`.
+  revoke its allowance to the proxy.
 - **Mitigation:** Short windows (`maxTimeoutSeconds`) and settling soon after serving. At settle,
   the facilitator re-simulates against current state, which shows a balance below the actual
   amount, and refuses before sending, so it pays no fee. Sellers can settle per request or in
@@ -143,28 +162,33 @@ What each party must trust:
   0004 were caught this way). Spend budgets and breakers per payer and per facilitator ([ADR
   0007](adr/0007-fee-abuse-containment.md)) bound what gets through.
 - **Residual risk:** The state can still change between simulation and inclusion (a few seconds),
-  and the fee is charged on failure. Bounded by the budgets.
+  and the fee is charged on failure. Bounded by the budgets. An `upto` record reopened after a
+  `FAILED` transaction is resent only after a passing simulation, and the number of resends per
+  entry is bounded (0015).
 
 #### Fee inflation by rent
 
 - **Attack:** Payments that create ledger entries (a recipient's first balance in a token, a
-  client's first allowance entry, a nonce entry with a long TTL) or extend an entry's TTL (a token
+  client's first allowance entry, a host nonce entry with a long TTL) or extend an entry's TTL (a token
   instance whose TTL runs low, or the proxy's own instance and code) pay rent on top of the normal
   fee. A payment that touches an archived entry (the token's instance or code, a non-SAC balance,
   a C-account's SAC balance) restores it and pays its restore rent in the same fee: 0021's testnet
   run measured resource fees of 342,189 and 551,787 stroops with archived entries, against 14,278
   for live USDC.
   The payer picks `allowance_expiration_ledger`, and the facilitator pays temporary rent on the
-  nonce entry and the token's allowance entry until then: in the unit test
+  token's allowance entry until then: in the unit test
   `a_far_allowance_expiration_costs_the_facilitator_rent`, the furthest expiry the network allows
   costs about 14 million stroops more than one 12 ledgers ahead. The host also keeps a nonce
   entry for the client's signature until `signatureExpirationLedger`, which the payer picks too
-  and the contract never sees. Over the fee ceiling, the settlement is refused after the seller
+  and the contract never sees; in self-managed mode the same holds for the server's entry and its
+  `signatureExpirationLedger`. Over the fee ceiling, the settlement is refused after the seller
   has served; under it, every settlement can be made to cost up to the ceiling.
 - **Mitigation:** The facilitator computes fees from a fresh simulation and caps them with
   `maxFeeStroops` (250,000 by default, ADR 0007). At verify it refuses an
   `allowance_expiration_ledger` beyond the payment window and a `signatureExpirationLedger` that
-  differs from it (README, Verify step 2). The second check is the only bound on the signature
+  differs from it (README, Verify step 2); at settle, in self-managed mode, it refuses a server
+  entry whose `signatureExpirationLedger` is past the client's. Like the client rule, that check
+  lives only in the spec until the facilitator's `upto` settlement (task 0015) implements it. The second check is the only bound on the signature
   nonce's rent, so it is required, not defence in depth; the facilitator's `/verify` for `upto` is task 0015, and until
   then the rule is enforced only by the e2e suite's `checkClientAuth`. The contract refuses an
   expiry more than 17,280 ledgers (about a day) ahead, so even a facilitator that skips the check
@@ -173,7 +197,14 @@ What each party must trust:
   For `exact`, restore rent is rent too: over the ceiling the payment is refused, and when its
   transaction lists the archived entries the refusal's message names them, so anyone can restore
   them from their own account and pay again (task 0066); under the ceiling the facilitator pays it.
-  The list comes from the buyer's transaction and is not checked against the chain.
+  The list comes from the buyer's transaction and is not checked against the chain. A payment that
+  would create a C-address `payTo`'s balance of a SAC token is refused the same way, with
+  `invalid_exact_stellar_pay_to_balance_missing` and the fix: the seller creates the balance once,
+  from its own account (0107). On pubnet such a USDC payment has a fee of about 443,000 stroops
+  and is charged about 382,000 (measured 2026-11-05 and 2026-11-23), where a typical settlement
+  is charged 12,203, so rotating C-address `payTo`s can't make us pay a new USDC balance's rent.
+  Rent under the ceiling is still ours to pay. On pubnet each account's settlements also count in
+  its plan's fee budget per 24 hours, and the free accounts' together in `free`, whatever the rent.
 - **Residual risk:** Rent depends on the entry's size and the length of the extension, so there
   is no fixed bound. When the token extends its own instance in the same settlement as the
   proxy's extension, the total goes over the default ceiling, and a valid payment is refused
@@ -181,13 +212,17 @@ What each party must trust:
   ledgers, the proxy and code by 720, and an expiry at the cap. Up to about 480,000 is possible for
   a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling and keeps the
   accepted tokens' instances alive outside settlements. A settlement that pays it can cost several times a normal one; the
-  [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case.
+  [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case. Pubnet's rent
+  is at its floor rate while the live state is under about 2 GB (1.64 GB on 2026-11-23); at ten
+  times that rate a C-address balance's TTL extension would cost 100,000 to over a million
+  stroops, so settlements to or from C-addresses would at times be refused under today's
+  ceiling, a question for the ceiling (0010), not the quota.
 
 #### Nonce griefing
 
-- **Attack:** A third party consumes a client's nonce to block its payment.
-- **Mitigation:** Storing a nonce requires the client's signature and the facilitator's
-  authorization. Nonces are keyed per payer, so payers can't collide.
+- **Attack:** A third party consumes a client's auth nonce to block its payment.
+- **Mitigation:** Consuming it requires the client's signed entry and the receiver authorizer's
+  authorization. Host nonces are keyed per address, so payers can't collide.
 - **Residual risk:** None.
 
 #### Proxy archived
@@ -300,16 +335,31 @@ Scope: the `exact` payer's auth entry and how long it stays landable (spine AD-6
 
 #### A refused payment settles after its payer signed again
 
-- **Attack:** A payment P1 is refused before the claim, which records nothing. The seller has its
-  payer sign P2, which settles. P1 is then sent again, by a seller retrying with backoff or by
-  anyone holding it, once the reason it was refused no longer holds, and settles too.
-- **Mitigation:** A resource asking for more than the cap fits is refused on its
-  `maxTimeoutSeconds`, which doesn't change over time, so the same request stays refused (0073
-  decision 22).
-- **Residual risk:** A sender who edits `maxTimeoutSeconds` gets P1 through; it holds P1, so it
-  could submit it on chain without us anyway. A 300 s payment signed at 4 s ledgers is refused by
-  the ledger gap and can pass later. `invalid_exact_stellar_payload_fee_exceeds_maximum` has the
-  same path once fees drop (0086).
+- **Attack:** A payment P1 is refused before the claim. The seller has its payer sign P2, which
+  settles. P1 is then sent again, by a seller retrying with backoff or by anyone holding it, once
+  the reason it was refused no longer holds (fees drop, the payer tops up or adds a trustline, the
+  ledger gap closes), and settles too.
+- **Mitigation:** Every refusal of the checks for a payload with a key is recorded as a final
+  `refused` record (0086), in `/verify` and in `/settle`, so P1 never settles through us; the
+  answer says to sign P2 only once P1's auth entry has expired. `/verify` answers 503 when it
+  can't record the refusal. A resource asking for more than the cap fits stays refused on its
+  `maxTimeoutSeconds` anyway (0073 decision 22). The record is kept until P1's expiration ledger
+  has closed: the checks can refuse P1 for its fee before any expiry check. That ledger comes
+  from the payload alone, before any signature check, so a refusal whose auth entry expires more
+  than 720 ledgers ahead isn't recorded (0156): otherwise junk payloads signed by throwaway keys
+  could keep rows for good. Its answer still says to wait for P1's expiration ledger.
+- **Residual risk:** Whoever holds P1 can submit it on chain without us until its auth entry
+  expires; the answer's wait covers a seller that follows it. P1 with another payload under the
+  same key (an edited `maxTimeoutSeconds`) is answered `…_nonce_already_used`, and its nonce
+  makes only one of them land. During a rolling deploy, a process of the release before reads a
+  `refused` record as open and answers `settlement_pending`, without settling it. A breaker's
+  refusal in `/verify` isn't recorded and has the same path once the breaker closes. P1 signed
+  more than 720 ledgers ahead isn't recorded either (0156), so it can settle through us once it
+  passes, as it could elsewhere; a seller that waits as the answer says pays once. Junk payloads
+  within the 720 ledgers still each leave a row for up to about an hour, at the rate limit's pace.
+  While the latest ledger can't be read within 1 s (an RPC outage, or one a flood slows down),
+  `/verify` records every refusal as before 0156, so junk gets rows until its own ledger for as
+  long as that lasts.
 
 #### A payment ended after its claim settles after its payer signed again
 
@@ -329,8 +379,8 @@ Scope: the `exact` payer's auth entry and how long it stays landable (spine AD-6
 
 Scope: what `/settle` for `exact` can cost the facilitator, which pays every fee (AD-10), and the
 spend budgets and breakers that bound it (AD-18, [ADR 0007](adr/0007-fee-abuse-containment.md),
-task 0024). `/settle` accepts any SEP-41 token. On testnet it takes no API key; on pubnet it will
-require one (0105).
+task 0024). `/settle` accepts any SEP-41 token. On testnet it takes no API key; on pubnet it
+requires one (0105, "API keys" below).
 
 ### Threats
 
@@ -386,22 +436,42 @@ require one (0105).
 
 #### Payload front-running
 
-- **Attack:** A seller (or anyone the payload reaches) submits the buyer's signed payload itself,
-  paying its own fee, before the facilitator does. Our transaction then fails on chain at our fee
-  with `Error(Auth, ExistingValue)`: the nonce is used. Charged to the payer, three of them would
-  close the buyer's USDC breaker for every seller.
-- **Mitigation:** A reused nonce feeds no breaker: the payer signed one payment and it settled.
-  The fee still counts against the budgets. The payment itself settled once, so nobody is paid
-  twice. The host checks the nonce when the token calls `require_auth`, before a C-account's
-  `__check_auth` runs, so the error names the token, never the payer: shown on testnet for a
-  `test-wallet` payer in a wasm token and in a SAC (task 0024,
-  `apps/facilitator/test/live/results/front-run-testnet.json`).
-- **Residual risk:** Each front-run costs us one fee, bounded by the budgets, and costs the
-  front-runner its own. A wasm token can raise `Error(Auth, ExistingValue)` itself (a
-  `require_auth` of its own on a used entry), so its failures feed no breaker; they stay bounded
-  by the budgets. The same error in a C-account payer's own frame can't come from a front-run
-  (the token's frame fails first), only from the wallet's own nested auth, so it is blamed on the
-  payer like any failure there: its breaker opens at once.
+- **Attack:** Anyone who sees the buyer's signed entry submits it in a transaction of their own,
+  paying its own fee, before the facilitator's lands. It reaches the seller, anyone the seller's
+  logs reach, and every node of the network: our pending transaction is flooded to all connected
+  peers, and the RPC node holds it. Our transaction then fails on chain at our fee with
+  `Error(Auth, ExistingValue)`: the nonce is used. Or it lands first and our checks' simulation
+  fails the same way. The payer can also spend the nonce itself, on a second entry it signs under
+  the same nonce. Charged to the payer, three of them would close the buyer's USDC breaker for
+  every seller.
+- **Mitigation:** A used nonce proves only that some entry with that nonce was used, not that this
+  payment was paid: the same signed entry pays the seller, a second entry under the same nonce
+  (shown on testnet: 1 stroop to another account) pays the seller nothing. So `/settle` never
+  answers `success` for a transaction it didn't submit, and never tells the client to sign a new
+  payment either: it answers `…_nonce_consumed_elsewhere`, and the chain tells which it was (task
+  0141; both cases in `apps/facilitator/test/fixtures/nonce-consumed-elsewhere.json`). The code
+  comes from the payer's nonce entry on chain, not from the error: our failed transaction wrote no
+  nonce, so an entry means another transaction used it. Answering
+  `success` would let a buyer race one entry through two facilitators to the same seller and be
+  served twice. With an error event that names it, a used nonce feeds no breaker; without one (an
+  RPC without diagnostic events) it still does until task 0141 decision 9. The fee still counts
+  against the budgets, and each such record is logged with it
+  (`settlement_nonce_consumed_elsewhere`). The host runs a C-account's `__check_auth` first and
+  checks the nonce after it, when the token calls `require_auth` (`authenticate`, then
+  `verify_and_consume_nonce`, in soroban-env-host's `auth.rs`), so for a payer whose `__check_auth`
+  passes the error names the token: shown on testnet for a `test-wallet` payer in a wasm token and
+  in a SAC (task 0024, `apps/facilitator/test/live/results/front-run-testnet.json`). A wallet whose
+  own check fails first, say on a spending limit the front-run used up, fails in its own frame.
+- **Residual risk:** A buyer whose entry was submitted by someone else paid and is refused: the
+  seller holds the payment until it refunds. The front-runner gains nothing and pays its own fee; no
+  case was found in about 4,500 pubnet settlements of four submitters (March to November 2026).
+  Stellar has no private submission, so only an entry bound to the facilitator, as
+  `contracts/upto-proxy` binds it, would prevent it. Each front-run costs us one fee, bounded by the
+  budgets. A wasm token can raise `Error(Auth, ExistingValue)` itself (a `require_auth` of its own
+  on a used entry), so its failures feed no breaker; they stay bounded by the budgets. They are
+  answered as a used nonce only when the payer's nonce entry is on chain. The same error in a C-account payer's own frame can't come from a
+  front-run (the token's frame fails first), only from the wallet's own nested auth, so it is blamed
+  on the payer like any failure there: its breaker opens at once.
 
 #### Shared budget exhaustion by Sybil self-payments
 
@@ -418,13 +488,21 @@ require one (0105).
   rate, not the sum: kept up for under three days, the attack takes the float to its 5 XLM floor,
   and `/settle` then refuses everyone until a top-up.
   `spend_budget_nearing` fires at 80 % of a shared budget, and the facilitator README has a
-  runbook to tell an attack from real traffic.
+  runbook to tell an attack from real traffic. On pubnet `/verify` and `/settle` require an API
+  key (0105), issued after Discord sign-in (0106), and a settlement counts in its caller's
+  account, `free` and `global`, never in `asset:` or `tier:other` (0107), so USDC is no longer a
+  lever there. A Discord account plays the part of an address, up to its plan: a free account
+  stops at 1,000 payments a month or 2 XLM of fees in 24 hours, whichever comes first.
 - **Residual risk:** Accepted on testnet (decided by akot, 2026-10-30): the shared budgets bound
-  the loss, not availability. On pubnet `/verify` and `/settle` will require an API key issued
-  after Discord sign-in, and a key's settlements count in a budget of its own, not in the shared
-  ones (0105, 0106, 0107; akot, 2026-11-03); `stellar:pubnet` is refused until they land. A
-  Discord account then plays the part of an address, but only up to its free quota, and all free
-  quotas share one budget, so many accounts use up only the free traffic (0107).
+  the loss, not availability. On pubnet the residual moves to the free tier (akot, 2026-11-23):
+  13 free accounts whose payments cost the ceiling fill `free` (25 XLM per 24 hours) and refuse
+  every free account for a day, and about 30 keep it full for a month, since an account's month
+  is at most 1,000 ceilings, 25 XLM. Accounts on a raised plan keep settling: they count in
+  `global`, not in `free`. Each attacking account is a member of Stellar Developers past its
+  screening and older than 5 minutes (0106). `free` bounds the rate, not the sum: kept up, the
+  attack costs up to 25 XLM a day, which takes the float to its alarm in about 3 days, and the
+  float's alarms and hand top-ups bound the total (ADR 0013). `spend_budget_nearing` and the
+  `budget-nearing` alarm cover `free`.
 
 #### Targeted `payTo` budget exhaustion
 
@@ -437,9 +515,176 @@ require one (0105).
   count in `payTo:<address>/<token>`, so a junk token fills only that, never the seller's USDC
   budget. The USDC route stays bounded by `asset:USDC` and `global`, and `spend_budget_nearing`
   reports the `payTo` budget at 80 %.
-- **Residual risk:** The USDC route is accepted, as Sybil self-payments are: per-party budgets
-  bound one address, not one attacker. On pubnet API keys (0105) close it only if the `payTo`
-  budget is also kept per caller, one of 0107's decisions.
+- **Residual risk:** The USDC route is accepted on testnet, as Sybil self-payments are: per-party
+  budgets bound one address, not one attacker. On pubnet it moves rather than closes (0107): a
+  settlement counts in its caller's account and no `payTo` budget, so another caller's key can't
+  fill a seller's budget any more, but the seller's own key carries its buyers' payments, so a
+  buyer can use up the seller's month ("A buyer uses up a seller's quota", under "API keys").
+
+## API keys
+
+Scope: the API key a `/verify` or `/settle` request for `stellar:pubnet` must carry (AD-11,
+[ADR 0007](adr/0007-fee-abuse-containment.md)'s amendments of 2026-11-03 and 2026-11-13, task
+0105), and its registry. A key says who calls, so the rate limiter and the account's quota and
+fee budget (0107) count a caller; it gives no right over anyone's funds, and a payment is still
+authorized only by its payer's signature. Who may get a key is the portal's rule (0106), not
+covered here.
+
+### Threats
+
+#### A key leaks
+
+- **Attack:** A seller's key ends up in a repository, a log or a client bundle, and someone else
+  calls `/verify` and `/settle` with it. They use up the owner's rate budget, so the owner's own
+  requests get a 429, and the account's payments for the month and its fee budget (0107).
+- **Mitigation:** The owner's key is revoked, by the operator's script or the portal, and the
+  revocation holds from the next request on every instance: the registry is read on each request
+  and nothing caches it. The count is the owner's, so the replacement key starts no new budget
+  for the thief to share. What the thief costs us stops at the account's plan: its fee budget per
+  24 hours, 2 XLM on the free plan, and its payments for the month. The `x402_` prefix lets a
+  secret scanner recognize a key. The facilitator logs a key's owner, never the key or its hash.
+- **Residual risk:** Until the owner notices, the thief spends the owner's budgets, and the owner
+  is then refused until its month rolls or the operator raises its plan. A key the portal issued
+  is replaced only from the next calendar month (0106 decision 24), so the owner waits for that
+  too. A key never expires on its own. `/settle` can't be called from a browser (no CORS), but
+  nothing stops a seller from shipping its key in one.
+
+#### The registry or its backup is read
+
+- **Attack:** Someone reads `api_keys`, from the database, a dump or a backup (ADR 0012), to call
+  as the sellers in it.
+- **Mitigation:** The registry holds each key's SHA-256, never the key, and the table's own CHECK
+  refuses anything but 64 hex digits in that column. A key is 32 random bytes, so its hash can't
+  be searched back into the key, salted or not. The hash is not a credential: sent as a key it is
+  refused as malformed, without a read. Beside it, `api_key_copies` holds a sealed copy of each
+  key the portal issued, so the API hub can show it again (0106): AES-256-GCM under the portal's
+  `KEY_ENCRYPTION_KEY`, which the database never holds, bound to the key's owner and hash so a
+  copy moved to another row doesn't open, and deleted when the portal revokes the key. A dump
+  alone opens no copy.
+- **Residual risk:** The owners are readable, and from 0106 they are Discord account ids, which
+  its privacy policy has to cover. A dump together with `KEY_ENCRYPTION_KEY`, an encrypted
+  credential on the server that only the portal's container reads, gives every active key the
+  portal issued. Grants don't close the copies to anyone else in the database: the facilitator
+  connects as its owner and could read them, so only the encryption keeps them (0106 decision
+  18). Whoever can write the database can add a key of their own; that takes the database
+  password, which only the facilitator and the migration service hold (ADR 0012), or the
+  password of the portal's role `x402_portal`, which may insert a key.
+
+#### Someone holds the hub's token secret
+
+- **Attack:** The portal's backend issues, shows and revokes a key on the word of a token the API
+  hub signs, an HMAC under the secret `sorobanscan-hub/production/x402-token` (0106). Whoever
+  holds the secret signs a token for any Discord account and any act: a key for an account that
+  never asked or that the hub would refuse, any account's key shown, or revoked.
+- **Mitigation:** The secret is in AWS Secrets Manager, where the hub's backend reads it, and on
+  the server in one file, the encrypted credential `portal-hub-token-secret`, decrypted for the
+  portal's container only. Neither side logs it or a token. A token lives 60 seconds, names one
+  account and one act, and is signed under x402's own audience and context, so a token for
+  another of the hub's products doesn't pass here. The secret can be changed with no moment in
+  which a good token is refused, apart from the seconds of each of the backend's two restarts
+  (runbook, The portal's backend).
+- **Residual risk:** The backend can't tell a token the hub signed from one signed with a stolen
+  secret, and a key issued with one is a real key for that account. Membership of Stellar
+  Developers and its screening are the hub's to check before it signs for `issue`; the backend
+  checks only the account's age. Whoever can read the secret in that AWS account holds this
+  power, and so does root on the server.
+
+#### Requests without a valid key, in bulk
+
+- **Attack:** Someone floods `/verify` and `/settle` with pubnet requests that carry no key, or a
+  made-up one. A request refused for its key counts in no budget, so no 429 ever stops them: each
+  costs a body read and parse of at most `BODY_LIMIT_BYTES` (64 KiB), and each made-up key of the
+  right form one read of the registry.
+- **Mitigation:** A key of the wrong form is refused without a read. The read is one primary-key
+  lookup on the registry's own pool of 3 connections, so the flood queues there and takes no
+  connection from settlement, which runs on the main pool, or from the rate limiter's counters,
+  which have their own: a request on a network without keys, as every testnet payment is, doesn't
+  wait behind it. Nothing is verified or simulated for
+  such a request, so it costs no RPC call and no fee. The facilitator is reachable only through
+  Cloudflare (ADR 0011), whose rate rules are the place to stop a flood. The Free plan has one
+  rate-limit rule for the whole `sorobanscan.com` zone, shared with sorobanscan and the Prices
+  API, and a paid plan is 0038's to decide, so today that rule may not be ours to set.
+- **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
+  made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
+  behind it and may get a 500. The flood needs no pubnet: today's testnet process reads the
+  registry for a request that names `stellar:pubnet`, though there it holds up nobody, since
+  testnet's payments carry no key. Counting these requests by IP would stop it, but one caller
+  without a key could then lock out every seller behind its address, as sellers on Cloudflare
+  Workers are (0060). A budget of their own for refused requests has the same fault if it is
+  checked before the read, and spares no read if it is checked after; remembering unknown hashes
+  stops only a repeated key, and a flood makes up a new one each time. To settle before pubnet
+  opens, in 0126 or 0038. No alarm watches the 401s
+  yet: they are in `http_requests_total` under their route, with the status as a log field only.
+
+#### Guessing a key, or learning which keys exist
+
+- **Attack:** Someone tries keys until one works, or probes whether a key was ever issued.
+- **Mitigation:** A key is 256 random bits. An unknown key and a revoked one get the same answer,
+  401 `invalid_api_key`, after the same lookup, so the answer doesn't tell them apart.
+- **Residual risk:** None known.
+
+#### Naming another network to skip the key
+
+- **Attack:** A caller without a key names a network that needs none, or misspells
+  `stellar:pubnet`, in the hope of a pubnet settlement.
+- **Mitigation:** The rule reads `paymentRequirements.network`, the field the checks and the
+  settlement run on: a request settles on pubnet only if that field is exactly `stellar:pubnet`,
+  and then it needs the key. Any other value is another network: `invalid_network` if the process
+  doesn't serve it, a testnet settlement if it does. A payload that names a network other than
+  its requirements' is refused by the checks (`network_mismatch`).
+- **Residual risk:** The rule holds as long as the network a settlement runs on comes from this
+  field. 0126, which makes one process pick each network's pool by it, has to keep that.
+
+#### A new key for a new budget
+
+- **Attack:** A caller that used up its rate budget, or its account's quota, replaces its key to
+  start again.
+- **Mitigation:** The limiter and the account's quota count by the key's owner, not the key, and
+  an owner has one active key (a partial unique index, whoever writes the row), so a replaced key
+  continues both counts. The account's plan is the owner's too. A test pins it: an account uses
+  part of its quota, revokes its key, gets a new one, and its use carries over (0107).
+- **Residual risk:** A caller with several owners has several budgets, on the free plan within
+  `free` ("Shared budget exhaustion by Sybil self-payments"). An owner costs a Discord account
+  that passed the portal's gates (0106), or the operator's decision to issue one by hand. There
+  is no ban (0107, as in stellar-prices-api): an account that abused its quota gets it back with
+  the month.
+
+#### A buyer uses up a seller's quota
+
+- **Attack:** The seller's server calls `/settle` with the seller's key, so every buyer's payment
+  counts in the seller's account. A buyer pays a free seller 1,000 times and the seller's month is
+  gone: `/settle` refuses its other buyers with `settle_exact_stellar_quota_exhausted` until the
+  month rolls. Or the buyer pays from a C-address wallet whose own check makes each settlement
+  cost the ceiling: 80 payments spend a free account's fee budget, and the seller is refused for
+  a day (`settle_exact_stellar_spend_limit_account`).
+- **Mitigation:** The first route costs the buyer 1,000 times the resource's price, all of it paid
+  to the seller. A payment that fails on chain counts too and pays the seller nothing, so there
+  the price bounds nothing: the payer's breaker does, which closes that payer address for an hour
+  after 3 failures in an hour (1 in a C-account payer's own contract) but binds one address only,
+  and the seller's fee budget per 24 hours. The fee budget is per 24 hours, so the second route
+  refuses the seller for a day, not for the rest of the month. The operator raises a plan by hand
+  when the seller writes to us.
+- **Residual risk:** Accepted (akot, 2026-11-23): such a buyer can't be told from a popular
+  seller's buyers. Charging past the quota (0108) is the fix. Past its quota a seller's `/verify`
+  still passes, so its handler serves and `/settle` refuses; `@x402/express` 2.31.0 then withholds
+  the response it held back.
+
+#### A client over its budget still makes the server read its body
+
+- **Attack:** A client past its rate budget keeps sending. Before 0105 it got its 429 without the
+  body being read; now `/verify` and `/settle` read the body first, since it names the network,
+  so each request costs a read and a JSON parse of at most 64 KiB. On pubnet a caller past its
+  owner's budget costs a read of the key registry too: only the read names the owner, so it comes
+  before the count.
+- **Mitigation:** The body limit bounds each request's cost, and a client over budget is still
+  answered from memory, without a store write. A body that names no network counts under the
+  client's IP, so a malformed or oversized one is limited as before. The registry read is the one
+  primary-key lookup a made-up key costs, on the registry's own pool ("Requests without a valid
+  key, in bulk").
+- **Residual risk:** Accepted (akot, 2026-11-13): a parse costs less than the store write every
+  request within budget already makes. A flood large enough to matter is the edge's to stop.
+  Revoking the key of an owner that floods doesn't spare the read: a revoked key is looked up
+  like any other.
 
 ## Facilitator key
 
@@ -467,7 +712,7 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   expire. The theft alarm detects it, the runbook destroys the secret ID, and the float caps the
   loss.
 - **Residual risk:** Accepted at today's stakes, as for root on the server: they can also lock us
-  out of the channels (0048).
+  out of the channels ([ADR 0015](adr/0015-hot-key-full-power.md)).
 
 #### Root on the server
 
@@ -477,9 +722,24 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   a channel, or a Horizon effect on them other than a credit or a claimable balance naming them,
   read off the server) and the low-balance alarms catch it; the float caps the loss. The float has no
   upper limit, so the weekly review re-checks that this custody still fits it.
-- **Residual risk:** Accepted at today's stakes. The hot key is each account's only signer (0048's
-  cold key was declined for now), so a thief can also lock us out of the channels. Upgrades: TPM-bound
-  credentials, OpenBao on its own machine, a KMS, and 0048 re-checked before mainnet.
+- **Residual risk:** Accepted at today's stakes ([ADR 0015](adr/0015-hot-key-full-power.md)). The
+  hot key is each account's only signer with every threshold at 0, so a thief can also lock us out
+  of the channels; we rebuild under a new key (runbook, "lost access"). Revisited when the float
+  and reserves pass 500 XLM or before `upto` reaches mainnet. Upgrades: TPM-bound credentials,
+  OpenBao on its own machine, a second key in KMS in a separate AWS account with both keys needed
+  for high (ADR 0015's B0).
+
+#### A stolen key charges open `upto` authorizations
+
+- **Attack:** Once `upto` is live (task 0015), the facilitator key is the receiver authorizer of
+  every open authorization in facilitator-delegated mode. A thief settles each at its full
+  `max_amount` before its `deadline`.
+- **Mitigation:** The money goes only to the signed `payTo`, at most the signed ceiling, within the
+  signed window ("Receiver authorizer key" above). Short windows bound it. A rebuild moves to a new
+  key and address, so new authorizations bind the new one.
+- **Residual risk:** Payers pay up to their ceilings on authorizations open at the theft, and those
+  can't be revoked before they expire. This is why `upto` on mainnet triggers a re-check of the
+  key's power ([ADR 0015](adr/0015-hot-key-full-power.md)).
 
 #### A copied disk or snapshot
 
@@ -549,3 +809,74 @@ and the two Lambdas off the server, the uptime probe and the check that watches 
   block the address at the edge without a shell on the server.
 - **Residual risk:** Accepted on testnet. Looked at again before mainnet, with the retention
   (0038).
+
+## Bazaar search
+
+`GET /discovery/search` (task 0120, [ADR 0014](adr/0014-bazaar-search.md)) is public and ranks
+listings that sellers write. It ranks by meaning and words fused, and by words alone while the
+search model can't be used.
+
+### Threats
+
+#### Ranking by repeated words
+
+- **Attack:** A seller repeats a word in its listing to rank first for it. `ts_rank_cd` counts
+  every occurrence: a description of "weather" 62 times, inside its 500-character limit, ranks 31
+  for `weather` against 1 for a listing named "Weather"; a URL path of the word 250 times, inside
+  the 2,048-character URL limit, ranks 250. A listing costs one small settlement, or a seed entry.
+- **Mitigation:** The words weigh a fifth of a listing's score and count only by their rank among
+  matches (ADR 0014), which bounds what repetition buys.
+- **Residual risk:** When the model is down, search falls back to words alone and repetition wins
+  again. It stays a named risk with no limit of its own (ADR 0014).
+
+#### Costly queries
+
+- **Attack:** A client sends the longest query, 2,000 characters of common words, so PostgreSQL
+  scans every listing that holds any of them; or a cursor PostgreSQL can't read, to cause 500s.
+- **Mitigation:** Only the first 32 distinct words are looked for: on 2,200 listings 330 common
+  words took 1.1–1.2 s and the first 32 of them 67 ms, against 10 ms for 7 words. Search reads
+  through the discovery pool of 3 connections, apart from `/settle`'s, inside `/discovery/*`'s
+  per-IP limit (ADR 0007). A cursor whose rank PostgreSQL can't hold is refused with `400`.
+- **Residual risk:** The queries share the database's CPU with payments. A client within its
+  limit can keep the discovery pool busy, which slows the database for every route and makes
+  `/discovery/resources` wait too, since it reads through the same pool. The cap bounds the words,
+  not the listings they match: on 39,578 real listings (CDP's Bazaar) the 32 most common words
+  matched 39,170 of them and took 1.8–2.2 s, the pool's statement timeout, so such a query may
+  answer 500 at that size. It keeps no limit of its own: once the catalog passes about 10,000
+  listings, a pool of its own for search is the next step.
+
+#### Load on the search model
+
+- **Attack:** A client sends many long queries at once, so the model, which embeds one query at a
+  time, falls behind. One query of 2,000 characters took 0.12 s on the model's 1 CPU; 40 sent at
+  once kept its health check waiting 3.25 s (both on an arm64 build of the image).
+- **Mitigation:** The model runs in its own container, capped at 1 CPU and 768 MiB, so it never
+  takes the facilitator's memory, and inside `/discovery/*`'s per-IP limit (ADR 0007). A query
+  that waits past 2 s is answered by words alone with `partialResults: true`, and
+  `search-words-only` fires. Nothing restarts an overloaded model: a restart would drop every
+  query in its queue and leave search on words alone while the model loads, about 12 s.
+- **Residual risk:** A client within its limit can keep search on words alone for every client,
+  and a hung model stays hung until an operator restarts it. A query is cut at 256 tokens, which
+  halves a long query's cost. The model computes a query its caller gave up on, so its backlog
+  outlasts a burst. A listing cataloged while the model fails gets no vector until the next start,
+  and search by meaning leaves it out until then.
+
+#### Ranking by meaning
+
+- **Attack:** A seller writes a listing whose text sits close to many queries, so it crosses the
+  0.60 floor for searches it doesn't serve. Meaning weighs four fifths of the score.
+- **Mitigation:** None beyond the floor and the fusion; the floor and the weights come from 0134's
+  40 queries.
+- **Residual risk:** Not measured. Task 0135's labelled set is where it would show.
+
+#### The model's files and runtime
+
+- **Attack:** The model's files come from Hugging Face at a pinned revision when the image is
+  built, and onnxruntime's binaries from npm. A changed file at the source reaches the image that
+  also holds the payment code.
+- **Mitigation:** The revision is pinned, the npm lockfile holds integrity hashes, the container
+  is read-only, without capabilities and on a network with no way out, and onnxruntime's
+  telemetry is off (`ORT_DISABLE_TELEMETRY`). The build checks each model file against a SHA-256
+  value in `model.ts` before it writes the file.
+- **Residual risk:** The values were taken from the pinned revision once; a revision that was bad
+  from the start passes the check.

@@ -7,6 +7,7 @@ import {
   type Operation,
   type rpc,
 } from "@stellar/stellar-sdk";
+import { monthEnd, utcInstant } from "@stellar-x402/api-keys";
 import type { StellarNetwork } from "@stellar-x402/config";
 import {
   FeeLimitError,
@@ -35,10 +36,12 @@ import {
   type ClaimResult,
   type LeaseFence,
   type SettlementKey,
+  type SettlementListing,
   type SettlementRecord,
   type SettlementStore,
 } from "../ports/index.js";
-import type { BeforeSubmitResult, SettlementHooks, SettlementOrigin } from "./hooks.js";
+import type { BeforeSubmitResult, Caller, SettlementHooks, SettlementOrigin } from "./hooks.js";
+import type { IsNonceUsed } from "./nonce-used.js";
 import {
   attemptUpdates,
   createRecords,
@@ -46,178 +49,16 @@ import {
   resultUpdate,
   type Records,
 } from "./records.js";
+import { ADVICE, SETTLE_REASONS, UNSENT, UNSENT_REASONS, reasonAfterFailure } from "./reasons.js";
 import {
-  PAYER_AUTH_REASON,
-  UNSUPPORTED_CREDENTIAL_REASON,
+  PAY_TO_BALANCE_MISSING,
   UpstreamTimeoutError,
   payerExpiration,
   payerNonce,
   type Check,
   type Verified,
+  type VerifyTrace,
 } from "./verify.js";
-
-/**
- * Every `errorReason` `/settle` sends besides the reasons of the `/verify` checks (AD-6). Three are
- * upstream's own settle codes for the same outcome (`failed`, `rejected`, `unexpected`), and
- * `pending` is `@x402/core`'s. `payerAuth` and `unsupportedCredential` are `/verify` reasons too:
- * `/settle` sends them from its own re-check, and the pool's guard gives the second.
- */
-export const SETTLE_REASONS = {
-  /** Sent, not final by its bound (the RPC stopped answering) or the settle budget. */
-  pending: "settlement_pending",
-  /** Included in a ledger but failed (upstream's code). */
-  failed: "settle_exact_stellar_transaction_failed",
-  /** Refused by the network before inclusion, e.g. `txBadSeq` twice (upstream's code). */
-  rejected: "settle_exact_stellar_transaction_submission_failed",
-  /** Not included before its ledger bound, the payer's auth expiry: it can no longer land. */
-  expired: "settle_exact_stellar_transaction_expired",
-  /** The settlement's own simulation failed. */
-  simulation: "settle_exact_stellar_simulation_failed",
-  /** The settlement's simulation moves something other than the one expected transfer. */
-  balanceChanges: "settle_exact_stellar_unexpected_balance_changes",
-  /**
-   * The settlement's simulation never used the payer's auth entry: the token's `transfer` doesn't
-   * require the payer's signature, so the event's `from` proves nothing.
-   */
-  payerNotAuthorized: "settle_exact_stellar_payer_not_authorized",
-  /** The settlement's simulated fee is above `MAX_FEE_STROOPS`. */
-  fee: "settle_exact_stellar_fee_exceeds_maximum",
-  /** Fewer than two ledgers were left before the auth expiry by the time a channel was free. */
-  ledgerBound: "settle_exact_stellar_signature_expiration_too_soon",
-  /** The signed hash could not be stored, so nothing was sent. */
-  recordWrite: "settle_exact_stellar_record_write_failed",
-  /**
-   * The facilitator key's signer (OpenBao, 0036) failed on the transaction (upstream's code).
-   * This envelope wasn't sent ({@link UNSENT_REASONS}).
-   */
-  transactionSigning: "settle_exact_stellar_transaction_signing_failed",
-  /** The signer failed on the fee bump (upstream's code). This envelope wasn't sent ({@link UNSENT_REASONS}). */
-  feeBumpSigning: "settle_exact_stellar_fee_bump_signing_failed",
-  /** No channel was free before the deadline. Nothing was sent ({@link UNSENT_REASONS}). */
-  noChannelInTime: "settle_exact_stellar_no_channel_in_time",
-  /** Every channel is out of the pool. Nothing was sent ({@link UNSENT_REASONS}). */
-  noChannels: "settle_exact_stellar_no_channels",
-  /** The before-submit hook threw. A refusal carries the hook's own reason. */
-  refused: "settle_exact_stellar_refused",
-  /** The payload doesn't carry exactly one auth entry for the payer, so it has no settlement key. */
-  payerAuth: PAYER_AUTH_REASON,
-  /**
-   * This payer's nonce was already used for a different payload or requirements. `transaction`
-   * is the stored hash, if any, never the outcome.
-   */
-  nonceUsed: "settle_exact_stellar_nonce_already_used",
-  /**
-   * This payment settled, and its `success` was already answered once (AD-6). `transaction` is
-   * its hash. The resource was paid for once, so it is served once.
-   */
-  alreadySettled: "settle_exact_stellar_already_settled",
-  /**
-   * The settle budget ran out before anything was signed: nothing was or will be sent for this
-   * payment ({@link UNSENT_REASONS}).
-   */
-  timeout: "settle_exact_stellar_timeout",
-  /**
-   * No RPC endpoint answered before anything was signed (every one refused, failed or timed
-   * out). Not a bug: try again later ({@link UNSENT_REASONS}).
-   */
-  rpcUnavailable: "settle_exact_stellar_rpc_unavailable",
-  /** An auth entry with source-account credentials would authorize as the channel (AD-5). */
-  unsupportedCredential: UNSUPPORTED_CREDENTIAL_REASON,
-  /**
-   * The facilitator stopped before anything was signed (a crash or a restart), and reconciliation
-   * closed the record: nothing was or will be sent for this payment ({@link UNSENT_REASONS}).
-   */
-  interrupted: "settle_exact_stellar_interrupted",
-  /**
-   * The facilitator was stopping (a deploy) before anything was signed: nothing was or will be
-   * sent for this payment ({@link UNSENT_REASONS}); a retry reaches the next process (0025).
-   */
-  shuttingDown: "settle_exact_stellar_shutting_down",
-  /**
-   * This process lost the channel lease before it sent this envelope: another process took it,
-   * or none holds it (0071). Nothing is on its way for this payment ({@link UNSENT_REASONS}); a
-   * retry reaches the process that holds it. With a `transaction` the record has that hash, so it
-   * doesn't reopen: an envelope never sent, or one a `txBadSeq` refused before the rebuild.
-   */
-  leaseLost: "settle_exact_stellar_lease_lost",
-  /**
-   * Another payment from this payer in this asset was still settling when the settle budget ran
-   * out (0024): one balance is spent by one settlement at a time. Nothing was claimed, signed or
-   * sent for this payment: send the same payment again.
-   */
-  payerBusy: "settle_exact_stellar_payer_busy",
-  /**
-   * The payer's fee budget for this window is spent (AD-18): for a known asset its budget, for
-   * another token its budget in that token. Nothing was sent; the buyer waits for the window.
-   */
-  spendLimitPayer: "settle_exact_stellar_spend_limit_payer",
-  /** The recipient's fee budget for this window is spent. The seller asks the operator. */
-  spendLimitPayTo: "settle_exact_stellar_spend_limit_pay_to",
-  /** The asset's fee budget for this window is spent. Pay in another asset. */
-  spendLimitAsset: "settle_exact_stellar_spend_limit_asset",
-  /** The budget all tokens but the known ones share is spent. Pay in a known asset. */
-  spendLimitOther: "settle_exact_stellar_spend_limit_other",
-  /** The facilitator's fee budget for this window is spent. Use another facilitator. */
-  spendLimitGlobal: "settle_exact_stellar_spend_limit_global",
-  /** The payer's settlements failed on chain too often: its breaker is open for a while. */
-  breakerOpenPayer: "settle_exact_stellar_breaker_open_payer",
-  /** Settlements to this recipient failed on chain too often: its breaker is open for a while. */
-  breakerOpenPayTo: "settle_exact_stellar_breaker_open_pay_to",
-  /** This wasm token's transfers failed on chain too often: its breaker is open for a while. */
-  breakerOpenAsset: "settle_exact_stellar_breaker_open_asset",
-  /**
-   * The spend store didn't answer within the settle budget, so no fee could be reserved and
-   * nothing was sent (fail closed). Sign a new payment shortly.
-   */
-  spendStoreUnavailable: "settle_exact_stellar_spend_store_unavailable",
-  /** The facilitator's fee account is below its floor. Nothing was sent; the operator acts. */
-  facilitatorUnderfunded: "settle_exact_stellar_facilitator_underfunded",
-  /** Anything else (upstream's code). */
-  unexpected: "unexpected_settle_error",
-} as const;
-
-/**
- * Reasons a record ends with when nothing was sent for it (0073 decisions 3, 5, 15). The payer's
- * auth entry can still land until its expiration ledger, by whoever holds the payload, so the
- * answer never says "sign a new payment" while it is valid: it carries `extra.retryable` and
- * `extra.expirationLedger`, and the identical payload reopens the record and settles it once.
- * Past that ledger, `retryable` is `false`: sign a new payment. With a `transaction` an earlier
- * envelope was sent and a `txBadSeq` refused it before the rebuild: the record has its hash, so it
- * doesn't reopen and `retryable` is `false` at once.
- */
-export const UNSENT_REASONS: readonly string[] = [
-  SETTLE_REASONS.timeout,
-  SETTLE_REASONS.rpcUnavailable,
-  SETTLE_REASONS.interrupted,
-  SETTLE_REASONS.shuttingDown,
-  SETTLE_REASONS.noChannelInTime,
-  SETTLE_REASONS.noChannels,
-  SETTLE_REASONS.leaseLost,
-  SETTLE_REASONS.transactionSigning,
-  SETTLE_REASONS.feeBumpSigning,
-  // Transient spend-lane refusals (0024): the floor was momentarily below, or the store timed
-  // out. Nothing was sent and the payment is still valid, so the identical payload reopens and
-  // settles once the floor or store recovers, as the infra failures above do. The budget and
-  // breaker refusals are not here: those are a deliberate wait or cut-off, not a transient miss.
-  SETTLE_REASONS.facilitatorUnderfunded,
-  SETTLE_REASONS.spendStoreUnavailable,
-];
-const UNSENT = new Set(UNSENT_REASONS);
-
-/**
- * Failed answers about a record that don't tell the payer to sign again (0082): it isn't over, it
- * landed, the payload is another payment, its auth entry has expired, or nothing was recorded
- * because another payment of the payer and asset held the slot (0024). Every other failed answer
- * about a record ended a payment whose auth entry can still land until its expiration ledger, in
- * a new envelope: a failed or refused transaction spends no nonce.
- */
-const NOT_SIGN_AGAIN = new Set<string>([
-  SETTLE_REASONS.pending,
-  SETTLE_REASONS.alreadySettled,
-  SETTLE_REASONS.nonceUsed,
-  SETTLE_REASONS.expired,
-  SETTLE_REASONS.payerBusy,
-]);
 
 /**
  * The validity minimum `/settle` rechecks with (AD-22): the pool's own floor. `signer-pool` keeps
@@ -232,11 +73,13 @@ export const SETTLE_MIN_VALIDITY_LEDGERS = 2;
  * ceiling (a new fee-stats reading or escalation, caught by the pool or by `/settle`'s own
  * re-check), or the auth expiry came too close while the call waited for a channel.
  */
-const REFUSED_AFTER_VERIFY = new Set<string>([
+export const REFUSED_AFTER_VERIFY = new Set<string>([
   SETTLE_REASONS.fee,
   SETTLE_REASONS.ledgerBound,
   // Upstream's code, from `/settle`'s re-check of the checks.
   "invalid_exact_stellar_payload_fee_exceeds_maximum",
+  // The same refusal from the re-check, when the payment would create `payTo`'s balance (0107).
+  PAY_TO_BALANCE_MISSING,
 ]);
 
 /** The pool as `/settle` uses it. */
@@ -250,7 +93,7 @@ export interface SettlerDeps {
   check: Check;
   store: SettlementStore;
   submitter: Submitter;
-  hooks: Pick<SettlementHooks, "beforeSubmit" | "onFinal" | "onSuccess">;
+  hooks: Pick<SettlementHooks, "beforeSubmit" | "onFinal" | "listingOf" | "onSuccess">;
   logger: Logger;
   metrics: NetworkMetrics;
   /** Passed to `beforeSubmit` as the most the facilitator can pay for this settlement. */
@@ -271,6 +114,11 @@ export interface SettlerDeps {
    * decision 15, 0082). Read only on an answer that ended a payment and before a reopen.
    */
   latestLedger: () => Promise<number>;
+  /**
+   * Whether the payer's nonce is used on chain, read after the pool's simulation failed or our
+   * transaction failed (0141).
+   */
+  nonceUsed: IsNonceUsed;
   /** Estimated ledger close time, to turn the auth expiry into a deadline. */
   ledgerMs?: number;
   /** The record writes and hooks to share, e.g. with reconciliation; its own by default. */
@@ -290,6 +138,11 @@ export interface Settled {
   /** Answered from an existing record, not by the call that claimed it. */
   replay?: boolean;
   /**
+   * The checks' {@link VerifyTrace.upstreamMessage}, when they refused: for the `settled` log,
+   * never sent.
+   */
+  upstreamMessage?: string;
+  /**
    * Answered from a record claimed before 0073 (`reopened` -1), which never reopens: its answer
    * stays "sign a new payment", with no `extra.retryable` (0073 decision 25).
    */
@@ -305,11 +158,16 @@ export interface Settled {
   afterResponse?: () => void;
 }
 
-/** `signal` aborts once the client has left: a repeat stops waiting, and no success is used up. */
+/**
+ * `signal` aborts once the client has left: a repeat stops waiting, and no success is used up.
+ * `caller` is who the request came from, on a network that requires an API key (0105); it reaches
+ * `beforeSubmit` and changes nothing else.
+ */
 export type Settle = (
   payload: PaymentPayload,
   requirements: PaymentRequirements,
   signal?: AbortSignal,
+  caller?: Caller,
 ) => Promise<Settled>;
 
 /**
@@ -355,12 +213,16 @@ export function createSettler(deps: SettlerDeps): Settle & {
       return { success: true, transaction, network, payer: record.payer };
     }
     if (isFinal(record)) {
-      return failure(
+      const response = failure(
         record.errorReason ?? SETTLE_REASONS.unexpected,
         record.payer,
-        undefined,
+        // A `refused` record's is the checks' message (0086), a `rejected` one's the
+        // before-submit hook's (0107); no other record has one.
+        record.errorMessage,
         transaction,
       );
+      const extra = refusalExtra(record);
+      return extra ? { ...response, extra } : response;
     }
     // Not final yet: sent or about to be, unless nothing was signed.
     return transaction
@@ -369,10 +231,19 @@ export function createSettler(deps: SettlerDeps): Settle & {
   };
 
   /** The pool's own result, for when the store failed to record it (`submit()`). */
-  const answerResult = (result: SubmitResult, payer: string): SettleResponse => {
+  const answerResult = async (
+    result: SubmitResult,
+    payer: string,
+    nonce: string,
+  ): Promise<SettleResponse> => {
     const transaction = result.hash ?? "";
     if (result.status === "success") return { success: true, transaction, network, payer };
-    return failure(SETTLE_REASONS[result.status], payer, undefined, transaction);
+    return failure(
+      await reasonAfterFailure(SETTLE_REASONS[result.status], payer, nonce, deps.nonceUsed),
+      payer,
+      undefined,
+      transaction,
+    );
   };
 
   const records =
@@ -456,23 +327,21 @@ export function createSettler(deps: SettlerDeps): Settle & {
   ): Promise<Settled> => {
     const { response } = settled;
     if (response.success || settled.claimedBefore0073) return settled;
-    const reason = response.errorReason ?? "";
-    // `payer_busy` recorded nothing (0024): like an unsent answer, the same payment can be sent
-    // again, so it carries `retryable` and "repeat the same payment", not "sign a new one".
-    const unsent =
-      ((UNSENT.has(reason) || settled.reopenRefused) && !response.transaction) ||
-      reason === SETTLE_REASONS.payerBusy;
-    const ended = settled.key !== undefined && !NOT_SIGN_AGAIN.has(reason);
-    if (!unsent && !ended) return settled;
+    const advice = ADVICE.get(response.errorReason ?? "");
+    if (advice === "none") return settled;
+    // A hash means an envelope was sent, so the record doesn't reopen.
+    const unsent = (advice === "repeat" || settled.reopenRefused) && !response.transaction;
+    // Without a record (`key`), only an unsent answer advises anything.
+    if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
     if (!valid) return settled;
     const { expiration, left } = valid;
     // First: a client reads the archived entries at the end of the checks' message (0066).
-    const withExtra = (advice: string, retryable: boolean): Settled => ({
+    const withExtra = (text: string, retryable: boolean): Settled => ({
       ...settled,
       response: {
         ...response,
-        errorMessage: response.errorMessage ? `${advice}; ${response.errorMessage}` : advice,
+        errorMessage: response.errorMessage ? `${text}; ${response.errorMessage}` : text,
         extra: { ...response.extra, retryable, expirationLedger: expiration },
       },
     });
@@ -712,7 +581,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
         // A send that threw may have reached the network: keep the record open (0019 resolves it).
         // `sent: "yes"` is an accepted send or a refused one, so after an unexpected error it may
         // still land too; a classified error says the pool knows it won't.
-        const errorReason = reasonFor(error);
+        const errorReason = await reasonAfterFailure(
+          reasonFor(error),
+          verified.payer,
+          verified.nonce,
+          deps.nonceUsed,
+        );
         const attempts = attemptUpdates(attemptsOf(error), { error });
         const unknown = attemptsOf(error).filter((attempt) =>
           errorReason === SETTLE_REASONS.unexpected
@@ -739,7 +613,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
           logger.error("settlement_submit_failed", { network, settlementKey: key, error });
           metrics.increment("settlement_submit_failures_total");
         }
-        // The answer is the same fixed reason: a new payment, once this one can't land (0082).
+        // The answer is the same fixed reason: a new payment, once this one can't land (0082); a
+        // nonce another transaction used gets no advice (0141, `withRetry`).
         flagDrift(key, errorReason, "pool");
         return await finish(key, { state: "rejected", errorReason, attempts }, call.origin, own);
       }
@@ -777,7 +652,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
               key,
               {
                 state: result.status,
-                errorReason: SETTLE_REASONS[result.status],
+                errorReason: await reasonAfterFailure(
+                  SETTLE_REASONS[result.status],
+                  verified.payer,
+                  verified.nonce,
+                  deps.nonceUsed,
+                ),
                 ...(result.failure && { failure: result.failure }),
                 ...fields,
               },
@@ -818,7 +698,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
                 updatedAt: now(),
               }
             : undefined;
-        fallback = { response: answerResult(result, verified.payer), record };
+        fallback = { response: await answerResult(result, verified.payer, verified.nonce), record };
       } else if (uncertain) {
         fallback = {
           response: failure(SETTLE_REASONS.pending, verified.payer, undefined, uncertain),
@@ -937,6 +817,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     payload: PaymentPayload,
     requirements: PaymentRequirements,
     signal: AbortSignal | undefined,
+    caller: Caller | undefined,
     validOnce: () => Promise<Validity | undefined>,
   ): Promise<Settled> => {
     const startedAt = now();
@@ -946,7 +827,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // nonce is used on chain and upstream's simulation fails, so a retry after
     // `settlement_pending` could never be answered. The fingerprint must still match (AD-6).
     // Before the claim, a store that fails or doesn't answer within the budget is a 500.
-    const known = requirements.network === network ? keyOf(payload, network) : undefined;
+    const identity = requirements.network === network ? identityOf(payload, network) : undefined;
+    const known = identity?.key;
     const existing = known && (await bounded(store.get(known), left()));
     // The identical payment, closed with nothing sent: it reopens if its auth entry can still land
     // and it passes the checks again, as a first payment would (0073 decisions 5, 13).
@@ -967,8 +849,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
       response: failure(SETTLE_REASONS.timeout, undefined),
     });
     let checked: Awaited<ReturnType<Check>>;
+    const trace: VerifyTrace = {};
     try {
-      checked = await bounded(deps.check(payload, requirements), left());
+      checked = await bounded(deps.check(payload, requirements, trace), left());
     } catch (error) {
       if (error instanceof OutOfTimeError) return unclaimed();
       // An RPC that gave no answer judged nothing, as `/verify`'s 503 says: nothing is claimed, so
@@ -981,9 +864,80 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const { response: verdict, verified } = checked;
     if (!verified) {
       flagDrift(undefined, verdict.invalidReason, "check");
+      // 0086: the refusal is recorded, so the same payment never settles here once it would pass,
+      // after its payer may have signed another. A reopen the checks refuse turns `refused` too.
+      // Before any claim, a store that fails or doesn't answer is a 500, as for the lookup.
+      // 0156: past the horizon the refusal gets no row, so a sender can't keep rows for as long
+      // as it likes; the key still gives the answer the "ended" advice to wait for that ledger.
+      if (identity && !reopening) {
+        const valid = await validOnce();
+        if (valid?.left !== undefined && valid.left > REFUSAL_HORIZON_LEDGERS) {
+          logger.info("settlement_refusal_unrecorded", {
+            network,
+            settlementKey: identity.key,
+            expirationLedger: valid.expiration,
+            ledgersLeft: valid.left,
+          });
+          return {
+            key: identity.key,
+            upstreamMessage: trace.upstreamMessage,
+            response: failure(
+              verdict.invalidReason ?? SETTLE_REASONS.unexpected,
+              verdict.payer,
+              verdict.invalidMessage,
+            ),
+          };
+        }
+      }
+      if (identity) {
+        const errorReason = verdict.invalidReason ?? SETTLE_REASONS.unexpected;
+        const record = await bounded(
+          store.refuse(
+            {
+              key: identity.key,
+              network,
+              payer: identity.payer,
+              nonce: identity.nonce,
+              fingerprint,
+              paymentPayload: payload,
+              paymentRequirements: requirements,
+              createdAt: startedAt,
+            },
+            {
+              errorReason,
+              ...(verdict.invalidMessage !== undefined && { errorMessage: verdict.invalidMessage }),
+              ...(typeof verdict.extra?.reason === "string" && {
+                errorDetail: verdict.extra.reason,
+              }),
+              ...(identity.expiration !== undefined && { expirationLedger: identity.expiration }),
+            },
+            UNSENT_REASONS,
+            now(),
+          ),
+          Math.max(left(), storeGraceMs),
+        );
+        if (record.state === "refused" && record.fingerprint === fingerprint) {
+          // A new refusal has version 0; a record it moved from `rejected`, more.
+          if (record.version > 0) {
+            logger.info("settlement_refused_reopen", {
+              network,
+              settlementKey: record.key,
+              errorReason,
+            });
+          }
+          // With the key, the answer gets the "ended" advice (`withRetry`): never "sign a new
+          // payment" while this one's auth entry can still land elsewhere.
+          return {
+            key: record.key,
+            upstreamMessage: trace.upstreamMessage,
+            response: failure(errorReason, verdict.payer, verdict.invalidMessage),
+          };
+        }
+      }
       return {
         ...untouched,
         reopenRefused: reopening !== undefined,
+        upstreamMessage: trace.upstreamMessage,
         response: failure(
           verdict.invalidReason ?? SETTLE_REASONS.unexpected,
           verdict.payer,
@@ -994,6 +948,14 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const { payer, nonce } = verified;
     const key: SettlementKey = `${network}:${payer}:${nonce}`;
     if (left() <= 0) return unclaimed();
+    // The listing goes into the claim (0154), so no later write can miss it. Cataloging never
+    // blocks settle (AD-8): a hook that throws only leaves the record without one.
+    let listing: SettlementListing | undefined;
+    try {
+      listing = deps.hooks.listingOf(payload, requirements);
+    } catch (error) {
+      hookFailed("listingOf", key, error);
+    }
     const settlement = {
       key,
       network,
@@ -1003,6 +965,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       paymentPayload: payload,
       paymentRequirements: requirements,
       createdAt: startedAt,
+      listing,
     };
     // At least the store's grace: a claim cut off by a 0 ms bound may still land. A claim past
     // it is a 500, and the client's repeat finds the record.
@@ -1102,6 +1065,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
         paymentPayload: payload,
         paymentRequirements: requirements,
         reopened: claim.record.reopened,
+        // Present only on a network that requires an API key (0105).
+        ...(caller && { caller }),
         now: now(),
         deadline: startedAt + deps.budgetMs,
       });
@@ -1112,21 +1077,25 @@ export function createSettler(deps: SettlerDeps): Settle & {
       verdictOfHook = { allow: false, errorReason: SETTLE_REASONS.refused };
     }
     if (!verdictOfHook.allow) {
+      const { errorReason, errorMessage } = verdictOfHook;
+      // The message is stored with the reason, so a repeat answers the same (0107).
+      const refusal = {
+        state: "rejected" as const,
+        errorReason,
+        ...(errorMessage !== undefined && { errorMessage }),
+      };
       // Nothing was submitted, so the refusal stands even if it can't be stored. The record then
       // stays `claimed` with no hash, and a repeat after the budget ends it with `…_timeout`.
       try {
         await bounded(
-          advance(
-            key,
-            { state: "rejected", errorReason: verdictOfHook.errorReason },
-            { claim: claim.record.reopened },
-          ),
+          advance(key, refusal, { claim: claim.record.reopened }),
           Math.max(left(), storeGraceMs),
         );
       } catch (error) {
         recordFailed(key, error);
       }
-      return { key, response: failure(verdictOfHook.errorReason, payer) };
+      // Answered from the record this refusal stores, as a repeat of the payment is.
+      return { key, response: answer({ ...claim.record, ...refusal }) };
     }
 
     // The checks and the hook used up the budget: nothing is submitted.
@@ -1163,12 +1132,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
 
   // Every answer by outcome (0027): `success`, or the `errorReason`. A thrown error is the
   // route's 500.
-  const settler: Settle = async (payload, requirements, signal) => {
+  const settler: Settle = async (payload, requirements, signal, caller) => {
     // One ledger read per call, shared by the reopen and the answer, so both decide alike.
     let valid: Promise<Validity | undefined> | undefined;
     const validOnce = () => (valid ??= validity(payload));
     const settled = await withRetry(
-      await settle(payload, requirements, signal, validOnce),
+      await settle(payload, requirements, signal, caller, validOnce),
       validOnce,
     );
     const { response } = settled;
@@ -1204,7 +1173,18 @@ interface Validity {
  * How long reading the latest ledger may take for an ended answer or a reopen. The longest
  * budget (80 s) plus the store's grace and this stays below the load balancer's 120 s.
  */
-const LEDGER_READ_MS = 1_000;
+export const LEDGER_READ_MS = 1_000;
+
+/**
+ * How far ahead of the latest ledger a refused payload's auth entry may expire and still be
+ * recorded `refused` (0156). The record is kept until that ledger has closed (0086 decision 15),
+ * and the payload alone sets it, before any signature check, so without a bound anyone could keep
+ * rows for good. A payment signed as a client signs is at most `MAX_VALIDITY_LEDGERS` (120 at
+ * most) ahead; 720 ledgers is about the hour the pruner keeps a refusal anyway. Past it the
+ * refusal gets no row, and its answer says to wait for that ledger before signing another
+ * payment: whoever holds this one could land it until then anyway, here or elsewhere.
+ */
+export const REFUSAL_HORIZON_LEDGERS = 720;
 
 /**
  * Whether a repeat with `fingerprint` may reopen `record` (0073 decision 13): the same payment,
@@ -1216,6 +1196,19 @@ function transferFrom(transaction: Transaction): string | undefined {
   if (operation?.type !== "invokeHostFunction") return undefined;
   const from: unknown = scValToNative(operation.func.invokeContract().args()[0]!);
   return typeof from === "string" ? from : undefined;
+}
+
+/**
+ * What a final record's answer carries in `extra`, from the record alone, so the first answer and
+ * a repeat's agree: for an account's used-up quota (0107), `resetsAt`, the start of the month
+ * after the claim the policy refused. Its message names the next month's start after the policy's
+ * own reading of the clock, taken after the checks: the two differ only when a month's first
+ * instant falls between the claim's start and that reading.
+ */
+function refusalExtra(record: SettlementRecord): SettleResponse["extra"] {
+  return record.errorReason === SETTLE_REASONS.quotaExhausted
+    ? { resetsAt: utcInstant(monthEnd(record.createdAt)) }
+    : undefined;
 }
 
 /** `settlement_reopened_total`'s labels: `reason`, a log field, only when it isn't empty (0027). */
@@ -1234,12 +1227,12 @@ function reopenable(record: SettlementRecord, fingerprint: string): boolean {
   );
 }
 
-class OutOfTimeError extends Error {
+export class OutOfTimeError extends Error {
   override readonly name = "OutOfTimeError";
 }
 
 /** The promise's value, or an {@link OutOfTimeError} if it doesn't settle within `ms`. */
-async function bounded<T>(promise: Promise<T>, ms: number): Promise<T> {
+export async function bounded<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -1301,23 +1294,47 @@ export function reasonFor(error: unknown): string {
   return SETTLE_REASONS.unexpected;
 }
 
+/** What a payload's transaction alone says about its settlement (AD-6). */
+export interface PayloadIdentity {
+  key: SettlementKey;
+  payer: string;
+  nonce: string;
+  /** The payer's `signatureExpirationLedger`, if it has exactly one address-credential entry. */
+  expiration?: number;
+}
+
 /**
  * The settlement key a payload claims, read from its transaction alone: the `transfer`'s `from`
  * (what upstream names the payer) and that payer's nonce. `undefined` if it can't be read.
  */
-export function keyOf(payload: PaymentPayload, network: StellarNetwork): SettlementKey | undefined {
+export function identityOf(
+  payload: PaymentPayload,
+  network: StellarNetwork,
+): PayloadIdentity | undefined {
   try {
     const transaction = new Transaction(
       (payload.payload as { transaction: string }).transaction,
       getNetworkPassphrase(network),
     );
-    const from = transferFrom(transaction);
-    if (from === undefined) return undefined;
-    const nonce = payerNonce({ transaction, payer: from });
-    return nonce === undefined ? undefined : `${network}:${from}:${nonce}`;
+    const payer = transferFrom(transaction);
+    if (payer === undefined) return undefined;
+    const nonce = payerNonce({ transaction, payer });
+    if (nonce === undefined) return undefined;
+    const expiration = payerExpiration(transaction, payer);
+    return {
+      key: `${network}:${payer}:${nonce}`,
+      payer,
+      nonce,
+      ...(expiration !== undefined && { expiration }),
+    };
   } catch {
     return undefined;
   }
+}
+
+/** {@link identityOf}'s key alone. */
+export function keyOf(payload: PaymentPayload, network: StellarNetwork): SettlementKey | undefined {
+  return identityOf(payload, network)?.key;
 }
 
 /** SHA-256 of the payload and requirements as canonical JSON (sorted keys), hex (AD-6). */

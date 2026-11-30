@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import * as bazaarLib from "@stellar-x402/bazaar";
+import { isStellarNetwork, type StellarNetwork } from "@stellar-x402/config";
+import type { PaymentRequired } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
 import type { Logger } from "../logger.js";
 import type { ProcessMetrics } from "../metrics.js";
@@ -15,9 +17,30 @@ import type {
 } from "../ports/index.js";
 import type { SettlementHooks, SettlementOrigin } from "../settlement/hooks.js";
 import { CHECKS_PER_HOST, overBudget } from "./budget.js";
-import { askMcpSeller, askSeller } from "./seller-check.js";
+import { askMcpSeller, askSeller, type SellerAnswer } from "./seller-check.js";
 
 export type BazaarApi = Pick<typeof bazaarLib, "validate" | "normalize" | "toExtensionResponses">;
+
+/** What a check's log lines carry about what started it: a settlement's `context`, or a seed's. */
+type LogFields = Record<string, unknown>;
+
+/** What started a check: a settlement (`settle`, `resolved`) or the seed command (0155). */
+type CheckOrigin = SettlementOrigin | "seed";
+
+/** One listing key to ask its seller about, and what the attempt knew before asking. */
+interface SellerCheck {
+  url: string;
+  input: bazaarLib.Discovered["discoveryInfo"]["input"];
+  key: CatalogKey;
+  /** The settlement's ledger, kept on the entry; `null` for a seed (0155). */
+  ledger: number | null;
+  compared: Omit<CatalogAttempt, "stage" | "outcome">;
+  /**
+   * The seller's 402 when it was already asked with this listing's method (the seed's, 0155), and
+   * when it was asked: the listing was confirmed then, not when the check reads it.
+   */
+  answer?: { paymentRequired: PaymentRequired; at: number };
+}
 
 export interface CatalogerDeps {
   store: CatalogStore;
@@ -38,13 +61,43 @@ export interface CatalogerDeps {
   /** A seller slower than this to answer the check gave no usable answer. */
   sellerTimeoutMs?: number;
   checksPerHost?: number;
+  /** The `stellar.toml` proof (0070), checked on each paid call whose listing is in the catalog. */
+  curation?: {
+    refresh(network: StellarNetwork, resourceUrl: string, payTo: string): Promise<void>;
+  };
   /** The app clock, ms. */
   now?: () => number;
 }
 
-export type Cataloger = Pick<SettlementHooks, "extensionResponses" | "onSuccess"> & {
+/** How seeding one resource URL ended, a line of the seed's report (0155). */
+export interface SeedResult {
+  url: string;
+  /** The method the listing was asked with: the file's, or the one the seller's 402 declares. */
+  method: string;
+  /** Set once the seller's 402 named the offer's network and account. */
+  network?: string;
+  payTo?: string;
+  /** An attempt's outcome, or `not_askable` / `refused` / `internal_error` before any attempt. */
+  outcome: string;
+  reason?: string;
+  detail?: string;
+}
+
+export type Cataloger = Pick<SettlementHooks, "extensionResponses" | "listingOf" | "onSuccess"> & {
   /** Resolves once every in-flight `onSuccess` has settled (tests, graceful shutdown). */
   drain(): Promise<void>;
+  /**
+   * Seeds the catalog with one resource URL from its seller's own file (0155): one unpaid request
+   * learns the listing's keys from the 402, then each key gets the check a payment would start, on
+   * that same 402 unless the seller declares another method or an MCP tool. `requests` counts the
+   * requests sent, for the seed's pace. Never rejects: every failure is a result with its reason.
+   * `disallowed` is the host's robots.txt: a second request it disallows is not sent.
+   */
+  seed(
+    url: string,
+    method: string,
+    disallowed: (url: string) => boolean,
+  ): Promise<{ results: SeedResult[]; requests: number }>;
 };
 
 /**
@@ -57,10 +110,10 @@ const SELLER_RESPONSE_BYTES = 64 * 1024;
  * (122,729 B, 35 tools, 2026-10-28), since the tool's schemas come with it.
  */
 const MCP_RESPONSE_BYTES = 256 * 1024;
+/** How long a check waits for a seller's answer, its 402 or its `stellar.toml` (0070). */
+export const SELLER_TIMEOUT_MS = 10_000;
 /** A library error lists every issue; the attempt's row keeps its start. */
 const DETAIL_CHARS = 1_000;
-/** The steps of `catalog` taken once the seller is asked: a failure there is the seller stage's. */
-const SELLER_STEPS = ["ask", "seller", "upsert", "report"];
 
 const contentHash = (resource: Omit<DiscoveryResource, "lastUpdated">) =>
   createHash("sha256")
@@ -84,8 +137,9 @@ export function createCataloger({
   bazaar = bazaarLib,
   upsertTimeoutMs = 10_000,
   listLocal = false,
-  sellerTimeoutMs = 10_000,
+  sellerTimeoutMs = SELLER_TIMEOUT_MS,
   checksPerHost = CHECKS_PER_HOST,
+  curation,
   now = Date.now,
 }: CatalogerDeps): Cataloger {
   const inFlight = new Set<Promise<void>>();
@@ -110,14 +164,9 @@ export function createCataloger({
       console.error("catalog_report_failed", error);
     }
   };
-  const internalError = (
-    stage: string,
-    record: SettlementRecord,
-    origin: SettlementOrigin,
-    error?: unknown,
-  ) =>
+  const internalError = (stage: string, fields: LogFields, origin: CheckOrigin, error?: unknown) =>
     report(() => {
-      logger.error("catalog_internal_error", { ...context(record, origin), stage, error });
+      logger.error("catalog_internal_error", { ...fields, stage, error });
       metrics.increment("catalog_internal_errors_total", { stage, origin });
     });
 
@@ -139,14 +188,14 @@ export function createCataloger({
    */
   async function finish(
     attempt: CatalogAttempt,
-    record: SettlementRecord,
-    origin: SettlementOrigin,
+    fields: LogFields,
+    origin: CheckOrigin,
   ): Promise<void> {
     const { stage, outcome, reason = "" } = attempt;
     report(() => {
       metrics.increment("catalog_attempts_total", { origin, stage, outcome, reason });
-      const fields = {
-        ...context(record, origin),
+      const line = {
+        ...fields,
         stage,
         outcome,
         reason: attempt.reason,
@@ -157,15 +206,15 @@ export function createCataloger({
         bytes: attempt.fieldBytes,
       };
       if (outcome === "over_budget")
-        logger.info("catalog_check_skipped", { ...fields, budget: reason });
-      else if (outcome === "unchanged") logger.debug("catalog_unchanged", fields);
+        logger.info("catalog_check_skipped", { ...line, budget: reason });
+      else if (outcome === "unchanged") logger.debug("catalog_unchanged", line);
       else if (
         outcome !== "refreshed" &&
         outcome !== "stale" &&
         outcome !== "upsert_failed" &&
         outcome !== "internal_error"
       )
-        logger.info("catalog_rejected", fields);
+        logger.info("catalog_rejected", line);
     });
     // A copy equal to the stored listing tried to change nothing: counted, not a row.
     if (outcome === "unchanged") return;
@@ -177,16 +226,17 @@ export function createCataloger({
       });
     } catch (error) {
       report(() => {
-        logger.error("catalog_attempt_write_failed", { ...context(record, origin), error });
+        logger.error("catalog_attempt_write_failed", { ...fields, error });
         metrics.increment("catalog_attempt_write_failures_total", { origin });
       });
     }
   }
 
   async function catalog(record: SettlementRecord, origin: SettlementOrigin): Promise<void> {
-    if (record.state !== "success") return internalError("not_success", record, origin);
+    const fields = context(record, origin);
+    if (record.state !== "success") return internalError("not_success", fields, origin);
     // The success transition sets it (0019); the entry still carries it.
-    if (record.ledger === undefined) return internalError("no_ledger", record, origin);
+    if (record.ledger === undefined) return internalError("no_ledger", fields, origin);
     const paidUrl = (record.paymentPayload.resource as { url?: unknown } | undefined)?.url;
     const attempt = {
       at: now(),
@@ -207,9 +257,9 @@ export function createCataloger({
       if (!result.ok) {
         // A library failure, not a bad listing.
         if (result.reason === "internal_error") {
-          internalError(stage, record, origin, result.detail);
+          internalError(stage, fields, origin, result.detail);
           const failed = { stage: "payment", outcome: "internal_error", reason: stage } as const;
-          return await finish({ ...attempt, ...failed, detail: result.detail }, record, origin);
+          return await finish({ ...attempt, ...failed, detail: result.detail }, fields, origin);
         }
         const { reason, detail, bytes: fieldBytes } = result;
         const rejected = {
@@ -219,7 +269,7 @@ export function createCataloger({
           detail,
           fieldBytes,
         } as const;
-        return await finish({ ...attempt, ...rejected }, record, origin);
+        return await finish({ ...attempt, ...rejected }, fields, origin);
       }
       stage = "normalize";
       const echoed = bazaar.normalize(result, record.paymentRequirements);
@@ -234,13 +284,13 @@ export function createCataloger({
           outcome: "not_askable",
           reason: "mcp_tool_url",
         } as const;
-        return await finish({ ...tried, ...toolUrl }, record, origin);
+        return await finish({ ...tried, ...toolUrl }, fields, origin);
       }
 
       stage = "compare";
       const stored = await store.get(key);
       if (stored && bazaarLib.sameListing(stored, echoed.resource)) {
-        return await finish({ ...tried, stage: "payment", outcome: "unchanged" }, record, origin);
+        return await finish({ ...tried, stage: "payment", outcome: "unchanged" }, fields, origin);
       }
 
       // From here the copy differs from the stored listing: kept to compare with the answer.
@@ -252,39 +302,93 @@ export function createCataloger({
       const budget = await overBudget(rateLimits, key, host, checksPerHost, attempt.at);
       if (budget) {
         const skipped = { stage: "payment", outcome: "over_budget", reason: budget } as const;
-        return await finish({ ...compared, ...skipped }, record, origin);
+        return await finish({ ...compared, ...skipped }, fields, origin);
       }
 
-      stage = "ask";
-      const checkedAt = now();
+      await checkSeller(fields, origin, {
+        url: result.resourceUrl,
+        input: result.discovered.discoveryInfo.input,
+        key,
+        ledger: record.ledger,
+        compared,
+      });
+    } catch (error) {
+      internalError(stage, fields, origin, error);
+      // Still an attempt (row 23), named by the step it failed at.
+      const failed = {
+        stage: "payment",
+        outcome: "internal_error",
+        reason: stage,
+        detail: String(error),
+      } as const;
+      await finish({ ...known, ...failed }, fields, origin);
+    } finally {
+      // Apart from the seller check (0070): however it ended, a paid listing that is in the
+      // catalog has its seller's `stellar.toml` proof checked.
+      if (known.key && known.url) await refreshCuration(known.key, known.url, fields);
+    }
+  }
+
+  /** A paid listing: check its seller's `stellar.toml` proof when it is in the catalog (0070). */
+  async function refreshCuration(key: CatalogKey, resourceUrl: string, fields: LogFields) {
+    if (!curation) return;
+    try {
+      if (!(await store.get(key))) return;
+      await curation.refresh(key.network, resourceUrl, key.payTo);
+    } catch (error) {
+      report(() => logger.error("curation_refresh_failed", { ...fields, resourceUrl, error }));
+    }
+  }
+
+  /**
+   * Asks the seller about one listing key and writes its answer (0063): the steps after the
+   * payment's copy showed a check is due. A step that throws is still an attempt (row 23), named
+   * by the step it failed at.
+   */
+  async function checkSeller(
+    fields: LogFields,
+    origin: CheckOrigin,
+    { url, input, key, ledger, compared, answer: given }: SellerCheck,
+  ): Promise<CatalogAttempt> {
+    // The attempt the check ended with, recorded, for the seed's report.
+    const end = async (attempt: CatalogAttempt) => {
+      await finish(attempt, fields, origin);
+      return attempt;
+    };
+    let stage = "ask";
+    // What the attempt knew so far (key, copy, answer), for a row if a later step throws.
+    let known: Omit<CatalogAttempt, "stage" | "outcome"> = compared;
+    try {
+      const checkedAt = given ? given.at : now();
       // An MCP listing is checked with an MCP client (row 5), an HTTP one with one request.
-      const input = result.discovered.discoveryInfo.input;
-      const answer =
-        input.type === "mcp"
-          ? await askMcpSeller(
-              result.resourceUrl,
-              bazaarLib.toolCall(input),
-              { ...sellerLimits, maxResponseBytes: MCP_RESPONSE_BYTES },
-              logger,
-            )
-          : await askSeller(
-              bazaarLib.sellerRequest(result.resourceUrl, { ...input, method: key.method }),
-              sellerLimits,
-            );
+      let answer: SellerAnswer;
+      if (given) answer = { ok: true, paymentRequired: given.paymentRequired };
+      else if (input.type === "mcp")
+        answer = await askMcpSeller(
+          url,
+          bazaarLib.toolCall(input),
+          { ...sellerLimits, maxResponseBytes: MCP_RESPONSE_BYTES },
+          logger,
+        );
+      else
+        answer = await askSeller(
+          bazaarLib.sellerRequest(url, { ...input, method: key.method }),
+          sellerLimits,
+        );
       if (!answer.ok) {
         const { reason, detail } = answer;
         const failed = { stage: "seller", outcome: "not_askable", reason, detail } as const;
-        return await finish({ ...compared, ...failed }, record, origin);
+        return await end({ ...compared, ...failed });
       }
 
       const asked = { ...compared, answer: answer.paymentRequired };
 
-      known = { ...known, ...asked };
+      known = asked;
 
       stage = "seller";
       const listing = bazaarLib.listingFromSeller(
         answer.paymentRequired,
-        { url: result.resourceUrl, network: key.network, payTo: key.payTo },
+        { url, network: key.network, payTo: key.payTo },
         options,
       );
       if (!listing.ok) {
@@ -292,10 +396,10 @@ export function createCataloger({
         const refused = { ...asked, stage: "seller", detail, fieldBytes } as const;
         // These two are outcomes of their own, and a 402 without a listing is no usable answer.
         if (reason === "other_pay_to" || reason === "too_large")
-          return await finish({ ...refused, outcome: reason }, record, origin);
+          return await end({ ...refused, outcome: reason });
         if (reason === "no_listing")
-          return await finish({ ...refused, outcome: "not_askable", reason }, record, origin);
-        return await finish({ ...refused, outcome: "rejected", reason }, record, origin);
+          return await end({ ...refused, outcome: "not_askable", reason });
+        return await end({ ...refused, outcome: "rejected", reason });
       }
       // The answer speaks for the listing asked about only: on a host or MCP server several sellers
       // share, one route's 402 could otherwise name another's method, route or tool and replace it.
@@ -307,19 +411,18 @@ export function createCataloger({
         answered.resourceUrl !== key.resourceUrl
       ) {
         const detail = `asked ${key.method} ${key.resourceUrl}, answered ${answered.method} ${answered.resourceUrl}`;
-        return await finish(
-          { ...asked, stage: "seller", outcome: "other_key", detail },
-          record,
-          origin,
-        );
+        return await end({ ...asked, stage: "seller", outcome: "other_key", detail });
       }
       const entry: CatalogEntry = {
         key: listing.entry.key as CatalogKey,
         keyVersion: listing.entry.keyVersion,
-        ledger: record.ledger,
+        ledger,
         checkedAt,
         // The time of the seller's answer (0063): when the listing was last confirmed.
-        resource: { ...listing.entry.resource, lastUpdated: new Date(now()).toISOString() },
+        resource: {
+          ...listing.entry.resource,
+          lastUpdated: new Date(given ? given.at : now()).toISOString(),
+        },
       };
       const written = { ...asked, key: entry.key, contentHash: contentHash(entry.resource) };
 
@@ -329,18 +432,14 @@ export function createCataloger({
         outcome = await upsert(entry);
       } catch (error) {
         report(() => {
-          logger.error("catalog_upsert_failed", { ...context(record, origin), error });
+          logger.error("catalog_upsert_failed", { ...fields, error });
           metrics.increment("catalog_upsert_failures_total", { origin });
         });
-        return await finish(
-          { ...written, stage: "seller", outcome: "upsert_failed" },
-          record,
-          origin,
-        );
+        return await end({ ...written, stage: "seller", outcome: "upsert_failed" });
       }
       stage = "report";
       logger.info("catalog_upserted", {
-        ...context(record, origin),
+        ...fields,
         type: entry.resource.type,
         method: entry.key.method,
         resourceUrl: entry.key.resourceUrl,
@@ -351,24 +450,17 @@ export function createCataloger({
       });
       if (listing.routeTemplateIgnored && outcome !== "stale")
         metrics.increment("catalog_route_template_ignored_total", { origin });
-      if (outcome === "stale")
-        await finish({ ...written, stage: "seller", outcome: "stale" }, record, origin);
-      else
-        await finish(
-          { ...written, stage: "seller", outcome: "refreshed", reason: outcome },
-          record,
-          origin,
-        );
+      if (outcome === "stale") return await end({ ...written, stage: "seller", outcome: "stale" });
+      return await end({ ...written, stage: "seller", outcome: "refreshed", reason: outcome });
     } catch (error) {
-      internalError(stage, record, origin, error);
-      // Still an attempt (row 23), named by the step it failed at.
+      internalError(stage, fields, origin, error);
       const failed = {
-        stage: SELLER_STEPS.includes(stage) ? "seller" : "payment",
+        stage: "seller",
         outcome: "internal_error",
         reason: stage,
         detail: String(error),
       } as const;
-      await finish({ ...known, ...failed }, record, origin);
+      return await end({ ...known, ...failed });
     }
   }
 
@@ -379,9 +471,18 @@ export function createCataloger({
         const result = bazaar.validate(record.paymentPayload, record.paymentRequirements, options);
         return result && bazaar.toExtensionResponses(result);
       } catch (error) {
-        internalError("header", record, "settle", error);
+        internalError("header", context(record, "settle"), "settle", error);
         return { bazaar: { status: "rejected", rejectedReason: "internal_error" } };
       }
+    },
+    listingOf(payload, requirements) {
+      // The same validation and key as the catalog's entry, so the search's quality score
+      // (ADR 0014) counts the payer under the listing the catalog holds. A throw reaches the
+      // settlement module, which logs and counts it as a hook failure.
+      const result = bazaar.validate(payload, requirements, options);
+      if (!result?.ok) return undefined;
+      const { method, resourceUrl } = bazaar.normalize(result, requirements).key;
+      return { method, resourceUrl };
     },
     onSuccess(record, origin) {
       // Never rejects: an unhandled rejection would fail `/settle`'s process.
@@ -394,6 +495,79 @@ export function createCataloger({
     },
     async drain() {
       await Promise.allSettled([...inFlight]);
+    },
+    async seed(url, method, disallowed) {
+      const fields = { url, origin: "seed" };
+      let requests = 1;
+      try {
+        const askedAt = now();
+        const probe = await askSeller(bazaarLib.sellerRequest(url, { method }), sellerLimits);
+        if (!probe.ok) {
+          const { reason, detail } = probe;
+          return { results: [{ url, method, outcome: "not_askable", reason, detail }], requests };
+        }
+        // A listing per account the seller's Stellar offers pay, on either network (decision 6).
+        const accounts = new Map<string, { network: string; payTo: string }>();
+        for (const { network, payTo } of probe.paymentRequired.accepts)
+          if (isStellarNetwork(network)) accounts.set(`${network} ${payTo}`, { network, payTo });
+        if (accounts.size === 0)
+          return {
+            results: [{ url, method, outcome: "not_askable", reason: "no_stellar_offer" }],
+            requests,
+          };
+        const results: SeedResult[] = [];
+        for (const { network, payTo } of accounts.values()) {
+          const listing = bazaarLib.listingFromSeller(
+            probe.paymentRequired,
+            { url, network, payTo },
+            options,
+          );
+          if (!listing.ok) {
+            const { reason, detail } = listing;
+            results.push({ url, method, network, payTo, outcome: "refused", reason, detail });
+            continue;
+          }
+          // The listing's own method and example, which the seller's 402 declares (decision 10).
+          const key = listing.entry.key as CatalogKey;
+          // The probe answered this method over HTTP: it is the check's answer, not asked again.
+          const answered = listing.input.type === "http" && key.method === method;
+          // The 402's query parameters make a URL of their own, which robots.txt may disallow.
+          const asked =
+            listing.input.type === "http"
+              ? bazaarLib.sellerRequest(url, { ...listing.input, method: key.method }).url
+              : url;
+          if (!answered && disallowed(asked)) {
+            results.push({
+              url,
+              method: key.method,
+              network,
+              payTo,
+              outcome: "skipped",
+              reason: "robots",
+              detail: asked,
+            });
+            continue;
+          }
+          if (!answered) requests++;
+          const ended = await checkSeller({ ...fields, network }, "seed", {
+            url,
+            input: listing.input,
+            key,
+            ledger: null,
+            compared: { at: now(), network, payTo, url, key },
+            answer: answered ? { paymentRequired: probe.paymentRequired, at: askedAt } : undefined,
+          });
+          const { outcome, reason, detail } = ended;
+          results.push({ url, method: key.method, network, payTo, outcome, reason, detail });
+        }
+        return { results, requests };
+      } catch (error) {
+        internalError("seed", fields, "seed", error);
+        return {
+          results: [{ url, method, outcome: "internal_error", detail: String(error) }],
+          requests,
+        };
+      }
     },
   };
 }

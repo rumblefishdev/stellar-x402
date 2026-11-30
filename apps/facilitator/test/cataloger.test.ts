@@ -3,6 +3,7 @@ import { safeBase64Decode } from "@x402/core/utils";
 import * as bazaarLib from "@stellar-x402/bazaar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCataloger, type CatalogerDeps } from "../src/catalog/cataloger.js";
+import { SELLER_USER_AGENT } from "../src/catalog/seller-check.js";
 import { encodeExtensionResponses } from "../src/http/extension-responses.js";
 import type { Logger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
@@ -89,7 +90,7 @@ function setup(deps: Partial<CatalogerDeps> = {}) {
     now: () => clock.now,
     ...deps,
   });
-  const list = async () => (await store.list({ limit: 10, offset: 0 })).items;
+  const list = async () => (await store.list({ limit: 10, offset: 0 }, Date.now())).items;
   const attempts = async () =>
     (
       await db.pool.query<Record<string, unknown>>(
@@ -134,6 +135,12 @@ describe("cataloger", () => {
     expect(Object.keys(entry?.extensions ?? {})).toEqual(["bazaar"]);
     expect(seller.requests).toEqual([{ method: "GET", url: "/users/42", body: "" }]);
     expect(counted("seller", "refreshed", "inserted")).toBe(1);
+  });
+
+  it("names our robot to the seller (0155 decision 8)", async () => {
+    const { cataloger } = setup();
+    await cataloger.onSuccess(record(valid), "settle");
+    expect(seller.userAgents).toEqual([SELLER_USER_AGENT]);
   });
 
   it("trims a seller's tags and service name as a payment's copy is, and still lists (row 1)", async () => {
@@ -279,13 +286,30 @@ describe("cataloger", () => {
     },
   );
 
+  it("records a seller's redirect as the attempt's reason, not followed (0085)", async () => {
+    const { cataloger, attempts, list } = setup();
+    seller.reply = async () => ({ status: 302 });
+    await cataloger.onSuccess(record(valid), "settle");
+    expect(await attempts()).toEqual([
+      { stage: "seller", outcome: "not_askable", reason: "redirect" },
+    ]);
+    expect(seller.requests).toHaveLength(1);
+    expect(await list()).toEqual([]);
+  });
+
   it("does not ask a private address, an mcp listing, or a seller past the timeout (row 6)", async () => {
     const { cataloger, list, counted } = setup({ sellerTimeoutMs: 100 });
+    await cataloger.onSuccess(
+      record({ info: valid.info }, {}, { url: "https://10.255.255.1/x" }),
+      "settle",
+    );
+    expect(counted("seller", "not_askable", "not_public")).toBe(1);
+    // Over http the scheme is refused first, before the address is looked at.
     await cataloger.onSuccess(
       record({ info: valid.info }, {}, { url: "http://10.255.255.1/x" }),
       "settle",
     );
-    expect(counted("seller", "not_askable", "unsafe_url")).toBe(1);
+    expect(counted("seller", "not_askable", "not_https")).toBe(1);
 
     // Upstream's default resource URL names the tool, not the server that has it.
     const tool = { info: { input: { type: "mcp", toolName: "weather", inputSchema: {} } } };
@@ -294,7 +318,7 @@ describe("cataloger", () => {
 
     seller.reply = () => new Promise(() => {});
     await cataloger.onSuccess(record(valid), "settle");
-    expect(counted("seller", "not_askable", "upstream_error")).toBe(1);
+    expect(counted("seller", "not_askable", "timeout")).toBe(1);
     expect(await list()).toEqual([]);
   });
 
@@ -384,7 +408,7 @@ describe("cataloger", () => {
     seller.paymentRequired = (url) => ({
       x402Version: 2,
       resource: { url, description: DESCRIPTION },
-      accepts: [{ ...requirements, extra: { pad: "x".repeat(5_000) } }],
+      accepts: [{ ...requirements, extra: { pad: "x".repeat(37_000) } }],
       extensions: { bazaar: valid },
     });
     expect(setup().cataloger.extensionResponses(record(valid))).toEqual({
@@ -395,10 +419,10 @@ describe("cataloger", () => {
     expect(counted("seller", "too_large")).toBe(1);
     expect(logger.info).toHaveBeenCalledWith(
       "catalog_rejected",
-      expect.objectContaining({ detail: "accepts.extra", bytes: 5_010 }),
+      expect.objectContaining({ detail: "listing" }),
     );
     const { rows } = await db.pool.query(`SELECT field_bytes FROM catalog_attempts`);
-    expect(rows).toEqual([{ field_bytes: 5_010 }]);
+    expect(rows[0].field_bytes).toBeGreaterThan(36 * 1024);
   });
 
   it("keeps the result of the check that started later, whichever answers first (row 10)", async () => {
@@ -672,7 +696,7 @@ describe("cataloger, an MCP listing (0063 rows 5, 18)", () => {
     mcp.server.close();
     clock.now += MINUTE;
     await cataloger.onSuccess(paid(), "settle");
-    expect(counted("seller", "not_askable", "upstream_error")).toBe(1);
+    expect(counted("seller", "not_askable", "network")).toBe(1);
     expect(await list()).toEqual([]);
   });
 
@@ -731,8 +755,16 @@ describe("cataloger, an MCP listing (0063 rows 5, 18)", () => {
     const started = performance.now();
     await cataloger.onSuccess(paid(), "settle");
     expect(performance.now() - started).toBeLessThan(5_000);
-    expect(counted("seller", "not_askable", "upstream_error")).toBe(1);
+    expect(counted("seller", "not_askable", "timeout")).toBe(1);
     expect(await list()).toEqual([]);
+  });
+
+  it("names our robot on every request to an MCP seller (0155 decision 8)", async () => {
+    mcp = await startMcpSeller(() => terms, { session: "s-1" });
+    const { cataloger } = setup();
+    await cataloger.onSuccess(paid(), "settle");
+    expect(mcp.userAgents.length).toBeGreaterThan(2);
+    expect(new Set(mcp.userAgents)).toEqual(new Set([SELLER_USER_AGENT]));
   });
 
   it("ends a stateful seller's session once the check is done", async () => {
@@ -766,5 +798,135 @@ describe("cataloger, an MCP listing (0063 rows 5, 18)", () => {
     const { cataloger } = setup();
     await cataloger.onSuccess(paid(), "settle");
     await vi.waitFor(() => expect(mcp.openStreams()).toBe(0), { timeout: 1_000 });
+  });
+});
+
+describe("cataloger, the listing of a payment (0154)", () => {
+  const tool = { info: { input: { type: "mcp", toolName: "weather", inputSchema: {} } } };
+  /** Every logger call's event name, at any level. */
+  const events = (logger: Logger) =>
+    [logger.debug, logger.info, logger.warn, logger.error].flatMap((log) =>
+      vi.mocked(log).mock.calls.map(([event]) => event),
+    );
+  /** The key the catalog stored with its one attempt row. */
+  const storedKey = async () => {
+    const { rows } = await db.pool.query<{ method: string; resource_url: string }>(
+      `SELECT method, resource_url FROM catalog_attempts`,
+    );
+    expect(rows).toHaveLength(1);
+    return { method: rows[0]!.method, resourceUrl: rows[0]!.resource_url };
+  };
+
+  it.each([
+    [
+      "a plain GET listing",
+      { info: { input: { type: "http", method: "GET" } } },
+      {},
+      { method: "GET", resourceUrl: "/users/42" },
+    ],
+    [
+      "a POST listing",
+      { info: { input: { type: "http", method: "POST", bodyType: "json", body: {} } } },
+      {},
+      { method: "POST", resourceUrl: "/users/42" },
+    ],
+    ["a route-template listing", valid, {}, { method: "GET", resourceUrl: "/users/:" }],
+  ] as const)(
+    "names %s by the method and URL the catalog stores for the payment, synchronously and without asking the seller (0154)",
+    async (_name, bazaar, resource, expected) => {
+      const { cataloger, list, attempts } = setup();
+      const paid = record(bazaar, {}, resource);
+      seller.paymentRequired = (url) => ({
+        x402Version: 2,
+        resource: { url, description: DESCRIPTION },
+        accepts: [requirements],
+        extensions: { bazaar },
+      });
+      const listing = cataloger.listingOf(paid.paymentPayload, paid.paymentRequirements);
+      expect(listing).toEqual({
+        method: expected.method,
+        resourceUrl: `${seller.url}${expected.resourceUrl}`,
+      });
+      // Pure: nothing asked, nothing written.
+      expect(seller.requests).toEqual([]);
+      expect(await list()).toEqual([]);
+      expect(await attempts()).toEqual([]);
+
+      await cataloger.onSuccess(paid, "settle");
+      expect(listing).toEqual(await storedKey());
+    },
+  );
+
+  it("names an MCP tool listing by its tool and its mcp: URL, as the catalog stores it (0154)", async () => {
+    const { cataloger } = setup();
+    const paid = record(tool, {}, { url: "mcp://tool/weather" });
+    const listing = cataloger.listingOf(paid.paymentPayload, paid.paymentRequirements);
+    expect(listing).toEqual({ method: "weather", resourceUrl: expect.stringMatching(/^mcp:/) });
+    await cataloger.onSuccess(paid, "settle");
+    expect(listing).toEqual(await storedKey());
+  });
+
+  it("names no listing for a payload without a bazaar extension, or whose copy fails validation (0154)", () => {
+    const { cataloger } = setup();
+    const bare = record(undefined);
+    const noExtensions = {
+      ...bare.paymentPayload,
+      extensions: undefined,
+    } as unknown as PaymentPayload;
+    const invalid = record({ info: {} });
+    // A local URL on a facilitator that lists none.
+    const local = setup({ listLocal: false });
+    expect(cataloger.listingOf(bare.paymentPayload, requirements)).toBeUndefined();
+    expect(cataloger.listingOf(noExtensions, requirements)).toBeUndefined();
+    expect(cataloger.listingOf(invalid.paymentPayload, requirements)).toBeUndefined();
+    expect(local.cataloger.listingOf(record(valid).paymentPayload, requirements)).toBeUndefined();
+  });
+
+  it.each(["validate", "normalize"] as const)(
+    "lets a throw of %s reach the settlement module, which counts it as a hook failure (0154)",
+    (step) => {
+      const boom = () => {
+        throw new Error("boom");
+      };
+      const { cataloger, logger } = setup({
+        bazaar:
+          step === "validate"
+            ? { ...bazaarLib, validate: boom }
+            : { ...bazaarLib, normalize: boom },
+      });
+      const paid = record(valid);
+      expect(() => cataloger.listingOf(paid.paymentPayload, paid.paymentRequirements)).toThrow(
+        "boom",
+      );
+      expect(events(logger)).not.toContain("catalog_internal_error");
+    },
+  );
+
+  it("writes no listing to the settlement after it, and has no link to write (0154)", async () => {
+    const { cataloger, store, logger } = setup();
+    const { settlements } = db.stores();
+    const paid = record(valid);
+    await settlements.claim({
+      key: paid.key,
+      network: paid.network,
+      payer: paid.payer,
+      nonce: paid.nonce,
+      fingerprint: paid.fingerprint,
+      paymentPayload: paid.paymentPayload,
+      paymentRequirements: paid.paymentRequirements,
+      createdAt: paid.createdAt,
+    });
+    await settlements.transition(paid.key, "claimed", {
+      state: "success",
+      updatedAt: paid.updatedAt,
+    });
+    await cataloger.onSuccess(paid, "settle");
+    await cataloger.onSuccess(paid, "resolved");
+    const { rows } = await db.pool.query(
+      `SELECT key, listing_method, listing_url FROM settlements`,
+    );
+    expect(rows).toEqual([{ key: paid.key, listing_method: null, listing_url: null }]);
+    expect("linkPayment" in store).toBe(false);
+    expect(events(logger)).not.toContain("catalog_payment_write_failed");
   });
 });
