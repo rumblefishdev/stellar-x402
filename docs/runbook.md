@@ -146,20 +146,22 @@ Encrypted systemd credentials in `/srv/x402/production/creds/` (OpenBao's in
 and go to no container: the snapshot script decrypts its own on the host, into
 `/run/x402/backup/`, and removes them when it ends (OpenBao snapshots):
 
-| Credential                  | Read by                        | Decrypted by        |
-| --------------------------- | ------------------------------ | ------------------- |
-| `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy |
-| `rpc-urls.testnet`          | facilitator                    | `x402@`             |
-| `approle-role-id.testnet`   | facilitator                    | `x402@`             |
-| `approle-secret-id.testnet` | facilitator                    | `x402@`             |
-| `postgres-password.testnet` | `postgres-testnet`             | `x402-db-testnet@`  |
-| `tunnel-token`              | `cloudflared`                  | `x402-tunnel@`      |
-| `portal-*` (three)          | the portal's backend           | `x402-portal@`      |
-| `seal-key`                  | `openbao`                      | `x402-openbao`      |
-| `storage-box-ssh-key`       | Borg (the write sub-account)   | the snapshot job    |
-| `borg-passphrase`           | Borg                           | the snapshot job    |
-| `snapshot-role-id`          | the snapshot job's login       | the snapshot job    |
-| `snapshot-secret-id`        | the snapshot job's login       | the snapshot job    |
+| Credential                  | Read by                        | Decrypted by         |
+| --------------------------- | ------------------------------ | -------------------- |
+| `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy  |
+| `rpc-urls.testnet`          | facilitator                    | `x402@`              |
+| `approle-role-id.testnet`   | facilitator                    | `x402@`              |
+| `approle-secret-id.testnet` | facilitator                    | `x402@`              |
+| `postgres-password.testnet` | `postgres-testnet` (5432)      | `x402-db-testnet@`   |
+| `tunnel-token`              | `cloudflared`                  | `x402-tunnel@`       |
+| `portal-*` (three)          | the portal's backend           | `x402-portal@`       |
+| `seal-key`                  | `openbao`                      | `x402-openbao`       |
+| `storage-box-ssh-key`       | Borg (the write sub-account)   | the snapshot job     |
+| `borg-passphrase`           | Borg                           | the snapshot job     |
+| `snapshot-role-id`          | the snapshot job's login       | the snapshot job     |
+| `snapshot-secret-id`        | the snapshot job's login       | the snapshot job     |
+| `storage-box-ssh-key`       | pgBackRest (`u595862-sub2`)    | the push, the backup |
+| `pgbackrest-cipher.conf`    | pgBackRest (the passphrase)    | the push, the backup |
 
 Write one without the value reaching the disk, the shell history or the screen:
 
@@ -2284,8 +2286,127 @@ sudo systemctl reset-failed x402@production && sudo systemctl start x402@product
 ## pgBackRest
 
 Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
-amended 2026-11-30). Its setup on the server comes with 0026's next change (the compose service,
-units and playbook); this section has the image only.
+amended 2026-11-30). Postgres copies each finished WAL segment (about one a minute) into
+`/var/lib/x402/wal/testnet`; `x402-wal-testnet@production.path` starts the push whenever a
+segment waits, which sends them oldest first to the repository on the Storage Box, deletes each
+after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@production.timer`
+takes a full backup at 02:30 UTC and touches `/var/lib/x402/last-ok/pgbackrest-backup`; 14 days of
+backups and their WAL are kept. Both run `pgbackrest-testnet`, a one-off container of the image
+below, as 5432, with `deploy/production/pgbackrest.conf`. Their output is in
+`journalctl -u x402-wal-testnet@production` and `-u x402-backup-testnet@production`.
+
+pgBackRest's own commands, with the units' credentials and settings (the units decrypt them;
+after a reboot, start one unit first or run the `x402-creds` line):
+
+```sh
+cd /srv/x402/production
+sudo /usr/local/libexec/x402/x402-creds production storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
+sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused \
+  OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused \
+  docker compose run --rm --no-deps pgbackrest-testnet --stanza=testnet info
+```
+
+A failed push is retried once a minute while segments wait; Postgres keeps every segment it
+couldn't copy in `pg_wal` and the folder keeps every one not yet pushed, so an outage costs disk,
+not data. The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
+`systemctl reset-failed` before a start by hand).
+
+Postgres and pgBackRest run as 5432 (`x402-pg` on the host), not the images' 999, which is the
+server's `pcp`. `x402-db-testnet@`'s start gives the data volume to 5432 when it finds it
+otherwise (`x402-pg-owner`), so the first start after this change, and a new volume's first,
+need no step by hand.
+
+### First run
+
+Once, in this order. Postgres stops for its restart (step 3), and `/settle` fails while it is down.
+
+1. **The credentials,** in a root shell on the server. The Storage Box key is the snapshot job's
+   (the same sub-account, `u595862-sub2`), copied, since the name inside is the same:
+
+   ```sh
+   cp -p /srv/x402/backup/creds/storage-box-ssh-key.cred /srv/x402/production/creds/
+   ```
+
+   The passphrase, from the admin's machine at the root of this repo: made in this subshell's
+   memory, then only in the credential (as the config file pgBackRest includes) and in the backup
+   secret's `pgbackrest_cipher_pass`, with nothing else in the secret changing. Without it no
+   backup can be read.
+
+   ```sh
+   (
+   set -eu
+   export AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1
+   id=x402/production/openbao-backup
+   pass=$(openssl rand -base64 48 | tr -d '\n')
+   cur=$(aws secretsmanager get-secret-value --secret-id $id --query SecretString --output text)
+   [ "$(printf %s "$cur" | jq -r '.pgbackrest_cipher_pass // empty')" = "" ] || { echo "already set"; exit 1; }
+   new=$(printf %s "$cur" | p=$pass jq -c '.pgbackrest_cipher_pass = env.p | .updated = (now | todate)')
+   printf '[global]\nrepo1-cipher-pass=%s\n' "$pass" | ssh SERVER \
+     'sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+   printf %s "$new" | aws secretsmanager put-secret-value --secret-id $id --secret-string file:///dev/stdin --query VersionId --output text
+   )
+   ```
+
+2. **The playbook** from the reviewed commit (Provisioning): the `x402-pg` user, the WAL folders,
+   `pgbackrest.conf`, the scripts and the units, the path unit and the timer enabled, not started.
+   Nothing restarts.
+
+3. **The restart,** which turns `archive_mode` on and gives the data to 5432:
+
+   ```sh
+   sudo systemctl restart x402-db-testnet@production
+   journalctl -u x402-db-testnet@production -n 5   # x402-pg-owner: … chowning it to 5432:5432
+   ```
+
+   Segments start to wait in `/var/lib/x402/wal/testnet`, about one a minute, until step 5.
+
+4. **The repository.** Check the path first: the sub-account's home is `/x402`, and the snapshot
+   job's repository is `data/openbao` in it, so pgBackRest's `repo1-path=/data/pgbackrest`
+   should list beside it. Then, with the `info` command above in place of `info`:
+
+   ```sh
+   … pgbackrest-testnet --stanza=testnet stanza-create
+   … pgbackrest-testnet --stanza=testnet check
+   ```
+
+   `check` waits for a segment it switches to reach the repository, which only the push sends:
+   run it after step 5 if it times out here. A host key or path error stops `stanza-create`.
+
+5. **The push and the timer,** after the marker their conditions wait for:
+
+   ```sh
+   sudo touch /var/lib/x402/pgbackrest-stanza.testnet
+   sudo systemctl start x402-wal-testnet@production.path x402-backup-testnet@production.timer
+   ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empties; touched
+   ```
+
+6. **The first backup,** by hand, then `info` lists it and `verify` passes:
+
+   ```sh
+   sudo systemctl start x402-backup-testnet@production
+   … pgbackrest-testnet --stanza=testnet info
+   … pgbackrest-testnet --stanza=testnet verify
+   ```
+
+Done when `check` and `verify` pass, the folder stays near empty, `wal-push` stays fresh, and
+the next night's timer adds a backup.
+
+### A restore
+
+The Postgres image has no pgBackRest, so the restored Postgres can't run pgBackRest's own
+`restore_command`: pgBackRest restores the files and fetches the WAL into a folder, and Postgres
+copies from there. `deploy/test/live/pgbackrest/run.sh` does exactly this on a machine of its own.
+
+1. Into an empty volume, owned by 5432 (`x402-pg-owner` makes it so for testnet's own volume):
+
+   ```sh
+   … run --rm --no-deps -v VOLUME:/restore pgbackrest-testnet --stanza=testnet \
+     --pg1-path=/restore/18/docker restore "--recovery-option=restore_command=cp /wal-restore/%f %p"
+   ```
+
+2. Every archived segment into a folder the restored Postgres mounts at `/wal-restore`, with
+   `archive-get` (the loop is in `run.sh`).
+3. Start Postgres on the volume. It replays the WAL until the folder runs out, then opens.
 
 ### Its image
 
