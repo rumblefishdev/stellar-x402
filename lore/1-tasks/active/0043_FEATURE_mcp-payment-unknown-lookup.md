@@ -2,7 +2,8 @@
 id: "0043"
 title: "Find the settlement on chain when a paid MCP call ends as payment_unknown"
 type: FEATURE
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 2
 related_adr: []
 related_tasks: ["0037"]
@@ -37,6 +38,12 @@ history:
     note: >
       Shape chosen: the buyer reads its own nonce on chain (the `check_payment` row below).
       Unblocked from 0026: the chain decides, whatever the delays. Waits for its grilling round.
+  - date: "2026-11-30"
+    status: active
+    who: bstruzyk
+    note: >
+      Work started: first the nonce test on testnet, then the grilling round and the acceptance
+      criteria.
 ---
 
 # Find the settlement on chain when a paid MCP call ends as payment_unknown
