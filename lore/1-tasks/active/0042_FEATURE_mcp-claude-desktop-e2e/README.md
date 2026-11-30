@@ -95,15 +95,14 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       (`GDO2COXD…T4IU`, `changeTrust` in `d3f1dc79…4947`, 2026-11-30)
 - [ ] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
       published (akot, needs AWS)
-- [ ] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
+- [x] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
-      recorded here (akot, by hand, before 2026-12-16, with akot's e2e buyer `GDARC6Q2…`:
-      `notes/claude-desktop-run.md`)
+      recorded here (akot, 2026-11-30: `4375e25e…db71d`, Claude Desktop run below)
 - [ ] After the reset of 2026-12-16 the recovery was run and the alarm is back to OK
 
 ## Implementation Notes
 
-Local only, nothing pushed or deployed (branch `lore-0042-0041-sellers`).
+In PRs #283 (docs), #284 (probe and alarm) and #285 (reset), not deployed.
 
 - `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
   what is sold there and which routes the example limits can pay.
@@ -117,6 +116,29 @@ Local only, nothing pushed or deployed (branch `lore-0042-0041-sellers`).
 - `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (17 tests)
   and `deploy/test/live/restore-pay-to.ts`.
 - `docs/monitoring.md` (The sellers probe, `sellers`), `docs/runbook.md` (After a testnet reset).
+
+### Claude Desktop run (2026-11-30)
+
+akot, on this machine (Ubuntu, Wayland), Claude Desktop 6.28899.6 (the official Linux beta from
+its apt repository), in the app's Code tab on "This computer", Opus 5.5. The server was the CLI
+built from this branch, with the README's config plus `node` by its full path; buyer
+`GDARC6Q2SB2O6BQ4M3OXD75363YRU5QXDRRC53IHDMMDREL6TNO457VZ`. The prompt was the one in
+`notes/claude-desktop-run.md`, step 4.
+
+- The agent searched the catalog and chose `https://prices-api.sorobanscan.com/x402/v1/assets/:/price`
+  (10000 = 0.001 USDC, `exact`, `payTo` `GCH5WHIR…5WEN`), then called
+  `…/x402/v1/assets/native/price` with that listing. It reported that the seller's terms matched
+  the listing, HTTP 200, and XLM at 0.12204633916741 USD.
+- Transaction `4375e25ee051e616c6080638da450f0e3d0311d8511b8dae5ae6cc8315ddb71d`, ledger 6006450,
+  2026-11-30 16:24:55 UTC. On Horizon: `successful`, one `invoke_host_function` that transfers
+  0.0010000 USDC (`GBBD47IF…FLA5`) from the buyer to `GCH5WHIR…5WEN`, fee paid by our fee
+  account `GDV2PC2U…SBWP`.
+- What differed from the README: this Linux build has no Settings → Developer. The config lives in
+  `~/.config/Claude/claude_desktop_config.json`, beside the app's own `preferences`; the server
+  shows under + → Connectors once the app is fully quit and started again. Closing the window
+  leaves the process running, and the config is read only at start.
+- The listing's `lastUpdated` stayed at 12:43: the catalog doesn't rewrite a listing whose copy is
+  unchanged (`apps/facilitator/src/catalog/cataloger.ts`, outcome `unchanged`).
 
 ## Design Decisions
 
