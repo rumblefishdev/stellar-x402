@@ -184,6 +184,9 @@ move to their own tasks.
   end a claim reopened since it read the earlier one (0073 decision 19)". On a real 100 ms budget
   it answered `settle_exact_stellar_timeout` where it expects `settlement_pending`, so it is the
   same kind as the rest.
+- CI on PR #280 (2026-11-30, run 46410135800, which changes no `src`): `settle.test.ts`
+  "reopens once when the identical payload comes back twice at the same time" (0073) failed on
+  Node 24 (expected 1, got 0); Node 22 passed in the same run, and the rerun passed.
 
 - Trial 2026-11-09 of one writer per claim (decision 11), local branch `lore-0074-one-writer-trial`,
   `settle.ts` +151/−87: after the claim only the claim's own submission writes; `/settle` and
