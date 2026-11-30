@@ -2553,7 +2553,8 @@ describe("createSettler", () => {
         });
       }
       late = "stored";
-      return new Promise<never>(() => {});
+      // Only a test that fails stores the late hash: its call still ends, as a pending one.
+      return result("pending");
     };
 
     /** The pool finds no channel in time once, then lands. */
