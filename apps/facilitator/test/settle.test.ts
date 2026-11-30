@@ -2504,11 +2504,27 @@ describe("createSettler", () => {
         settleTimeoutMs: BUDGET_MS,
       });
       await settle(payload(), requirements);
-      // The repeat's known-key lookup takes half its budget.
+      // The repeat's known-key lookup takes half its budget, and its first poll read answers only
+      // once that budget has ended. The settle timeout, counted from the hash it saw after the
+      // lookup, runs half a budget more: a wait bounded by it would poll again.
       const get = store.get.bind(store);
-      vi.spyOn(store, "get").mockImplementationOnce(async (k) => {
-        await delay(BUDGET_MS / 2);
-        return get(k);
+      let lookupAt = 0;
+      let reads = 0;
+      let readsPastBudget = 0;
+      vi.spyOn(store, "get").mockImplementation(async (k) => {
+        reads++;
+        if (reads === 1) {
+          lookupAt = Date.now();
+          const [record] = await Promise.all([get(k), delay(BUDGET_MS / 2)]);
+          return record;
+        }
+        if (reads > 2) {
+          readsPastBudget++;
+          return get(k);
+        }
+        const record = await get(k);
+        await delay(lookupAt + BUDGET_MS - Date.now());
+        return record;
       });
       const started = Date.now();
       expect((await settle(payload(), requirements)).response).toMatchObject({
@@ -2516,7 +2532,7 @@ describe("createSettler", () => {
       });
       // Its budget, not the settle timeout counted from the hash it saw after the lookup.
       expect(Date.now() - started).toBeGreaterThanOrEqual(BUDGET_MS);
-      expect(Date.now() - started).toBeLessThan(BUDGET_MS * 1.5);
+      expect(readsPastBudget).toBe(0);
     });
 
     it("submits nothing when the checks and beforeSubmit used up the budget", async () => {
