@@ -13,27 +13,25 @@ const read = (name: string) =>
 const records: Record<string, string | string[]>[] = read("resources.json");
 const listings: { id: string; resource: DiscoveryResource }[] = read("listings.json");
 
+it("has a listing for each graded record", () => {
+  expect(listings).toHaveLength(records.length);
+});
+
 const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
 
 it.each(records.map((record, i) => [record.id, record, listings[i]!] as const))(
-  "%s: search reads exactly the words of the graded record",
+  "%s: search reads the graded record's words, field by field",
   (id, record, listing) => {
     expect(listing.id).toBe(id);
+    expect(listing.resource.resource).toBe(record.resource);
+    const fields = searchFields(listing.resource);
+    // The name also holds the URL's path words, which the record keeps in its URL.
+    const name = `${record.serviceName ?? ""} ${record.toolName ?? ""} ${new URL(record.resource as string).pathname}`;
+    expect(words(fields.name)).toEqual(words(name));
+    expect(words(fields.tags)).toEqual(words((record.tags as string[]).join(" ")));
+    expect(words(fields.description)).toEqual(words(record.description as string));
     // The parameters line opens with a label of its form, which no listing carries.
     const parameters = (record.parameters as string).replace(/^(Params|Body \(json\)|Input):/, "");
-    const graded = words(
-      [record.serviceName, record.toolName, record.tags, record.description, parameters]
-        .flat()
-        .filter((part) => part !== undefined)
-        .join(" "),
-    );
-    const fields = searchFields(listing.resource);
-    // The URL's path words are the listing's own; the record holds its URL apart.
-    const path = words(new URL(listing.resource.resource).pathname);
-    const searched = words(
-      [fields.name, fields.tags, fields.description, fields.parameters].join(" "),
-    );
-    expect([...graded].filter((word) => !searched.has(word))).toEqual([]);
-    expect([...searched].filter((word) => !graded.has(word) && !path.has(word))).toEqual([]);
+    expect(words(fields.parameters)).toEqual(words(parameters));
   },
 );

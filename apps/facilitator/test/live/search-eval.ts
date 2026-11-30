@@ -8,9 +8,11 @@
  *
  *   cd apps/facilitator && npx tsx test/live/search-eval.ts
  *
- * The facilitator's and the model's log lines go to stderr, so stdout carries only the result.
+ * The result goes to `test/live/results/search-eval.json` and stdout; the facilitator's and the
+ * model's log lines go to stderr.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Keypair } from "@stellar/stellar-sdk";
 import { CATALOG_KEY_VERSION } from "@stellar-x402/bazaar";
 import { SEARCH_MODEL_ID, STELLAR_NETWORKS } from "@stellar-x402/config";
@@ -78,20 +80,6 @@ for (const { method, resource } of listings) {
 
 const logger = jsonLogger("info", (line) => process.stderr.write(line));
 const model = await startSearchModel();
-const searchModel = { url: model.url, timeoutMs: 10_000 };
-const embedder = createSearchModelClient({ ...searchModel, model: SEARCH_MODEL_ID });
-// One run of the loop main() starts: it embeds every card without a vector, then stops.
-const vectors = createSearchVectors({
-  store: stores.searchCards,
-  embedder,
-  ready: () => searchModelReady(searchModel),
-  logger,
-  metrics: memoryMetrics(),
-});
-await vectors.start();
-await vectors.close();
-if (vectors.up() !== 1) throw new Error("the search model did not answer its health check");
-
 const env = {
   ...signerEnv(Keypair.random().publicKey()),
   DATABASE_URL: databaseUrl,
@@ -102,6 +90,19 @@ const env = {
   RATE_LIMIT_DISCOVERY: "1000",
 };
 const config = { ...parseConfig(env), port: 0 };
+// Wired as main() wires it, with the deployed deadline for each call to the model.
+const embedder = createSearchModelClient({ ...config.searchModel, model: SEARCH_MODEL_ID });
+// One run of the loop main() starts: it embeds every card without a vector, then stops.
+const vectors = createSearchVectors({
+  store: stores.searchCards,
+  embedder,
+  ready: () => searchModelReady(config.searchModel),
+  logger,
+  metrics: memoryMetrics(),
+});
+await vectors.start();
+await vectors.close();
+if (vectors.up() !== 1) throw new Error("the search model did not answer its health check");
 const refuse = () => {
   throw new Error("the evaluation neither verifies nor settles");
 };
@@ -180,4 +181,29 @@ for (const c of [...new Set(rows.map((r) => r.class))]) {
 }
 console.log(
   `\nall (${rows.length})  nDCG@10 linear ${f(mean(rows.map((r) => r.lin)))}  exponential ${f(mean(rows.map((r) => r.exp)))}`,
+);
+
+// The run's report, kept beside the other live scripts' results.
+const results = {
+  ranAt: new Date().toISOString(),
+  script: "apps/facilitator/test/live/search-eval.ts",
+  commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(),
+  model: SEARCH_MODEL_ID,
+  ndcg10: {
+    linear: Number(f(mean(rows.map((r) => r.lin)))),
+    exponential: Number(f(mean(rows.map((r) => r.exp)))),
+  },
+  queries: rows.map((r) => ({
+    id: r.id,
+    class: r.class,
+    results: r.n,
+    linear: Number(f(r.lin)),
+    exponential: Number(f(r.exp)),
+    top3: r.top,
+  })),
+};
+mkdirSync(new URL("./results/", import.meta.url), { recursive: true });
+writeFileSync(
+  new URL("./results/search-eval.json", import.meta.url),
+  `${JSON.stringify(results, null, 2)}\n`,
 );
