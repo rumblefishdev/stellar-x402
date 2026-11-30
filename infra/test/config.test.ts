@@ -13,6 +13,7 @@ const invalid = (change: (c: EnvironmentConfig) => unknown) => {
 };
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 const m = (c: EnvironmentConfig) => c as Mutable<EnvironmentConfig>;
+const PRICES_PAY_TO = "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN";
 
 describe("envs/production.json", () => {
   test("validates", () => {
@@ -43,8 +44,30 @@ describe("envs/production.json", () => {
     ]);
   });
 
+  test("probes the two sellers 0041 listed, on a route whose 402 needs no on-chain data (0042)", () => {
+    const { sellers } = production().uptime;
+    expect(sellers.targets).toEqual([
+      {
+        name: "prices",
+        url: "https://prices-api.sorobanscan.com/x402/v1/assets/native/price",
+        payTo: PRICES_PAY_TO,
+      },
+      {
+        name: "sorobanscan",
+        // A hash no reset can remove: the 402 comes before the lookup.
+        url: `https://api-testnet.sorobanscan.com/x402/v1/transactions/${"0".repeat(64)}`,
+        payTo: "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC",
+      },
+    ]);
+    expect(sellers).toMatchObject({
+      network: "stellar:testnet",
+      catalogUrl: "https://x402-facilitator.sorobanscan.com",
+      horizonUrl: "https://horizon-testnet.stellar.org",
+    });
+  });
+
   test("probes the facilitator, the portal's backend and the API hub's backend (0106 decision 21)", () => {
-    expect(production().uptime).toEqual({
+    expect(production().uptime).toMatchObject({
       url: "https://x402-facilitator.sorobanscan.com/health",
       portalUrl: "https://x402-portal.sorobanscan.com/health",
       // Through the explorer's CloudFront, as a member's browser reaches the hub.
@@ -53,6 +76,8 @@ describe("envs/production.json", () => {
     // Off until their probes have published (decision 26); the hub's until its backend is in the
     // explorer's distribution, which today answers /api/hub/me with a redirect to /api/.
     expect(production().alarmGroups).toMatchObject({ portalUptime: false, hubUptime: false });
+    // The sellers probe's too (0042), until it has published: a missing point counts as down.
+    expect(production().alarmGroups.sellers).toBe(false);
   });
 
   test("names the fee account /supported shows as the signer", () => {
@@ -119,6 +144,58 @@ describe("validateConfig", () => {
       /uptime.portalUrl/,
     ],
     ["no hub URL", (c) => delete (m(c).uptime as { hubUrl?: string }).hubUrl, /uptime.hubUrl/],
+    ["no sellers", (c) => delete (m(c).uptime as { sellers?: unknown }).sellers, /uptime.sellers/],
+    [
+      "an http catalog for the sellers probe",
+      (c) => (m(c).uptime.sellers.catalogUrl = "http://catalog.example.com"),
+      /uptime\.sellers\.catalogUrl/,
+    ],
+    [
+      "an http Horizon for the sellers probe",
+      (c) => (m(c).uptime.sellers.horizonUrl = "http://horizon.example.com"),
+      /uptime\.sellers\.horizonUrl/,
+    ],
+    [
+      "a sellers network that isn't Stellar's",
+      (c) => (m(c).uptime.sellers.network = "stellar:futurenet" as never),
+      /uptime\.sellers\.network/,
+    ],
+    ["no seller", (c) => (m(c).uptime.sellers.targets = []), /uptime\.sellers\.targets/],
+    [
+      "a seller on http",
+      (c) => (m(c).uptime.sellers.targets[0]!.url = "http://prices.example.com/x"),
+      /uptime\.sellers\.targets\.0\.url/,
+    ],
+    [
+      "a seller's payTo with a typo",
+      (c) => (m(c).uptime.sellers.targets[0]!.payTo = `${PRICES_PAY_TO.slice(0, -1)}A`),
+      /uptime\.sellers\.targets\.0\.payTo/,
+    ],
+    [
+      "a seller's name that is no log field",
+      (c) => (m(c).uptime.sellers.targets[0]!.name = "Prices API"),
+      /uptime\.sellers\.targets\.0\.name/,
+    ],
+    [
+      "two sellers of one name",
+      (c) => (m(c).uptime.sellers.targets[1]!.name = "prices"),
+      /uptime\.sellers\.targets\.1\.name is used twice/,
+    ],
+    [
+      "an asset issuer with a typo, reported as the others are",
+      (c) => (m(c).uptime.sellers.asset.issuer = `${PRICES_PAY_TO.slice(0, -1)}A`),
+      /Invalid infra config[\s\S]*uptime\.sellers\.asset\.issuer must be a G/,
+    ],
+    [
+      "an asset contract that is not the issuer's",
+      (c) => (m(c).uptime.sellers.asset.code = "EURC"),
+      /uptime\.sellers\.asset\.contract is not EURC:GBBD47IF.* on stellar:testnet/,
+    ],
+    [
+      "an unknown key among the sellers' settings",
+      (c) => ((m(c).uptime.sellers as unknown as Record<string, unknown>)["rpcUrl"] = "https://x"),
+      /uptime\.sellers\.rpcUrl is not a known key/,
+    ],
     [
       "a Slack ID in place of its SSM name",
       (c) => (m(c).slack.channelIdSsmParam = "C012345"),

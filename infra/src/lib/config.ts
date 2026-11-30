@@ -4,7 +4,7 @@
 // Thresholds live here; names, namespaces and dimensions live in @stellar-x402/metrics-catalog.
 import { isStellarNetwork, type StellarNetwork } from "@stellar-x402/config";
 import { isDimValue } from "@stellar-x402/metrics-catalog";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Asset, Networks, StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { isHttpsUrl } from "./https-url.js";
 
@@ -30,6 +30,11 @@ export const ALARM_GROUPS = [
    * redirect, and the alarm would page at once.
    */
   "hubUptime",
+  /**
+   * `sellers`: the sellers probe's `sellers_ready` (task 0042). Off until that probe has published
+   * for a while, as `uptime`: a missing point counts as down.
+   */
+  "sellers",
   /** The EMF error alarms on the metrics log group. */
   "telemetry",
   /** Every `x402-facilitator` alarm but `channel-held`; their lines reach CloudWatch with #113. */
@@ -154,6 +159,34 @@ export interface EnvironmentConfig {
      * member's browser takes to it (0106 decision 21).
      */
     readonly hubUrl: string;
+    /**
+     * The sellers a reader of the MCP CLI's README is promised in the catalog (task 0042), and
+     * what the sellers probe reads for each: its unpaid 402, its listing and its `payTo` account.
+     */
+    readonly sellers: {
+      /** The network the CLI pays on. */
+      readonly network: StellarNetwork;
+      /** The catalog's base URL, the README's `STELLAR_X402_DISCOVERY_URL`. */
+      readonly catalogUrl: string;
+      /** That network's Horizon, for the `payTo` accounts' trustlines. */
+      readonly horizonUrl: string;
+      /**
+       * The asset paid: the contract a 402 names, and the classic asset a `payTo` account holds a
+       * trustline to. Checked here to be one asset, so a typo in either can't pass as a seller's
+       * fault.
+       */
+      readonly asset: { readonly contract: string; readonly code: string; readonly issuer: string };
+      /**
+       * One GET route per seller, with the `payTo` its 402 and its listing must name. A route whose
+       * 402 comes before any lookup, so a testnet reset leaves the URL valid. `name` is the
+       * seller's name in the probe's log.
+       */
+      readonly targets: readonly {
+        readonly name: string;
+        readonly url: string;
+        readonly payTo: string;
+      }[];
+    };
   };
   /**
    * The fee account per network, `G...`: the balance alarms name it (ADR 0013). Public, since
@@ -207,6 +240,16 @@ const MAX_ALARM_MINUTES = 24 * 60;
 /** A Stellar account address (`G...`) whose checksum holds (SEP-23), as the facilitator checks. */
 export const isAccountAddress = (v: unknown): v is string =>
   typeof v === "string" && StrKey.isValidEd25519PublicKey(v);
+
+/** The passphrase a classic asset's contract address follows from. */
+const PASSPHRASE: Readonly<Record<StellarNetwork, string>> = {
+  "stellar:testnet": Networks.TESTNET,
+  "stellar:pubnet": Networks.PUBLIC,
+};
+
+const ACCOUNT = "must be a G... address";
+const account = z.custom<string>(isAccountAddress, ACCOUNT);
+const SELLER_NAME = "must be lower-case letters, digits and dashes, at most 32";
 
 const SSM = "must be an absolute SSM parameter name";
 const ssmName = z
@@ -287,6 +330,34 @@ const schema = z.object({
     url: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
     portalUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
     hubUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+    sellers: z
+      .object({
+        network: z.custom<StellarNetwork>(isStellarNetwork, "is not one of STELLAR_NETWORKS"),
+        catalogUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        horizonUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        // The contract is checked against the code and the issuer in crossChecks.
+        asset: z
+          .object({
+            contract: z.string({ message: "must be a C... address" }),
+            code: z.string().regex(/^[A-Za-z0-9]{1,12}$/, "must be an asset code"),
+            issuer: account,
+          })
+          .strict(),
+        targets: z
+          .array(
+            z
+              .object({
+                name: z
+                  .string({ message: SELLER_NAME })
+                  .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, SELLER_NAME),
+                url: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+                payTo: account,
+              })
+              .strict(),
+          )
+          .min(1, "must name at least one seller"),
+      })
+      .strict(),
   }),
   // Each entry is checked against `networks` in crossChecks, where both are known.
   feeAccounts: z.record(z.string(), z.unknown(), { message: "must map networks to addresses" }),
@@ -336,6 +407,18 @@ function crossChecks(c: z.infer<typeof schema>, ctx: z.RefinementCtx): void {
   // publish to SNS and the VM write our logs.
   if (c.monitoringVm.certificateCn === c.logging.certificateCn)
     fail(["monitoringVm", "certificateCn"], "must differ from logging.certificateCn");
+
+  const { asset, network, targets } = c.uptime.sellers;
+  // Runs only once the code, the issuer and the network passed their own checks above.
+  if (new Asset(asset.code, asset.issuer).contractId(PASSPHRASE[network]) !== asset.contract)
+    fail(
+      ["uptime", "sellers", "asset", "contract"],
+      `is not ${asset.code}:${asset.issuer}'s contract on ${network}`,
+    );
+  targets.forEach((t, i) => {
+    if (targets.findIndex((other) => other.name === t.name) !== i)
+      fail(["uptime", "sellers", "targets", String(i), "name"], "is used twice");
+  });
 
   for (const n of c.networks)
     if (!isHttpsUrl(c.watch.rpcUrls[n]))
