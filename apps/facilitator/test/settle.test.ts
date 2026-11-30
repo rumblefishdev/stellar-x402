@@ -3169,6 +3169,7 @@ describe("an account's quota and fee budget (0107)", () => {
           onSuccess: async () => {},
           listingOf: () => undefined,
         },
+        // The date sets the daily spend window, not the settle budget.
         now: () => clock.now,
         ...(opts.check && { check: opts.check }),
       },
