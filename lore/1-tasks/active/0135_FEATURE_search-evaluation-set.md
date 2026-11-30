@@ -94,5 +94,4 @@ gain it is 0.890. The threshold is 0.75.
 ## Future Work
 
 - Before mainnet, the same run with and without 0070's curation bonus (a proof counts as 3 paying
-  wallets in q), so a fall in nDCG@10 from the bonus is seen. §4 asks for no such run; in the
-  Tranche #2 run no seeded resource is curated.
+  wallets in q), so a fall in nDCG@10 from the bonus is seen. §4 asks for no such run.
