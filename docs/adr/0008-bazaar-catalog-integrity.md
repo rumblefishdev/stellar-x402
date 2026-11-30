@@ -250,11 +250,11 @@ settlement.
   chose with `call_paid_http` and refuses, before signing, a live `payTo` other than the listing's
   for its network (`payto_changed`), a higher price for the same scheme, network and asset
   (`price_raised`), or terms the listing doesn't offer (`terms_changed`). A call without a listing
-  is not held to the catalog, only to the buyer's limits, and says so (`listingCheck: "none"`): it
+  is not held to the catalog, only to the buyer's limits, and says so (`listingCheck: "none"`):
   the agent saw no listed price, so nothing lured it. The listing comes from the agent, so this
-  holds the seller to what the agent saw, not the agent to the catalog. Proof of the account is not required
-  for a listing: none of the 10 Stellar accounts in the largest public catalog could show one through
-  `stellar.toml` (SEP-1) on 2026-10-29, so it would empty the Stellar catalog.
+  holds the seller to what the agent saw, not the agent to the catalog. Proof of the account is not
+  required for a listing: none of the 10 Stellar accounts in the largest public catalog could show
+  one through `stellar.toml` (SEP-1) on 2026-10-29, so it would empty the Stellar catalog.
 - A listing keeps the path values the seller's 402 carries (`info.input.pathParams`). 173 of 198
   hosts measured on 2026-11-04 echo the client's value there, an e-mail on two of them, so that
   value is public until the next check, and each payment with another value is a differing copy: a
