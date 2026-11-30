@@ -426,8 +426,10 @@ describe("the snapshot job", () => {
     const pinned = read("ansible/files/storage-box.known_hosts")
       .split("\n")
       .filter((l) => l && !l.startsWith("#"));
-    expect(pinned).toHaveLength(1);
+    // ed25519 for OpenSSH (Borg), ECDSA for pgBackRest's libssh2, which offers it first (0026).
+    expect(pinned).toHaveLength(2);
     expect(pinned[0]).toMatch(/^\[u595862-sub2\.your-storagebox\.de\]:23 ssh-ed25519 \S+$/);
+    expect(pinned[1]).toMatch(/^\[u595862-sub2\.your-storagebox\.de\]:23 ecdsa-sha2-nistp521 \S+$/);
   });
 
   test("decrypts its credentials from the directory the playbook makes", () => {
@@ -502,10 +504,12 @@ describe("pgBackRest's units", () => {
       expect(settings(unit(file), "ConditionPathExists"), file).toEqual([MARKER]);
   });
 
+  // archive_command's dot-named copy in progress, or one left by a copy that died, isn't a
+  // segment: with DirectoryNotEmpty it started pushes with nothing to send until the start limit.
   test("the push runs when a segment waits, and waits a minute after a failure", () => {
-    expect(settings(unit("x402-wal-testnet@.path"), "DirectoryNotEmpty")).toEqual([
-      "/var/lib/x402/wal/testnet",
-    ]);
+    const path = unit("x402-wal-testnet@.path");
+    expect(settings(path, "PathExistsGlob")).toEqual(["/var/lib/x402/wal/testnet/[0-9A-F]*"]);
+    expect(settings(path, "DirectoryNotEmpty")).toEqual([]);
     const push = unit("x402-wal-testnet@.service");
     expect(settings(push, "ExecStart")).toEqual([
       "/usr/local/libexec/x402/x402-pgbackrest-push testnet",
@@ -532,5 +536,34 @@ describe("pgBackRest's units", () => {
       expect(settings(unit(file), "ExecStartPre"), file).toEqual([
         "/usr/local/libexec/x402/x402-creds %i storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432",
       ]);
+  });
+
+  // The settings a rename or an edit would break without any other test failing (code review of
+  // PR 2): pgBackRest's backup and check refuse an archive_command without "pgbackrest".
+  test("compose.yaml keeps Postgres and pgBackRest as the design needs them", () => {
+    const compose = read("production/compose.yaml");
+    const service = (name: string) =>
+      compose.match(new RegExp(`^ {2}${name}:\\n((?: {4}.*\\n|\\n)*)`, "m"))?.[1] ?? "";
+    const postgres = service("postgres-testnet");
+    expect(postgres).toContain('user: "5432:5432"');
+    expect(postgres).toMatch(
+      /source: postgres-testnet\n\s+target: \/var\/lib\/postgresql\n\s+volume:\n\s+nocopy: true/,
+    );
+    expect(postgres).toContain("- archive_mode=on");
+    const archive = postgres.match(/- archive_command=(.*)/)?.[1] ?? "";
+    expect(archive).toContain("/pgbackrest-wal/");
+    expect(archive).toMatch(/cmp -s %p/);
+    const pgbackrest = service("pgbackrest-testnet");
+    expect(pgbackrest).toContain("read_only: true");
+    expect(pgbackrest).toContain("- postgres-testnet:/var/lib/postgresql:ro");
+    expect(pgbackrest).toContain("- pgbackrest-lock-testnet:/tmp/pgbackrest");
+    expect(pgbackrest).toMatch(
+      /source: pgbackrest-cipher\.conf\n\s+target: \/etc\/pgbackrest\/conf\.d\/cipher\.conf/,
+    );
+    expect(pgbackrest).not.toMatch(/^\s+environment:/m);
+    for (const volume of ["postgres-socket-testnet", "pgbackrest-lock-testnet"])
+      expect(compose).toMatch(
+        new RegExp(`^ {2}${volume}:\\n(?: {4}.*\\n)*? {6}o: uid=5432,gid=5432,mode=0700`, "m"),
+      );
   });
 });
