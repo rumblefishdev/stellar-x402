@@ -632,14 +632,15 @@ describe("createSettler", () => {
   });
 
   it("shares one store read per poll among the repeats of a key, and stops a repeat whose client left", async () => {
+    let land!: (landed: SubmitResult) => void;
     const { settle, store } = setup(
       async (opts) => {
         await opts.onSigned?.(HASH, BOUNDS);
-        return new Promise(() => {});
+        return new Promise<SubmitResult>((resolve) => (land = resolve));
       },
       { settleTimeoutMs: 100, budgetMs: 10_000, pollMs: 10 },
     );
-    void settle(payload(), requirements);
+    const first = settle(payload(), requirements);
     await vi.waitFor(async () => expect((await store.get(key))?.state).toBe("signed"));
     const get = vi.spyOn(store, "get");
     const repeats = Array.from({ length: 50 }, () => settle(payload(), requirements));
@@ -657,6 +658,11 @@ describe("createSettler", () => {
     setTimeout(() => gone.abort(), 15);
     await left;
     expect(Date.now() - started).toBeLessThan(500);
+
+    // The first call ends inside this test: left running, its budget would end the next test's
+    // claim on the same key 10 s later.
+    land(result("success"));
+    await first;
   });
 
   it("answers settlement_pending to a repeat once the settle timeout runs out", async () => {
