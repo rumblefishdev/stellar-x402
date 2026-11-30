@@ -1,0 +1,26 @@
+{
+  "route": "prices.ohlcv",
+  "ran_at": "2026-11-30T12:43:17.158Z",
+  "request": "https://prices-api.sorobanscan.com/x402/v1/assets/native/ohlcv?timeframe=24h",
+  "status": 200,
+  "paid": {
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "amount": "50000"
+  },
+  "transaction": "9b5420a3954c713a02ed2cc9765bd2393f4cd4f95227f4ee75f4043791ba511a",
+  "ledger": 6003790,
+  "ledger_closed_at": "2026-11-30T12:43:15Z",
+  "explorer": "https://stellar.expert/explorer/testnet/tx/9b5420a3954c713a02ed2cc9765bd2393f4cd4f95227f4ee75f4043791ba511a",
+  "listing": {
+    "catalog": "https://x402-facilitator.sorobanscan.com",
+    "resource": "https://prices-api.sorobanscan.com/x402/v1/assets/:/ohlcv",
+    "pay_to": "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN"
+  },
+  "checks": {
+    "the seller answered 200 with data": true,
+    "the price paid is the route's price": true,
+    "the transaction succeeded on testnet": true,
+    "the catalog lists the route once, by its template": true
+  },
+  "passed": true
+}

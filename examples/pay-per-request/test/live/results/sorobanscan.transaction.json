@@ -1,0 +1,26 @@
+{
+  "route": "sorobanscan.transaction",
+  "ran_at": "2026-11-30T12:43:57.696Z",
+  "request": "https://api-testnet.sorobanscan.com/x402/v1/transactions/a0d641d6046fe93b845e9fa3d8f5f8576cf3881b2d233c9a1ae7add918a6c73a",
+  "status": 200,
+  "paid": {
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "amount": "10000"
+  },
+  "transaction": "e8a9bd95523ce0f52d0d1289696d04a384c2acf3e5b3fa4cfe796e41b228837a",
+  "ledger": 6003798,
+  "ledger_closed_at": "2026-11-30T12:43:55Z",
+  "explorer": "https://stellar.expert/explorer/testnet/tx/e8a9bd95523ce0f52d0d1289696d04a384c2acf3e5b3fa4cfe796e41b228837a",
+  "listing": {
+    "catalog": "https://x402-facilitator.sorobanscan.com",
+    "resource": "https://api-testnet.sorobanscan.com/x402/v1/transactions/:",
+    "pay_to": "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC"
+  },
+  "checks": {
+    "the seller answered 200 with data": true,
+    "the price paid is the route's price": true,
+    "the transaction succeeded on testnet": true,
+    "the catalog lists the route once, by its template": true
+  },
+  "passed": true
+}
