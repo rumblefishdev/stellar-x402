@@ -75,34 +75,57 @@ export interface UptimeStackProps extends cdk.StackProps {
   readonly config: EnvironmentConfig;
 }
 
+/** One scheduled function of this stack: what it runs, how long, and when. */
+interface ProbeFunction {
+  readonly idPrefix: string;
+  readonly functionName: string;
+  readonly description: string;
+  readonly code: lambda.Code;
+  readonly timeout: cdk.Duration;
+  readonly environment: Readonly<Record<string, string>>;
+  /** The cron minutes it runs at, and the same in words for the schedule's description. */
+  readonly minute: string;
+  readonly every: string;
+  readonly task: string;
+}
+
 export class UptimeStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: UptimeStackProps) {
     super(scope, id, props);
     const code = lambda.Code.fromAsset(UPTIME_PROBE_DIR);
-    for (const target of probeTargets(props.config)) this.probe(target, code);
+    for (const t of probeTargets(props.config))
+      this.probe({
+        idPrefix: t.idPrefix,
+        functionName: t.functionName,
+        description: `Reads ${t.url} every minute and publishes ${t.metric} to ${PROBE_NAMESPACE} (task ${t.task})`,
+        code,
+        // The read gives up after 10 s (probe.mjs); the rest is for the publish.
+        timeout: cdk.Duration.seconds(30),
+        environment: { HEALTH_URL: t.url, METRIC: t.metric, EXPECT: JSON.stringify(t.expect) },
+        // At the start of every minute: a rate counts from the schedule's creation, and a run near
+        // a minute's edge can then land in the next one, leaving a minute with no point (down).
+        minute: "*",
+        every: "every minute",
+        task: t.task,
+      });
   }
 
-  private probe(t: ProbeTarget, code: lambda.Code): void {
-    const id = (name: string) => `${t.idPrefix}${name}`;
+  private probe(p: ProbeFunction): void {
+    const id = (name: string) => `${p.idPrefix}${name}`;
     const fn = new lambda.Function(this, id("UptimeProbe"), {
-      functionName: t.functionName,
-      description: `Reads ${t.url} every minute and publishes ${t.metric} to ${PROBE_NAMESPACE} (task ${t.task})`,
+      functionName: p.functionName,
+      description: p.description,
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
       handler: "index.handler",
-      code,
-      // The read gives up after 10 s (probe.mjs); the rest is for the publish.
-      timeout: cdk.Duration.seconds(30),
+      code: p.code,
+      timeout: p.timeout,
       memorySize: 128,
-      // The next minute's run is the retry; a retry would only put two points in one minute.
+      // The next run is the retry; a retry would only put two points in one period.
       retryAttempts: 0,
-      environment: {
-        HEALTH_URL: t.url,
-        METRIC: t.metric,
-        EXPECT: JSON.stringify(t.expect),
-      },
+      environment: { ...p.environment },
       logGroup: new logs.LogGroup(this, id("UptimeProbeLogGroup"), {
-        logGroupName: `/aws/lambda/${t.functionName}`,
+        logGroupName: `/aws/lambda/${p.functionName}`,
         retention: logs.RetentionDays.ONE_MONTH,
         removalPolicy: cdk.RemovalPolicy.DESTROY,
       }),
@@ -118,11 +141,9 @@ export class UptimeStack extends cdk.Stack {
     );
 
     new scheduler.Schedule(this, id("UptimeProbeSchedule"), {
-      scheduleName: t.functionName,
-      description: `Runs ${t.functionName} every minute (task ${t.task})`,
-      // At the start of every minute: a rate counts from the schedule's creation, and a run near a
-      // minute's edge can then land in the next one, leaving a minute with no point (down).
-      schedule: scheduler.ScheduleExpression.cron({ minute: "*", hour: "*" }),
+      scheduleName: p.functionName,
+      description: `Runs ${p.functionName} ${p.every} (task ${p.task})`,
+      schedule: scheduler.ScheduleExpression.cron({ minute: p.minute, hour: "*" }),
       target: new targets.LambdaInvoke(fn, { retryAttempts: 0 }),
     });
   }
