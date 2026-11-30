@@ -97,7 +97,7 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       published (akot, needs AWS)
 - [ ] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
-      recorded here (akot, by hand, before 2026-12-16, with PR #254's buyer `GAR7V5…`:
+      recorded here (akot, by hand, before 2026-12-16, with akot's e2e buyer `GDARC6Q2…`:
       `notes/claude-desktop-run.md`)
 - [ ] After the reset of 2026-12-16 the recovery was run and the alarm is back to OK
 

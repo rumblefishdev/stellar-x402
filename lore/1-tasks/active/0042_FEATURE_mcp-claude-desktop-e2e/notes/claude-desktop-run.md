@@ -59,8 +59,9 @@ ls apps/mcp-local/dist/index.js
 
 ## 3. The config
 
-Settings → Developer → Edit Config opens `claude_desktop_config.json` (on Linux expected at
-`~/.config/Claude/claude_desktop_config.json`). It is the README's config with two changes for
+Settings → Developer → Edit Config opens `claude_desktop_config.json`, on Linux at
+`~/.config/Claude/claude_desktop_config.json` (seen 2026-11-30 with Claude Desktop 6.28899.6; the
+app writes its own `preferences` into the same file, so add `mcpServers` beside them). It is the README's config with two changes for
 this machine: `node` by its full path, since a desktop app does not see nvm's PATH, and the
 worktree's binary.
 
@@ -85,12 +86,13 @@ worktree's binary.
 
 - Put the real key only into that file, never into this note, a commit or a chat. It is a
   testnet-only key; `chmod 600` the file and take the key out after the run.
-- The buyer: `GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM`, made for PR #254's e2e run
-  and kept for this one. It has the USDC trustline and held 19.985 testnet USDC on 2026-11-30, so
-  no faucet is needed. Its key is `E2E_BUYER_SECRET` in the main checkout's git-ignored
-  `.env.e2e-testnet` (`E2E_BUYER_PUBLIC` is the address). Check the balance first:
-  `curl -s https://horizon-testnet.stellar.org/accounts/GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM`.
-  Another buyer needs a USDC trustline and at least 0.001 testnet USDC
+- The buyer: `GDARC6Q2SB2O6BQ4M3OXD75363YRU5QXDRRC53IHDMMDREL6TNO457VZ`, akot's e2e buyer. Its key
+  is `E2E_BUYER_SECRET` in the main checkout's git-ignored `.env.e2e-testnet`
+  (`E2E_BUYER_PUBLIC` is the address). It has the USDC trustline and held 19.931 testnet USDC on
+  2026-11-30, so no faucet is needed. Check the balance first:
+  `curl -s https://horizon-testnet.stellar.org/accounts/GDARC6Q2SB2O6BQ4M3OXD75363YRU5QXDRRC53IHDMMDREL6TNO457VZ`.
+  PR #254's buyer `GAR7V5…` (19.985 USDC) would do too, but its key is with bstruzyk. Another
+  buyer needs a USDC trustline and at least 0.001 testnet USDC
   (<https://faucet.circle.com>, Stellar Testnet).
 - Quit Claude Desktop fully and start it again: the config is read at start. The server should
   show under Settings → Developer as running, with four tools (`call_paid_http` is there only
