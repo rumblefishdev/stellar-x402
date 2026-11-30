@@ -88,10 +88,12 @@ gain it is 0.890. The threshold is 0.75.
   `apps/facilitator/test/live/results/search-eval.json`.
 - Command, with the compose database up and the search model built (the script's header):
   `cd apps/facilitator && npx tsx test/live/search-eval.ts`.
-- The same ranking scored 0.726 on 0134's 40 queries over 3,000 real listings (ADR 0014): real
+- The same ranking scored 0.724 on 0134's 40 queries over 3,000 real listings (ADR 0014): real
   sellers' listings, many alike, against 25 written for this set.
 
 ## Future Work
 
 - Before mainnet, the same run with and without 0070's curation bonus (a proof counts as 3 paying
   wallets in q), so a fall in nDCG@10 from the bonus is seen. §4 asks for no such run.
+- §4's re-runs: at the Tranche #3 sign-off, then monthly for 6 months after launch, with
+  `test/live/search-eval.ts` on this set.
