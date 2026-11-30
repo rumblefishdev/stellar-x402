@@ -80,22 +80,87 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 
 ## Acceptance Criteria
 
-- [ ] The README's config (`apps/mcp-local/README.md`, "Claude Desktop") names our catalog, and
+- [x] The README's config (`apps/mcp-local/README.md`, "Claude Desktop") names our catalog, and
       says what a reader can buy there
-- [ ] A probe apart from the facilitator's healthcheck reads both sellers every 5 minutes: the
+- [x] A probe apart from the facilitator's healthcheck reads both sellers every 5 minutes: the
       402 offers `exact` testnet USDC to the expected `payTo`, the catalog lists that route to the
       same `payTo` at a price the 402 does not exceed, and the `payTo` account holds a USDC
-      trustline
-- [ ] An alarm goes to Slack when the probe fails or is silent for 15 minutes, and
-      `docs/monitoring.md` says what to do
-- [ ] After a testnet reset, one script per `payTo` brings the account and its trustline back;
+      trustline (built and run from a laptop against the real sellers; not deployed)
+- [x] An alarm goes to Slack when the probe fails or is silent for 15 minutes, and
+      `docs/monitoring.md` says what to do (built, its group off; not deployed)
+- [x] After a testnet reset, one script per `payTo` brings the account and its trustline back;
       `docs/runbook.md` has the steps; run against a fresh testnet account
+      (`GDO2COXD…T4IU`, `changeTrust` in `d3f1dc79…4947`, 2026-11-30)
 - [ ] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
       published (akot, needs AWS)
 - [ ] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
       recorded here (akot, by hand: `notes/claude-desktop-run.md`)
 - [ ] After the reset of 2026-12-16 the recovery was run and the alarm is back to OK
+
+## Implementation Notes
+
+Local only, nothing pushed or deployed (branch `lore-0042-0041-sellers`).
+
+- `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
+  what is sold there and which routes the example limits can pay.
+- `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`): the probe; 44 tests in
+  `infra/test/sellers-probe.test.ts`. Run from this machine against the real sellers, catalog and
+  Horizon on 2026-11-30: both `payable` in 2 s; the dead tunnel and an unpaid twin route read 0.
+- `infra/`: `uptime.sellers` in the config with its checks, the function
+  `x402-production-sellers-probe` in the Uptime stack (every 5 minutes), the metric
+  `sellers_ready`, the alarm `sellers` in a group of its own (off). 0027's alarm list and metric
+  notes have the rows, since the tests read them.
+- `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (17 tests)
+  and `deploy/test/live/restore-pay-to.ts`.
+- `docs/monitoring.md` (The sellers probe, `sellers`), `docs/runbook.md` (After a testnet reset).
+
+## Design Decisions
+
+### From Plan
+
+1. **The probe is a function of the Uptime stack, not a section of the Watch Lambda.** A missing
+   point must fire, a flaky seller must not raise `watch-errors`, and the fee account's security
+   check stays apart (S-design, Part 2).
+2. **One metric for all sellers.** The log names the seller; a metric per seller would put the
+   sellers' names in the metric catalog.
+3. **The probe pays nothing.** Settlement has its own alarms; a funded key in AWS is a question
+   left to the owner.
+4. **Recovery is a script run by hand, the key on stdin.** No key on disk, in argv or in a Lambda.
+
+### Emerged
+
+5. **The probe has its own directory and asset**, not two more files beside the uptime probe: a
+   test there holds that each function ships only its own code.
+6. **The Uptime stack's `probe()` was refactored first** to take a function's spec. The template
+   before and after is byte-identical (compared from a synth).
+7. **The function and the alarm are one commit**, not two as planned: a test requires
+   `docs/monitoring.md` to list every catalog metric with its alarm, so the metric alone could not
+   be green.
+8. **The config checks that the asset's contract is the code and issuer's** (`Asset.contractId`),
+   so a typo cannot read as a seller's fault.
+9. **SorobanScan is probed at a transaction hash of 64 zeros.** Its 402 comes before the lookup,
+   and no reset can remove a hash that never existed.
+10. **`deploy/` now depends on `@stellar/stellar-sdk`** and type-checks `scripts/*.mjs`; ESLint
+    knows the Node globals of `infra/lambdas` and `deploy/scripts`.
+11. **The alarm's run of 3 is a constant in the alarm's row**, not a threshold in the config:
+    nothing tunes it per environment yet.
+
+## Issues Encountered
+
+- **`stellar-cli` is not on this machine**, so a bash script in `deploy-contract.sh`'s style could
+  not be run here. One more reason for Node, which could be run against testnet.
+- **The alarm list is a lore note the tests read** (0027's `G-alarm-list.md`): a new alarm needs
+  its row there, its entry in `LEVEL` of `alarms.test.ts` and the count (95 → 96).
+
+## Open Questions
+
+- A daily paid run (a canary buyer) would prove a settlement and keep the listings fresh once
+  0069 drops unpaid ones. It needs a funded key somewhere and USDC after each reset. Worth it?
+- The secrets' format in Secrets Manager was not seen: the script takes a bare `S…` or JSON
+  holding exactly one.
+- Who owns the reset step on 2026-12-16, and does the sellers' owners' side know the alarm lands
+  in our channel?
 
 ## Notes
 

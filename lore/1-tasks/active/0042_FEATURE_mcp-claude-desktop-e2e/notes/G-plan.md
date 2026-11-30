@@ -84,6 +84,14 @@ Runbook: `## After a testnet reset`: what resets (fee and channel accounts, link
 existing sections; the sellers' `payTo` accounts, this script), in which order, and how to see it
 worked (the probe's log, then one paid request).
 
+## As built
+
+Two changes to the above, both recorded in the task's Design Decisions (Emerged): the probe lives
+in `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`) with its own code asset, and commits
+5 and 6 are one commit, because a test requires `docs/monitoring.md` to list the metric with its
+alarm. The alarm's row also went into 0027's `G-alarm-list.md` and `G-metrics.md`, which the tests
+read.
+
 ## Checks before the report
 
 `prettier --check` and `eslint` on the changed paths; `typecheck` and `test` of `infra`, `deploy`
