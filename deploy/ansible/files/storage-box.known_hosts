@@ -1,2 +1,5 @@
 # The Storage Box's host key (BX21 ch-prod-01-backup), pinned for the write sub-account: SHA256:XqONwb1S0zuj5A1CDxpOSuD2hnAArV1A3wKY7Z3sdgM, read on 2026-11-05 and checked against the logins from ch-prod-01 and outside (task 0026).
 [u595862-sub2.your-storagebox.de]:23 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICf9svRenC/PLKIL9nk6K/pxQgoiFC41wTNvoIncOxs
+# Its ECDSA key, for pgBackRest: libssh2 1.11 offers ECDSA first and checks strictly (task 0026),
+# SHA256:oDHZqKXnoMtgvPBjjC57pcuFez28roaEuFcfwyg8O5c, as Hetzner publishes it; read on 2026-11-30.
+[u595862-sub2.your-storagebox.de]:23 ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBAGK0po6usux4Qv2d8zKZN1dDvbWjxKkGsx7XwFdSUCnF19Q8psHEUWR7C/LtSQ5crU/g+tQVRBtSgoUcE8T+FWp5wBxKvWG2X9gD+s9/4zRmDeSJR77W6gSA/+hpOZoSE+4KgNdnbYSNtbZH/dN74EG7GLb/gcIpbUUzPNXpfKl7mQitw==

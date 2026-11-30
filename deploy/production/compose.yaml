@@ -138,8 +138,9 @@ services:
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa
     # Started as 5432, not the image's `postgres` (999, the server's `pcp`; ADR 0011), the
     # entrypoint skips its root step (the chown and gosu) and reads the password secret, 0400 and
-    # owned by 5432 (x402-creds), as its owner, so it needs no capability. A new volume is
-    # root's (nocopy, below): chown it to 5432 before its first start (runbook, pgBackRest). Run as root it would need CHOWN, SETUID, SETGID and DAC_READ_SEARCH,
+    # owned by 5432 (x402-creds), as its owner, so it needs no capability. x402-db-testnet@'s
+    # start gives the data volume to 5432 when it finds it otherwise (x402-pg-owner), a new one
+    # root's (nocopy, below) included. Run as root it would need CHOWN, SETUID, SETGID and DAC_READ_SEARCH,
     # the last outside Docker's defaults.
     user: "5432:5432"
     # WAL leaves through the WAL folder (ADR 0011): Postgres copies each finished segment into
@@ -194,10 +195,13 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
-    # The lock path, /tmp/pgbackrest; the config turns the log file off.
+    # The config turns the log file off. pgBackRest's lock path, /tmp/pgbackrest, is a volume
+    # every run shares: each run is its own container, and a lock in one container's /tmp would
+    # never stop a second backup, an expire or a stanza command run beside it.
     tmpfs:
       - /tmp:mode=1777
     volumes:
+      - pgbackrest-lock-testnet:/tmp/pgbackrest
       - postgres-testnet:/var/lib/postgresql:ro
       - ${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal
       - postgres-socket-testnet:/var/run/postgresql
@@ -264,6 +268,13 @@ volumes:
   # its owner and mode come from these options.
   postgres-socket-testnet:
     name: x402-production-postgres-socket-testnet
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=5432,gid=5432,mode=0700
+  # pgBackRest's locks, shared by its one-off containers; a tmpfs, so none outlives a reboot.
+  pgbackrest-lock-testnet:
+    name: x402-production-pgbackrest-lock-testnet
     driver_opts:
       type: tmpfs
       device: tmpfs

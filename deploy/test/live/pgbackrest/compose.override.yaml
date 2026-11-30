@@ -21,6 +21,8 @@ volumes:
     name: x402-pgbtest-postgres-testnet
   postgres-socket-testnet:
     name: x402-pgbtest-postgres-socket-testnet
+  pgbackrest-lock-testnet:
+    name: x402-pgbtest-pgbackrest-lock-testnet
   openbao-testnet:
     name: x402-pgbtest-openbao-testnet
     external: false

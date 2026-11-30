@@ -109,7 +109,10 @@ echo "segment $segment is in the repository"
 
 step "the WAL folder empties and the stamp is touched"
 i=0
-until [ -z "$(compose run --rm --no-deps --entrypoint ls pgbackrest-testnet -A /pgbackrest-wal)" ]; do
+while :; do
+  waiting=$(compose run --rm --no-deps --entrypoint ls pgbackrest-testnet -A /pgbackrest-wal) ||
+    fail "can't list the WAL folder"
+  [ -n "$waiting" ] || break
   i=$((i + 1))
   [ "$i" -lt 30 ] || fail "segments stay in the WAL folder"
   sleep 2
