@@ -70,7 +70,8 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
   `…/assets/:/price` for `…/assets/native/price`.
 - Measured 2026-11-30: each route answers an unpaid request with a 402 before it looks at the
   path's value (an unknown transaction hash too), so a probe needs no on-chain data.
-- A testnet reset removes both `payTo` accounts and their USDC trustlines. The sellers' 402s and
+- A testnet reset removes both `payTo` accounts and their USDC trustlines, and USDC's contract,
+  which the issuer's return doesn't bring back. The sellers' 402s and
   the catalog's listings stay as they are, so only the payment fails
   (`payto_trustline_missing`): a check of the 402 alone would stay green.
 - The `payTo` keys are in AWS Secrets Manager (profile `stellar`, eu-central-1):
@@ -84,8 +85,9 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       says what a reader can buy there
 - [x] A probe apart from the facilitator's healthcheck reads both sellers every 5 minutes: the
       402 offers `exact` testnet USDC to the expected `payTo`, the catalog lists that route to the
-      same `payTo` at a price the 402 does not exceed, and the `payTo` account holds a USDC
-      trustline (built and run from a laptop against the real sellers; not deployed)
+      same `payTo` at a price the 402 does not exceed, the `payTo` account holds a USDC
+      trustline, and USDC's contract exists (built and run from a laptop against the real
+      sellers; not deployed)
 - [x] An alarm goes to Slack when the probe fails or is silent for 15 minutes, and
       `docs/monitoring.md` says what to do (built, its group off; not deployed)
 - [x] After a testnet reset, one script per `payTo` brings the account and its trustline back;
@@ -95,7 +97,8 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       published (akot, needs AWS)
 - [ ] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
-      recorded here (akot, by hand: `notes/claude-desktop-run.md`)
+      recorded here (akot, by hand, before 2026-12-16, with PR #254's buyer `GAR7V5…`:
+      `notes/claude-desktop-run.md`)
 - [ ] After the reset of 2026-12-16 the recovery was run and the alarm is back to OK
 
 ## Implementation Notes
@@ -145,6 +148,12 @@ Local only, nothing pushed or deployed (branch `lore-0042-0041-sellers`).
     knows the Node globals of `infra/lambdas` and `deploy/scripts`.
 11. **The alarm's run of 3 is a constant in the alarm's row**, not a threshold in the config:
     nothing tunes it per environment yet.
+12. **The probe also reads USDC's contract through RPC** (`getLedgerEntries` of its instance,
+    `uptime.sellers.rpcUrl`), added after the comparison of 2026-11-30: with the accounts and
+    trustlines restored but the contract not yet deployed again, the first three checks pass and
+    every payment fails, a variant of Karol's #254 review point 4. The ledger key is written out in
+    `probe.mjs`, which ships without the SDK; a test compares it with the SDK's. The runbook says
+    how to deploy the contract when Circle hasn't.
 
 ## Issues Encountered
 
