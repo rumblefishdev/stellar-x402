@@ -19,11 +19,12 @@ ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
 ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=644 \
   https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
 
-# `postgres` at 999:999 before the package's postinst makes one: 999 owns the data volume, the WAL
-# folder and the socket (postgres-testnet runs as "999:999"), and the postinst would otherwise take
-# the next free system uid.
-RUN groupadd --system --gid 999 postgres \
-  && useradd --system --uid 999 --gid 999 --home-dir /var/lib/postgresql --no-create-home \
+# `postgres` at 5432:5432 before the package's postinst makes one: 5432 owns the data volume, the
+# WAL folder and the socket (postgres-testnet runs as "5432:5432"), and the postinst would otherwise
+# take the next free system uid. Not the postgres image's 999: on the server 999 is `pcp`, which
+# could then signal Postgres (ADR 0011).
+RUN groupadd --system --gid 5432 postgres \
+  && useradd --system --uid 5432 --gid 5432 --home-dir /var/lib/postgresql --no-create-home \
     --shell /usr/sbin/nologin postgres
 
 RUN apt-get update \
@@ -36,6 +37,6 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # Since 2.59.0 pgBackRest refuses to run as root.
-USER 999:999
+USER 5432:5432
 ENTRYPOINT ["pgbackrest"]
 CMD ["version"]
