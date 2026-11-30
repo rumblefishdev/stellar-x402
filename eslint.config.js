@@ -59,6 +59,18 @@ export default defineConfig([
     },
   },
   {
+    // Operational scripts run by hand on Node.js (deploy/, task 0042).
+    files: ["deploy/scripts/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
+      },
+    },
+  },
+  {
     // The search model's build script, run by the image's build on Node.js.
     files: ["apps/search-model/scripts/*.mjs"],
     languageOptions: { globals: { process: "readonly", fetch: "readonly", Buffer: "readonly" } },
