@@ -483,6 +483,23 @@ history:
       Daily full backup at 02:30 UTC, kept 14 days. Postgres's data: one database, x402 (168
       settlements, 3 API keys, 7 listings on 2026-11-30), the portal's role in it too. Left
       before the first run: the image digest pinned (after #291), repo1-path checked on the box.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      PR 2's code review before the draft. The passphrase stays a field of the backup secret,
+      pgbackrest_cipher_pass (okarcz, picker), now in ADR 0013's list, ADR 0011 and the drill's
+      note. Fixed: the path unit watches only hex-named files (PathExistsGlob), since a dot-named
+      copy left by a failed cp started pushes with nothing to send until the start limit stopped
+      the unit; pgBackRest's lock path is a tmpfs volume every run shares; the restore steps stop
+      the services, keep the old data, run x402-pg-owner by hand and fetch WAL only from the
+      chosen backup's start; deploy/test/pgbackrest.test.ts runs the owner fix and the push's exit
+      codes, and units.test.ts pins compose's load-bearing settings; storage-box.known_hosts gains
+      the box's ECDSA key (okarcz's ssh-keyscan on the server, SHA256:oDHZqKXn…O5c, as recorded on
+      11-30). Deferred: the host probe still reads pg_stat_archiver for wal-stale and
+      wal-failing; PR 3 moves them to the wal-push stamp and the folder count, with tests, before
+      the backups group is on. Checked and dropped: a tmpfs volume keeps uid 5432, mode 0700, with
+      or without nocopy. Deploy tests 183/183, run.sh passed again.
   - date: "2026-12-01"
     status: active
     who: okarcz
@@ -633,7 +650,7 @@ CloudWatch change, as backlog task 0118.
     never `environment:`. The files are named per network, so mainnet adds its own and renames
     none (ADR 0011): `database-url.testnet`, `rpc-urls.testnet`, `approle-role-id.testnet` and
     `approle-secret-id.testnet` by `node` (uid 1000), `postgres-password.testnet` by `postgres`
-    (uid 999, 5432 from PR 2 of pgBackRest, below), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
+    (uid 5432, below), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
     the files its container reads;
   - the config reads `DATABASE_URL_FILE`, `RPC_URLS_FILE` and the OpenBao AppRole files when
     they are set, and the plain variables otherwise, for local runs; the deploy points them at
@@ -657,8 +674,7 @@ CloudWatch change, as backlog task 0118.
     runs `archive-push` in sync mode once per waiting segment; `archive-timeout` is 5 minutes;
     `wal-failing` fires above 10 waiting segments; `storage-box.known_hosts` gains the box's
     ECDSA key.
-  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999
-    (Postgres from pgBackRest's PR 2; until then compose still runs it as 999),
+  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999,
     which is the server's `pcp` (it could signal Postgres). `x402-db-testnet@`'s start chowns
     the data volume when it isn't 5432's (`x402-pg-owner`), so the `archive_mode` restart, a
     planned stop of its own, changes it, and the playbook reserves 5432 with a system user and
@@ -756,7 +772,8 @@ CloudWatch change, as backlog task 0118.
   `aws/secretsmanager` key.
   - One JSON: `seal_key_hex`, `seal_key_id`, `seal_key_sha256`, `previous_seal_key_hex`,
     `previous_seal_key_id`, `recovery_key`, `borg_passphrase`, `borg_key_export`, `seal_config`,
-    `openbao_version`, `storage_box_ro_user`, `storage_box_ro_ssh_key`, `updated`.
+    `openbao_version`, `storage_box_ro_user`, `storage_box_ro_ssh_key`,
+    `pgbackrest_cipher_pass` (Postgres's backups, 2026-11-30), `updated`.
   - Made by hand from an admin's machine, never by CDK: the JSON goes over stdin to
     `aws secretsmanager create-secret`, so it never reaches a disk. Every change (a seal key
     rotation, a new Borg passphrase, an OpenBao upgrade) is a `put-secret-value` of the whole JSON;

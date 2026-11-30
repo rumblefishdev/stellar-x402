@@ -478,8 +478,8 @@ One request or one stop must never outlast the layer in front of it:
     migrations need. Compose mounts them as `file:`
     secrets, so they are plain only in memory. Outside swarm those are bind mounts that keep
     the host's owner and mode, so each file is written mode 0400 for the user of the container
-    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 999; 5432 from
-    0026's pgBackRest change, below) for Postgres's password, and `nonroot` (uid 65532, checked on the pinned digest) for
+    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 5432, below) for
+    Postgres's password, and `nonroot` (uid 65532, checked on the pinned digest) for
     `cloudflared`'s tunnel token.
     0026 lists them per file. OpenBao's unit (`x402-openbao.service`) does the same with its
     unseal credential.
@@ -527,8 +527,8 @@ One request or one stop must never outlast the layer in front of it:
     Storage Box, the box ADR 0013 uses for OpenBao's snapshots: `pgbackrest/` beside Borg's
     `openbao/`, kept 14 days;
   - it is encrypted. Its passphrase and the Storage Box SSH key are encrypted systemd
-    credentials on the server, and the passphrase is also kept in AWS Secrets Manager beside
-    ADR 0013's backup secret, since the box belongs to another project and the server's only AWS
+    credentials on the server, and the passphrase is also kept in AWS Secrets Manager, in
+    ADR 0013's backup secret (its field `pgbackrest_cipher_pass`, amended 2026-11-30), since the box belongs to another project and the server's only AWS
     role can't read secrets;
   - how the database reaches the box (settled in 0026, 2026-11-30): through neither a second
     network for Postgres nor pgBackRest on the host. pgBackRest 2.60.1 runs from our own image
