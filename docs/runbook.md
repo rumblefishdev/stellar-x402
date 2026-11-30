@@ -2281,6 +2281,31 @@ sudo docker network inspect x402-metrics --format '{{.Name}}'   # x402-metrics
 sudo systemctl reset-failed x402@production && sudo systemctl start x402@production
 ```
 
+## pgBackRest
+
+Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
+amended 2026-11-30). Its setup on the server comes with task 0026; this section has the image only.
+
+### Its image
+
+`deploy/pgbackrest/Dockerfile`: `debian:trixie-slim` and the PostgreSQL project's package, both
+pinned, running as `postgres` (999:999), the owner of Postgres's files. CI builds and checks it on
+every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the uid, a writable
+log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
+`ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that
+changes it, and by hand. It deploys nothing: its job summary prints the digest, and a reviewed
+change pins that digest in `deploy/production/compose.yaml`.
+
+- After the first push: the GHCR package `x402-pgbackrest` made public, so the server pulls
+  without a login.
+- A new pgBackRest: read its release notes (a change to the repository format or to
+  `archive-push` needs a restore drill after it), list the package versions with
+  `curl -fsSL https://apt.postgresql.org/pub/repos/apt/dists/trixie-pgdg/main/binary-amd64/Packages.gz | gunzip | grep -A1 '^Package: pgbackrest$'`,
+  set `PGBACKREST_VERSION`, merge, and pin the new digest. A rebuild with the old version fails
+  once PGDG drops it from the repository: then the bump is due.
+- A new base image: `docker buildx imagetools inspect debian:trixie-slim` for the digest, then the
+  same way.
+
 ## Not here yet
 
 - Key rotation as an on-chain signer change, mainnet's fee float top-ups (0036, 0047). A restore
