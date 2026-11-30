@@ -86,8 +86,6 @@ const env = {
   CHANNELS: Keypair.random().publicKey(),
   CLIENT_IP: "socket",
   SEARCH_MODEL_URL: model.url,
-  // 50 queries from one address.
-  RATE_LIMIT_DISCOVERY: "1000",
 };
 const config = { ...parseConfig(env), port: 0 };
 // Wired as main() wires it, with the deployed deadline for each call to the model.
