@@ -22,6 +22,11 @@ with the README's catalog and no key, lists three tools, `search_resources` for 
 a Stellar asset in USD" returns `…/x402/v1/assets/:/price` first, and `get_resource` on
 `…/assets/native/price` returns the 402 (10000 to `GCH5WHIR…`).
 
+**Run it before the testnet reset of 2026-12-16.** The reset removes the buyer below, both sellers'
+`payTo` accounts and USDC's contract; after it, the run waits for the recovery
+([runbook, After a testnet reset](../../../../../docs/runbook.md#after-a-testnet-reset)) and a
+buyer funded again.
+
 ## 1. Install Claude Desktop
 
 Anthropic ships an **official Linux build, in beta**, through its own apt repository (Ubuntu 22.04
@@ -80,7 +85,12 @@ worktree's binary.
 
 - Put the real key only into that file, never into this note, a commit or a chat. It is a
   testnet-only key; `chmod 600` the file and take the key out after the run.
-- The buyer needs a USDC trustline and at least 0.001 testnet USDC
+- The buyer: `GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM`, made for PR #254's e2e run
+  and kept for this one. It has the USDC trustline and held 19.985 testnet USDC on 2026-11-30, so
+  no faucet is needed. Its key is `E2E_BUYER_SECRET` in the main checkout's git-ignored
+  `.env.e2e-testnet` (`E2E_BUYER_PUBLIC` is the address). Check the balance first:
+  `curl -s https://horizon-testnet.stellar.org/accounts/GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM`.
+  Another buyer needs a USDC trustline and at least 0.001 testnet USDC
   (<https://faucet.circle.com>, Stellar Testnet).
 - Quit Claude Desktop fully and start it again: the config is read at start. The server should
   show under Settings → Developer as running, with four tools (`call_paid_http` is there only
