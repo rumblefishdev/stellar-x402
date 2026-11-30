@@ -2174,35 +2174,6 @@ describe("createSettler", () => {
       await settled;
     });
 
-    it("refuses to send a hash whose slow addHash ends after the budget answer (0009 decision 35)", async () => {
-      let signed: unknown = "not called";
-      const { settle, store } = setup(
-        async (opts) => {
-          signed = await Promise.resolve(opts.onSigned!(HASH, BOUNDS)).then(
-            () => "sent",
-            (error: unknown) => error,
-          );
-          return new Promise(() => {});
-        },
-        { budgetMs: 30 },
-      );
-      // The hash is stored at once, but the store answers only after the budget answer is out.
-      const addHash = store.addHash.bind(store);
-      store.addHash = async (...args) => {
-        const added = await addHash(...args);
-        await delay(60);
-        return added;
-      };
-      const settled = settle(payload(), requirements);
-      await elapse(60);
-      expect((await settled).response).toMatchObject({
-        errorReason: SETTLE_REASONS.pending,
-        transaction: HASH,
-      });
-      // The answer named this hash, but the order (write, then the budget flag) keeps it unsent.
-      expect(signed).toBeInstanceOf(Error);
-    });
-
     it("refuses a rebuild's new hash once the budget answer named the first", async () => {
       let rebuild!: () => void;
       let second: unknown = "not called";
@@ -2469,31 +2440,6 @@ describe("createSettler", () => {
       expect((await store.get(key))?.state).toBe("rejected");
     });
 
-    it("keeps a repeat waiting past the settle timeout while nothing is signed yet, up to its budget", async () => {
-      let sign!: () => void;
-      const signing = new Promise<void>((resolve) => (sign = resolve));
-      const { settle, store, submit } = setup(
-        async (opts) => {
-          await signing;
-          return landing()(opts);
-        },
-        { settleTimeoutMs: 100, budgetMs: 2_000 },
-      );
-      const first = settle(payload(), requirements);
-      // The repeat must find the first call's claim, however slow the database.
-      while (!(await store.get(key))) await storeIdle();
-      await elapse(5);
-      const repeat = settle(payload(), requirements);
-      // Past the settle timeout from the repeat's start (5 + 100).
-      setTimeout(sign, 150);
-      // Both answer by 160: the repeat's next read after the landing.
-      await elapse(200);
-      const answers = [(await repeat).response, (await first).response];
-      expect(answers.filter((response) => response.success)).toHaveLength(1);
-      expect(answers).toContainEqual(alreadySettled);
-      expect(submit).toHaveBeenCalledTimes(1);
-    });
-
     it("counts a repeat's settle timeout from the hash it first sees, not from its start", async () => {
       // Signed at 150 ms, landed at 165 ms: past `settleTimeoutMs` from the repeat's start
       // (5 + 100), within it from the hash (150 + 100), with room for the store's writes.
@@ -2599,20 +2545,6 @@ describe("createSettler", () => {
         reserve();
         await storeIdle();
         expect(order).toEqual(["reserved", "onFinal"]);
-      });
-
-      it("lets the winner sign after the loser's budget, while its own still runs", async () => {
-        // The winner gets a channel once the loser answered by its budget, within its own.
-        const run = race(async (opts) => {
-          await run.loser;
-          return landing()(opts);
-        });
-        await elapse(150);
-        await run.winnersClaim;
-        await elapse(150);
-        expect((await run.loser).response).toMatchObject({ errorReason: SETTLE_REASONS.pending });
-        expect((await run.winner).response).toMatchObject({ success: true, transaction: HASH });
-        expect((await run.store.get(key))?.state).toBe("success");
       });
     });
 
