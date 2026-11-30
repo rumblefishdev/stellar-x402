@@ -1316,6 +1316,55 @@ testnet's reset, Friendbot creates it again (OpenBao, step 6).
 **Mainnet.** A withdrawal from the company's exchange account to the fee account. Who makes it,
 and a backup person, are named before mainnet (ADR 0013, 0026).
 
+## After a testnet reset
+
+SDF resets testnet a few times a year, on an announced date (the next one is 2026-12-16): every
+account, trustline and contract is gone, our database and the catalog's listings are not. Two
+things then stop a payment, in this order.
+
+**The facilitator's own accounts.** The fee account and its channels are gone:
+[watch-errors](monitoring.md#watch-errors) fires with `Account not found`. Friendbot creates the
+fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), step 6, with the
+same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs. The
+whole drill, as one tested procedure, is still to be written (Not here yet, below).
+
+**The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
+catalog, the Prices API and SorobanScan (task 0042). Their 402s and their listings survive a
+reset, their `payTo` accounts and USDC trustlines do not, so every payment fails
+(`payto_trustline_missing` in the CLI) and [sellers](monitoring.md#sellers) fires within 15
+minutes, its log saying `the payTo account does not exist`. Each account's key is in AWS Secrets
+Manager; the account comes back under the same address, so nothing is redeployed or listed again.
+
+1. Wait until USDC's issuer is back on testnet (Circle recreates it; the script says so when it
+   isn't) and the facilitator settles again (above).
+2. For each seller, pipe its key from Secrets Manager into the script, naming the `payTo` it must
+   be. The key is never an argument and never lands on disk; another account's key is refused
+   before any request. Run from the repo's root after `pnpm install`:
+
+   ```sh
+   restore() {  # <secret id> <payTo>
+     aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text \
+       --profile stellar --region eu-central-1 | node deploy/scripts/restore-pay-to.mjs "$2"
+   }
+   restore prices/production/x402/testnet-pay-to GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN
+   restore soroban/testnet/x402/pay-to GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC
+   ```
+
+   Each prints what it did and ends with `ready`: Friendbot when the account was gone,
+   `changeTrust` when the trustline was. A rerun does nothing. The addresses are
+   `uptime.sellers.targets` in `infra/envs/production.json`.
+
+3. Check: the probe's next run logs `"ok":true` for both
+   ([The sellers probe](monitoring.md#the-sellers-probe), with a run by hand), and the alarm
+   returns to OK. Then pay one route for real, as a reader would: the MCP CLI's
+   `call_paid_http` on `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, with a
+   buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
+
+The script was run on 2026-11-30 against a fresh testnet account
+(`deploy/test/live/restore-pay-to.ts`), not yet against a real reset. If a seller's key is lost,
+its owners pick a new account and change the service's `payTo`: then the listing and
+`uptime.sellers` change too ([sellers](monitoring.md#sellers), step 4).
+
 ## Account plans
 
 On pubnet each API key holder's account has a plan: payments a calendar month and a fee budget
@@ -2226,5 +2275,6 @@ sudo systemctl reset-failed x402@production && sudo systemctl start x402@product
 - The agent's config under `cwagent`: the agent hands its `etc/` to `cwagent` at every start and
   its root wrapper translates it at the next one, so a compromised `cwagent` could make the agent
   root. A drop-in that restores a root-owned config first comes before mainnet (0038).
-- Restoring the service on another machine, RPC failover, testnet reset recovery, the incident
+- Restoring the service on another machine, RPC failover, the facilitator's own recovery after a
+  testnet reset as one tested drill (the sellers' part is in After a testnet reset), the incident
   process; mainnet (0038).

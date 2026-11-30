@@ -263,6 +263,9 @@ importers:
       '@stellar-x402/metrics-catalog':
         specifier: workspace:*
         version: link:../packages/metrics-catalog
+      '@stellar/stellar-sdk':
+        specifier: ^16.4.1
+        version: 16.4.1
 
   examples/http-api:
     dependencies:
