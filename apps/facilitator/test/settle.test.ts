@@ -1404,8 +1404,9 @@ describe("createSettler", () => {
 
   it("sends nothing for a call whose process froze past its lease while another took it (0071)", async () => {
     const store = db.stores().settlements;
-    let clock = 1_000_000;
-    const TTL = 3_000;
+    // The keepers run on real time, so the lease really expires: past its TTL and the skew
+    // margin another holder may take it.
+    const TTL = 1_000;
     const process = (holder: string) =>
       createLeaseKeeper({
         store,
@@ -1414,7 +1415,6 @@ describe("createSettler", () => {
         logger: jsonLogger("error"),
         metrics: memoryMetrics(),
         holder,
-        now: () => clock,
       });
     const first = process("first");
     const second = process("second");
@@ -1434,17 +1434,22 @@ describe("createSettler", () => {
     });
     const { settle } = setup(
       signedThen(() => {}),
-      { store, lease: first.current },
+      // A budget the freeze can't outlast: the call ends on the lease alone.
+      { store, lease: first.current, budgetMs: 60_000 },
     );
     const settling = settle(payload(), requirements);
     await atWrite;
-    clock += TTL + LEASE_SKEW_MARGIN_MS + 1;
-    await second.runOnce();
-    expect(second.held()).toBe(true);
+    await vi.waitFor(
+      async () => {
+        await second.runOnce();
+        expect(second.held()).toBe(true);
+      },
+      { timeout: TTL + LEASE_SKEW_MARGIN_MS + 3_000, interval: 100 },
+    );
     thaw();
     expect((await settling).response).toMatchObject({ errorReason: SETTLE_REASONS.leaseLost });
     expect(await store.get(key)).toMatchObject({ state: "rejected", hashes: [] });
-  });
+  }, 15_000);
 
   it("settles a payment fenced on a stale lease once the identical payload comes back (0071)", async () => {
     let stale = true;
