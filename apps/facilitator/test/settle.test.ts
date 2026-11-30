@@ -2178,6 +2178,130 @@ describe("createSettler", () => {
       expect((await store.get(key))?.hashes).toEqual([HASH]);
     });
 
+    it("refuses a rebuild's hash whose write ended after the budget answer named the first", async () => {
+      const second = "b".repeat(64);
+      let rebuilt: unknown = "not called";
+      const { settle, store } = setup(
+        async (opts) => {
+          await opts.onSigned?.(HASH, BOUNDS);
+          // `txBadSeq`: the pool rebuilds and signs a new envelope before the budget ends.
+          rebuilt = await Promise.resolve(opts.onSigned!(second, BOUNDS)).then(
+            () => "sent",
+            (error: unknown) => error,
+          );
+          return result("pending");
+        },
+        { budgetMs: BUDGET_MS },
+      );
+      // The second hash reaches the store only after the budget answer has read the first.
+      let answered!: () => void;
+      const budgetAnswer = new Promise<void>((resolve) => (answered = resolve));
+      const addHash = store.addHash.bind(store);
+      vi.spyOn(store, "addHash").mockImplementation(async (...args) => {
+        if (args[1] === second) await budgetAnswer;
+        return addHash(...args);
+      });
+      const { response } = await settle(payload(), requirements);
+      answered();
+      expect(response).toMatchObject({
+        errorReason: SETTLE_REASONS.pending,
+        transaction: HASH,
+      });
+      await settle.drain();
+      // The seller tracks the first hash, so the second is not sent.
+      expect(rebuilt).toBeInstanceOf(Error);
+    });
+
+    it("sends no named hash once the lease is lost while the budget answer reads the store", async () => {
+      let held = true;
+      let signed: unknown = "not called";
+      const { settle, store } = setup(
+        async (opts) => {
+          signed = await Promise.resolve(opts.onSigned!(HASH, BOUNDS)).then(
+            () => "sent",
+            (error: unknown) => error,
+          );
+          // As the pool does: an envelope whose hook threw is not sent.
+          throw Object.assign(new SignedHookError("onSigned failed", { cause: signed }), {
+            attempts: [{ hash: HASH, sent: "no" }],
+          });
+        },
+        { budgetMs: BUDGET_MS, lease: () => (held ? fence : undefined) },
+      );
+      // The hash is stored at once, but the store answers only after the budget answer started.
+      let reply!: () => void;
+      const replied = new Promise<void>((resolve) => (reply = resolve));
+      let written = false;
+      const addHash = store.addHash.bind(store);
+      vi.spyOn(store, "addHash").mockImplementation(async (...args) => {
+        const added = await addHash(...args);
+        written = true;
+        await replied;
+        return added;
+      });
+      // The budget answer's read of the record is slow, and the lease lapses meanwhile.
+      let reading!: () => void;
+      const reads = new Promise<void>((resolve) => (reading = resolve));
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      const get = store.get.bind(store);
+      vi.spyOn(store, "get").mockImplementation(async (...args) => {
+        if (written) {
+          reading();
+          await opened;
+        }
+        return get(...args);
+      });
+      const settled = settle(payload(), requirements);
+      await reads;
+      reply();
+      held = false;
+      open();
+      expect((await settled).response).toMatchObject({
+        errorReason: SETTLE_REASONS.pending,
+        transaction: HASH,
+      });
+      await settle.drain();
+      // Another process may hold the channel now (0025 decision 22): the hash is not sent.
+      expect(signed).toBeInstanceOf(LeaseLostError);
+    });
+
+    it("sends the hash a store-failed budget answer named only if its write lands", async () => {
+      for (const lands of [true, false]) {
+        await db.empty();
+        fence = await holdLease(db.stores().settlements);
+        let signed: unknown = "not called";
+        const { settle, store } = setup(
+          async (opts) => {
+            signed = await Promise.resolve(opts.onSigned!(HASH, BOUNDS)).then(
+              () => "sent",
+              (error: unknown) => error,
+            );
+            return result("pending");
+          },
+          { budgetMs: BUDGET_MS },
+        );
+        // The budget answer can't read the store, so it names the hash being written.
+        vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
+        let answered!: () => void;
+        const budgetAnswer = new Promise<void>((resolve) => (answered = resolve));
+        const addHash = store.addHash.bind(store);
+        vi.spyOn(store, "addHash").mockImplementation(async (...args) => {
+          await budgetAnswer;
+          return lands ? addHash(...args) : false;
+        });
+        const { response } = await settle(payload(), requirements);
+        answered();
+        expect(response).toMatchObject({
+          errorReason: SETTLE_REASONS.pending,
+          transaction: HASH,
+        });
+        await settle.drain();
+        if (lands) expect(signed).toBe("sent");
+        else expect(signed).toBeInstanceOf(Error);
+      }
+    });
+
     it("names no hash in a budget answer when the lease stopped the call before its write", async () => {
       let stop!: (error: Error) => void;
       const { settle, store } = setup(
@@ -2349,7 +2473,7 @@ describe("createSettler", () => {
       await vi.waitFor(() => expect(order).toEqual(["reserved", "onFinal"]));
     });
 
-    it("sends no hash whose write ended after the budget answer named another", async () => {
+    it("sends the hash whose write ended after the budget answer named it", async () => {
       let signed: unknown = "not called";
       const { settle, store } = setup(
         async (opts) => {
@@ -2380,7 +2504,7 @@ describe("createSettler", () => {
         transaction: HASH,
       });
       await settle.drain();
-      expect(signed).toBeInstanceOf(Error);
+      expect(signed).toBe("stored");
     });
 
     it("ends a repeat's wait by its own budget, after a slow lookup", async () => {
