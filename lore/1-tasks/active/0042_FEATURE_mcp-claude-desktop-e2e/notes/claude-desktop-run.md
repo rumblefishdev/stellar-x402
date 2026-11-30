@@ -1,7 +1,7 @@
 ---
 title: "The run in Claude Desktop, step by step"
 type: generation
-status: developing
+status: mature
 spawned_from: notes/G-plan.md
 spawns: []
 tags: [mcp, claude-desktop, e2e]
@@ -12,6 +12,10 @@ history:
     status: developing
     who: akot
     note: "Prepared, not run: Claude Desktop is not installed on this machine yet"
+  - date: 2026-11-30
+    status: mature
+    who: akot
+    note: "Run: paid in 4375e25e…db71d; recorded in the task's README"
 ---
 
 # The run in Claude Desktop, step by step
@@ -146,8 +150,9 @@ It counts when: `successful` is true; the one operation is `invoke_host_function
 `asset_balance_changes` hold a `transfer` of `0.0010000` USDC
 (`GBBD47IF…FLA5`) from the buyer to `GCH5WHIR…5WEN`; `fee_account` is our facilitator's fee
 account, `GDV2PC2U…SBWP` (it fee-bumps a channel's transaction), which is what shows the payment
-went through our facilitator; and the listing's `lastUpdated` in the catalog is not older than
-the payment. The hash, the ledger and the time go into the task's README.
+went through our facilitator; and the catalog still lists the route with the same `payTo` and
+amount. Its `lastUpdated` moves only when the listing changed: the catalog doesn't rewrite an
+unchanged copy. The hash, the ledger and the time go into the task's README.
 
 The recipe was read against 0041's payment `d2b9af4f…bc4a` (ledger 6003792, 2026-11-30): it shows
 exactly these fields.
