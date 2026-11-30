@@ -2,7 +2,7 @@
 id: "0135"
 title: "Labelled query set and nDCG@10 run for the Bazaar search"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 2
 related_adr: ["0008", "0014"]
@@ -22,6 +22,13 @@ history:
     who: karolkow
     note: >
       Started.
+  - date: "2026-11-30"
+    status: completed
+    who: karolkow
+    note: >
+      nDCG@10 0.819 (linear gain), 0.890 (exponential) over the 50 queries, above 0.75; the set in
+      PR #221, the run in PR #280. Five criteria checked; the curation bonus run moved to Future
+      Work.
 ---
 
 # Labelled query set and nDCG@10 run for the Bazaar search
@@ -97,3 +104,37 @@ gain it is 0.890. The threshold is 0.75.
   wallets in q), so a fall in nDCG@10 from the bonus is seen. §4 asks for no such run.
 - §4's re-runs: at the Tranche #3 sign-off, then monthly for 6 months after launch, with
   `test/live/search-eval.ts` on this set.
+
+## Design Decisions
+
+### From Plan
+
+1. **Exactly the §4 promise**: 25 test resources (15 HTTP, 10 MCP), 50 queries, every pair graded
+   0–3 before the ranking was scored, a threshold of nDCG@10 ≥ 0.75.
+2. **Synthetic resources and queries**: written for this set on `*.example` hosts; a run on the
+   real catalog comes after the promise.
+3. **The result names its commits**: the set, the 25 listings, the ranking and the script.
+
+### Emerged
+
+4. **The listings are a reviewed data file**: each graded record rewritten word for word in the
+   listing shape search reads (a parameter name becomes an input field, the text after its dash
+   that field's description; one network and `payTo` for all). A test checks search reads the
+   record's words field by field, and the URL.
+5. **Loaded straight into an empty local catalog**: the script writes the listings with the store
+   write the seed ends with, then asks the real `/discovery/search` with the real model. The seed
+   refuses local sellers, and the testnet catalog would show 25 made-up listings to real agents.
+6. **Linear gain is the main number**, as 0134 scores it; the exponential one is printed beside it.
+7. **Grouped parameter names share their description** (`from`, `to` — ISO dates): each field gets
+   it, as a seller's schema would.
+8. **The curation bonus run is Future Work**: §4 asks for no such run.
+9. **The run calls the model with the deployed 2 s deadline** and fails on `partialResults: true`
+   or on a result outside the 25 listings.
+
+## Issues Encountered
+
+- **A flaky settle test on Node 24** (`settle.test.ts`, "reopens once when the identical payload
+  comes back twice at the same time") failed once on PR #280, which touches no `src`; a rerun
+  passed.
+- **Prettier reformatted `listings.json`** after the first run; the JSON is the same and a rerun
+  printed the same output.
