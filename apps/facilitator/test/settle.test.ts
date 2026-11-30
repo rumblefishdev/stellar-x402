@@ -2483,10 +2483,8 @@ describe("createSettler", () => {
             () => "stored",
             (error: unknown) => error,
           );
-          // As the pool does: an envelope whose hook threw is not sent.
-          throw Object.assign(new SignedHookError("onSigned failed", { cause: signed }), {
-            attempts: [{ hash: HASH, sent: "no" }],
-          });
+          // As the pool does once `onSigned` stored the hash: sent, not landed yet.
+          return result("pending");
         },
         { budgetMs: BUDGET_MS },
       );
