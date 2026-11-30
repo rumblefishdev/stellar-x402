@@ -103,9 +103,8 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     assets on `price` made one listing. Two refused requests settled nothing, and the buyer's
     balance fell by exactly 0.014 USDC.
   - This is not the evidence the criteria ask for: the sellers were not public, so nothing is in
-    the testnet Bazaar, and Prices answered entered prices. The evidence run's result files, one
-    per route with its checks plus the balance and the two refusals, are in
-    `notes/local-run-2026-11-27/`; they hold the checks, not the answers' bodies.
+    the testnet Bazaar, and Prices answered entered prices. Its result files were dropped once
+    the public run of 2026-11-30 replaced them; the hashes above are the record.
   - Found: the buyer's SDK reports every refusal after a sent payment as `payment_unknown` and
     drops the answer (0041's "Open"); `pathParams` in a 402 carries a `:` percent-encoded
     (`USDC%3AG…`); the small local index has no row for testnet USDC's contract, so the run
