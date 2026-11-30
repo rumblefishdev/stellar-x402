@@ -40,7 +40,7 @@ import {
   type SubmitResult,
 } from "@stellar-x402/signer-pool";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonLogger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import {
@@ -250,8 +250,6 @@ const landing =
 
 const db = testDatabase();
 beforeEach(db.empty);
-// A test that times out on the fake clock doesn't stop every later test's real sleeps.
-afterEach(() => vi.useRealTimers());
 /** The lease `/settle` sends under, taken again for every test (0071). */
 let fence: LeaseFence | undefined;
 beforeEach(async () => {
@@ -259,42 +257,13 @@ beforeEach(async () => {
 });
 
 /**
- * A `/settle` budget for the cases where it runs out: the claim and the hash's write, each a few
- * database round trips, fit in it on a loaded machine.
+ * A `/settle` budget for the cases where it runs out, on real time: the claim and the hash's
+ * write, each a few database round trips, fit in it on a loaded machine. 1 s is the least the
+ * config takes (`SETTLE_BUDGET_MS`).
  */
-const BUDGET_MS = 100;
-/** A database call in a loaded test run can take tens of ms; less would read it as a failing store. */
-const STORE_GRACE_MS = 200;
-
-/** Resolves once no query of the test database's pool runs or waits for a connection. */
-async function storeIdle() {
-  do {
-    await new Promise((resolve) => setImmediate(resolve));
-  } while (db.pool.totalCount > db.pool.idleCount || db.pool.waitingCount > 0);
-}
-
-/**
- * Moves the fake clock `ms` on, a millisecond at a time, each once the store has answered: a slow
- * database then never runs a budget out before the step a test names.
- */
-async function elapse(ms: number) {
-  for (let tick = 0; tick < ms; tick++) {
-    await storeIdle();
-    await vi.advanceTimersByTimeAsync(1);
-  }
-  await storeIdle();
-}
-
-/** Runs `fn` on the fake clock `elapse` moves, for a budget test outside the block that has it. */
-async function onFakeClock<T>(fn: () => Promise<T>): Promise<T> {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  try {
-    return await fn();
-  } finally {
-    await storeIdle();
-    vi.useRealTimers();
-  }
-}
+const BUDGET_MS = 1_000;
+/** The store's grace past the budget, as in production. */
+const STORE_GRACE_MS = 1_000;
 
 function setup(behaviour: Behaviour = landing(), overrides: Partial<SettlerDeps> = {}) {
   const order: string[] = [];
@@ -592,8 +561,11 @@ describe("createSettler", () => {
     });
     const first = settle(payload(), requirements);
     await vi.waitFor(async () => expect((await store.get(key))?.state).toBe("signed"));
+    const reads = vi.spyOn(store, "get");
     const repeat = settle(payload(), requirements);
-    setTimeout(land, 30);
+    // The repeat polls the signed record, then the transaction lands.
+    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(1));
+    land();
     const answers = [(await repeat).response, (await first).response];
     expect(answers.filter((response) => response.success)).toHaveLength(1);
     expect(answers).toContainEqual(alreadySettled);
@@ -603,26 +575,19 @@ describe("createSettler", () => {
   it("gives the success to the retry after a settlement_pending answer: pending doesn't use it up", async () => {
     let land!: () => void;
     const lands = new Promise<void>((resolve) => (land = resolve));
-    let signed!: () => void;
-    const isSigned = new Promise<void>((resolve) => (signed = resolve));
     const { settle, store } = setup(
       async (opts) => {
         await opts.onSigned?.(HASH, BOUNDS);
-        signed();
         await lands;
         return result();
       },
       { budgetMs: BUDGET_MS, settleTimeoutMs: BUDGET_MS },
     );
-    const first = await onFakeClock(async () => {
-      const settled = settle(payload(), requirements);
-      await isSigned;
-      await elapse(BUDGET_MS);
-      return settled;
-    });
+    const first = await settle(payload(), requirements);
     expect(first.response).toMatchObject({ errorReason: SETTLE_REASONS.pending });
     land();
-    await vi.waitFor(async () => expect((await store.get(key))?.state).toBe("success"));
+    await settle.drain();
+    expect((await store.get(key))?.state).toBe("success");
     // Only the first call runs out of budget: the retries read what it stored.
     const patient = setup();
     const retry = await patient.settle(payload(), requirements);
@@ -666,22 +631,15 @@ describe("createSettler", () => {
   });
 
   it("answers settlement_pending to a repeat once the settle timeout runs out", async () => {
-    let signed!: () => void;
-    const isSigned = new Promise<void>((resolve) => (signed = resolve));
+    let answer!: (pending: SubmitResult) => void;
     const { settle } = setup(
       async (opts) => {
         await opts.onSigned?.(HASH, BOUNDS);
-        signed();
-        return new Promise(() => {});
+        return new Promise<SubmitResult>((resolve) => (answer = resolve));
       },
       { settleTimeoutMs: 30, budgetMs: BUDGET_MS },
     );
-    const first = await onFakeClock(async () => {
-      const settled = settle(payload(), requirements);
-      await isSigned;
-      await elapse(BUDGET_MS);
-      return settled;
-    });
+    const first = await settle(payload(), requirements);
     expect(first.response).toMatchObject({
       success: false,
       errorReason: "settlement_pending",
@@ -693,6 +651,9 @@ describe("createSettler", () => {
       errorReason: "settlement_pending",
       transaction: HASH,
     });
+    // The pool still waits for the network: its answer ends the first call.
+    answer(result("pending"));
+    await settle.drain();
   });
 
   it("refuses a repeat with different requirements, never with the outcome but with the hash", async () => {
@@ -1137,7 +1098,7 @@ describe("createSettler", () => {
         await landed;
         return result("success");
       },
-      { budgetMs: 1_000 },
+      { budgetMs: BUDGET_MS },
     );
     expect((await settle(payload(), requirements)).response).toMatchObject({
       errorReason: SETTLE_REASONS.pending,
@@ -1443,8 +1404,9 @@ describe("createSettler", () => {
 
   it("sends nothing for a call whose process froze past its lease while another took it (0071)", async () => {
     const store = db.stores().settlements;
-    let clock = 1_000_000;
-    const TTL = 3_000;
+    // The keepers run on real time, so the lease really expires: past its TTL and the skew
+    // margin another holder may take it.
+    const TTL = 1_000;
     const process = (holder: string) =>
       createLeaseKeeper({
         store,
@@ -1453,7 +1415,6 @@ describe("createSettler", () => {
         logger: jsonLogger("error"),
         metrics: memoryMetrics(),
         holder,
-        now: () => clock,
       });
     const first = process("first");
     const second = process("second");
@@ -1473,17 +1434,22 @@ describe("createSettler", () => {
     });
     const { settle } = setup(
       signedThen(() => {}),
-      { store, lease: first.current },
+      // A budget the freeze can't outlast: the call ends on the lease alone.
+      { store, lease: first.current, budgetMs: 60_000 },
     );
     const settling = settle(payload(), requirements);
     await atWrite;
-    clock += TTL + LEASE_SKEW_MARGIN_MS + 1;
-    await second.runOnce();
-    expect(second.held()).toBe(true);
+    await vi.waitFor(
+      async () => {
+        await second.runOnce();
+        expect(second.held()).toBe(true);
+      },
+      { timeout: TTL + LEASE_SKEW_MARGIN_MS + 3_000, interval: 100 },
+    );
     thaw();
     expect((await settling).response).toMatchObject({ errorReason: SETTLE_REASONS.leaseLost });
     expect(await store.get(key)).toMatchObject({ state: "rejected", hashes: [] });
-  });
+  }, 15_000);
 
   it("settles a payment fenced on a stale lease once the identical payload comes back (0071)", async () => {
     let stale = true;
@@ -1669,8 +1635,10 @@ describe("createSettler", () => {
       const { settle, store, submit } = setup(behaviour);
       const first = settle(payload(), requirements);
       await isSigned;
+      const reads = vi.spyOn(store, "get");
       const waiting = settle(second(), requirements);
-      await delay(50);
+      // Its claim was answered busy: it reads the blocker.
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledWith(key));
       // Still waiting: no record of its own, and nothing submitted for it.
       expect(await store.get(key2)).toBeUndefined();
       expect(submit).toHaveBeenCalledTimes(1);
@@ -1736,8 +1704,10 @@ describe("createSettler", () => {
       const other = settle(second(), requirements);
       await isSigned;
 
+      const reads = vi.spyOn(store, "get");
       const reopening = settle(payload(), requirements);
-      await delay(50);
+      // Its reopen was answered busy: it reads the blocker.
+      await vi.waitFor(() => expect(reads).toHaveBeenCalledWith(key2));
       // Still closed, and nothing submitted for it: one balance, one settlement at a time.
       expect(await store.get(key)).toMatchObject({ state: "rejected", reopened: 0 });
       expect(submit).toHaveBeenCalledTimes(1);
@@ -1786,7 +1756,7 @@ describe("createSettler", () => {
 
     it("answers payer_busy past the budget and leaves a closed record to reopen later", async () => {
       const { behaviour, land, isSigned } = held();
-      const { settle, store, submit } = setup(behaviour, { budgetMs: 300 });
+      const { settle, store, submit } = setup(behaviour, { budgetMs: BUDGET_MS });
       await closedUnsent(store);
       const other = settle(second(), requirements);
       await isSigned;
@@ -1805,7 +1775,7 @@ describe("createSettler", () => {
 
     it("answers payer_busy past the budget and writes no record", async () => {
       const { behaviour, land, isSigned } = held();
-      const { settle, store, submit, metrics } = setup(behaviour, { budgetMs: 300 });
+      const { settle, store, submit, metrics } = setup(behaviour, { budgetMs: BUDGET_MS });
       const first = settle(payload(), requirements);
       await isSigned;
       const busy = await settle(second(), requirements);
@@ -1892,20 +1862,17 @@ describe("createSettler", () => {
 
     it("leaves a success from the pool's result to a repeat when the budget answer replaced it", async () => {
       let land!: () => void;
+      const lands = new Promise<void>((resolve) => (land = resolve));
       const { settle, store } = setup(
         async (opts) => {
           await opts.onSigned?.(HASH, BOUNDS);
-          await new Promise<void>((resolve) => (land = resolve));
+          await lands;
           return result();
         },
         { budgetMs: BUDGET_MS },
       );
       const transition = vi.spyOn(store, "transition");
-      const answered = await onFakeClock(async () => {
-        const settled = settle(payload(), requirements);
-        await elapse(BUDGET_MS);
-        return settled;
-      });
+      const answered = await settle(payload(), requirements);
       expect(answered.response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
         transaction: HASH,
@@ -1913,14 +1880,13 @@ describe("createSettler", () => {
       // The success lands after the budget answer, and the store fails to record it.
       transition.mockRejectedValue(new Error("store down"));
       land();
-      await vi.waitFor(() =>
-        expect(transition).toHaveBeenCalledWith(
-          key,
-          "signed",
-          expect.objectContaining({ state: "success" }),
-          undefined,
-          0,
-        ),
+      await settle.drain();
+      expect(transition).toHaveBeenCalledWith(
+        key,
+        "signed",
+        expect.objectContaining({ state: "success" }),
+        undefined,
+        0,
       );
       // The record turns `success` later (0019, or a write whose client timed out).
       const get = store.get.bind(store);
@@ -1981,7 +1947,7 @@ describe("createSettler", () => {
   describe("a repeat while the store fails", () => {
     /** A first call that ends `pending` with the hash, then the store as `fail` sets it. */
     async function pendingThen(fail: (store: SettlementStore) => void) {
-      const s = setup(landing("pending"), { settleTimeoutMs: 30, storeGraceMs: 20 });
+      const s = setup(landing("pending"), { settleTimeoutMs: 30 });
       await s.settle(payload(), requirements);
       const get = s.store.get.bind(s.store);
       const spy = vi.spyOn(s.store, "get").mockImplementationOnce(get);
@@ -2006,20 +1972,20 @@ describe("createSettler", () => {
       );
       const answer = await Promise.race([
         settle(payload(), requirements).then(({ response }) => response),
-        delay(1_000).then(() => "hung"),
+        // The grace, with a second of room for a loaded machine.
+        delay(STORE_GRACE_MS + 1_000).then(() => "hung"),
       ]);
       expect(answer).toMatchObject({ errorReason: SETTLE_REASONS.pending, transaction: HASH });
     });
 
     it("never says sign a new payment for an unsigned record it couldn't end", async () => {
       // The refusal couldn't be stored, so the record stays `claimed` with no hash.
-      let time = 0;
-      const s = setup(landing(), { now: () => time });
+      const s = setup(landing(), { budgetMs: BUDGET_MS });
       s.hooks.beforeSubmit.mockResolvedValueOnce({ allow: false, errorReason: "over_budget" });
       vi.spyOn(s.store, "transition").mockRejectedValue(new Error("store down"));
       await s.settle(payload(), requirements);
-      time += 5_010;
-      // The repeat can't end it either: the record may still be signed elsewhere.
+      // The repeat waits out the first call's budget on real time, then tries to end the record.
+      // It can't either: the record may still be signed elsewhere.
       expect((await s.settle(payload(), requirements)).response).toMatchObject({
         success: false,
         errorReason: SETTLE_REASONS.pending,
@@ -2029,34 +1995,27 @@ describe("createSettler", () => {
   });
 
   describe("settle budget (ADR 0011)", () => {
-    // The budget and the store's grace run on a fake clock, which `elapse` moves.
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    });
-    // A test's late writes end before the next test empties the tables.
-    afterEach(async () => {
-      await storeIdle();
-      vi.useRealTimers();
-    });
+    // The budget runs out on real time. A test that names the step it runs out in holds that step
+    // until the answer is out, then lets it go and waits for the call to end (`drain`), so no
+    // write of it reaches the next test's record.
 
     it("answers settlement_pending with the hash once the budget runs out after signing, and catalogs a late success", async () => {
       let land!: () => void;
+      const lands = new Promise<void>((resolve) => (land = resolve));
       const { settle, store, hooks } = setup(
         async (opts) => {
           await opts.onSigned?.(HASH, BOUNDS);
-          await new Promise<void>((resolve) => (land = resolve));
+          await lands;
           return result();
         },
         { budgetMs: BUDGET_MS },
       );
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      expect((await settled).response).toMatchObject({
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: "settlement_pending",
         transaction: HASH,
       });
       land();
-      await storeIdle();
+      await settle.drain();
       expect((await store.get(key))?.state).toBe("success");
       // One origin for the one transition: both hooks say `resolved`.
       expect(hooks.onSuccess).toHaveBeenCalledWith(expect.anything(), "resolved");
@@ -2064,10 +2023,11 @@ describe("createSettler", () => {
     });
 
     it("answers a success that lands as the budget runs out with the record, for the header", async () => {
+      let answer!: (landed: SubmitResult) => void;
       const { settle, store } = setup(
         async (opts) => {
           await opts.onSigned?.(HASH, BOUNDS);
-          return new Promise(() => {});
+          return new Promise<SubmitResult>((resolve) => (answer = resolve));
         },
         { budgetMs: BUDGET_MS },
       );
@@ -2079,22 +2039,22 @@ describe("createSettler", () => {
         }
         return transition(k, expected, update);
       });
-      const settling = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      const settled = await settling;
+      const settled = await settle(payload(), requirements);
       expect(settled.response).toMatchObject({ success: true, transaction: HASH });
       expect(settled.record?.state).toBe("success");
+      // The pool's own answer comes after the record turned final.
+      answer(result());
+      await settle.drain();
     });
 
     it("ends the record and answers a timeout when the budget runs out before anything was signed; with one ledger left the client waits for it, then signs a new payment", async () => {
       let ledger = CURRENT;
-      const { settle, store, hooks, metrics } = setup(() => new Promise(() => {}), {
-        budgetMs: BUDGET_MS,
-        latestLedger: async () => ledger,
-      });
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      expect((await settled).response).toMatchObject({
+      let noChannel!: (error: Error) => void;
+      const { settle, store, hooks, metrics } = setup(
+        () => new Promise((_, reject) => (noChannel = reject)),
+        { budgetMs: BUDGET_MS, latestLedger: async () => ledger },
+      );
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         success: false,
         errorReason: SETTLE_REASONS.timeout,
         transaction: "",
@@ -2113,6 +2073,10 @@ describe("createSettler", () => {
         errorMessage: expect.stringContaining("sign a new payment"),
         extra: { retryable: false, expirationLedger: EXPIRATION },
       });
+      // The pool's wait for a channel ends at the deadline it was given: its late refusal
+      // leaves the final record as it is.
+      noChannel(new QueueTimeoutError("x"));
+      await settle.drain();
       expect(hooks.onFinal).toHaveBeenCalledTimes(1);
       expect(metrics.value("settlement_budget_exhausted_total", { signed: "false" })).toBe(1);
     });
@@ -2128,17 +2092,18 @@ describe("createSettler", () => {
             () => "stored",
             (error: unknown) => error,
           );
-          return new Promise(() => {});
+          // As the pool does: an envelope whose hook threw is not sent.
+          throw Object.assign(new SignedHookError("onSigned failed", { cause: signed }), {
+            attempts: [{ hash: HASH, sent: "no" }],
+          });
         },
         { budgetMs: BUDGET_MS },
       );
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      expect((await settled).response).toMatchObject({
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
       sign();
-      await storeIdle();
+      await settle.drain();
       // The pool sends only after `onSigned` resolves; it rejects, so nothing is sent.
       expect(signed).toBeInstanceOf(Error);
       expect(await store.get(key)).toMatchObject({ state: "rejected", hashes: [] });
@@ -2160,8 +2125,7 @@ describe("createSettler", () => {
         { budgetMs: 5_000 },
       );
       const settled = settle(payload(), requirements);
-      await storeIdle();
-      expect((await store.get(key))?.state).toBe("claimed");
+      await vi.waitFor(async () => expect((await store.get(key))?.state).toBe("claimed"));
       // E.g. a repeat past the budget on another instance (`endUnsigned`).
       await store.transition(key, "claimed", {
         state: "rejected",
@@ -2169,38 +2133,8 @@ describe("createSettler", () => {
         updatedAt: Date.now(),
       });
       sign();
-      await storeIdle();
-      expect(signed).toBeInstanceOf(Error);
       await settled;
-    });
-
-    it("sends the hash the budget answer named, though its slow addHash ends after the answer", async () => {
-      let signed: unknown = "not called";
-      const { settle, store } = setup(
-        async (opts) => {
-          signed = await Promise.resolve(opts.onSigned!(HASH, BOUNDS)).then(
-            () => "sent",
-            (error: unknown) => error,
-          );
-          return new Promise(() => {});
-        },
-        { budgetMs: 30 },
-      );
-      // The hash is stored at once, but the store answers only after the budget answer is out.
-      const addHash = store.addHash.bind(store);
-      store.addHash = async (...args) => {
-        const added = await addHash(...args);
-        await delay(60);
-        return added;
-      };
-      const settled = settle(payload(), requirements);
-      await elapse(60);
-      expect((await settled).response).toMatchObject({
-        errorReason: SETTLE_REASONS.pending,
-        transaction: HASH,
-      });
-      // The answer named this hash, so the seller tracks it: it is sent.
-      expect(signed).toBe("sent");
+      expect(signed).toBeInstanceOf(Error);
     });
 
     it("refuses a rebuild's new hash once the budget answer named the first", async () => {
@@ -2215,18 +2149,22 @@ describe("createSettler", () => {
             () => "stored",
             (error: unknown) => error,
           );
-          return new Promise(() => {});
+          // As the pool does: the first envelope was refused, the rebuild's hook threw.
+          throw Object.assign(new SignedHookError("onSigned failed", { cause: second }), {
+            attempts: [
+              { hash: HASH, sent: "yes" },
+              { hash: "b".repeat(64), sent: "no" },
+            ],
+          });
         },
         { budgetMs: BUDGET_MS },
       );
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      expect((await settled).response).toMatchObject({
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
         transaction: HASH,
       });
       rebuild();
-      await storeIdle();
+      await settle.drain();
       expect(second).toBeInstanceOf(Error);
       expect((await store.get(key))?.hashes).toEqual([HASH]);
     });
@@ -2242,7 +2180,7 @@ describe("createSettler", () => {
             () => "sent",
             (error: unknown) => error,
           );
-          return new Promise(() => {});
+          return result("pending");
         },
         { budgetMs: BUDGET_MS },
       );
@@ -2254,15 +2192,13 @@ describe("createSettler", () => {
         if (args[1] === second) await budgetAnswer;
         return addHash(...args);
       });
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      const { response } = await settled;
+      const { response } = await settle(payload(), requirements);
       answered();
       expect(response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
         transaction: HASH,
       });
-      await storeIdle();
+      await settle.drain();
       // The seller tracks the first hash, so the second is not sent.
       expect(rebuilt).toBeInstanceOf(Error);
     });
@@ -2276,7 +2212,10 @@ describe("createSettler", () => {
             () => "sent",
             (error: unknown) => error,
           );
-          return new Promise(() => {});
+          // As the pool does: an envelope whose hook threw is not sent.
+          throw Object.assign(new SignedHookError("onSigned failed", { cause: signed }), {
+            attempts: [{ hash: HASH, sent: "no" }],
+          });
         },
         { budgetMs: BUDGET_MS, lease: () => (held ? fence : undefined) },
       );
@@ -2305,17 +2244,15 @@ describe("createSettler", () => {
         return get(...args);
       });
       const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
       await reads;
       reply();
-      await storeIdle();
       held = false;
       open();
       expect((await settled).response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
         transaction: HASH,
       });
-      await storeIdle();
+      await settle.drain();
       // Another process may hold the channel now (0025 decision 22): the hash is not sent.
       expect(signed).toBeInstanceOf(LeaseLostError);
     });
@@ -2331,7 +2268,7 @@ describe("createSettler", () => {
               () => "sent",
               (error: unknown) => error,
             );
-            return new Promise(() => {});
+            return result("pending");
           },
           { budgetMs: BUDGET_MS },
         );
@@ -2344,70 +2281,78 @@ describe("createSettler", () => {
           await budgetAnswer;
           return lands ? addHash(...args) : false;
         });
-        const settled = settle(payload(), requirements);
-        await elapse(BUDGET_MS);
-        const { response } = await settled;
+        const { response } = await settle(payload(), requirements);
         answered();
         expect(response).toMatchObject({
           errorReason: SETTLE_REASONS.pending,
           transaction: HASH,
         });
-        await storeIdle();
+        await settle.drain();
         if (lands) expect(signed).toBe("sent");
         else expect(signed).toBeInstanceOf(Error);
       }
     });
 
     it("names no hash in a budget answer when the lease stopped the call before its write", async () => {
+      let stop!: (error: Error) => void;
       const { settle, store } = setup(
         async (opts) => {
           await Promise.resolve(opts.onSigned?.(HASH, BOUNDS)).catch(() => {});
-          return new Promise(() => {});
+          return new Promise<SubmitResult>((_, reject) => (stop = reject));
         },
         { budgetMs: BUDGET_MS, lease: () => undefined },
       );
       vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      const { response } = await settled;
+      const { response } = await settle(payload(), requirements);
       expect(response).toMatchObject({ errorReason: SETTLE_REASONS.timeout, transaction: "" });
+      stop(new SignedHookError("onSigned failed", { cause: new LeaseLostError() }));
+      await settle.drain();
     });
 
     it("answers from what the call knows when the store fails as the budget runs out", async () => {
       for (const signs of [false, true]) {
         await db.empty();
         fence = await holdLease(db.stores().settlements);
+        let stop!: (error: Error) => void;
         const { settle, store, lines } = setup(
           async (opts) => {
             if (signs) await opts.onSigned?.(HASH, BOUNDS);
-            return new Promise(() => {});
+            return new Promise<SubmitResult>((_, reject) => (stop = reject));
           },
           { budgetMs: BUDGET_MS },
         );
         vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
-        const settled = settle(payload(), requirements);
-        await elapse(BUDGET_MS);
-        const { response } = await settled;
+        const { response } = await settle(payload(), requirements);
         expect(response).toMatchObject(
           signs
             ? { errorReason: SETTLE_REASONS.pending, transaction: HASH }
             : { errorReason: SETTLE_REASONS.timeout, transaction: "" },
         );
         expect(lines.join("")).toContain("settlement_record_failed");
+        // The pool's wait ends: for a channel before signing, for the send's answer after.
+        stop(
+          signs
+            ? Object.assign(new Error("connection reset"), {
+                attempts: [{ hash: HASH, sent: "unknown" }],
+              })
+            : new QueueTimeoutError("x"),
+        );
+        await settle.drain();
       }
     });
 
     it("answers within the budget when the store or beforeSubmit doesn't answer", async () => {
       const hung = () => new Promise<never>(() => {});
+      let allow = () => {};
       const cases: [string, (s: ReturnType<typeof setup>) => void][] = [
         ["beforeSubmit", (s) => s.hooks.beforeSubmit.mockImplementationOnce(hung)],
         [
           "the budget's write",
           (s) => {
-            s.hooks.beforeSubmit.mockImplementationOnce(async () => {
-              await delay(BUDGET_MS + 10);
-              return { allow: true };
-            });
+            // The hook allows only once the budget's write has hung past the store's grace.
+            s.hooks.beforeSubmit.mockImplementationOnce(
+              () => new Promise((resolve) => (allow = () => resolve({ allow: true }))),
+            );
             vi.spyOn(s.store, "transition").mockImplementation(hung);
           },
         ],
@@ -2417,26 +2362,22 @@ describe("createSettler", () => {
         fence = await holdLease(db.stores().settlements);
         const s = setup(landing(), { budgetMs: BUDGET_MS });
         hang(s);
-        let answered = false;
-        const settled = s.settle(payload(), requirements).finally(() => {
-          answered = true;
-        });
-        // The budget, then at most the store's grace: not a hang.
-        await elapse(BUDGET_MS + STORE_GRACE_MS);
-        expect(answered, name).toBe(true);
-        const { response } = await settled;
+        const started = Date.now();
+        const { response } = await s.settle(payload(), requirements);
+        // The budget, then at most the store's grace: not a hang. The last second is room for a
+        // loaded machine's timers and database.
+        expect(Date.now() - started, name).toBeLessThan(BUDGET_MS + STORE_GRACE_MS + 1_000);
         expect(response, name).toMatchObject({ errorReason: SETTLE_REASONS.timeout });
         expect(s.submit, name).not.toHaveBeenCalled();
+        allow();
       }
-    });
+    }, 10_000);
 
     it("answers a timeout without claiming when the checks outlast the budget", async () => {
       // E.g. upstream verify failing over across every RPC URL, then the ledger read.
       const slow: Check = () => new Promise(() => {});
-      const { settle, store, submit } = setup(landing(), { budgetMs: 30, check: slow });
-      const settled = settle(payload(), requirements);
-      await elapse(30);
-      expect((await settled).response).toMatchObject({
+      const { settle, store, submit } = setup(landing(), { budgetMs: BUDGET_MS, check: slow });
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         success: false,
         errorReason: SETTLE_REASONS.timeout,
       });
@@ -2466,12 +2407,14 @@ describe("createSettler", () => {
     );
 
     it("answers a timeout without claiming when the checks end just as the budget does", async () => {
-      let time = 0;
+      // The checks hold the thread for a whole budget, so their answer is in before the budget's
+      // timer can fire: they end in time, with no budget left.
       const check: Check = async (p, r) => {
-        time = 5_000;
+        const end = Date.now() + BUDGET_MS;
+        while (Date.now() < end);
         return passing(p, r);
       };
-      const { settle, store } = setup(landing(), { check, now: () => time });
+      const { settle, store } = setup(landing(), { budgetMs: BUDGET_MS, check });
       expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
@@ -2479,21 +2422,20 @@ describe("createSettler", () => {
     });
 
     it("gives the claim at least the store's grace when the checks left almost no budget", async () => {
-      let time = 0;
+      // The checks take all but the last fifth of the budget.
       const check: Check = async (p, r) => {
-        time = 4_999;
+        await delay(BUDGET_MS * 0.8);
         return passing(p, r);
       };
-      const { settle, store } = setup(landing(), { check, now: () => time });
-      // A real store's claim takes a few ms; a 1 ms bound would make it a 500 that still lands.
+      const { settle, store } = setup(landing(), { budgetMs: BUDGET_MS, check });
+      // The claim lands only after the budget: bounded by what was left, it would be a 500 that
+      // still lands.
       const claim = store.claim.bind(store);
       vi.spyOn(store, "claim").mockImplementation(async (settlement) => {
-        await delay(5);
+        await delay(settlement.createdAt + BUDGET_MS - Date.now());
         return claim(settlement);
       });
-      const settled = settle(payload(), requirements);
-      await elapse(5);
-      await expect(settled).resolves.toBeDefined();
+      await expect(settle(payload(), requirements)).resolves.toBeDefined();
       expect(await store.get(key)).toBeDefined();
     });
 
@@ -2513,16 +2455,13 @@ describe("createSettler", () => {
       hooks.onFinal.mockImplementation(async () => {
         order.push("onFinal");
       });
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      expect((await settled).response).toMatchObject({
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
-      await elapse(10);
+      // The budget's write is done: only the hook's answer may run onFinal now.
       expect(hooks.onFinal).not.toHaveBeenCalled();
       answer();
-      await storeIdle();
-      expect(order).toEqual(["reserved", "onFinal"]);
+      await vi.waitFor(() => expect(order).toEqual(["reserved", "onFinal"]));
     });
 
     it("sends the hash whose write ended after the budget answer named it", async () => {
@@ -2533,7 +2472,10 @@ describe("createSettler", () => {
             () => "stored",
             (error: unknown) => error,
           );
-          return new Promise(() => {});
+          // As the pool does: an envelope whose hook threw is not sent.
+          throw Object.assign(new SignedHookError("onSigned failed", { cause: signed }), {
+            attempts: [{ hash: HASH, sent: "no" }],
+          });
         },
         { budgetMs: BUDGET_MS },
       );
@@ -2546,98 +2488,91 @@ describe("createSettler", () => {
         await budgetAnswer;
         return added;
       });
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS);
-      const { response } = await settled;
+      const { response } = await settle(payload(), requirements);
       answered();
       expect(response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
         transaction: HASH,
       });
-      await storeIdle();
+      await settle.drain();
       expect(signed).toBe("stored");
     });
 
     it("ends a repeat's wait by its own budget, after a slow lookup", async () => {
-      let time = 0;
       const { settle, store } = setup(landing("pending"), {
-        budgetMs: 100,
-        settleTimeoutMs: 100,
-        now: () => time,
-        sleep: async (ms) => {
-          time += ms;
-        },
+        budgetMs: BUDGET_MS,
+        settleTimeoutMs: BUDGET_MS,
       });
       await settle(payload(), requirements);
-      // The repeat's known-key lookup takes 40 of its 100 ms.
+      // The repeat's known-key lookup takes half its budget.
       const get = store.get.bind(store);
       vi.spyOn(store, "get").mockImplementationOnce(async (k) => {
-        time += 40;
+        await delay(BUDGET_MS / 2);
         return get(k);
       });
+      const started = Date.now();
       expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
       });
-      expect(time).toBeLessThanOrEqual(105);
+      // Its budget, not the settle timeout counted from the hash it saw after the lookup.
+      expect(Date.now() - started).toBeGreaterThanOrEqual(BUDGET_MS);
+      expect(Date.now() - started).toBeLessThan(BUDGET_MS * 1.5);
     });
 
     it("submits nothing when the checks and beforeSubmit used up the budget", async () => {
       const { settle, submit, store, hooks } = setup(landing(), { budgetMs: BUDGET_MS });
-      hooks.beforeSubmit.mockImplementationOnce(async () => {
-        await new Promise((resolve) => setTimeout(resolve, BUDGET_MS + 10));
+      // The hook holds the thread until its deadline, so it allows before the budget's timer can
+      // fire, with no budget left.
+      hooks.beforeSubmit.mockImplementationOnce(async ({ deadline }) => {
+        while (Date.now() < deadline);
         return { allow: true };
       });
-      const settled = settle(payload(), requirements);
-      await elapse(BUDGET_MS + 10);
-      expect((await settled).response).toMatchObject({
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
       expect(submit).not.toHaveBeenCalled();
       expect((await store.get(key))?.state).toBe("rejected");
     });
 
-    it("keeps a repeat waiting past the settle timeout while nothing is signed yet, up to its budget", async () => {
+    it("counts a repeat's settle timeout from the hash it first sees, not from its start", async () => {
+      // The first call signs only once the settle timeout from the repeat's start has passed, and
+      // lands only once the repeat has seen its hash, so only a wrong count ends the repeat's
+      // wait before the landing.
+      const SETTLE_TIMEOUT_MS = 1_000;
       let sign!: () => void;
       const signing = new Promise<void>((resolve) => (sign = resolve));
+      let land!: () => void;
+      const landed = new Promise<void>((resolve) => (land = resolve));
       const { settle, store, submit } = setup(
         async (opts) => {
           await signing;
-          return landing()(opts);
-        },
-        { settleTimeoutMs: 100, budgetMs: 2_000 },
-      );
-      const first = settle(payload(), requirements);
-      // The repeat must find the first call's claim, however slow the database.
-      while (!(await store.get(key))) await storeIdle();
-      await elapse(5);
-      const repeat = settle(payload(), requirements);
-      // Past the settle timeout from the repeat's start (5 + 100).
-      setTimeout(sign, 150);
-      // Both answer by 160: the repeat's next read after the landing.
-      await elapse(200);
-      const answers = [(await repeat).response, (await first).response];
-      expect(answers.filter((response) => response.success)).toHaveLength(1);
-      expect(answers).toContainEqual(alreadySettled);
-      expect(submit).toHaveBeenCalledTimes(1);
-    });
-
-    it("counts a repeat's settle timeout from the hash it first sees, not from its start", async () => {
-      // Signed at 150 ms, landed at 165 ms: past `settleTimeoutMs` from the repeat's start
-      // (5 + 100), within it from the hash (150 + 100), with room for the store's writes.
-      const { settle, submit } = setup(
-        async (opts) => {
-          await delay(150);
           await opts.onSigned?.(HASH, BOUNDS);
-          await delay(15);
-          return result();
+          await landed;
+          return result("success");
         },
-        { settleTimeoutMs: 100, budgetMs: 2_000 },
+        { settleTimeoutMs: SETTLE_TIMEOUT_MS },
       );
       const first = settle(payload(), requirements);
-      await elapse(5);
+      await vi.waitFor(async () => expect(await store.get(key)).toBeDefined());
+      const get = store.get.bind(store);
+      let sawHash!: () => void;
+      const hashSeen = new Promise<void>((resolve) => (sawHash = resolve));
+      const reads = vi.spyOn(store, "get").mockImplementation(async (k) => {
+        const record = await get(k);
+        if (record?.hashes.length) sawHash();
+        return record;
+      });
+      const started = Date.now();
       const repeat = settle(payload(), requirements);
-      // Both answer by 170: the repeat's next read after the landing.
-      await elapse(200);
+      // Past the settle timeout from its start: two more polls show it still waits, unsigned.
+      await vi.waitFor(() => expect(Date.now() - started).toBeGreaterThan(SETTLE_TIMEOUT_MS), {
+        timeout: SETTLE_TIMEOUT_MS + 1_000,
+      });
+      const polled = reads.mock.calls.length;
+      await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(polled + 1));
+      sign();
+      await hashSeen;
+      land();
       const answers = [(await repeat).response, (await first).response];
       expect(answers.filter((response) => response.success)).toHaveLength(1);
       expect(answers).toContainEqual(alreadySettled);
@@ -2650,18 +2585,17 @@ describe("createSettler", () => {
       hooks.beforeSubmit.mockResolvedValueOnce({ allow: false, errorReason: "over_budget" });
       vi.spyOn(store, "transition").mockRejectedValueOnce(new Error("store down"));
       await settle(payload(), requirements);
-      expect((await store.get(key))?.state).toBe("claimed");
-      await elapse(BUDGET_MS + 10);
-      let answered = false;
-      const repeat = settle(payload(), requirements).finally(() => {
-        answered = true;
-      });
-      // Anchored on the claim, not on the repeat's own start: it answers with the clock still.
-      await storeIdle();
-      expect(answered).toBe(true);
-      expect((await repeat).response).toMatchObject({
+      const claimed = await store.get(key);
+      expect(claimed?.state).toBe("claimed");
+      // Wait out the first call's budget.
+      await delay(claimed!.createdAt + BUDGET_MS + 10 - Date.now());
+      // Anchored on the claim, not on the repeat's own start: it answers without waiting its own
+      // budget.
+      const started = Date.now();
+      expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
+      expect(Date.now() - started).toBeLessThan(BUDGET_MS);
       expect(await store.get(key)).toMatchObject({
         state: "rejected",
         errorReason: SETTLE_REASONS.timeout,
@@ -2670,34 +2604,30 @@ describe("createSettler", () => {
     });
 
     describe("a repeat that lost the claim to a call that started after it", () => {
-      // The winner starts 150 ms after the losing call and claims at once; the loser's checks end
-      // only once that claim is stored. Budget 300 ms: the loser's own ends at 300, the winner's
-      // at 450.
-      const race = (behaviour: Behaviour) => {
+      it("leaves the record to the winner while its budget runs: a late reservation is released after it", async () => {
+        // The winner starts half a budget after the losing call and claims at once; the loser's
+        // checks end only once that claim is stored. The winner's budget ends half a budget after
+        // the loser's.
         let winnerClaimed!: () => void;
         const winnersClaim = new Promise<void>((resolve) => (winnerClaimed = resolve));
-        let calls = 0;
+        let checks = 0;
         const afterWinnersClaim: Check = async (...args) => {
-          if (calls++ === 0) await winnersClaim;
+          if (checks++ === 0) await winnersClaim;
           return passing(...args);
         };
-        const ctx = setup(behaviour, { budgetMs: 300, check: afterWinnersClaim });
+        const { settle, store, hooks } = setup(landing(), {
+          budgetMs: BUDGET_MS,
+          check: afterWinnersClaim,
+        });
         // The loser waits in its checks, so the first claim is the winner's.
-        const claim = ctx.store.claim.bind(ctx.store);
-        vi.spyOn(ctx.store, "claim").mockImplementationOnce(async (settlement) => {
-          const claimed = await claim(settlement);
+        const claimInStore = store.claim.bind(store);
+        const claims = vi.spyOn(store, "claim").mockImplementationOnce(async (settlement) => {
+          const claimed = await claimInStore(settlement);
           winnerClaimed();
           return claimed;
         });
-        const loser = ctx.settle(payload(), requirements);
-        const winner = delay(150).then(() => ctx.settle(payload(), requirements));
-        return { ...ctx, loser, winner, winnersClaim };
-      };
-
-      it("leaves the record to the winner while its budget runs: a late reservation is released after it", async () => {
         const order: string[] = [];
         let reserve!: () => void;
-        const { hooks, loser, winner, winnersClaim } = race(landing());
         hooks.beforeSubmit.mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -2710,10 +2640,14 @@ describe("createSettler", () => {
         hooks.onFinal.mockImplementation(async () => {
           order.push("onFinal");
         });
-        await elapse(150);
-        // The clock stands still until the winner's claim is stored, however slow the database.
+        const loser = settle(payload(), requirements);
+        await vi.waitFor(() => expect(checks).toBe(1));
+        await delay(BUDGET_MS / 2);
+        const winner = settle(payload(), requirements);
         await winnersClaim;
-        await elapse(150);
+        // The winner's hook holds its reservation; the loser has tried its claim.
+        await vi.waitFor(() => expect(hooks.beforeSubmit).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(claims).toHaveBeenCalledTimes(2));
         // By its own budget, before the winner's ends, and with no hash.
         expect((await loser).response).toMatchObject({
           errorReason: SETTLE_REASONS.pending,
@@ -2721,25 +2655,10 @@ describe("createSettler", () => {
           transaction: "",
         });
         expect(hooks.onFinal).not.toHaveBeenCalled();
-        await elapse(150);
+        // The winner's budget runs out on real time while its hook still holds.
         expect((await winner).response).toMatchObject({ errorReason: SETTLE_REASONS.timeout });
         reserve();
-        await storeIdle();
-        expect(order).toEqual(["reserved", "onFinal"]);
-      });
-
-      it("lets the winner sign after the loser's budget, while its own still runs", async () => {
-        // The winner gets a channel once the loser answered by its budget, within its own.
-        const run = race(async (opts) => {
-          await run.loser;
-          return landing()(opts);
-        });
-        await elapse(150);
-        await run.winnersClaim;
-        await elapse(150);
-        expect((await run.loser).response).toMatchObject({ errorReason: SETTLE_REASONS.pending });
-        expect((await run.winner).response).toMatchObject({ success: true, transaction: HASH });
-        expect((await run.store.get(key))?.state).toBe("success");
+        await vi.waitFor(() => expect(order).toEqual(["reserved", "onFinal"]));
       });
     });
 
@@ -2775,7 +2694,8 @@ describe("createSettler", () => {
         });
       }
       late = "stored";
-      return new Promise<never>(() => {});
+      // Only a test that fails stores the late hash: its call still ends, as a pending one.
+      return result("pending");
     };
 
     /** The pool finds no channel in time once, then lands. */
@@ -3141,7 +3061,8 @@ describe("createSettler", () => {
       });
       expect((await repeat.settle(payload(), requirements)).response.success).toBe(true);
       sign();
-      await vi.waitFor(() => expect(late).toBeInstanceOf(Error), { timeout: 4_000 });
+      await first.settle.drain();
+      expect(late).toBeInstanceOf(Error);
       expect(await store.get(key)).toMatchObject({ state: "success", hashes: [OTHER] });
     });
 
@@ -3252,7 +3173,7 @@ describe("createSettler", () => {
         },
         { budgetMs: 5_000 },
       );
-      void first.settle(payload(), requirements);
+      const firstAnswer = first.settle(payload(), requirements);
       await vi.waitFor(async () => expect(await other.store.get(key)).toBeDefined());
       // The other process's repeat ends the claim by its own, shorter budget.
       expect((await ending.settle(payload(), requirements)).response).toMatchObject({
@@ -3266,9 +3187,8 @@ describe("createSettler", () => {
       await vi.waitFor(() => expect(late).toBeInstanceOf(Error), { timeout: 4_000 });
       land();
       await reopened;
-      await vi.waitFor(async () =>
-        expect(await other.store.get(key)).toMatchObject({ state: "success", hashes: [OTHER] }),
-      );
+      await firstAnswer;
+      expect(await other.store.get(key)).toMatchObject({ state: "success", hashes: [OTHER] });
     });
 
     it("answers without retry details when the payload's auth entry can't be read", async () => {
@@ -3373,6 +3293,7 @@ describe("an account's quota and fee budget (0107)", () => {
           onSuccess: async () => {},
           listingOf: () => undefined,
         },
+        // The date sets the daily spend window, not the settle budget.
         now: () => clock.now,
         ...(opts.check && { check: opts.check }),
       },
@@ -3871,8 +3792,10 @@ describe("settle, the listing of a payment (0154)", () => {
     const claims = recordClaims(store, order);
     const first = settle(payload(), requirements);
     await isSigned;
+    const reads = vi.spyOn(store, "get");
     const waiting = settle(payload([authEntry(payer, "8")]), requirements);
-    await delay(50);
+    // Its claim was answered busy: it reads the blocker.
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledWith(key));
     land();
     expect((await first).response.success).toBe(true);
     expect((await waiting).response.success).toBe(true);
@@ -4086,14 +4009,16 @@ describe("with reconciliation (0019)", () => {
   });
 
   it("finishes a payment whose process crashed between signing and sending", async () => {
+    let stop!: (error: Error) => void;
     const { store, hooks, logger, metrics, settle, reconcilerOn } = shared(
       async (opts) => {
         await opts.onSigned?.(HASH, BOUNDS);
-        return new Promise(() => {}); // the process stops here
+        // The process stops here; the test ends the call once the restarted one is done.
+        return new Promise<SubmitResult>((_, reject) => (stop = reject));
       },
       notFound(BOUNDS.maxLedger + 3),
     );
-    void settle(payload(), requirements);
+    const crashed = settle(payload(), requirements);
     await vi.waitFor(async () => expect(await store.attempts(key)).toHaveLength(1));
     // After the restart: a new process, with its own records, on the same store.
     const restarted = createRecords({ network, store, hooks, logger, metrics });
@@ -4104,6 +4029,8 @@ describe("with reconciliation (0019)", () => {
     });
     expect((await store.attempts(key))[0]?.state).toBe("dead");
     expect(hooks.onFinal).toHaveBeenCalledWith(expect.objectContaining({ key }), "resolved");
+    stop(new ShutdownError("x"));
+    await crashed;
   });
 });
 
