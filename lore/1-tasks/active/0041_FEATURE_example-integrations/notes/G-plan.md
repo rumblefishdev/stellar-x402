@@ -111,8 +111,14 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     (`USDC%3AG…`); the small local index has no row for testnet USDC's contract, so the run
     takes `SOROBANSCAN_CONTRACT`. Check on the deployment that
     `…/contracts/CBIELTK6…/events` has data before the evidence run.
-- **Next:** akot merges and deploys Tasks 3 and 4; then the evidence run against the public
-  addresses (`BUYER_SECRET` from `.env.e2e-testnet`), its result files, and Task 6 step 5.
+- **2026-11-30, Tasks 3 and 4 deployed, Task 6 steps 2 and 3 on the public addresses.** Prices
+  API: #437 and the path guard #440 (Prices task 0357, a dot segment through a keyless resource
+  reached keyed routes) merged and released to production in #441. SorobanScan: #765 merged and
+  deployed to testnet by hand (`Explorer-testnet-Compute`, `Explorer-testnet-ApiGateway`).
+  Unpaid, every route answered `402` with the testnet terms; keyed routes answered as before.
+  The evidence run passed every check, ledgers 6003788 to 6003798, results in
+  `examples/pay-per-request/test/live/results/`; the buyer's balance fell by exactly 0.014 USDC.
+- **Next:** Task 6 step 5: this pull request, then `/promote-task 0041 completed`.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as

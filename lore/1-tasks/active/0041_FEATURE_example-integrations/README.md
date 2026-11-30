@@ -46,12 +46,12 @@ and records the evidence.
 
 ## Status: Active
 
-**Current state (2026-11-27):** the crate (0165), both sellers and the Cloudflare rule are built;
-the sellers' pull requests are open and not deployed. The buyer, its evidence run and its README
-are in `examples/pay-per-request`. The whole path ran on this machine with real testnet
-settlements: six routes paid, six listings in a local catalog, two refusals that cost nothing
-(the record is in the plan's "Status"). Next: akot merges and deploys the sellers; then one
-evidence run against the public addresses, which is what the criteria below ask for.
+**Current state (2026-11-30):** built, deployed and proven; closes after this branch's merge.
+The crate part is 0165. Prices API sells on production (stellar-prices-api #437, with the path
+guard #440, released in #441), SorobanScan on its testnet deployment (soroban-block-explorer
+#765), both at testnet terms, 0.001 or 0.005 USDC. The buyer, its evidence run and its README
+are in [`examples/pay-per-request`](../../../../examples/pay-per-request); the evidence run on
+the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" has the record.
 
 - Design, with every decision and who made it: [notes/S-design.md](notes/S-design.md)
 - Plan, task by task across four repositories: [notes/G-plan.md](notes/G-plan.md)
@@ -81,6 +81,39 @@ evidence run against the public addresses, which is what the criteria below ask 
 
 ## Acceptance Criteria
 
-- [ ] Two examples, each run end to end on testnet with the settled transaction hashes recorded
-- [ ] Each has a README a developer can follow from a clean checkout
-- [ ] Each example's routes are listed in the testnet Bazaar, one listing per route
+- [x] Two examples, each run end to end on testnet with the settled transaction hashes recorded.
+      2026-11-30, ledgers 6003788 to 6003798, files in `examples/pay-per-request/test/live/results/`:
+      Prices API `price` `a0d641d6…c73a`, `ohlcv` `9b5420a3…511a`, `batch` `d2b9af4f…bc4a`;
+      SorobanScan `events` `b7dd14a4…491e`, `interface` `89cd4f48…de69`, `transaction`
+      `e8a9bd95…837a`. Two refusals settled nothing; the buyer's USDC fell by exactly 0.014.
+- [x] Each has a README a developer can follow from a clean checkout: one README for both,
+      [`examples/pay-per-request/README.md`](../../../../examples/pay-per-request/README.md)
+- [x] Each example's routes are listed in the testnet Bazaar, one listing per route (checked by
+      the evidence run within 60 s of each settlement)
+
+## Design Decisions
+
+### From Plan
+
+1. Decisions 1 to 6 of [notes/S-design.md](notes/S-design.md), akot's: pay per request on our
+   two products, USDC, `/x402/v1/`, testnet through this facilitator first, pubnet later, no
+   OpenZeppelin hybrid.
+
+### Emerged
+
+2. Decisions 7 to 16 of the design, Claude's calls, and the cuts each repository's task records:
+   0165's three (no `Listing::path_schema`, a lazy gate's failed read answers as upstream, it is
+   not remembered), Prices 0356's and SorobanScan 0682's "Emerged".
+3. **One README for both examples:** the buyer is one program and the two sellers differ only in
+   their routes, so a second README would repeat the first.
+4. **The path guard shipped first, as its own task (Prices 0357):** found in the review of #437;
+   the paid routes added a second keyless resource with the same hole.
+5. **SorobanScan's testnet deployment was deployed by hand** (`make -C infra deploy-testnet`):
+   that is its testnet process; production has no x402 settings.
+
+## Future Work
+
+Kept here, not as tasks, at akot's word (30.11): stage 2, pubnet, is in Prices 0356's and
+SorobanScan 0682's Future Work, as are the crate's points. Also open: `decompiled` as a paid
+route, the hub's documentation page for paid access, a second asset, and the buyer's SDK reading
+a refusal after a sent payment ("Open" above).

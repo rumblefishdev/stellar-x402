@@ -96,7 +96,8 @@ for each: the answer is `200` with data, the amount is the route's price, the tr
 succeeded on Horizon, and within 60 seconds the catalog lists the route once, by its template
 (`…/x402/v1/assets/:/price`, whatever asset was asked for). It then sends two requests that must
 be refused and checks that the buyer's balance fell by exactly the settled prices. Results are in
-[`test/live/results/`](test/live/results), one file a route, with the transaction and no secret.
+[`test/live/results/`](test/live/results), one file a route, with the transaction and no secret:
+the run of 2026-11-30 against the public addresses, every check passed.
 
 ```bash
 BUYER_SECRET=S... npx tsx test/live/pay-per-request.ts
