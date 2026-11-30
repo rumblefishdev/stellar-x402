@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+# pgBackRest's image (ADR 0011, task 0026): a one-off container beside postgres-testnet that pushes
+# WAL and takes backups to the Storage Box. Our own, since Ubuntu 24.04's package (2.50) predates
+# PostgreSQL 17 support, and the official postgres image has no pgBackRest. Built for the server:
+#   docker build --platform linux/amd64 -t x402-pgbackrest deploy/pgbackrest
+# .github/workflows/pgbackrest-image.yml pushes it to GHCR; compose.yaml pins its digest.
+
+# debian:trixie-slim, the Debian release the postgres-testnet image is built on. Pinned: a new
+# digest is a reviewed change.
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+FROM ${DEBIAN_IMAGE}
+
+# The exact package: a new pgBackRest is a reviewed change (runbook, pgBackRest), never a rebuild.
+ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
+
+# The PostgreSQL project's apt key, fingerprint B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8.
+# The checksum pins these bytes, so a swapped key fails the build. Readable by apt's `_apt` user.
+ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=644 \
+  https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
+
+# `postgres` at 999:999 before the package's postinst makes one: 999 owns the data volume, the WAL
+# folder and the socket (postgres-testnet runs as "999:999"), and the postinst would otherwise take
+# the next free system uid.
+RUN groupadd --system --gid 999 postgres \
+  && useradd --system --uid 999 --gid 999 --home-dir /var/lib/postgresql --no-create-home \
+    --shell /usr/sbin/nologin postgres
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+    > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    "pgbackrest=${PGBACKREST_VERSION}" \
+  && rm -rf /var/lib/apt/lists/*
+
+# Since 2.59.0 pgBackRest refuses to run as root.
+USER 999:999
+ENTRYPOINT ["pgbackrest"]
+CMD ["version"]
