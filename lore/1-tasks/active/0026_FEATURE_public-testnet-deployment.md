@@ -589,7 +589,7 @@ CloudWatch change, as backlog task 0118.
     never `environment:`. The files are named per network, so mainnet adds its own and renames
     none (ADR 0011): `database-url.testnet`, `rpc-urls.testnet`, `approle-role-id.testnet` and
     `approle-secret-id.testnet` by `node` (uid 1000), `postgres-password.testnet` by `postgres`
-    (uid 999), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
+    (uid 999, 5432 from PR 2 of pgBackRest, below), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
     the files its container reads;
   - the config reads `DATABASE_URL_FILE`, `RPC_URLS_FILE` and the OpenBao AppRole files when
     they are set, and the plain variables otherwise, for local runs; the deploy points them at
@@ -613,7 +613,8 @@ CloudWatch change, as backlog task 0118.
     runs `archive-push` in sync mode once per waiting segment; `archive-timeout` is 5 minutes;
     `wal-failing` fires above 10 waiting segments; `storage-box.known_hosts` gains the box's
     ECDSA key.
-  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999,
+  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999
+    (Postgres from pgBackRest's PR 2; until then compose still runs it as 999),
     which is the server's `pcp` (it could signal Postgres). The data volume is chowned in the
     `archive_mode` restart with 0120, and the playbook reserves 5432 with a system user and
     group that can't log in. A new volume needs its own chown before its first start.

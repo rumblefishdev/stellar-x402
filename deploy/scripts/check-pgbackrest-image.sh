@@ -3,7 +3,7 @@
 # 5432:5432, the owner of postgres-testnet's data volume, WAL folder and socket, with a log directory
 # that user can write. So a base image or package change that moves the uid, or a version that
 # isn't the one the Dockerfile pins, fails here instead of on the server's backups.
-# Not covered: archive-push, backups and the Storage Box (deploy/test/live, by hand).
+# Not covered: archive-push, backups and the Storage Box (0026's next PR adds a local rig for them).
 #
 # Usage: deploy/scripts/check-pgbackrest-image.sh [image]
 #   With no image it builds one for the server's platform. The image workflow passes the image it
@@ -35,8 +35,7 @@ if [ "$ids" != 5432:5432 ]; then
 fi
 echo "runs as 5432:5432"
 
-# `postgres` in the image is 5432 too, so files pgBackRest writes carry the name the host's
-# postgres-testnet files do.
+# `postgres` in the image is 5432 too, so pgBackRest's own files and logs name their owner.
 name=$(run --entrypoint id "$image" -un)
 if [ "$name" != postgres ]; then
   echo "uid 5432 is '$name' in the image, not postgres" >&2

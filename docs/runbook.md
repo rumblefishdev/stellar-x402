@@ -2211,7 +2211,8 @@ sudo systemctl reset-failed x402@production && sudo systemctl start x402@product
 ## pgBackRest
 
 Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
-amended 2026-11-30). Its setup on the server comes with task 0026; this section has the image only.
+amended 2026-11-30). Its setup on the server comes with 0026's next change (the compose service,
+units and playbook); this section has the image only.
 
 ### Its image
 
@@ -2230,7 +2231,10 @@ change pins that digest in `deploy/production/compose.yaml`.
   `archive-push` needs a restore drill after it), list the package versions with
   `curl -fsSL https://apt.postgresql.org/pub/repos/apt/dists/trixie-pgdg/main/binary-amd64/Packages.gz | gunzip | grep -A1 '^Package: pgbackrest$'`,
   set `PGBACKREST_VERSION`, merge, and pin the new digest. A rebuild with the old version fails
-  once PGDG drops it from the repository: then the bump is due.
+  once PGDG drops it from the repository (it keeps about three versions): every pull request's
+  `pgbackrest-image` CI job then fails, whatever the pull request changes, and the bump is due.
+- PGDG's apt key is `deploy/pgbackrest/pgdg.asc`, kept in the repo. A new one: download it,
+  check its fingerprint (`gpg --show-keys`) against the PostgreSQL wiki's, and replace the file.
 - A new base image: `docker buildx imagetools inspect debian:trixie-slim` for the digest, then the
   same way.
 

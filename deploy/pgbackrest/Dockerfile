@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # pgBackRest's image (ADR 0011, task 0026): a one-off container beside postgres-testnet that pushes
 # WAL and takes backups to the Storage Box. Our own, since Ubuntu 24.04's package (2.50) predates
-# PostgreSQL 17 support, and the official postgres image has no pgBackRest. Built for the server:
+# PostgreSQL 17 support (so 18's too), and the official postgres image has no pgBackRest. Built for the server:
 #   docker build --platform linux/amd64 -t x402-pgbackrest deploy/pgbackrest
 # .github/workflows/pgbackrest-image.yml pushes it to GHCR; compose.yaml pins its digest.
 
@@ -14,10 +14,11 @@ FROM ${DEBIAN_IMAGE}
 # The exact package: a new pgBackRest is a reviewed change (runbook, pgBackRest), never a rebuild.
 ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
 
-# The PostgreSQL project's apt key, fingerprint B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8.
-# The checksum pins these bytes, so a swapped key fails the build. Readable by apt's `_apt` user.
-ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=644 \
-  https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
+# The PostgreSQL project's apt key, fingerprint B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8,
+# kept in the repo (from https://www.postgresql.org/media/keys/ACCC4CF8.asc, sha256 0144068502a1…
+# on 2026-11-30): CI builds this image on every pull request, and a key PGDG re-exports with a new
+# expiry would otherwise fail them all. Readable by apt's `_apt` user.
+COPY --chmod=644 pgdg.asc /usr/share/keyrings/pgdg.asc
 
 # `postgres` at 5432:5432 before the package's postinst makes one: 5432 owns the data volume, the
 # WAL folder and the socket (postgres-testnet runs as "5432:5432"), and the postinst would otherwise

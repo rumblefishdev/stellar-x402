@@ -478,8 +478,8 @@ One request or one stop must never outlast the layer in front of it:
     migrations need. Compose mounts them as `file:`
     secrets, so they are plain only in memory. Outside swarm those are bind mounts that keep
     the host's owner and mode, so each file is written mode 0400 for the user of the container
-    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 999) for
-    Postgres's password, and `nonroot` (uid 65532, checked on the pinned digest) for
+    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 999; 5432 from
+    0026's pgBackRest change, below) for Postgres's password, and `nonroot` (uid 65532, checked on the pinned digest) for
     `cloudflared`'s tunnel token.
     0026 lists them per file. OpenBao's unit (`x402-openbao.service`) does the same with its
     unseal credential.
@@ -540,11 +540,13 @@ One request or one stop must never outlast the layer in front of it:
     `/var/lib/x402/wal`), and Postgres's socket, a tmpfs volume owned by 5432 with mode 0700,
     since `pg_hba` trusts the local socket. The passphrase reaches it as a pgBackRest config
     file, an encrypted credential mounted as a Compose secret in `/etc/pgbackrest/conf.d/`, never
-    an environment variable. Ubuntu 24.04's package (2.50) predates Postgres 17 support, and
+    an environment variable. Ubuntu 24.04's package (2.50) predates Postgres 17 support (so 18's), and
     since 2.59.0 pgBackRest refuses to run as root;
-  - Postgres and pgBackRest run as 5432:5432, not the image's 999 (amended 2026-11-30): on the
-    server 999 is `pcp`, Performance Co-Pilot's account, whose network daemon could then signal
-    Postgres. Signals compare only the uid. The playbook reserves 5432 with a system user and
+  - Postgres and pgBackRest run as 5432:5432, not the image's 999 (amended 2026-11-30; Postgres
+    moves with the change that adds pgBackRest to the server): on the server 999 is `pcp`,
+    Performance Co-Pilot's account, whose network daemon could then signal Postgres, since the
+    kernel lets a process signal any process whose real or saved uid equals its own real or
+    effective uid. The playbook reserves 5432 with a system user and
     group that can't log in. The data volume's owner changes in the restart that turns on
     `archive_mode`, and a new volume needs the same change before its first start;
   - an S3 bucket in the company AWS account is the fallback. Using it needs its own named,
