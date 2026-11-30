@@ -2289,7 +2289,8 @@ amended 2026-11-30). Its setup on the server comes with task 0026; this section 
 ### Its image
 
 `deploy/pgbackrest/Dockerfile`: `debian:trixie-slim` and the PostgreSQL project's package, both
-pinned, running as `postgres` (999:999), the owner of Postgres's files. CI builds and checks it on
+pinned, running as `postgres` (5432:5432), the owner of Postgres's files once task 0026 moves
+them off 999, the server's `pcp` (ADR 0011). CI builds and checks it on
 every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the uid, a writable
 log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
 `ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that

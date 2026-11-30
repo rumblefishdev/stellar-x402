@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks pgBackRest's image (deploy/pgbackrest, task 0026): the pinned version, and that it runs as
-# 999:999, the owner of postgres-testnet's data volume, WAL folder and socket, with a log directory
+# 5432:5432, the owner of postgres-testnet's data volume, WAL folder and socket, with a log directory
 # that user can write. So a base image or package change that moves the uid, or a version that
 # isn't the one the Dockerfile pins, fails here instead of on the server's backups.
 # Not covered: archive-push, backups and the Storage Box (deploy/test/live, by hand).
@@ -29,23 +29,23 @@ fi
 echo "version: $got"
 
 ids=$(run --entrypoint id "$image" -u):$(run --entrypoint id "$image" -g)
-if [ "$ids" != 999:999 ]; then
-  echo "the image runs as $ids, not 999:999" >&2
+if [ "$ids" != 5432:5432 ]; then
+  echo "the image runs as $ids, not 5432:5432" >&2
   exit 1
 fi
-echo "runs as 999:999"
+echo "runs as 5432:5432"
 
-# `postgres` in the image is 999 too, so files pgBackRest writes carry the name the host's
+# `postgres` in the image is 5432 too, so files pgBackRest writes carry the name the host's
 # postgres-testnet files do.
 name=$(run --entrypoint id "$image" -un)
 if [ "$name" != postgres ]; then
-  echo "uid 999 is '$name' in the image, not postgres" >&2
+  echo "uid 5432 is '$name' in the image, not postgres" >&2
   exit 1
 fi
 
 # pgBackRest's default log-path. Unwritable, every command fails before it starts.
 if ! run --entrypoint sh "$image" -c 'test -w /var/log/pgbackrest'; then
-  echo "/var/log/pgbackrest is not writable by 999" >&2
+  echo "/var/log/pgbackrest is not writable by 5432" >&2
   exit 1
 fi
 echo "/var/log/pgbackrest is writable"
