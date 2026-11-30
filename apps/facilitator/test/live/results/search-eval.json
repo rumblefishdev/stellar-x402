@@ -1,0 +1,412 @@
+{
+  "ranAt": "2026-11-30T11:31:04.621Z",
+  "script": "apps/facilitator/test/live/search-eval.ts",
+  "commit": "0746c50a",
+  "model": "ibm-granite/granite-embedding-30m-english@9b5b096411652ec1189c68fcfb90d0a82c5b45af",
+  "ndcg10": {
+    "linear": 0.819,
+    "exponential": 0.89
+  },
+  "queries": [
+    {
+      "id": "q01",
+      "class": "keyword",
+      "results": 7,
+      "linear": 0.814,
+      "exponential": 0.875,
+      "top3": "r01:3 r13:0 r24:1"
+    },
+    {
+      "id": "q02",
+      "class": "keyword",
+      "results": 1,
+      "linear": 0.658,
+      "exponential": 0.818,
+      "top3": "r02:3"
+    },
+    {
+      "id": "q03",
+      "class": "keyword",
+      "results": 4,
+      "linear": 0.606,
+      "exponential": 0.782,
+      "top3": "r03:3 r17:0 r25:0"
+    },
+    {
+      "id": "q04",
+      "class": "keyword",
+      "results": 4,
+      "linear": 0.922,
+      "exponential": 0.957,
+      "top3": "r04:3 r16:1 r01:1"
+    },
+    {
+      "id": "q05",
+      "class": "keyword",
+      "results": 4,
+      "linear": 0.83,
+      "exponential": 0.914,
+      "top3": "r05:3 r10:0 r07:0"
+    },
+    {
+      "id": "q06",
+      "class": "keyword",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r06:3"
+    },
+    {
+      "id": "q07",
+      "class": "keyword",
+      "results": 3,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r07:3 r25:0 r05:0"
+    },
+    {
+      "id": "q08",
+      "class": "keyword",
+      "results": 3,
+      "linear": 0.847,
+      "exponential": 0.922,
+      "top3": "r08:3 r13:0 r09:1"
+    },
+    {
+      "id": "q09",
+      "class": "keyword",
+      "results": 1,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r10:3"
+    },
+    {
+      "id": "q10",
+      "class": "keyword",
+      "results": 2,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r12:3 r13:0"
+    },
+    {
+      "id": "q11",
+      "class": "paraphrase",
+      "results": 3,
+      "linear": 0.59,
+      "exponential": 0.71,
+      "top3": "r01:3 r11:0 r24:1"
+    },
+    {
+      "id": "q12",
+      "class": "paraphrase",
+      "results": 2,
+      "linear": 0.606,
+      "exponential": 0.782,
+      "top3": "r03:3 r20:0"
+    },
+    {
+      "id": "q13",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r05:3"
+    },
+    {
+      "id": "q14",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r06:3"
+    },
+    {
+      "id": "q15",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r08:3"
+    },
+    {
+      "id": "q16",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r09:3"
+    },
+    {
+      "id": "q17",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r11:3"
+    },
+    {
+      "id": "q18",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r13:3"
+    },
+    {
+      "id": "q19",
+      "class": "paraphrase",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r14:3"
+    },
+    {
+      "id": "q20",
+      "class": "paraphrase",
+      "results": 2,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r15:3 r13:0"
+    },
+    {
+      "id": "q21",
+      "class": "typo",
+      "results": 6,
+      "linear": 0.944,
+      "exponential": 0.969,
+      "top3": "r04:3 r03:0 r22:1"
+    },
+    {
+      "id": "q22",
+      "class": "typo",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r08:3"
+    },
+    {
+      "id": "q23",
+      "class": "typo",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r05:3"
+    },
+    {
+      "id": "q24",
+      "class": "typo",
+      "results": 0,
+      "linear": 0,
+      "exponential": 0,
+      "top3": ""
+    },
+    {
+      "id": "q25",
+      "class": "typo",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r07:3"
+    },
+    {
+      "id": "q26",
+      "class": "typo",
+      "results": 1,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r12:3"
+    },
+    {
+      "id": "q27",
+      "class": "typo",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r14:3"
+    },
+    {
+      "id": "q28",
+      "class": "typo",
+      "results": 6,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r13:3 r01:0 r20:0"
+    },
+    {
+      "id": "q29",
+      "class": "long",
+      "results": 2,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r06:3 r25:0"
+    },
+    {
+      "id": "q30",
+      "class": "long",
+      "results": 2,
+      "linear": 0.867,
+      "exponential": 0.907,
+      "top3": "r22:2 r05:2"
+    },
+    {
+      "id": "q31",
+      "class": "long",
+      "results": 5,
+      "linear": 0.94,
+      "exponential": 0.966,
+      "top3": "r16:3 r01:2 r24:1"
+    },
+    {
+      "id": "q32",
+      "class": "long",
+      "results": 6,
+      "linear": 0.973,
+      "exponential": 0.986,
+      "top3": "r02:3 r20:1 r13:0"
+    },
+    {
+      "id": "q33",
+      "class": "long",
+      "results": 3,
+      "linear": 0.778,
+      "exponential": 0.84,
+      "top3": "r12:2 r08:2 r13:0"
+    },
+    {
+      "id": "q34",
+      "class": "long",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r17:3"
+    },
+    {
+      "id": "q35",
+      "class": "long",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r18:3"
+    },
+    {
+      "id": "q36",
+      "class": "long",
+      "results": 5,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r24:3 r01:1 r04:1"
+    },
+    {
+      "id": "q37",
+      "class": "long",
+      "results": 1,
+      "linear": 0.726,
+      "exponential": 0.861,
+      "top3": "r25:3"
+    },
+    {
+      "id": "q38",
+      "class": "long",
+      "results": 1,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r21:3"
+    },
+    {
+      "id": "q39",
+      "class": "mcp",
+      "results": 5,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r16:3 r24:1 r04:1"
+    },
+    {
+      "id": "q40",
+      "class": "mcp",
+      "results": 2,
+      "linear": 0.796,
+      "exponential": 0.891,
+      "top3": "r22:3 r03:1"
+    },
+    {
+      "id": "q41",
+      "class": "mcp",
+      "results": 1,
+      "linear": 1,
+      "exponential": 1,
+      "top3": "r23:3"
+    },
+    {
+      "id": "q42",
+      "class": "mcp",
+      "results": 4,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r19:3 r10:0 r20:0"
+    },
+    {
+      "id": "q43",
+      "class": "mcp",
+      "results": 7,
+      "linear": 0.917,
+      "exponential": 0.958,
+      "top3": "r20:3 r16:0 r03:0"
+    },
+    {
+      "id": "q44",
+      "class": "mcp",
+      "results": 2,
+      "linear": 0.826,
+      "exponential": 0.917,
+      "top3": "r17:3 r25:0"
+    },
+    {
+      "id": "q45",
+      "class": "broad",
+      "results": 9,
+      "linear": 0.909,
+      "exponential": 0.939,
+      "top3": "r02:3 r20:2 r19:0"
+    },
+    {
+      "id": "q46",
+      "class": "broad",
+      "results": 4,
+      "linear": 0.872,
+      "exponential": 0.873,
+      "top3": "r03:2 r25:1 r06:1"
+    },
+    {
+      "id": "q47",
+      "class": "broad",
+      "results": 5,
+      "linear": 0.897,
+      "exponential": 0.926,
+      "top3": "r06:2 r07:2 r18:1"
+    },
+    {
+      "id": "q48",
+      "class": "broad",
+      "results": 4,
+      "linear": 0.902,
+      "exponential": 0.903,
+      "top3": "r24:3 r01:2 r04:1"
+    },
+    {
+      "id": "q49",
+      "class": "broad",
+      "results": 2,
+      "linear": 0.712,
+      "exponential": 0.788,
+      "top3": "r11:2 r10:2"
+    },
+    {
+      "id": "q50",
+      "class": "broad",
+      "results": 4,
+      "linear": 0.943,
+      "exponential": 0.95,
+      "top3": "r09:3 r21:1 r11:0"
+    }
+  ]
+}
