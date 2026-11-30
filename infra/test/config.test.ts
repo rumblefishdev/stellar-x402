@@ -63,6 +63,7 @@ describe("envs/production.json", () => {
       network: "stellar:testnet",
       catalogUrl: "https://x402-facilitator.sorobanscan.com",
       horizonUrl: "https://horizon-testnet.stellar.org",
+      rpcUrl: "https://soroban-testnet.stellar.org",
     });
   });
 
@@ -156,6 +157,11 @@ describe("validateConfig", () => {
       /uptime\.sellers\.horizonUrl/,
     ],
     [
+      "an http RPC for the sellers probe",
+      (c) => (m(c).uptime.sellers.rpcUrl = "http://rpc.example.com"),
+      /uptime\.sellers\.rpcUrl/,
+    ],
+    [
       "a sellers network that isn't Stellar's",
       (c) => (m(c).uptime.sellers.network = "stellar:futurenet" as never),
       /uptime\.sellers\.network/,
@@ -193,8 +199,9 @@ describe("validateConfig", () => {
     ],
     [
       "an unknown key among the sellers' settings",
-      (c) => ((m(c).uptime.sellers as unknown as Record<string, unknown>)["rpcUrl"] = "https://x"),
-      /uptime\.sellers\.rpcUrl is not a known key/,
+      (c) =>
+        ((m(c).uptime.sellers as unknown as Record<string, unknown>)["friendbotUrl"] = "https://x"),
+      /uptime\.sellers\.friendbotUrl is not a known key/,
     ],
     [
       "a Slack ID in place of its SSM name",

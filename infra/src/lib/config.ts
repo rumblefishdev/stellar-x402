@@ -170,6 +170,8 @@ export interface EnvironmentConfig {
       readonly catalogUrl: string;
       /** That network's Horizon, for the `payTo` accounts' trustlines. */
       readonly horizonUrl: string;
+      /** That network's RPC, for the asset's contract, which a testnet reset removes too. */
+      readonly rpcUrl: string;
       /**
        * The asset paid: the contract a 402 names, and the classic asset a `payTo` account holds a
        * trustline to. Checked here to be one asset, so a typo in either can't pass as a seller's
@@ -335,6 +337,7 @@ const schema = z.object({
         network: z.custom<StellarNetwork>(isStellarNetwork, "is not one of STELLAR_NETWORKS"),
         catalogUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
         horizonUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        rpcUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
         // The contract is checked against the code and the issuer in crossChecks.
         asset: z
           .object({

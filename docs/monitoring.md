@@ -186,9 +186,11 @@ depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`,
    a listed template takes any value, as in the CLI) with the same `payTo`, at a price the 402
    does not exceed: the CLI refuses a 402 above its listing;
 3. **horizon:** the `payTo` account exists and holds an authorized USDC trustline. A testnet reset
-   removes it while the 402 and the listing stay as they were.
+   removes it while the 402 and the listing stay as they were;
+4. **contract:** RPC's `getLedgerEntries` finds the instance of USDC's contract (`asset.contract`).
+   A reset removes it too, and restoring the issuer and the trustlines doesn't bring it back.
 
-It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all three, else 0.
+It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all four, else 0.
 Nothing is paid, so it does not prove a settlement: the facilitator's own alarms cover that. Its
 log is `/aws/lambda/x402-production-sellers-probe`, one `sellers_probe` line per seller and run,
 with `ok` and a `reason` that starts with the step that failed. A run by hand:
@@ -280,10 +282,12 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
 ([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
 
 1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
-   sellers at once: testnet was reset. Bring the accounts back:
-   [After a testnet reset](runbook.md#after-a-testnet-reset).
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
 2. `horizon: status 5xx` or a timeout: Horizon (`uptime.sellers.horizonUrl`) is down, the sellers
-   may be fine. It usually passes by itself; payments don't use Horizon.
+   may be fine. It usually passes by itself; payments don't use Horizon. The same for
+   `contract: status …`, `error …` or a timeout and RPC (`uptime.sellers.rpcUrl`), which payments
+   do use: the facilitator's [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
 3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
    down or no longer asks for a payment on that route. Open the URL from the log line, then tell
    the service's owners; nothing here fixes it.

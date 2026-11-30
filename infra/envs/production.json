@@ -20,6 +20,7 @@
       "network": "stellar:testnet",
       "catalogUrl": "https://x402-facilitator.sorobanscan.com",
       "horizonUrl": "https://horizon-testnet.stellar.org",
+      "rpcUrl": "https://soroban-testnet.stellar.org",
       "asset": {
         "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
         "code": "USDC",

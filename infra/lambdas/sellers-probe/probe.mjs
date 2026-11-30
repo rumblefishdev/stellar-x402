@@ -3,13 +3,15 @@
 // Every 5 minutes it reads what a paying agent depends on, for each seller the README's reader is
 // promised in the testnet catalog, and publishes one metric: 1 only when every seller is payable.
 //
-// A seller is payable when three answers agree, read in this order:
+// A seller is payable when four answers agree, read in this order:
 //   1. the seller: an unpaid GET answers 402, offering `exact` in the asset on the network to the
 //      expected `payTo`;
 //   2. the catalog: it lists that route for that `payTo`, at a price the 402 does not exceed (the
 //      MCP CLI refuses a 402 above its listing, and lets a lower one pass);
 //   3. Horizon: the `payTo` account exists and holds the asset's trustline. A testnet reset removes
-//      it while the first two stay as they were, and every payment then fails.
+//      it while the first two stay as they were, and every payment then fails;
+//   4. RPC: the asset's contract exists. A reset removes it too, and the issuer coming back with
+//      the trustline restored doesn't bring it back: someone has to deploy it again.
 // Nothing is paid, so the facilitator's settlement is not read here: its own alarms cover it.
 
 /** The catalog's `x402-watch` metric this probe publishes: process-scoped, unit None. */
@@ -18,14 +20,15 @@ export const METRIC = "sellers_ready";
 export const UNIT = "None";
 export const SELLERS_ENV = "SELLERS";
 
-/** Per request. Three in a row per seller stay below the function's 60 s with room to publish. */
+/** Per request. Four in a row per seller stay below the function's 60 s with room to publish. */
 export const TIMEOUT_MS = 10_000;
 
 /**
  * @typedef {{ name: string, url: string, payTo: string }} Target
  * @typedef {{ contract: string, code: string, issuer: string }} Asset
  * @typedef {{
- *   network: string, catalogUrl: string, horizonUrl: string, asset: Asset, targets: Target[],
+ *   network: string, catalogUrl: string, horizonUrl: string, rpcUrl: string, asset: Asset,
+ *   targets: Target[],
  * }} Sellers
  * @typedef {{ ok: boolean, reason: string }} Reading
  * @typedef {(url: string, init: RequestInit) => Promise<Response>} Fetch
@@ -187,6 +190,74 @@ async function checkAccount(target, sellers, fetch, timeoutMs) {
     throw new Failed(`the payTo account's ${code} trustline is not authorized`);
 }
 
+const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/**
+ * The base64 XDR `LedgerKey` of a contract's instance, which RPC's `getLedgerEntries` takes:
+ * CONTRACT_DATA (6), a contract address (1) and its 32 bytes, the instance key (ScVal 20),
+ * PERSISTENT (1). Written out because this code ships without the Stellar SDK; a test compares it
+ * with the SDK's. The contract's checksum isn't read: the config checked the address.
+ * @param {string} contract a `C...` address
+ */
+export function instanceKey(contract) {
+  const bytes = [];
+  let bits = 0;
+  let value = 0;
+  for (const char of contract) {
+    const digit = BASE32.indexOf(char);
+    if (digit < 0) throw new Error(`${contract} is not a contract address`);
+    value = (value << 5) | digit;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >> bits) & 0xff);
+    }
+  }
+  // A version byte, the 32-byte id and a 2-byte checksum.
+  if (bytes.length !== 35) throw new Error(`${contract} is not a contract address`);
+  const word = (/** @type {number} */ n) => [0, 0, 0, n];
+  return Buffer.from([
+    ...word(6),
+    ...word(1),
+    ...bytes.slice(1, 33),
+    ...word(20),
+    ...word(1),
+  ]).toString("base64");
+}
+
+/**
+ * Step 4: the asset's contract exists on the network, read through RPC's `getLedgerEntries`.
+ * @param {Sellers} sellers @param {Fetch} fetch @param {number} timeoutMs
+ */
+async function checkContract(sellers, fetch, timeoutMs) {
+  const res = await fetch(sellers.rpcUrl, {
+    method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "manual",
+    headers: { "content-type": "application/json", "user-agent": "x402-sellers-probe" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getLedgerEntries",
+      params: { keys: [instanceKey(sellers.asset.contract)] },
+    }),
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    throw new Failed(`status ${res.status}`);
+  }
+  const answer = object(await res.json());
+  if (answer["error"] !== undefined)
+    throw new Failed(`error ${JSON.stringify(object(answer["error"])["message"])}`);
+  const entries = object(answer["result"])["entries"];
+  if (!Array.isArray(entries)) throw new Failed("no entries in the answer");
+  if (entries.length === 0)
+    throw new Failed(
+      `${sellers.asset.code}'s contract ${sellers.asset.contract} does not exist: after a testnet ` +
+        "reset, deploy it again",
+    );
+}
+
 /**
  * Reads one seller. Never throws: any failure reads as not payable, with the step and the reason.
  * @param {{ target: Target, sellers: Sellers, fetch: Fetch, timeoutMs?: number }} opts
@@ -200,6 +271,8 @@ export async function readSeller({ target, sellers, fetch, timeoutMs = TIMEOUT_M
     await checkListing(target, sellers, asked, fetch, timeoutMs);
     step = "horizon";
     await checkAccount(target, sellers, fetch, timeoutMs);
+    step = "contract";
+    await checkContract(sellers, fetch, timeoutMs);
     return { ok: true, reason: "payable" };
   } catch (error) {
     const e = /** @type {{ name?: string, message?: string }} */ (error);
@@ -233,6 +306,7 @@ export function sellersFromEnv(env) {
   need(text(value["network"]), "network");
   need(isHttps(value["catalogUrl"]), "catalogUrl");
   need(isHttps(value["horizonUrl"]), "horizonUrl");
+  need(isHttps(value["rpcUrl"]), "rpcUrl");
   for (const field of ["contract", "code", "issuer"]) need(text(asset[field]), `asset.${field}`);
   need(targets.length > 0, "targets");
   targets.forEach((t, i) => {
