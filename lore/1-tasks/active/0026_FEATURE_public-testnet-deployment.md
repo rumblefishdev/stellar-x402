@@ -390,6 +390,40 @@ history:
       seen in #stellar-x402-bot. Recorded in monitoring.md, Drills "2026-11-27: the upstream
       alarms". Left: the backups half of decision 71 (pgBackRest) and the gate rerun after
       the 2026-12-16 testnet reset.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's design, before any code. (1) The WAL alarms watch the host push, since
+      archive_command only copies a segment into the WAL folder and pg_stat_archiver can't see a
+      push that fails: wal-stale reads /var/lib/x402/last-ok/wal-push, touched when pgBackRest has
+      confirmed a push of at least one segment (the lease closes one every minute, ADR 0011), 10
+      minutes; wal-failing fires when more than 10 segments wait in the folder (about 10
+      minutes behind, 160 MB); pg_stat_archiver stays a metric (wal_copy_failing), not an alarm. (2) Where
+      pgBackRest comes from (okarcz, after a team doc): our own image, debian:trixie-slim with
+      PGDG's pgbackrest 2.60.1, built in CI to GHCR and pinned by digest, run as uid 999 by our
+      units with docker compose run --rm, like migrate-testnet. This replaces 11-05's "on the
+      host": Ubuntu 24.04's apt has 2.50, which predates Postgres 17 support (2.52); PGDG's .deb
+      pulls postgresql-common and libpq5 onto the shared server; /var/lib/docker is root:root 710;
+      and since 2.59.0 pgBackRest refuses every command but restore as root without allow-root
+      (src/config/load.c). pgBackRest inside postgres-testnet was weighed and dropped: the
+      database would need a route out of the internal db network and would hold the Storage Box
+      key and the passphrase, and the only login roles are postgres (superuser, which the
+      facilitator uses) and x402_portal. Checked in the 2.60.1 source and on the server: backup
+      only reads pg1-path (storagePgWrite is used by restore alone), so the data volume mounts
+      read-only; the push runs archive-push in sync mode once per waiting segment, since async
+      reads pg_wal/archive_status; backup waits up to archive-timeout (default 1 min) for its WAL
+      in the repository, so ours is 5 minutes, room for a container start, an SSH login and a
+      small backlog; the container
+      joins edge, which reached the Storage Box on 23 (10 of the /28's 13 addresses free);
+      pg_hba trusts the local socket, so its volume is a tmpfs owned by 999, mode 0700, mounted
+      only into postgres-testnet and the pgBackRest service, like OpenBao's socket; libssh2
+      1.11.1 (trixie) prefers ECDSA host keys before ed25519 and repo-sftp-host-key-check-type
+      defaults to strict, so storage-box.known_hosts gains the box's ecdsa-sha2-nistp521 key,
+      SHA256:oDHZqKXnoMtgvPBjjC57pcuFez28roaEuFcfwyg8O5c, which matches Hetzner's published list
+      as the ed25519 one already there does. The push stays a .path unit (11-05). ADR 0011
+      amended. The roles finding goes into 0022's separate-roles option below, not a task
+      (okarcz). Left: the build, rolled out with 0120's Postgres image.
 ---
 
 # Public testnet deployment
@@ -533,14 +567,22 @@ CloudWatch change, as backlog task 0118.
     they are set, and the plain variables otherwise, for local runs; the deploy points them at
     testnet's files;
   - no TLS to `postgres-testnet` on the internal network; `scram-sha-256` passwords.
-- From 0039: backups of `postgres-testnet` go off the server with pgBackRest. Postgres hands each
-  WAL segment to it (`archive_command`, `archive-async`, `archive_timeout` 60 s), and a timer
-  runs a daily `pgbackrest backup`. The repository is of type `sftp`, in `pgbackrest/` on our own
-  sub-account on the company's existing Storage Box (beside Borg's `openbao/`), compressed and
-  encrypted, kept 14 days. Its passphrase and the Storage Box SSH key are encrypted systemd
-  credentials, and the passphrase is also kept beside ADR 0013's backup secret in AWS Secrets
-  Manager. Decide how the database reaches the box: a second network for Postgres, or pgBackRest
-  on the host. The restore drill adds `pgbackrest check` and `pgbackrest verify`.
+- From 0039: backups of `postgres-testnet` go off the server with pgBackRest. `archive_command`
+  copies each WAL segment into a WAL folder volume (`archive_timeout` 60 s), and a `.path` unit
+  pushes what waits there; a timer runs a daily `pgbackrest backup`. The repository is of type
+  `sftp`, in `pgbackrest/` on our own sub-account on the company's existing Storage Box (beside
+  Borg's `openbao/`), compressed and encrypted, kept 14 days. Its passphrase and the Storage Box
+  SSH key are encrypted systemd credentials, and the passphrase is also kept beside ADR 0013's
+  backup secret in AWS Secrets Manager. The restore drill adds `pgbackrest check` and
+  `pgbackrest verify`.
+  - Since 2026-11-30 (history): pgBackRest 2.60.1 runs from our own image
+    (`debian:trixie-slim` and PGDG's package, GHCR, pinned by digest) as uid 999, a one-off
+    Compose service started by our units with `docker compose run --rm`, on `edge`; Postgres
+    stays on `db` only. It mounts the data volume read-only, the WAL folder, and the socket
+    volume (a tmpfs owned by 999, mode 0700, since `pg_hba` trusts the local socket). The push
+    runs `archive-push` in sync mode once per waiting segment; `archive-timeout` is 5 minutes;
+    `wal-failing` fires above 10 waiting segments; `storage-box.known_hosts` gains the box's
+    ECDSA key.
 - From 0039: the public URL is `x402-facilitator.sorobanscan.com` through Cloudflare Tunnel
   (ADR 0011; one hostname for both networks, task 0076). Prerequisites, set up by task 0062: the
   `sorobanscan.com` zone on Cloudflare, and the tunnel `x402` with its routing (the hostname to
@@ -580,7 +622,10 @@ CloudWatch change, as backlog task 0118.
   stops the start (#82), so `ready` leaves the schema out.
 - Option from 0022's third review, to verify rather than a decision (a better approach may exist):
   - Separate database roles: a migrator that owns the schema, and an app role with DML only.
-    `pnpm migrate` would then read its own URL variable.
+    `pnpm migrate` would then read its own URL variable. On 2026-11-30 production's only login
+    roles were `postgres` (superuser) and `x402_portal`, so the facilitator most likely connects
+    as the superuser (not checked directly), and a SQL injection could reach
+    `COPY … TO PROGRAM` in the database container.
   - Measure commit latency under a flood of rate-limit `hit` calls running alongside `claim`.
   - Migrations are tracked by name only. A checksum of each migration's SQL would catch an edited
     one. 0022's first review judged this too small; it matters once a database is durable.
