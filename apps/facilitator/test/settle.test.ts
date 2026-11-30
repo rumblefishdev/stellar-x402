@@ -615,14 +615,20 @@ describe("createSettler", () => {
     // loaded runner room, as PostgreSQL spreads the initial lookups and so the polling window.
     expect(get.mock.calls.length).toBeLessThan(50 + 100);
 
-    // A repeat whose client left stops long before its settle timeout.
-    const patient = setup(landing(), { settleTimeoutMs: 1_000, budgetMs: 10_000, pollMs: 10 });
+    // A repeat whose client left stops. Its settle timeout and budget are a minute, and the
+    // record stays signed, so only the abort can end its wait.
+    const patient = setup(landing(), { settleTimeoutMs: 60_000, budgetMs: 60_000, pollMs: 10 });
     const gone = new AbortController();
-    const started = Date.now();
+    const reads = vi.spyOn(patient.store, "get");
     const left = patient.settle(payload(), requirements, gone.signal);
-    setTimeout(() => gone.abort(), 15);
-    await left;
-    expect(Date.now() - started).toBeLessThan(500);
+    // Its lookup, then a poll: it is waiting.
+    await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(1));
+    gone.abort();
+    expect((await left).response).toMatchObject({
+      errorReason: SETTLE_REASONS.pending,
+      transaction: HASH,
+    });
+    expect((await store.get(key))?.state).toBe("signed");
 
     // The first call ends inside this test: left running, its budget would end the next test's
     // claim on the same key 10 s later.
@@ -2947,8 +2953,9 @@ describe("createSettler", () => {
       });
       const took = Date.now() - started;
       expect(took).toBeGreaterThanOrEqual(900);
-      expect(took).toBeLessThan(2_500);
-    }, 4_000);
+      // About a second, not a hang: 2 s over it is room for a loaded machine, not a measure.
+      expect(took).toBeLessThan(3_000);
+    }, 5_000);
 
     it("still refuses a different payload on the same nonce", async () => {
       const { settle, store, submit } = setup(noChannelThenLanding());
