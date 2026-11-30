@@ -1336,7 +1336,20 @@ minutes, its log saying `the payTo account does not exist`. Each account's key i
 Manager; the account comes back under the same address, so nothing is redeployed or listed again.
 
 1. Wait until USDC's issuer is back on testnet (Circle recreates it; the script says so when it
-   isn't) and the facilitator settles again (above).
+   isn't) and the facilitator settles again (above). Then USDC's contract,
+   `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`uptime.sellers.asset.contract`):
+   the reset removes it too, and the issuer's return doesn't bring it back. While it is missing,
+   the probe logs `contract: USDC's contract … does not exist` (run it by hand, step 3) and every
+   payment fails, whatever the accounts hold. If Circle hasn't deployed it again, anyone can, under
+   the same address, with any funded testnet identity, e.g. `deploy-contract.sh`'s:
+
+   ```sh
+   stellar contract asset deploy --asset USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 \
+     --source x402-testnet-deployer --network testnet
+   ```
+
+   It prints the address above; a contract that already exists fails the call and changes nothing.
+
 2. For each seller, pipe its key from Secrets Manager into the script, naming the `payTo` it must
    be. The key is never an argument and never lands on disk; another account's key is refused
    before any request. Run from the repo's root after `pnpm install`:
