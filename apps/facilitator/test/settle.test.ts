@@ -2625,30 +2625,51 @@ describe("createSettler", () => {
     });
 
     describe("a repeat that lost the claim to a call that started after it", () => {
-      it("leaves the record to the winner while its budget runs: a late reservation is released after it", async () => {
-        // The winner starts half a budget after the losing call and claims at once; the loser's
-        // checks end only once that claim is stored. The winner's budget ends half a budget after
-        // the loser's.
+      /**
+       * The loser's checks hold the thread for all but the last tenth of its budget, so its claim
+       * gets the store's grace. The claim waits past the loser's budget; only then does the winner
+       * start, and claim first. The loser answers right after its claim loses: a few database
+       * round trips into the winner's budget, which ends a whole budget after the winner started.
+       */
+      const race = (behaviour: Behaviour) => {
+        const started = Date.now();
+        let checkedAt = 0;
+        let checks = 0;
+        const lateFirst: Check = async (...args) => {
+          const checked = passing(...args);
+          if (checks++ === 0) {
+            checkedAt = Date.now();
+            while (Date.now() < started + BUDGET_MS * 0.9);
+          }
+          return checked;
+        };
+        const ctx = setup(behaviour, { budgetMs: BUDGET_MS, check: lateFirst });
+        let loserWaits!: () => void;
+        const loserWaiting = new Promise<void>((resolve) => (loserWaits = resolve));
         let winnerClaimed!: () => void;
         const winnersClaim = new Promise<void>((resolve) => (winnerClaimed = resolve));
-        let checks = 0;
-        const afterWinnersClaim: Check = async (...args) => {
-          if (checks++ === 0) await winnersClaim;
-          return passing(...args);
-        };
-        const { settle, store, hooks } = setup(landing(), {
-          budgetMs: BUDGET_MS,
-          check: afterWinnersClaim,
+        const claimInStore = ctx.store.claim.bind(ctx.store);
+        let claims = 0;
+        vi.spyOn(ctx.store, "claim").mockImplementation(async (settlement) => {
+          if (claims++ > 0) {
+            const claimed = await claimInStore(settlement);
+            winnerClaimed();
+            return claimed;
+          }
+          await delay(checkedAt + BUDGET_MS - Date.now());
+          loserWaits();
+          await winnersClaim;
+          return claimInStore(settlement);
         });
-        // The loser waits in its checks, so the first claim is the winner's.
-        const claimInStore = store.claim.bind(store);
-        const claims = vi.spyOn(store, "claim").mockImplementationOnce(async (settlement) => {
-          const claimed = await claimInStore(settlement);
-          winnerClaimed();
-          return claimed;
-        });
+        const loser = ctx.settle(payload(), requirements);
+        const winner = loserWaiting.then(() => ctx.settle(payload(), requirements));
+        return { ...ctx, loser, winner };
+      };
+
+      it("leaves the record to the winner while its budget runs: a late reservation is released after it", async () => {
         const order: string[] = [];
         let reserve!: () => void;
+        const { hooks, loser, winner } = race(landing());
         hooks.beforeSubmit.mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -2661,15 +2682,7 @@ describe("createSettler", () => {
         hooks.onFinal.mockImplementation(async () => {
           order.push("onFinal");
         });
-        const loser = settle(payload(), requirements);
-        await vi.waitFor(() => expect(checks).toBe(1));
-        await delay(BUDGET_MS / 2);
-        const winner = settle(payload(), requirements);
-        await winnersClaim;
-        // The winner's hook holds its reservation; the loser has tried its claim.
-        await vi.waitFor(() => expect(hooks.beforeSubmit).toHaveBeenCalledTimes(1));
-        await vi.waitFor(() => expect(claims).toHaveBeenCalledTimes(2));
-        // By its own budget, before the winner's ends, and with no hash.
+        // Past its own budget, before the winner's ends, and with no hash.
         expect((await loser).response).toMatchObject({
           errorReason: SETTLE_REASONS.pending,
           errorMessage: "not signed yet: repeat the same payment",
@@ -2680,6 +2693,16 @@ describe("createSettler", () => {
         expect((await winner).response).toMatchObject({ errorReason: SETTLE_REASONS.timeout });
         reserve();
         await vi.waitFor(() => expect(order).toEqual(["reserved", "onFinal"]));
+      });
+
+      it("lets the winner sign after the loser answered, while its own budget runs", async () => {
+        const run = race(async (opts) => {
+          await run.loser;
+          return landing()(opts);
+        });
+        expect((await run.loser).response).toMatchObject({ errorReason: SETTLE_REASONS.pending });
+        expect((await run.winner).response).toMatchObject({ success: true, transaction: HASH });
+        expect(await run.store.get(key)).toMatchObject({ state: "success", hashes: [HASH] });
       });
     });
 
