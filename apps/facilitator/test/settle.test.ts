@@ -2422,19 +2422,24 @@ describe("createSettler", () => {
     });
 
     it("gives the claim at least the store's grace when the checks left almost no budget", async () => {
-      // The checks take all but the last fifth of the budget.
+      // The checks hold the thread for all but the last fifth of the budget, counted from before
+      // the call, so they end in time whatever the machine's load.
+      let started = 0;
       const check: Check = async (p, r) => {
-        await delay(BUDGET_MS * 0.8);
-        return passing(p, r);
+        const checked = passing(p, r);
+        while (Date.now() < started + BUDGET_MS * 0.8);
+        return checked;
       };
       const { settle, store } = setup(landing(), { budgetMs: BUDGET_MS, check });
-      // The claim lands only after the budget: bounded by what was left, it would be a 500 that
-      // still lands.
+      // The claim is stored at once, but answers only half a budget after the budget's end:
+      // bounded by what was left, it would be a 500 that still lands.
       const claim = store.claim.bind(store);
       vi.spyOn(store, "claim").mockImplementation(async (settlement) => {
-        await delay(settlement.createdAt + BUDGET_MS - Date.now());
-        return claim(settlement);
+        const claimed = await claim(settlement);
+        await delay(settlement.createdAt + BUDGET_MS * 1.5 - Date.now());
+        return claimed;
       });
+      started = Date.now();
       await expect(settle(payload(), requirements)).resolves.toBeDefined();
       expect(await store.get(key)).toBeDefined();
     });
