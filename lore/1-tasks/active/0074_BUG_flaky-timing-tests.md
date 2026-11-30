@@ -238,10 +238,12 @@ move to their own tasks.
 | 11 | After the tests, a one-day trial on its own branch of one writer for the settlement record after it is created; its measured cost decides whether the rebuild goes on | grilling | beyond it | not checked upstream | — | — |
 | 12 | When the budget ends while the store writes a hash, the hash the budget answer named is sent; any other, such as a rebuild's, is still refused. Found by the one-writer trial; fixed in its own PR (decision 7), amending 0009 decision 35 | grilling | beyond it | the hash is stored before the send and nothing cancels it once stored (checked in an open-source Stellar facilitator) | `settle.ts` `onSigned`, `outOfBudget` (#175) | `settle.test.ts`: sends the hash the budget answer named; refuses a rebuild's hash; store-outage send |
 | 13 | The settlement tests run on real time with budgets of at least 1 s, the production minimum; the fake clock leaves them, and a test that needs the budget to end at one step holds that step until the real budget is over | grilling, measured 2026-11-30 | matches ("fixed in the test") | not checked upstream | — | — |
+| 14 | The shortest real budget in a test is 1 s, the production minimum; it replaces decision 10's 5 s floor. Measured 2026-11-30: 30 runs of the converted settle, settle-pool and refusals tests with a busy loop on every core, all clean | grilling, measured 2026-11-30 | changes decision 10 | not checked upstream | — | — |
+| 15 | Once this task closes, a push to `develop` that changes only docs and lore runs only the format and board checks; until then those runs keep measuring whether the flaky tests are fixed | grilling | beyond it | not checked upstream | — | — |
 
 ## Not yet decided
 
-- Whether decision 10's 5 s floor for a real budget still stands now that decision 13 sets 1 s.
+- Nothing open.
 
 ## Out of scope
 
