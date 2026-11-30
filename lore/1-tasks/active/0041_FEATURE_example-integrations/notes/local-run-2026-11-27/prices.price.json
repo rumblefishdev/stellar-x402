@@ -1,0 +1,26 @@
+{
+  "route": "prices.price",
+  "ran_at": "2026-11-27T14:44:30.778Z",
+  "request": "http://127.0.0.1:8080/x402/v1/assets/native/price",
+  "status": 200,
+  "paid": {
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "amount": "10000"
+  },
+  "transaction": "3030e58919e56659206cfabf06fc0971ac7cdb3d381859a00ebd84d9c9541e99",
+  "ledger": 5953405,
+  "ledger_closed_at": "2026-11-27T14:44:29Z",
+  "explorer": "https://stellar.expert/explorer/testnet/tx/3030e58919e56659206cfabf06fc0971ac7cdb3d381859a00ebd84d9c9541e99",
+  "listing": {
+    "catalog": "http://127.0.0.1:35671",
+    "resource": "http://127.0.0.1:8080/x402/v1/assets/:/price",
+    "pay_to": "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN"
+  },
+  "checks": {
+    "the seller answered 200 with data": true,
+    "the price paid is the route's price": true,
+    "the transaction succeeded on testnet": true,
+    "the catalog lists the route once, by its template": true
+  },
+  "passed": true
+}

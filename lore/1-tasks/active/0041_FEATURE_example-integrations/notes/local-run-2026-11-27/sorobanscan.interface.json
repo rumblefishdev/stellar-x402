@@ -1,0 +1,26 @@
+{
+  "route": "sorobanscan.interface",
+  "ran_at": "2026-11-27T14:45:11.561Z",
+  "request": "http://127.0.0.1:9100/x402/v1/contracts/CCOWPEJPE5FJPKIGGTAPSYXXEGKIDOKI7ISF5LQRJGKDY3IT43KDQ7YC/interface",
+  "status": 200,
+  "paid": {
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "amount": "10000"
+  },
+  "transaction": "866adbcf946d13d2322863c64270a35220050c126ec657a5de733efadd0e6759",
+  "ledger": 5953413,
+  "ledger_closed_at": "2026-11-27T14:45:09Z",
+  "explorer": "https://stellar.expert/explorer/testnet/tx/866adbcf946d13d2322863c64270a35220050c126ec657a5de733efadd0e6759",
+  "listing": {
+    "catalog": "http://127.0.0.1:35671",
+    "resource": "http://127.0.0.1:9100/x402/v1/contracts/:/interface",
+    "pay_to": "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC"
+  },
+  "checks": {
+    "the seller answered 200 with data": true,
+    "the price paid is the route's price": true,
+    "the transaction succeeded on testnet": true,
+    "the catalog lists the route once, by its template": true
+  },
+  "passed": true
+}

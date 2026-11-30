@@ -1,0 +1,10 @@
+{
+  "buyer": "GDARC6Q2SB2O6BQ4M3OXD75363YRU5QXDRRC53IHDMMDREL6TNO457VZ",
+  "usdc_before": "199590000",
+  "fell_by": "140000",
+  "settled": "140000",
+  "checks": {
+    "the buyer's USDC fell by exactly the settled prices": true
+  },
+  "passed": true
+}
