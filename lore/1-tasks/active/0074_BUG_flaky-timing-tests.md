@@ -199,6 +199,20 @@ move to their own tasks.
   `settle.ts:1127` and `:1141` stay, and a test of "pending with the signed hash" still needs a
   real budget. Estimate to finish: 12–25 h, without folding in the sweep.
 
+- CI, every test failure from 2026-11-12 to 2026-11-30 (646 runs, 68 failures), each checked for a
+  broken money rule: none shows a product defect.
+  - 26 come from one leak: "shares one store read per poll…" left its first call running with a
+    10 s budget, which then ended a later test's claim on the same payment. Each failing test
+    started 9.7–10.3 s after it (measured from the job logs). A probe holding a claim for 10.5 s
+    after it fails on `develop` and passes with the fix (#286).
+  - 14 are the pruner's fake timers, fixed on 2026-11-20. 11 come from a half-faked clock: the
+    settler reads the real time while the timers are fake. 5 are store bounds of 100–200 ms where
+    production has 1–2 s. 2 assert one path where another is also right. 10 are other tests or
+    unexplained, 5 of them 0073 reopen tests whose logs lack the claim order.
+  - Budgets of 1 s instead of 100 ms in `settle.test.ts`: 8 s more for the file, 195 of 195 passed
+    in 6 runs with a busy loop on every core. All about 41 budget tests at 1 s would add about 35 s
+    to CI's `pnpm test` (113 s today).
+
 ## Acceptance Criteria
 
 - [ ] Each failure's cause is named with evidence (a reproduction before and after the fix)
@@ -223,11 +237,14 @@ move to their own tasks.
 | 10 | A test helper refuses a real budget under 5 s unless the test sets the moment it ends; 5 s is an assumption, above the longest store delay measured under load (under 3 s) | grilling | beyond it | none found upstream | — | — |
 | 11 | After the tests, a one-day trial on its own branch of one writer for the settlement record after it is created; its measured cost decides whether the rebuild goes on | grilling | beyond it | not checked upstream | — | — |
 | 12 | When the budget ends while the store writes a hash, the hash the budget answer named is sent; any other, such as a rebuild's, is still refused. Found by the one-writer trial; fixed in its own PR (decision 7), amending 0009 decision 35 | grilling | beyond it | the hash is stored before the send and nothing cancels it once stored (checked in an open-source Stellar facilitator) | `settle.ts` `onSigned`, `outOfBudget` (#175) | `settle.test.ts`: sends the hash the budget answer named; refuses a rebuild's hash; store-outage send |
+| 13 | The settlement tests run on real time with budgets of at least 1 s, the production minimum; the fake clock leaves them, and a test that needs the budget to end at one step holds that step until the real budget is over | grilling, measured 2026-11-30 | matches ("fixed in the test") | not checked upstream | — | — |
+| 14 | The shortest real budget in a test is 1 s, the production minimum; it replaces decision 10's 5 s floor. Measured 2026-11-30: 30 runs of the converted settle, settle-pool and refusals tests with a busy loop on every core, all clean | grilling, measured 2026-11-30 | changes decision 10 | not checked upstream | — | — |
+| 15 | Once this task closes, a push to `develop` that changes only docs and lore runs only the format and board checks; until then those runs keep measuring whether the flaky tests are fixed | grilling | beyond it | not checked upstream | — | — |
+| 16 | Every settlement test that ends the budget waits the real budget, so the file ends a budget one way; only the two tests that set a calendar date for daily spend windows keep an injected time | grilling | matches decision 13 | not checked upstream | — | — |
 
 ## Not yet decided
 
-- Nothing open. How a test ends its budget and how the work splits into PRs follow the code and
-  show in the PR report.
+- Nothing open.
 
 ## Out of scope
 
