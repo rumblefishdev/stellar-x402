@@ -59,6 +59,21 @@ is final, success or failure, so a seller never refuses a resource for a payment
 4. **Waiting longer alone is not enough:** the budget can grow to about 80 s, below the seller's
    90 s, but a transaction valid for 5 minutes can still land after any answer we give.
 
+## Cases left open by #175, closed by this task
+
+Found by two reviews of #175 on 2026-11-30; neither costs money (the seller's retry gets a failure,
+the payer is not charged), and both go away with the pending answer.
+
+- **A named hash the pool times out.** The pool gives `onSigned` 5 s (`onSignedTimeoutMs`,
+  `submitter.ts:374`, the default). #175 adds a wait of up to the store grace (1 s) for the budget
+  answer. A hash write of about 4 s or more then makes the pool give up: the answer named the
+  hash, and it is not sent. derived
+- **A store-failed budget answer names the hash being written.** When the store gives the budget
+  answer no reply, the answer names `call.signing`, set before `addHash`. If that write fails, the
+  named hash is never sent. Pre-existing. derived
+- Also wanted, not yet built: a count of hashes sent after a budget answer, and a test of a store
+  timeout, a late `addHash` that lands and a repeat in between.
+
 ## Acceptance Criteria
 
 - [ ] Our facilitator's share of budget answers is measured (testnet and, once live, mainnet)
