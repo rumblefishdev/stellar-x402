@@ -2283,12 +2283,14 @@ describe("createSettler", () => {
     );
 
     it("answers a timeout without claiming when the checks end just as the budget does", async () => {
-      let time = 0;
+      // The checks hold the thread for a whole budget, so their answer is in before the budget's
+      // timer can fire: they end in time, with no budget left.
       const check: Check = async (p, r) => {
-        time = 5_000;
+        const end = Date.now() + BUDGET_MS;
+        while (Date.now() < end);
         return passing(p, r);
       };
-      const { settle, store } = setup(landing(), { check, now: () => time });
+      const { settle, store } = setup(landing(), { budgetMs: BUDGET_MS, check });
       expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.timeout,
       });
@@ -2296,16 +2298,17 @@ describe("createSettler", () => {
     });
 
     it("gives the claim at least the store's grace when the checks left almost no budget", async () => {
-      let time = 0;
+      // The checks take all but the last fifth of the budget.
       const check: Check = async (p, r) => {
-        time = 4_999;
+        await delay(BUDGET_MS * 0.8);
         return passing(p, r);
       };
-      const { settle, store } = setup(landing(), { check, now: () => time });
-      // A real store's claim takes a few ms; a 1 ms bound would make it a 500 that still lands.
+      const { settle, store } = setup(landing(), { budgetMs: BUDGET_MS, check });
+      // The claim lands only after the budget: bounded by what was left, it would be a 500 that
+      // still lands.
       const claim = store.claim.bind(store);
       vi.spyOn(store, "claim").mockImplementation(async (settlement) => {
-        await delay(5);
+        await delay(settlement.createdAt + BUDGET_MS - Date.now());
         return claim(settlement);
       });
       await expect(settle(payload(), requirements)).resolves.toBeDefined();
@@ -2393,14 +2396,11 @@ describe("createSettler", () => {
     });
 
     it("submits nothing when the checks and beforeSubmit used up the budget", async () => {
-      let time = 0;
-      const { settle, submit, store, hooks } = setup(landing(), {
-        budgetMs: BUDGET_MS,
-        now: () => time,
-      });
-      // The hook allows just as the budget ends.
-      hooks.beforeSubmit.mockImplementationOnce(async () => {
-        time += BUDGET_MS;
+      const { settle, submit, store, hooks } = setup(landing(), { budgetMs: BUDGET_MS });
+      // The hook holds the thread until its deadline, so it allows before the budget's timer can
+      // fire, with no budget left.
+      hooks.beforeSubmit.mockImplementationOnce(async ({ deadline }) => {
+        while (Date.now() < deadline);
         return { allow: true };
       });
       expect((await settle(payload(), requirements)).response).toMatchObject({
