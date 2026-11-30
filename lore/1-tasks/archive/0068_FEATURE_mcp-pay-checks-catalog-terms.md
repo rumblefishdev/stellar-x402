@@ -2,7 +2,7 @@
 id: "0068"
 title: "Refuse a paid call when the seller asks more than its catalog listing or names another payTo"
 type: FEATURE
-status: active
+status: completed
 owner: bstruzyk
 milestone: 2
 related_adr: ["0008"]
@@ -28,6 +28,15 @@ history:
     who: bstruzyk
     note: >
       Started: call_paid_http compares the live 402 with the chosen Bazaar listing before signing.
+  - date: "2026-11-30"
+    status: completed
+    who: bstruzyk
+    note: >
+      PR #278 merged. call_paid_http takes the chosen listing and refuses, before signing, with
+      payto_changed, price_raised or terms_changed; the check is the SDK's BuyerConfig.quoted. A
+      call without a listing pays as before. On the merged develop: SDK 91 tests, mcp-local 196.
+      Testnet e2e on d5825563: 140 of 140. Key decisions: the agent passes the listing, and a
+      listing for another call is invalid_input.
 ---
 
 # Refuse a paid call when the seller asks more than its catalog listing or names another payTo
@@ -69,6 +78,31 @@ can't lure an agent into paying a price it never saw.
 - [x] Given a listing with payTo S, when the live 402 names another payTo, then nothing is signed
       (`payto_changed`)
 - [x] Given a live price at or below the listing's, when the agent calls, then it pays as today
+
+## Implementation Notes
+
+- SDK (`packages/sdk/src/buyer/call.ts`): `BuyerConfig.quoted` and `QuotedOffer`; the three codes
+  are in `errors.ts`. A `price_raised` message names the asked and the quoted amount.
+- MCP (`apps/mcp-local/src/listing.ts`, `pay.ts`, `server.ts`): the `listing` input, the check that
+  it is for this call, `listingCheck` in the result, and the tool descriptions.
+- Testnet: E-26a–d refuse with 0 signed payments at the seller, and E-25 pays with the real search
+  hit as the listing. The run is on `d5825563`; the commits after it change tests, comments, docs
+  and the tool description, not the payment path. It predates the merge with 0070.
+
+## Issues Encountered
+
+- **A listing for a shorter path**: no test covered the segment count, the only thing that stops a
+  listing for `/forecast` from vouching for `/forecast/premium`. Found in review; both new cases
+  (a template too) fail without the check.
+- **Local CI on macOS**: the `deploy` tests need `flock` and the facilitator's need PostgreSQL.
+  CI passed both on the PR.
+- **A literal `:` segment**: a listing whose concrete URL has a segment that is exactly `:` is taken
+  as a template there, since the catalog's item doesn't tell the two apart. Left as it is (low
+  impact): it widens only which path of the same origin the listing is for; the live `payTo` and
+  amount are still held to it.
+
+**Modified tests:** the SDK's fake seller gained `others` (more offers in one 402), and E-25 now
+passes the search hit as `listing`. Not a regression.
 
 ## Design Decisions
 
@@ -117,3 +151,7 @@ can't lure an agent into paying a price it never saw.
    failed and pay the very terms it was refused. The MCP message (not the SDK's, which has no agent)
    and the tool description say to choose another listing instead.
 
+## Future Work
+
+None of its own. 0044 (payee allowlist) and 0162 (paid MCP tool calls, which should take the same
+listing) already carry notes from this task.
