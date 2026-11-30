@@ -546,9 +546,16 @@ One request or one stop must never outlast the layer in front of it:
     moves with the change that adds pgBackRest to the server): on the server 999 is `pcp`,
     Performance Co-Pilot's account, whose network daemon could then signal Postgres, since the
     kernel lets a process signal any process whose real or saved uid equals its own real or
-    effective uid. The playbook reserves 5432 with a system user and
-    group that can't log in. The data volume's owner changes in the restart that turns on
-    `archive_mode`, and a new volume needs the same change before its first start;
+    effective uid. The playbook reserves 5432 with a system user and group that can't log in.
+    Postgres's unit gives the data volume to 5432 at each start that finds it otherwise, so the
+    restart that turns on `archive_mode` changes the existing volume's owner and a new volume's
+    first start its own; the mount sets `nocopy`, since Docker otherwise copies the image's
+    999-owned directory into an empty volume, owner and all, at every mount (amended 2026-11-30);
+  - inside the containers the WAL folder is `/pgbackrest-wal`: pgBackRest's `backup` and `check`
+    refuse an `archive_command` that doesn't name `pgbackrest`, and the name keeps their check
+    that the backup's WAL reached the repository (amended 2026-11-30). The Postgres image has no
+    pgBackRest, so a restore fetches the WAL with `archive-get` into a folder the restored
+    Postgres copies from (runbook, pgBackRest);
   - an S3 bucket in the company AWS account is the fallback. Using it needs its own named,
     write-only role, never the logging role;
   - a restore drill, with `pgbackrest check` and `pgbackrest verify`, runs on testnet before

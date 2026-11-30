@@ -452,6 +452,37 @@ history:
       decrypts to a pgBackRest config file ([global] and repo1-cipher-pass=…), mounted as a
       Compose secret at /etc/pgbackrest/conf.d/cipher.conf, never environment:. ADR 0011
       amended.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's runtime (PR 2), built against a local rig first (okarcz, pickers):
+      deploy/test/live/pgbackrest/run.sh runs compose.yaml's real postgres-testnet and
+      pgbackrest-testnet with an override (an SFTP server for the box), calls the same push
+      script the server's .path unit runs, and passes only when a restore into an empty volume
+      gives back row A (before the full backup) and row B (only in WAL pushed after it); then
+      check and verify. Passed on 2026-11-30. The server proves only what is its own (the box's
+      path, host keys, account): stanza-create and check by hand, then the drained folder, a
+      fresh wal-push stamp, the first timer backup in info, and verify; the restore stays with
+      the drill (okarcz). The riskiest piece named: archive_command failing silently, pg_wal
+      growing until the shared disk is full; the copy succeeds on an identical existing file, so
+      a retry after a crash can't block forever. 0120's Postgres restart already happened
+      (pgvector live since 3c614bfd), so archive_mode's restart is a planned stop of its own, not
+      0120's; the window in which the files say 5432 and the data 999 is closed by the unit, which
+      chowns the volume at any start that finds it otherwise (okarcz), files first and its top
+      directory last. The rig found: Docker copies the image's 999-owned /var/lib/postgresql into
+      an empty volume at every mount (nocopy on the mount); pgBackRest's backup and check refuse
+      an archive_command without "pgbackrest" (the folder is /pgbackrest-wal in the containers,
+      which keeps archive-check; chosen by Claude over archive-check=n, okarcz told);
+      repo1-sftp-host-key-hash-type is required; --type=full only on the command line; initdb as
+      a uid /etc/passwd lacks works. A restore can't use pgBackRest's restore_command, the
+      Postgres image having no pgBackRest: archive-get into a folder, restore_command=cp. The
+      push waits 60 s after a failure, so the path unit retries once a minute, not in a loop
+      against the shared box. The Storage Box key is the snapshot job's (the same sub-account),
+      copied; the passphrase is a new field, pgbackrest_cipher_pass, in the backup secret.
+      Daily full backup at 02:30 UTC, kept 14 days. Postgres's data: one database, x402 (168
+      settlements, 3 API keys, 7 listings on 2026-11-30), the portal's role in it too. Left
+      before the first run: the image digest pinned (after #291), repo1-path checked on the box.
   - date: "2026-12-01"
     status: active
     who: okarcz
@@ -628,9 +659,10 @@ CloudWatch change, as backlog task 0118.
     ECDSA key.
   - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999
     (Postgres from pgBackRest's PR 2; until then compose still runs it as 999),
-    which is the server's `pcp` (it could signal Postgres). The data volume is chowned in the
-    `archive_mode` restart with 0120, and the playbook reserves 5432 with a system user and
-    group that can't log in. A new volume needs its own chown before its first start.
+    which is the server's `pcp` (it could signal Postgres). `x402-db-testnet@`'s start chowns
+    the data volume when it isn't 5432's (`x402-pg-owner`), so the `archive_mode` restart, a
+    planned stop of its own, changes it, and the playbook reserves 5432 with a system user and
+    group that can't log in.
 - From 0039: the public URL is `x402-facilitator.sorobanscan.com` through Cloudflare Tunnel
   (ADR 0011; one hostname for both networks, task 0076). Prerequisites, set up by task 0062: the
   `sorobanscan.com` zone on Cloudflare, and the tunnel `x402` with its routing (the hostname to
