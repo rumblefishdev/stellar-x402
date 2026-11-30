@@ -1,9 +1,11 @@
+import { Contract } from "@stellar/stellar-sdk";
 import { describe, expect, test, vi } from "vitest";
 import {
   METRIC,
   NAMESPACE,
   SELLERS_ENV,
   UNIT,
+  instanceKey,
   readSeller,
   runSellers,
   sellersFromEnv,
@@ -21,6 +23,7 @@ const SELLERS = {
   network: "stellar:testnet",
   catalogUrl: "https://x402-facilitator.sorobanscan.com",
   horizonUrl: "https://horizon-testnet.stellar.org",
+  rpcUrl: "https://soroban-testnet.stellar.org",
   asset: { contract: USDC, code: "USDC", issuer: ISSUER },
   targets: [PRICES],
 };
@@ -58,11 +61,22 @@ const TRUSTLINE = {
   is_authorized: true,
 };
 
+const rpc = (result: unknown) => json({ jsonrpc: "2.0", id: 1, result });
+const INSTANCE = { key: "AAAABg==", xdr: "AAAABg==", lastModifiedLedgerSeq: 1 };
+
 /** A world where the seller is payable; each test breaks one answer. */
-function world(over: { seller?: Response; catalog?: Response; horizon?: Response } = {}) {
+function world(
+  over: { seller?: Response; catalog?: Response; horizon?: Response; rpc?: Response } = {},
+) {
   const calls: string[] = [];
-  const fetch: Fetch = async (url) => {
+  const fetch: Fetch = async (url, init) => {
     calls.push(url);
+    if (url === "https://soroban-testnet.stellar.org") {
+      const body = JSON.parse(String(init.body)) as { method: string; params: { keys: string[] } };
+      if (body.method !== "getLedgerEntries" || body.params.keys[0] !== instanceKey(USDC))
+        throw new Error(`unexpected RPC call: ${String(init.body)}`);
+      return over.rpc ?? rpc({ entries: [INSTANCE], latestLedger: 2 });
+    }
     if (url === URL_PRICE) return over.seller ?? paymentRequired();
     if (url.startsWith("https://x402-facilitator.sorobanscan.com/discovery/resources?"))
       return over.catalog ?? json({ items: [item()] });
@@ -188,6 +202,31 @@ describe("readSeller", () => {
     expect(reading.reason).toMatch(reason);
   });
 
+  test.each<[string, Response, RegExp]>([
+    [
+      "a contract that is gone",
+      rpc({ entries: [], latestLedger: 2 }),
+      /contract: USDC's contract C\S+ does not exist.*testnet reset/,
+    ],
+    ["RPC down", json({}, 503), /contract: status 503/],
+    [
+      "an RPC error",
+      json({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "invalid key" } }),
+      /contract: error "invalid key"/,
+    ],
+    ["an answer without entries", rpc({}), /contract: no entries/],
+  ])("fails on %s", async (_, answer, reason) => {
+    const reading = await read({ rpc: answer });
+    expect(reading.ok).toBe(false);
+    expect(reading.reason).toMatch(reason);
+  });
+
+  test("asks RPC for the contract's instance as the Stellar SDK names it", () => {
+    expect(instanceKey(USDC)).toBe(new Contract(USDC).getFootprint().toXDR("base64"));
+    expect(() => instanceKey("not-an-address")).toThrow(/not a contract address/);
+    expect(() => instanceKey(PAY_TO.slice(0, 20))).toThrow(/not a contract address/);
+  });
+
   test("reads a thrown request as a failure, naming the step", async () => {
     const fetch: Fetch = async (url) => {
       if (url === URL_PRICE) return paymentRequired();
@@ -207,7 +246,7 @@ describe("readSeller", () => {
       sellers: SELLERS,
       fetch: (url, init) => (inits.push(init), fetch(url, init)),
     });
-    expect(inits).toHaveLength(3);
+    expect(inits).toHaveLength(4);
     for (const init of inits) {
       expect(init.redirect).toBe("manual");
       expect(init.signal).toBeInstanceOf(AbortSignal);
@@ -300,6 +339,7 @@ describe("sellersFromEnv", () => {
       /payTo/,
     ],
     ["an http catalog", env({ ...SELLERS, catalogUrl: "http://catalog" }), /catalogUrl/],
+    ["no RPC", env({ ...SELLERS, rpcUrl: undefined }), /rpcUrl/],
     ["an http seller", env({ ...SELLERS, targets: [{ ...PRICES, url: "http://x/y" }] }), /url/],
     [
       "no asset issuer",

@@ -122,7 +122,7 @@ export class UptimeStack extends cdk.Stack {
       functionName: names(props.config.envName).sellersProbe,
       description: `Reads ${sellers.targets.map((t) => t.name).join(", ")} as a paying agent would, every 5 minutes, and publishes sellers_ready to ${PROBE_NAMESPACE} (task 0042)`,
       code: lambda.Code.fromAsset(SELLERS_PROBE_DIR),
-      // Three reads in a row per seller, 10 s each at most (probe.mjs); the rest is for the publish.
+      // Four reads in a row per seller, 10 s each at most (probe.mjs); the rest is for the publish.
       timeout: cdk.Duration.seconds(60),
       // The variable's name is the probe's SELLERS_ENV (a test reads it back through the probe).
       environment: { SELLERS: JSON.stringify(sellers) },
