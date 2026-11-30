@@ -84,12 +84,15 @@ gain it is 0.890. The threshold is 0.75.
 - The best-graded listing is first in 49 of the 50 queries; q24 ("tokn rugpul scaner", three
   typos) returns nothing.
 - Set: grades, queries and resources in e3a0ee66, the 25 listings in 8fdfca72. Ranking: develop
-  at 779d775f. Command: `cd apps/facilitator && npx tsx test/live/search-eval.ts`.
+  at 779d775f. Script: 0746c50a; its per-query report is
+  `apps/facilitator/test/live/results/search-eval.json`.
+- Command, with the compose database up and the search model built (the script's header):
+  `cd apps/facilitator && npx tsx test/live/search-eval.ts`.
 - The same ranking scored 0.726 on 0134's 40 queries over 3,000 real listings (ADR 0014): real
   sellers' listings, many alike, against 25 written for this set.
 
 ## Future Work
 
 - Before mainnet, the same run with and without 0070's curation bonus (a proof counts as 3 paying
-  wallets in q), so a fall in nDCG@10 from the bonus is seen. The Tranche #2 run scores the
-  ranking alone, as §4 promises: no seeded resource is curated.
+  wallets in q), so a fall in nDCG@10 from the bonus is seen. §4 asks for no such run; in the
+  Tranche #2 run no seeded resource is curated.
