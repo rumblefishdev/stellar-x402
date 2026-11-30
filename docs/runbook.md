@@ -156,12 +156,15 @@ and go to no container: the snapshot script decrypts its own on the host, into
 | `tunnel-token`              | `cloudflared`                  | `x402-tunnel@`       |
 | `portal-*` (three)          | the portal's backend           | `x402-portal@`       |
 | `seal-key`                  | `openbao`                      | `x402-openbao`       |
-| `storage-box-ssh-key`       | Borg (the write sub-account)   | the snapshot job     |
+| `storage-box-ssh-key`       | Borg (in `backup/creds/`)      | the snapshot job     |
 | `borg-passphrase`           | Borg                           | the snapshot job     |
 | `snapshot-role-id`          | the snapshot job's login       | the snapshot job     |
 | `snapshot-secret-id`        | the snapshot job's login       | the snapshot job     |
-| `storage-box-ssh-key`       | pgBackRest (`u595862-sub2`)    | the push, the backup |
+| `storage-box-ssh-key`       | pgBackRest (a copy, here)      | the push, the backup |
 | `pgbackrest-cipher.conf`    | pgBackRest (the passphrase)    | the push, the backup |
+
+The Storage Box key is in both directories, the same `.cred` file: a new key replaces both copies
+(`cp -p` the new `backup/creds/` file over `production/creds/`).
 
 Write one without the value reaching the disk, the shell history or the screen:
 
@@ -916,6 +919,10 @@ snapshot goes into a fresh OpenBao with the secret's seal key, a root token come
 secret's recovery key, an AppRole logs in, and the Transit key's address is the one on chain.
 Before mainnet (first on testnet), then every quarter, and after any seal key rotation, Borg
 passphrase change or OpenBao upgrade.
+
+This drill is OpenBao's. Postgres's backups get their own before mainnet (ADR 0011: a restore
+with `pgbackrest check` and `verify`), which decrypts pgBackRest's repository with the same
+secret's `pgbackrest_cipher_pass` (pgBackRest, A restore); its steps aren't written yet.
 
 It runs in Docker on the admin's machine, which stands in for ADR 0013's throwaway machine: the
 restored OpenBao has no network (its own `network_mode: none`), Borg runs in a container with no
@@ -2308,7 +2315,10 @@ sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNE
 
 A failed push is retried once a minute while segments wait; Postgres keeps every segment it
 couldn't copy in `pg_wal` and the folder keeps every one not yet pushed, so an outage costs disk,
-not data. The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
+not data: 16 MiB a minute (the lease closes a segment each minute), about 23 GB a day, on a disk
+the ClickHouse project shares. The disk alarm fires at 80%; before the disk fills, fix the push or
+stop the copies (`ALTER SYSTEM SET archive_command = '/bin/false'` and a reload keeps them in
+`pg_wal` instead, which fills the same disk, so only buys time while the folder is cleared). The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
 `systemctl reset-failed` before a start by hand).
 
 Postgres and pgBackRest run as 5432 (`x402-pg` on the host), not the images' 999, which is the
@@ -2341,6 +2351,8 @@ Once, in this order. Postgres stops for its restart (step 3), and `/settle` fail
    cur=$(aws secretsmanager get-secret-value --secret-id $id --query SecretString --output text)
    [ "$(printf %s "$cur" | jq -r '.pgbackrest_cipher_pass // empty')" = "" ] || { echo "already set"; exit 1; }
    new=$(printf %s "$cur" | p=$pass jq -c '.pgbackrest_cipher_pass = env.p | .updated = (now | todate)')
+   strip='del(.pgbackrest_cipher_pass, .updated)'
+   [ "$(printf %s "$cur" | jq -S "$strip")" = "$(printf %s "$new" | jq -S "$strip")" ] || { echo "other fields changed"; exit 1; }
    printf '[global]\nrepo1-cipher-pass=%s\n' "$pass" | ssh SERVER \
      'sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
    printf %s "$new" | aws secretsmanager put-secret-value --secret-id $id --secret-string file:///dev/stdin --query VersionId --output text
@@ -2397,16 +2409,38 @@ The Postgres image has no pgBackRest, so the restored Postgres can't run pgBackR
 `restore_command`: pgBackRest restores the files and fetches the WAL into a folder, and Postgres
 copies from there. `deploy/test/live/pgbackrest/run.sh` does exactly this on a machine of its own.
 
-1. Into an empty volume, owned by 5432 (`x402-pg-owner` makes it so for testnet's own volume):
+Into testnet's own volume, which replaces the database: the facilitator and the portal are
+down from step 1 to step 6, and anything after the last pushed segment is lost.
+
+1. Stop them, and Postgres: `sudo systemctl stop x402@production x402-portal@production
+x402-db-testnet@production`, and the push and the timer
+   (`x402-wal-testnet@production.path x402-backup-testnet@production.timer`).
+2. Keep the old data until the restore is checked, then empty the volume (any small image will
+   do; the pgBackRest one is on the server):
 
    ```sh
-   … run --rm --no-deps -v VOLUME:/restore pgbackrest-testnet --stanza=testnet \
-     --pg1-path=/restore/18/docker restore "--recovery-option=restore_command=cp /wal-restore/%f %p"
+   v=x402-production-postgres-testnet
+   docker volume create $v-old
+   docker run --rm --user 0 --entrypoint sh -v $v:/from -v $v-old:/to IMAGE -c 'cp -a /from/. /to/ && rm -rf /from/*'
+   sudo /usr/local/libexec/x402/x402-pg-owner production testnet   # the empty volume to 5432
    ```
 
-2. Every archived segment into a folder the restored Postgres mounts at `/wal-restore`, with
-   `archive-get` (the loop is in `run.sh`).
-3. Start Postgres on the volume. It replays the WAL until the folder runs out, then opens.
+3. Pick the backup (`info`: its label and its `wal start`) and restore it, the volume mounted at
+   `/restore`:
+
+   ```sh
+   … run --rm --no-deps -v x402-production-postgres-testnet:/restore pgbackrest-testnet \
+     --stanza=testnet --set=LABEL --pg1-path=/restore/18/docker restore \
+     "--recovery-option=restore_command=cp /wal-restore/%f %p"
+   ```
+
+4. The WAL from the backup's `wal start` onward, not all 14 days of it (about 1,400 segments a
+   day, 16 MiB each), with `archive-get` into a volume the restored Postgres mounts at
+   `/wal-restore` (the loop is in `run.sh`; start it at that segment).
+5. Start Postgres on the volume with that folder mounted (the rig's `postgres-restored` service
+   shows how) and wait: it replays the WAL until the folder runs out, then opens. Stop it.
+6. Check the data, then start Postgres's unit, the facilitator, the portal, the push and the
+   timer. Remove `$v-old` once the restored database has served for a while.
 
 ### Its image
 
