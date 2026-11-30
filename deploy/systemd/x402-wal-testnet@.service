@@ -1,0 +1,25 @@
+# Pushes the WAL segments waiting in testnet's WAL folder to the Storage Box (ADR 0011, task 0026),
+# started by x402-wal-testnet@<environment>.path. Its output stays in the journal: `journalctl -u
+# x402-wal-testnet@production`. A successful push touches /var/lib/x402/last-ok/wal-push, which
+# wal-stale reads.
+[Unit]
+Description=x402 testnet WAL push to the Storage Box (%i)
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
+Wants=network-online.target
+After=network-online.target x402-db-testnet@%i.service
+ConditionPathExists=/var/lib/x402/pgbackrest-stanza.testnet
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/x402/%i
+# Compose reads the whole file; this unit never starts the facilitator.
+Environment=FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused
+Environment=OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused
+ExecStartPre=/usr/local/libexec/x402/x402-creds %i storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
+ExecStart=/usr/local/libexec/x402/x402-pgbackrest-push testnet
+# The path unit starts this again as soon as it ends while segments wait. After a failed push (the
+# box or the network down) the wait makes that once a minute, not a loop against a shared box.
+ExecStopPost=/bin/sh -c 'test "$$SERVICE_RESULT" = success || sleep 60'
+# A push is seconds a segment; a backlog after an outage is more.
+TimeoutStartSec=30min
+TimeoutStopSec=90
