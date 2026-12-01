@@ -5,7 +5,8 @@
 // every payment then fails with `payto_trustline_missing`. Testnet only.
 //
 // Idempotent: Friendbot only when the account does not exist, `changeTrust` only when the
-// trustline is missing. The account keeps its address, so nothing is redeployed or relisted.
+// trustline is missing. The account keeps its address, so nothing is redeployed or relisted. A
+// trustline the issuer deauthorized is reported (exit 1), not fixed: only the issuer can.
 //
 // Usage: <the secret on stdin> | node deploy/scripts/restore-pay-to.mjs <G...>
 //   <G...>  the payTo the key must belong to; another key is refused before any request.
@@ -26,7 +27,7 @@ import {
   StrKey,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
-import { USDC, planRecovery, secretFrom } from "./pay-to.mjs";
+import { USDC, planRecovery, secretFrom, trustlineRevoked } from "./pay-to.mjs";
 
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const FRIENDBOT_URL = "https://friendbot.stellar.org";
@@ -111,6 +112,11 @@ try {
   const balances = account?.balances ?? [];
   if (planRecovery(account ? balances : null).length > 0)
     fail("still not payable after the steps above: read Horizon and rerun");
+  if (trustlineRevoked(balances))
+    fail(
+      `the ${USDC.code} trustline is there but its issuer deauthorized it: only ${USDC.issuer} ` +
+        "can authorize it again, nothing here fixes it",
+    );
   const amount = (/** @type {(b: (typeof balances)[number]) => boolean} */ is) =>
     balances.find(is)?.balance ?? "0";
   const xlm = amount((b) => b.asset_type === "native");

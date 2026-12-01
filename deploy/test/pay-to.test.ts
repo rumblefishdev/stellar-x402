@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
-import { USDC, planRecovery, secretFrom } from "../scripts/pay-to.mjs";
+import { USDC, planRecovery, secretFrom, trustlineRevoked } from "../scripts/pay-to.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/restore-pay-to.mjs", import.meta.url));
 const key = Keypair.random();
@@ -25,6 +25,23 @@ describe("planRecovery", () => {
     ["a complete account", [TRUSTLINE, XLM], []],
   ])("%s", (_, balances, steps) => {
     expect(planRecovery(balances)).toEqual(steps);
+  });
+});
+
+describe("trustlineRevoked", () => {
+  // Neither step fixes it: only the issuer can authorize the trustline again.
+  test.each<[string, Parameters<typeof trustlineRevoked>[0], boolean]>([
+    ["a trustline the issuer deauthorized", [{ ...TRUSTLINE, is_authorized: false }, XLM], true],
+    ["an authorized trustline", [{ ...TRUSTLINE, is_authorized: true }, XLM], false],
+    ["a trustline without the flag", [TRUSTLINE, XLM], false],
+    [
+      "another issuer's deauthorized trustline",
+      [XLM, { ...TRUSTLINE, asset_issuer: other.publicKey(), is_authorized: false }],
+      false,
+    ],
+    ["no trustline", [XLM], false],
+  ])("%s", (_, balances, revoked) => {
+    expect(trustlineRevoked(balances)).toBe(revoked);
   });
 });
 

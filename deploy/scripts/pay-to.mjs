@@ -29,6 +29,23 @@ export function planRecovery(balances) {
 }
 
 /**
+ * Whether the account's USDC trustline exists but the issuer deauthorized it. Neither step fixes
+ * that: only the issuer can authorize it again, and until then no payment reaches the account.
+ * @param {readonly object[]} balances Horizon's `balances` of the account
+ */
+export function trustlineRevoked(balances) {
+  return balances.some((balance) => {
+    const b =
+      /** @type {{ asset_code?: unknown, asset_issuer?: unknown, is_authorized?: unknown }} */ (
+        balance
+      );
+    return (
+      b.asset_code === USDC.code && b.asset_issuer === USDC.issuer && b.is_authorized === false
+    );
+  });
+}
+
+/**
  * The one secret key in `text`: a bare `S...`, or a JSON value holding one, as Secrets Manager
  * returns a key-value secret. Throws without repeating the text, which may hold the key.
  * @param {string} text
