@@ -342,7 +342,11 @@ const schema = z.object({
         asset: z
           .object({
             contract: z.string({ message: "must be a C... address" }),
-            code: z.string().regex(/^[A-Za-z0-9]{1,12}$/, "must be an asset code"),
+            // Fatal, as `issuer` is: crossChecks builds the asset from it.
+            code: z.custom<string>(
+              (v) => typeof v === "string" && /^[A-Za-z0-9]{1,12}$/.test(v),
+              "must be an asset code",
+            ),
             issuer: account,
           })
           .strict(),

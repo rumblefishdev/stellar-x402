@@ -193,6 +193,11 @@ describe("validateConfig", () => {
       /Invalid infra config[\s\S]*uptime\.sellers\.asset\.issuer must be a G/,
     ],
     [
+      "an asset code that is no code, reported as the others are",
+      (c) => (m(c).uptime.sellers.asset.code = "US-DC"),
+      /Invalid infra config[\s\S]*uptime\.sellers\.asset\.code must be an asset code/,
+    ],
+    [
       "an asset contract that is not the issuer's",
       (c) => (m(c).uptime.sellers.asset.code = "EURC"),
       /uptime\.sellers\.asset\.contract is not EURC:GBBD47IF.* on stellar:testnet/,
