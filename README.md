@@ -20,7 +20,7 @@ package. Status: skeleton, nothing implemented yet.
 | `packages/sdk`          | TypeScript helpers `@stellar-x402/sdk`: a buyer pays a 402 within limits    |
 | `packages/sdk/rust`     | Rust crate `stellar-x402`: a seller charges for a route (axum layer)        |
 | `contracts/upto-proxy`  | Soroban contract for the `upto` scheme                                      |
-| `examples/`             | a test seller (`http-api`) and a placeholder for a second example           |
+| `examples/`             | the example integrations' buyer (`pay-per-request`), a test seller, a stub  |
 | `conformance/`          | wire-level conformance runs and report                                      |
 | `deploy/`               | per-network config and operational scripts                                  |
 | `docs/`                 | ADRs, runbook, monitoring, threat model, security reviews                   |
