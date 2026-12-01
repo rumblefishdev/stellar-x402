@@ -40,6 +40,6 @@ request" section that points at all of them.
 
 ## Acceptance Criteria
 
-- [ ] The README's status line says what runs and where, checked against production's `/supported`
-- [ ] A "Pay per request" section names both sellers and links the example, the MCP server and
+- [x] The README's status line says what runs and where, checked against production's `/supported`
+- [x] A "Pay per request" section names both sellers and links the example, the MCP server and
       both skills
