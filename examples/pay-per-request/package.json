@@ -1,0 +1,19 @@
+{
+  "name": "@stellar-x402/example-pay-per-request",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Example: a buyer pays USDC per request for Prices API and SorobanScan data through x402 on Stellar testnet",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo",
+    "buy": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@stellar-x402/sdk": "workspace:*",
+    "@x402/stellar": "~2.31.0"
+  }
+}
