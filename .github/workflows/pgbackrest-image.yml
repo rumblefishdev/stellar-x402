@@ -24,7 +24,9 @@ env:
 
 jobs:
   image:
-    # Only develop's reviewed code reaches GHCR, also when started by hand.
+    # Only develop's code reaches GHCR, also when started by hand. develop isn't a protected branch,
+    # so the image carries its commit (org.opencontainers.image.revision) and the job summary names
+    # it: the reviewer of the digest's pin checks that commit.
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     permissions:
@@ -41,6 +43,7 @@ jobs:
         run: >-
           docker build --platform linux/amd64
           --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA"
           -t "$IMAGE:$GITHUB_SHA" deploy/pgbackrest
 
       - name: Check
@@ -52,6 +55,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A rerun at the same commit builds a new digest under the same tag (apt's packages and
+      # timestamps differ): the digest is the image's name, and compose.yaml pins only that.
       - name: Push
         run: |
           docker push "$IMAGE:$GITHUB_SHA"

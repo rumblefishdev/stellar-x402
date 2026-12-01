@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # pgBackRest's image (ADR 0011, task 0026): a one-off container beside postgres-testnet that pushes
 # WAL and takes backups to the Storage Box. Our own, since Ubuntu 24.04's package (2.50) predates
 # PostgreSQL 17 support (so 18's too), and the official postgres image has no pgBackRest. Built for the server:
@@ -6,10 +5,10 @@
 # .github/workflows/pgbackrest-image.yml pushes it to GHCR; compose.yaml pins its digest.
 
 # debian:trixie-slim, the Debian release the postgres-testnet image is built on. Pinned: a new
-# digest is a reviewed change.
-ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-
-FROM ${DEBIAN_IMAGE}
+# digest is a reviewed change, which Dependabot opens weekly when Debian republishes the tag
+# (.github/dependabot.yml), so the base's security fixes reach this image. Named here, not through
+# an ARG, since Dependabot reads only a FROM's own image.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # The exact package: a new pgBackRest is a reviewed change (runbook, pgBackRest), never a rebuild.
 ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
