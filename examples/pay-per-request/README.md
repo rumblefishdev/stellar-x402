@@ -33,8 +33,14 @@ Each is the keyed route's own handler behind the crate's payment layer
 
 ## Pay a route
 
-You need a testnet account with a USDC trustline and some testnet USDC
-([Circle's faucet](https://faucet.circle.com), Stellar testnet), and Node 22 with pnpm.
+You need Node 22 with pnpm and a testnet account that holds testnet USDC. To make one:
+
+1. Create a keypair ([Stellar Lab](https://lab.stellar.org) or any wallet set to testnet) and have
+   Friendbot create the account: `curl -sf "https://friendbot.stellar.org?addr=G..."`.
+2. Add a trustline to `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, a
+   `changeTrust` operation, which Stellar Lab builds, signs and submits. It comes before the
+   faucet: an account without the trustline cannot receive USDC.
+3. Ask [Circle's faucet](https://faucet.circle.com) (Stellar Testnet) for USDC to that address.
 
 ```bash
 pnpm install

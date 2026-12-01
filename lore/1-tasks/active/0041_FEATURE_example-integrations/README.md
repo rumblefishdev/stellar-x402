@@ -127,6 +127,6 @@ SorobanScan 0682's Future Work, as are the crate's points. Also open:
   body fails after a settled payment loses the transaction hash;
 - the evidence run checks that each transaction succeeded, not its amount, payer and `payTo`, and
   reads the balance before the refusals' signed payments expire (300 s);
-- M2: 0132 decides whether to cite this run (asked of karczuRF in #282). The RFP's tranche plan,
-  as `docs/scf/milestone-1-evidence.md` quotes it, puts the example integrations in Tranche #3;
-  in M2 this work is evidence of D4 and D5 in use.
+- M2: 0132 will cite this run under D4 and D5, as "used by two live sellers" (karczuRF in #282,
+  2026-12-01), not as the example-integrations line item, which stays in Tranche #3 as
+  `docs/scf/milestone-1-evidence.md` quotes the RFP's plan. The citation is 0132's to write.
