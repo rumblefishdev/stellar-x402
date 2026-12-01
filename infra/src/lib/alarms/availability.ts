@@ -97,7 +97,7 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     missing: "breaching",
     description: {
       what: `An agent with the MCP CLI could not have paid one of the testnet catalog's sellers (${sellers.targets.map((s) => s.name).join(", ")}) for 15 minutes, as the sellers probe reads them every 5: a seller stopped answering 402 with its listed payTo and price, the catalog no longer lists its route, its payTo account lost its ${sellers.asset.code} trustline, or ${sellers.asset.code}'s contract is gone, as after a testnet reset. The README's example fails for a reader meanwhile.`,
-      next: `Read /aws/lambda/${names(c.envName).sellersProbe}: each sellers_probe line names the seller, the step (seller, catalog, horizon or contract) and the reason, and the runbook has a step for each reason.`,
+      next: `Read /aws/lambda/${names(c.envName).sellersProbe}: each sellers_probe line names the seller, the step (seller, catalog, horizon or contract) and the reason; docs/monitoring.md, sellers, has a step for each reason.`,
       noData: PROBE_STOPPED,
     },
   });

@@ -100,9 +100,11 @@ async function liveAmount(target, sellers, fetch, timeoutMs) {
 }
 
 /**
- * Whether a called URL is a listing's resource, as the MCP CLI compares them
+ * Whether a called URL is a listing's resource, by the rule of the MCP CLI
  * (apps/mcp-local/src/listing.ts, ADR 0008): the same origin and path, the query dropped, and a
- * template's `:` segment taking any one segment. Repeated here because this code ships unbundled.
+ * template's `:` segment taking any one segment. Not the CLI's code: that canonicalizes both URLs
+ * first, which this doesn't, so the two agree only for URLs already canonical, as the config's
+ * are. Repeated here because this code ships unbundled.
  * @param {unknown} listed @param {string} called
  */
 export function sameResource(listed, called) {
