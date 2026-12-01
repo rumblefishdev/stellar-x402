@@ -29,20 +29,34 @@ export function planRecovery(balances) {
 }
 
 /**
- * Whether the account's USDC trustline exists but the issuer deauthorized it. Neither step fixes
- * that: only the issuer can authorize it again, and until then no payment reaches the account.
- * @param {readonly object[]} balances Horizon's `balances` of the account
+ * The script's last word on an account, read from Horizon after the steps: ready with what it
+ * holds, or the reason it still cannot be paid. A trustline its issuer deauthorized is such a
+ * reason, and neither step fixes it. The USDC read is this issuer's, never another's of the code.
+ * @param {readonly object[] | null} balances Horizon's `balances` of the account
+ * @returns {{ ready: true, xlm: string, usdc: string } | { ready: false, reason: string }}
  */
-export function trustlineRevoked(balances) {
-  return balances.some((balance) => {
-    const b =
-      /** @type {{ asset_code?: unknown, asset_issuer?: unknown, is_authorized?: unknown }} */ (
-        balance
-      );
-    return (
-      b.asset_code === USDC.code && b.asset_issuer === USDC.issuer && b.is_authorized === false
-    );
-  });
+export function verdict(balances) {
+  if (planRecovery(balances).length > 0 || balances === null)
+    return {
+      ready: false,
+      reason: "still not payable after the steps above: read Horizon and rerun",
+    };
+  const rows = /** @type {readonly Record<string, unknown>[]} */ (balances);
+  const line = rows.find((b) => b["asset_code"] === USDC.code && b["asset_issuer"] === USDC.issuer);
+  if (line?.["is_authorized"] === false)
+    return {
+      ready: false,
+      reason:
+        `the ${USDC.code} trustline is there but its issuer deauthorized it: only ${USDC.issuer} ` +
+        "can authorize it again, nothing here fixes it",
+    };
+  const amount = (/** @type {Record<string, unknown> | undefined} */ row) =>
+    typeof row?.["balance"] === "string" ? row["balance"] : "0";
+  return {
+    ready: true,
+    xlm: amount(rows.find((b) => b["asset_type"] === "native")),
+    usdc: amount(line),
+  };
 }
 
 /**

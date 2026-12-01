@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
-import { USDC, planRecovery, secretFrom, trustlineRevoked } from "../scripts/pay-to.mjs";
+import { USDC, planRecovery, secretFrom, verdict } from "../scripts/pay-to.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/restore-pay-to.mjs", import.meta.url));
 const key = Keypair.random();
@@ -28,20 +28,35 @@ describe("planRecovery", () => {
   });
 });
 
-describe("trustlineRevoked", () => {
-  // Neither step fixes it: only the issuer can authorize the trustline again.
-  test.each<[string, Parameters<typeof trustlineRevoked>[0], boolean]>([
-    ["a trustline the issuer deauthorized", [{ ...TRUSTLINE, is_authorized: false }, XLM], true],
-    ["an authorized trustline", [{ ...TRUSTLINE, is_authorized: true }, XLM], false],
-    ["a trustline without the flag", [TRUSTLINE, XLM], false],
+describe("verdict", () => {
+  const OURS = { ...TRUSTLINE, balance: "1.5000000", is_authorized: true };
+  const THEIRS = { ...TRUSTLINE, asset_issuer: other.publicKey(), balance: "7.0000000" };
+
+  test.each<[string, Parameters<typeof verdict>[0], RegExp]>([
+    ["an account that is gone", null, /still not payable/],
+    ["an account without the trustline", [XLM], /still not payable/],
+    ["a trustline to another issuer only", [XLM, THEIRS], /still not payable/],
+    // Neither step fixes it: only the issuer can authorize the trustline again.
     [
-      "another issuer's deauthorized trustline",
-      [XLM, { ...TRUSTLINE, asset_issuer: other.publicKey(), is_authorized: false }],
-      false,
+      "a trustline the issuer deauthorized",
+      [{ ...OURS, is_authorized: false }, XLM],
+      new RegExp(`deauthorized it: only ${USDC.issuer}`),
     ],
-    ["no trustline", [XLM], false],
-  ])("%s", (_, balances, revoked) => {
-    expect(trustlineRevoked(balances)).toBe(revoked);
+  ])("is not ready for %s", (_, balances, reason) => {
+    const v = verdict(balances);
+    expect(v.ready).toBe(false);
+    expect(v.ready ? "" : v.reason).toMatch(reason);
+  });
+
+  test.each<[string, NonNullable<Parameters<typeof verdict>[0]>]>([
+    ["a complete account", [OURS, XLM]],
+    ["a trustline without the flag", [{ ...TRUSTLINE, balance: "1.5000000" }, XLM]],
+    [
+      "another issuer's deauthorized USDC beside ours",
+      [XLM, { ...THEIRS, is_authorized: false }, OURS],
+    ],
+  ])("is ready for %s, reading our issuer's balance", (_, balances) => {
+    expect(verdict(balances)).toEqual({ ready: true, xlm: "10000.0000000", usdc: "1.5000000" });
   });
 });
 
@@ -109,6 +124,12 @@ describe("restore-pay-to.mjs, before it reaches the network", () => {
     const r = run(args, key.secret());
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/usage: .*restore-pay-to\.mjs <G\.\.\.>/);
+  });
+
+  test("says so when nothing came on stdin, as when the command before the pipe failed", () => {
+    const r = run([key.publicKey()], "");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/nothing came on stdin/);
   });
 
   test("refuses input that holds no key", () => {
