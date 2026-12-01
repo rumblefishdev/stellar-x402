@@ -1318,8 +1318,8 @@ and a backup person, are named before mainnet (ADR 0013, 0026).
 
 ## After a testnet reset
 
-SDF resets testnet a few times a year, on an announced date (the next one is 2026-12-16): every
-account, trustline and contract is gone, our database and the catalog's listings are not. Two
+SDF resets testnet a few times a year, announced at least two weeks ahead
+(<https://developers.stellar.org/docs/networks>): every account, trustline and contract is gone, our database and the catalog's listings are not. Two
 things then stop a payment, in this order.
 
 **The facilitator's own accounts.** The fee account and its channels are gone:
@@ -1336,21 +1336,24 @@ minutes, its log saying `the payTo account does not exist`. Each account's key i
 Manager; the account comes back under the same address, so nothing is redeployed or listed again.
 
 1. Wait until USDC's issuer is back on testnet (Circle recreates it; the script says so when it
-   isn't) and the facilitator settles again (above). Then USDC's contract,
+   isn't) and the facilitator's fee account and channels are back (above); not until it settles,
+   which needs this step. Then USDC's contract,
    `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`uptime.sellers.asset.contract`):
    the reset removes it too, and the issuer's return doesn't bring it back. While it is missing,
    every payment fails, whatever the accounts hold; the probe stops at the first step that fails,
    so it logs `contract: USDC's contract … does not exist` only once step 2 brought the accounts
-   back. If Circle hasn't deployed it again, anyone can, under the same address. It takes
-   stellar-cli (25.2+, as for contract builds) and a funded testnet identity, whose account the
-   reset removed too: the first line makes `deploy-contract.sh`'s identity on a machine without
-   it, the second funds it again (Friendbot refuses an account that exists, which is harmless).
+   back. If Circle hasn't deployed it again, anyone can: the address follows from the asset, not
+   from who deploys it. It takes stellar-cli (25.2+, as for contract builds) and a funded testnet
+   identity. Use one of its own, not `deploy-contract.sh`'s `x402-testnet-deployer`: our
+   contracts' IDs depend on that key, and making it here on a machine without it would later
+   deploy them under other IDs. The first line makes the identity, the second funds it again
+   after a reset (Friendbot refuses an account that exists, which is harmless).
 
    ```sh
-   stellar keys address x402-testnet-deployer || stellar keys generate x402-testnet-deployer --network testnet
-   stellar keys fund x402-testnet-deployer --network testnet
+   stellar keys address x402-sac-deployer || stellar keys generate x402-sac-deployer --network testnet
+   stellar keys fund x402-sac-deployer --network testnet
    stellar contract asset deploy --asset USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 \
-     --source x402-testnet-deployer --network testnet
+     --source x402-sac-deployer --network testnet
    ```
 
    It prints the address above; a contract that already exists fails the call and changes nothing.
@@ -1360,16 +1363,18 @@ Manager; the account comes back under the same address, so nothing is redeployed
    before any request. Run from the repo's root after `pnpm install`:
 
    ```sh
-   restore() {  # <secret id> <payTo>
+   restore() (  # <secret id> <payTo>; a subshell, so pipefail ends with it
+     set -o pipefail
      aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text \
        --profile stellar --region eu-central-1 | node deploy/scripts/restore-pay-to.mjs "$2"
-   }
+   )
    restore prices/production/x402/testnet-pay-to GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN
    restore soroban/testnet/x402/pay-to GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC
    ```
 
    Each prints what it did and ends with `ready`: Friendbot when the account was gone,
-   `changeTrust` when the trustline was. A rerun does nothing. A trustline the issuer deauthorized
+   `changeTrust` when the trustline was. A rerun does nothing. `nothing came on stdin` means
+   `aws` failed (an expired sign-in, another profile): its own error is the line above. A trustline the issuer deauthorized
    is not a reset: the script says so and exits 1, and only the issuer can fix it. The addresses are
    `uptime.sellers.targets` in `infra/envs/production.json`.
 
@@ -2294,6 +2299,6 @@ sudo systemctl reset-failed x402@production && sudo systemctl start x402@product
 - The agent's config under `cwagent`: the agent hands its `etc/` to `cwagent` at every start and
   its root wrapper translates it at the next one, so a compromised `cwagent` could make the agent
   root. A drop-in that restores a root-owned config first comes before mainnet (0038).
-- Restoring the service on another machine, RPC failover, the facilitator's own recovery after a
-  testnet reset as one tested drill (the sellers' part is in After a testnet reset), the incident
-  process; mainnet (0038).
+- Restoring the service on another machine, RPC failover, the incident process; mainnet (0038).
+- The facilitator's own recovery after a testnet reset as one tested drill (0026; the sellers'
+  part is in After a testnet reset).
