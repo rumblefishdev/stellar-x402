@@ -35,6 +35,9 @@ portal=x402-portal:check
 mkdir -p "$repo/deploy/secrets"
 secrets=$(mktemp -d "$repo/deploy/secrets/check-portal.XXXXXX")
 export SECRETS_DIR="$secrets"
+# Archiving goes to a folder of this run's, never the server's /var/lib/x402/wal/testnet, which
+# Compose would otherwise make as root on this machine; made below as the playbook makes it.
+export WAL_DIR_TESTNET="$secrets/wal"
 # The database unit's own Environment= line: Compose reads the whole file, and these are the
 # facilitator's. Then the image the migration runs from.
 export $(sed -n 's/^Environment=//p' systemd/x402-db-testnet@.service)
@@ -64,6 +67,7 @@ probe=$(sed -n 's/^probe="\(.*\)"$/\1/p' ../libexec/x402-portal-deploy)
 
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
+postgres_user=$(echo "$config" | jq -r '.services["postgres-testnet"].user')
 edge=$(echo "$config" | jq -r '.networks.edge.name')
 edge_subnet=$(echo "$config" | jq -r '.networks.edge.ipam.config[0].subnet')
 
@@ -100,7 +104,7 @@ cleanup() {
   [ -z "$made_edge" ] || docker network rm "$edge" > /dev/null 2>&1 || true
   docker volume rm "$volume" > /dev/null 2>&1 || true
   # The secrets belong to the containers' users now; root in a container removes them.
-  docker run --rm -v "$secrets:/s" --entrypoint sh "$postgres_image" -c 'rm -f /s/*' || true
+  docker run --rm -v "$secrets:/s" --entrypoint sh "$postgres_image" -c 'rm -rf /s/*' || true
   rmdir "$secrets" "$repo/deploy/secrets" 2> /dev/null || true
 }
 trap cleanup EXIT
@@ -128,6 +132,12 @@ echo "== production's Postgres, migrated by the facilitator's image"
 secret postgres-password.testnet ci-only "$postgres_owner"
 secret database-url.testnet postgres://postgres:ci-only@postgres-testnet:5432/x402 "$migrate_owner"
 docker volume create "$volume" > /dev/null
+# x402-db-testnet@'s x402-pg-owner, without root on this machine: the data mount is nocopy, so a new
+# volume stays root's and Postgres as the compose file's `user:` couldn't make PGDATA.
+docker run --rm --user 0 -v "$volume:/v" --entrypoint chown "$postgres_image" "$postgres_user" /v
+# The playbook's WAL folder: the compose file's `user:`, mode 0700, so archive_command succeeds.
+docker run --rm --user 0 -v "$secrets:/s" --entrypoint sh "$postgres_image" \
+  -c "mkdir /s/wal && chown $postgres_user /s/wal && chmod 0700 /s/wal"
 docker compose up --detach --no-deps --quiet-pull postgres-testnet
 # No terminal on stdin: `timeout` runs its command in a background process group, and from a
 # terminal `docker compose exec` would be stopped there for reading it, and never time out.

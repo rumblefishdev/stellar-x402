@@ -519,7 +519,9 @@ One request or one stop must never outlast the layer in front of it:
     pushes it within seconds (amended 2026-11-30: not `archive-async`, which reads
     `pg_wal/archive_status`). `archive_timeout` stays 60 s, so a hardware fault loses about a
     minute. The lease writes WAL every few seconds, so a mostly empty 16 MB segment closes every
-    minute; compressed, it costs little, and nothing piles up on the server's disk;
+    minute; compressed, it costs little, and nothing piles up on the server's disk while the
+    push works. While it fails, segments wait in the folder and in `pg_wal`, about 23 GB a day, and
+    the WAL alarms fire long before the disk fills (amended 2026-12-01);
   - a systemd timer takes a daily backup (`pgbackrest backup`). It waits for its last WAL
     segment to reach the repository, through the push above, for up to `archive-timeout`, set to
     5 minutes instead of the default 1 (amended 2026-11-30);
@@ -537,8 +539,9 @@ One request or one stop must never outlast the layer in front of it:
     `docker compose run --rm`, on `edge`. Postgres stays on `db`, with no route out, and never
     holds the box's key or the passphrase. The service mounts the data volume read-only, the WAL
     folder (a host directory, `/var/lib/x402/wal/testnet`, mode 0700, under a root-only
-    `/var/lib/x402/wal`), and Postgres's socket, a tmpfs volume owned by 5432 with mode 0700,
-    since `pg_hba` trusts the local socket. The passphrase reaches it as a pgBackRest config
+    `/var/lib/x402/wal`), and Postgres's socket, in a tmpfs volume owned by 5432, the socket
+    itself mode 0700 (`unix_socket_permissions`; the image's entrypoint makes the directory 3775
+    at each start, amended 2026-12-01), since `pg_hba` trusts the local socket. The passphrase reaches it as a pgBackRest config
     file, an encrypted credential mounted as a Compose secret in `/etc/pgbackrest/conf.d/`, never
     an environment variable. Ubuntu 24.04's package (2.50) predates Postgres 17 support (so 18's), and
     since 2.59.0 pgBackRest refuses to run as root;

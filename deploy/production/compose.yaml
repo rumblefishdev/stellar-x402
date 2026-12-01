@@ -146,7 +146,8 @@ services:
     # WAL leaves through the WAL folder (ADR 0011): Postgres copies each finished segment into
     # /pgbackrest-wal, and x402-pgbackrest-push sends it to the repository and deletes it. The
     # copy refuses to overwrite a different file and succeeds on an identical one (a retry after a
-    # crash), is synced before and after its rename so a power cut can't lose a segment Postgres
+    # crash; the folder is synced again, since the rename may not have been), is synced before and
+    # after its rename so a power cut can't lose a segment Postgres
     # has let go, and the push never sees a half-written file. Any failure keeps the segment in
     # pg_wal and Postgres retries. archive_mode needs a restart; archive_timeout closes a segment
     # each minute. The folder's name puts `pgbackrest` in the command, which pgBackRest's backup
@@ -156,9 +157,13 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_command=if [ -f /pgbackrest-wal/%f ]; then cmp -s %p /pgbackrest-wal/%f; else cp %p /pgbackrest-wal/.%f && sync /pgbackrest-wal/.%f && mv /pgbackrest-wal/.%f /pgbackrest-wal/%f && sync /pgbackrest-wal; fi
+      - archive_command=if [ -f /pgbackrest-wal/%f ]; then cmp -s %p /pgbackrest-wal/%f && sync /pgbackrest-wal; else cp %p /pgbackrest-wal/.%f && sync /pgbackrest-wal/.%f && mv /pgbackrest-wal/.%f /pgbackrest-wal/%f && sync /pgbackrest-wal; fi
       - -c
       - archive_timeout=60
+      # pg_hba trusts the local socket. The image's entrypoint makes its directory 3775 at each
+      # start, so the socket itself is 5432's alone.
+      - -c
+      - unix_socket_permissions=0700
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 1g
@@ -183,7 +188,8 @@ services:
         volume:
           nocopy: true
       - ${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal
-      # pg_hba trusts the local socket, so its directory is 5432's alone (ADR 0011).
+      # pg_hba trusts the local socket, so the socket is 5432's alone (unix_socket_permissions
+      # above; ADR 0011).
       - postgres-socket-testnet:/var/run/postgresql
     networks:
       - db
@@ -269,7 +275,8 @@ volumes:
     external: true
     name: x402-production-postgres-testnet
   # Postgres's socket, shared with pgBackRest. A tmpfs: nothing in it outlives the socket, and
-  # its owner and mode come from these options.
+  # its owner comes from these options. The image's entrypoint makes the directory 3775 at each
+  # start, so the 0700 lasts only until then; the socket's own mode keeps it 5432's.
   postgres-socket-testnet:
     name: x402-production-postgres-socket-testnet
     driver_opts:

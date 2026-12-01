@@ -403,11 +403,14 @@ describe("the snapshot job", () => {
     expect(minutes("StartLimitIntervalSec")).toBeLessThan(24 * 60);
   });
 
-  // x402-creds decrypts into a dot file and renames it: a decrypt that stops between the two
-  // leaves the dot file, which the script's own test can't reach (it runs on plain files).
+  // x402-creds decrypts into a dot file named by its pid and renames it: a decrypt that stops
+  // between the two leaves the dot file, which the script's own test can't reach (it runs on
+  // plain files).
   test("cleans up a half-decrypted credential too", () => {
-    expect(read("libexec/x402-creds")).toContain('mv -f "$dst/.$name" "$dst/$name"');
-    expect(script).toContain('rm -f "$run/$c" "$run/.$c"');
+    const creds = read("libexec/x402-creds");
+    expect(creds).toContain("tmp=$dst/.$name.$$");
+    expect(creds).toContain('mv -f "$tmp" "$dst/$name"');
+    expect(script).toContain('rm -f "$run/$c" "$run/.$c".*');
   });
 
   test("fails on any step, and keeps both AppRole IDs off the command line", () => {
@@ -517,6 +520,9 @@ describe("pgBackRest's units", () => {
     expect(settings(push, "ExecStopPost")).toEqual([
       `/bin/sh -c 'test "$$SERVICE_RESULT" = success || sleep 60'`,
     ]);
+    // Short runs while segments keep arriving would trip the default limit and stop the path
+    // unit for good (Karol's review of PR 2).
+    expect(settings(push, "StartLimitIntervalSec")).toEqual(["0"]);
   });
 
   test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
@@ -554,7 +560,11 @@ describe("pgBackRest's units", () => {
     expect(postgres).toContain("- archive_mode=on");
     const archive = postgres.match(/- archive_command=(.*)/)?.[1] ?? "";
     expect(archive).toContain("/pgbackrest-wal/");
-    expect(archive).toMatch(/cmp -s %p/);
+    // A retry that finds its segment already there syncs the folder too: the rename may not have
+    // been (Karol's review of PR 2).
+    expect(archive).toMatch(/cmp -s %p \/pgbackrest-wal\/%f && sync \/pgbackrest-wal;/);
+    // pg_hba trusts the socket, and the entrypoint makes its directory 3775 (Adam's review).
+    expect(postgres).toContain("- unix_socket_permissions=0700");
     const pgbackrest = service("pgbackrest-testnet");
     expect(pgbackrest).toContain("read_only: true");
     expect(pgbackrest).toContain("- postgres-testnet:/var/lib/postgresql:ro");

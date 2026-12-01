@@ -1,14 +1,16 @@
 // Runs the real x402-pg-owner and x402-pgbackrest-push with fakes (task 0026, ADR 0011): the owner
 // fix chowns a volume that isn't 5432's, files first and its top directory last, and leaves a
 // 5432-owned one alone; the push touches the wal-push stamp only after a run that sent segments,
-// treats "nothing waited" as no failure, and passes any other failure on, so its unit waits a
-// minute before the path unit tries again. The push's container side runs in run.sh, by hand.
+// and passes on any failure, "nothing waited" included, so its unit waits a minute before the
+// path unit tries again. The container's script runs here against a folder of the test's, with a
+// fake pgbackrest; with the real one it runs in run.sh, by hand.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -117,13 +119,122 @@ describe("x402-pgbackrest-push", () => {
     expect(existsSync(stamp)).toBe(true);
   });
 
-  test("leaves the stamp alone and succeeds when nothing waited", () => {
-    expect(push(3).status).toBe(0);
+  // The path unit started it because a name matched: nothing to push means something it can't
+  // send is there, and a success would start it again at once (Karol's review of PR 2).
+  test("leaves the stamp alone and fails when nothing waited", () => {
+    expect(push(3).status).toBe(3);
     expect(existsSync(stamp)).toBe(false);
   });
 
   test.each([1, 82, 125])("passes a failure (%i) on and leaves the stamp alone", (exit) => {
     expect(push(exit).status).toBe(exit);
     expect(existsSync(stamp)).toBe(false);
+  });
+});
+
+// The script the container runs, on a folder of the test's in place of /pgbackrest-wal and with a
+// fake pgbackrest that logs what it was asked to push (Karol's review of PR 2: a stray name, a
+// directory and an unreadable folder).
+describe("x402-pgbackrest-push, inside the container", () => {
+  const wal = join(dir, "wal");
+  const bin = join(dir, "container-bin");
+  // X402_COMPOSE: runs the `-c` script with sh, the folder's path swapped for the test's.
+  const compose = join(dir, "compose-sh");
+  beforeAll(() => {
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "pgbackrest"),
+      `#!/bin/sh\necho "pgbackrest $*" >> "$FAKE_LOG"\nexit "\${FAKE_PUSH_EXIT:-0}"\n`,
+    );
+    chmodSync(join(bin, "pgbackrest"), 0o755);
+    writeFileSync(
+      compose,
+      [
+        "#!/bin/sh",
+        'while [ "$1" != -c ]; do shift; done',
+        'script=$(printf %s "$2" | sed "s#/pgbackrest-wal#$FAKE_WAL#g")',
+        "shift 2",
+        'PATH="$FAKE_BIN:$PATH" exec sh -c "$script" "$@"',
+        "",
+      ].join("\n"),
+    );
+    chmodSync(compose, 0o755);
+  });
+  beforeEach(() => {
+    rmSync(wal, { recursive: true, force: true });
+    mkdirSync(wal);
+    rmSync(join(stamps, "wal-push"), { force: true });
+  });
+  const push = (env: Record<string, string> = {}) =>
+    run("x402-pgbackrest-push", ["testnet"], {
+      X402_COMPOSE: compose,
+      X402_LAST_OK: stamps,
+      FAKE_WAL: wal,
+      FAKE_BIN: bin,
+      ...env,
+    });
+  const pushed = () =>
+    calls().map((c) => c.replace(`pgbackrest --stanza=testnet archive-push ${wal}/`, ""));
+
+  test("pushes the waiting segments in name order, deletes each, and touches the stamp", () => {
+    for (const f of ["000000010000000000000002", "000000010000000000000001", "00000002.history"])
+      writeFileSync(join(wal, f), "x");
+    const r = push();
+    expect(r.status).toBe(0);
+    expect(pushed()).toEqual([
+      "000000010000000000000001",
+      "000000010000000000000002",
+      "00000002.history",
+    ]);
+    expect(readdirSync(wal)).toEqual([]);
+    expect(existsSync(join(stamps, "wal-push"))).toBe(true);
+  });
+
+  test("leaves a dot-named copy, a stray name and directories in the folder, unpushed", () => {
+    writeFileSync(join(wal, "000000010000000000000001"), "x");
+    writeFileSync(join(wal, ".000000010000000000000002"), "x");
+    writeFileSync(join(wal, "foo"), "x");
+    mkdirSync(join(wal, "lost+found"));
+    mkdirSync(join(wal, "0000000A"));
+    expect(push().status).toBe(0);
+    expect(pushed()).toEqual(["000000010000000000000001"]);
+    expect(readdirSync(wal).sort()).toEqual([
+      ".000000010000000000000002",
+      "0000000A",
+      "foo",
+      "lost+found",
+    ]);
+  });
+
+  test("fails with 3 when only names it doesn't push wait", () => {
+    mkdirSync(join(wal, "0000000A"));
+    expect(push().status).toBe(3);
+    expect(existsSync(join(stamps, "wal-push"))).toBe(false);
+  });
+
+  test("keeps a segment whose push failed, and the ones after it", () => {
+    for (const f of ["000000010000000000000001", "000000010000000000000002"])
+      writeFileSync(join(wal, f), "x");
+    const r = push({ FAKE_PUSH_EXIT: "82" });
+    expect(r.status).toBe(82);
+    expect(readdirSync(wal).sort()).toEqual([
+      "000000010000000000000001",
+      "000000010000000000000002",
+    ]);
+    expect(existsSync(join(stamps, "wal-push"))).toBe(false);
+  });
+
+  // Root reads a mode-000 folder anyway, so the case can't be made as root.
+  test.skipIf(process.getuid?.() === 0)("fails, not 3, on a folder it can't read", () => {
+    writeFileSync(join(wal, "000000010000000000000001"), "x");
+    chmodSync(wal, 0o000);
+    try {
+      const r = push();
+      expect(r.status).not.toBe(0);
+      expect(r.status).not.toBe(3);
+      expect(calls()).toEqual([]);
+    } finally {
+      chmodSync(wal, 0o755);
+    }
   });
 });
