@@ -13,7 +13,7 @@
 import { buy, ROUTES, type RouteName } from "./routes.js";
 
 const [route, ...args] = process.argv.slice(2);
-if (route === undefined || !(route in ROUTES)) {
+if (route === undefined || !Object.hasOwn(ROUTES, route)) {
   console.error(`usage: pnpm buy <${Object.keys(ROUTES).join("|")}> [arguments]`);
   process.exit(2);
 }
@@ -34,8 +34,11 @@ if (bought.payment) {
   console.log(`${bought.status} ${bought.url}`);
   console.log(bought.body?.slice(0, 600));
   console.log(`paid         ${bought.payment.amount} (atomic units) of ${bought.payment.asset}`);
+  // The SDK holds a transaction only when the seller's answer named a settlement's hash.
   console.log(
-    `transaction  https://stellar.expert/explorer/testnet/tx/${bought.payment.transaction}`,
+    bought.payment.transaction
+      ? `transaction  https://stellar.expert/explorer/testnet/tx/${bought.payment.transaction}`
+      : "transaction  none named: the seller's answer carried no settlement hash",
   );
 } else if (bought.error) {
   const outcome = {
