@@ -1,4 +1,4 @@
-import { createPayingFetch, memoryBudget, PaymentError } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, PaymentError, type Paid } from "@stellar-x402/sdk/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 
@@ -77,10 +77,11 @@ export interface Bought {
   body?: string;
   payment?: { transaction: string | null; network: string; asset: string; amount: string };
   /**
-   * The buyer's SDK's error. A seller that answers 4xx or 5xx after it was sent a payment does
-   * not settle it, and the SDK, which cannot check that, reports `payment_unknown`.
+   * The buyer's SDK's error; `paid` says whether money may have moved. The SDK reports any answer
+   * of 400 or above to a sent payment as `payment_unknown`, `paid: "unknown"`: these sellers
+   * settle only an answer below 400, but a gateway's 504 can come while the settlement goes on.
    */
-  error?: { code: string; cause: string };
+  error?: { code: string; paid: Paid; cause: string };
 }
 
 /**
@@ -93,8 +94,7 @@ export async function buy(route: RouteName, args: string[], secret: string): Pro
   const pay = createPayingFetch({
     schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
     payer: signer.address,
-    assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: price, daily: 2n * price } },
-    budget: memoryBudget(),
+    assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: price } },
   });
   const { path, init } = request(args);
   const url = new URL(path, SERVICES[service]).toString();
@@ -103,6 +103,9 @@ export async function buy(route: RouteName, args: string[], secret: string): Pro
     return { url, status: response.status, body: await response.text(), payment: response.payment };
   } catch (error) {
     if (!(error instanceof PaymentError)) throw error;
-    return { url, error: { code: error.code, cause: String(error.cause ?? error.message) } };
+    return {
+      url,
+      error: { code: error.code, paid: error.paid, cause: String(error.cause ?? error.message) },
+    };
   }
 }

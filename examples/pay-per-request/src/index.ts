@@ -17,6 +17,12 @@ if (route === undefined || !(route in ROUTES)) {
   console.error(`usage: pnpm buy <${Object.keys(ROUTES).join("|")}> [arguments]`);
   process.exit(2);
 }
+// An empty path segment still answers 402, and a payment for it would be refused after it was sent.
+if (route.startsWith("sorobanscan.") && !args[0]) {
+  const what = route === "sorobanscan.transaction" ? "a transaction hash" : "a contract id";
+  console.error(`${route} needs ${what}`);
+  process.exit(2);
+}
 const secret = process.env.BUYER_SECRET;
 if (!secret) {
   console.error("BUYER_SECRET is required: a testnet account holding USDC");
@@ -31,7 +37,16 @@ if (bought.payment) {
   console.log(
     `transaction  https://stellar.expert/explorer/testnet/tx/${bought.payment.transaction}`,
   );
+} else if (bought.error) {
+  const outcome = {
+    none: "nothing paid",
+    not_settled: "the seller refused the payment",
+    unknown: "outcome unknown, the payment may have settled",
+  }[bought.error.paid];
+  console.log(`${bought.url}\n${outcome}: ${bought.error.code} (${bought.error.cause})`);
+  process.exitCode = 1;
 } else {
-  console.log(`${bought.url}\nno settlement: ${bought.error?.code} (${bought.error?.cause})`);
+  console.log(`${bought.status} ${bought.url}\nnothing paid: the seller asked for no payment`);
+  console.log(bought.body?.slice(0, 600));
   process.exitCode = 1;
 }
