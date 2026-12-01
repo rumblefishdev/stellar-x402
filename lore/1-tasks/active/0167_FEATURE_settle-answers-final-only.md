@@ -16,6 +16,12 @@ history:
     note: >
       Spawned from 0074's review of #175: a seller told "pending" can give up while the
       transaction still lands, so the payer pays for nothing. Activated at once.
+  - date: "2026-12-01"
+    status: active
+    who: karolkow
+    note: >
+      Premise review: pending may be the right first answer; the goal is open until the owner
+      decides between the options below.
 ---
 
 # Answer /settle with success or failure only, never settlement_pending
@@ -71,8 +77,42 @@ the payer is not charged), and both go away with the pending answer.
 - **A store-failed budget answer names the hash being written.** When the store gives the budget
   answer no reply, the answer names `call.signing`, set before `addHash`. If that write fails, the
   named hash is never sent. Pre-existing. derived
+- **A success mark bounded by the store grace.** `markSuccessAnswered` gets 1 s
+  (`settle.ts:447`, `STORE_GRACE_MS`) even with most of the budget left; a slower mark answers the
+  success unmarked (0019 decision 9), and during a lease handover another process's repeat could
+  answer it too. derived
 - Also wanted, not yet built: a count of hashes sent after a budget answer, and a test of a store
   timeout, a late `addHash` that lands and a repeat in between.
+
+## Premise review (2026-12-01), the goal still open
+
+A review given only this goal and its sources found "pending" may be the right first answer, and
+"never pending" (acceptance criterion 3) a solution rather than the goal: no payment should land
+after the last answer the seller's library acts on.
+
+- The x402 spec defines `settlement_pending` as non-terminal; it must carry `transaction` and
+  `network` so the caller can reconcile on chain (x402-specification-v2.md §9). source
+- `@x402/core` 2.31.0 `settleWithPendingRetry` retries once with no wait; its doc says "the
+  mechanism layer owns any bounded waiting", so the facilitator's repeat is meant to wait. Go and
+  Python do the same. source
+- Upstream's own Stellar facilitator polls up to `maxTimeoutSeconds`, then answers a terminal
+  `transaction_failed` with the hash, though the transaction can still land. source
+- Where sellers run: AWS API Gateway HTTP API at most 30 s, ALB and nginx 60 s by default,
+  Cloudflare 125 s; the seller library's own client 90 s. A final answer inside 30 s fits only
+  narrowly (about 25–28 s). source, derived
+- `settlement_budget_exhausted_total` is a Prometheus series on the VM since 0139, read in Grafana,
+  not in CloudWatch, so criterion 1 is measured there. measured
+
+Options, deferred by the owner on 2026-12-01:
+
+- **A, hybrid:** the first answer may be pending; the repeat waits until the transaction lands or
+  passes its ledger bound, and the bound is set so the first call and the repeat fit inside the
+  library's 90 s. The repeat's answer is final. Changes 0073 decision 1 and the rule that the
+  repeat's wait is at most the budget (`config.ts`).
+- **B, final only:** this task as written; the transaction's bound ends before the answer.
+- **C, upstream:** the seller library retries pending with a wait until the transaction's bound.
+  Logged as an upstream improvement, not ours to build.
+- **D:** measure criterion 1 first and build nothing before it.
 
 ## Acceptance Criteria
 
