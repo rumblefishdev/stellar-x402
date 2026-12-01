@@ -130,9 +130,8 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
   `payTo`; a refusal needs a sent payment and the expected status; a test holds the route table.
   The run was repeated on that code, every check passed, ledgers 6021053 to 6021063, and its
   results replaced the first run's files.
-- **Next:** Task 6 step 5: this pull request, then `/promote-task 0041 completed`. On closing,
-  the links to `…/blob/develop/lore/1-tasks/active/0041_FEATURE_example-integrations.md` in
-  Prices 0356 and SorobanScan 0682 go to the archived directory.
+- **2026-12-01, closed.** #282 merged and the task archived; the links to it in Prices 0356 and
+  SorobanScan 0682 point at the archived directory.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as

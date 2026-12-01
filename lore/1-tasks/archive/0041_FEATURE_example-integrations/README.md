@@ -2,7 +2,7 @@
 id: "0041"
 title: "Two end-to-end example integrations"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 related_adr: []
 related_tasks: ["0037", "0136", "0140", "0102", "0126", "0132", "0165", "0042"]
@@ -32,6 +32,16 @@ history:
       Prices API and SorobanScan: testnet payments first, pubnet when this facilitator serves it.
       The key sale of the entry above was built and run locally (two testnet purchases) and is
       closed: none of it ships. Design and plan are in notes/; the build runs in a new session.
+  - date: "2026-12-01"
+    status: completed
+    who: akot
+    note: >
+      Closed after #282, with the crate part in 0165 (#276) and the sellers in stellar-prices-api
+      #437, #440, #441 and soroban-block-explorer #764, #765. Six paid routes on two live
+      services, each settled on testnet and listed once in the catalog; the evidence run passed
+      twice on the public addresses (2026-11-30, and 2026-12-01 on the reviewed code). The
+      buyer's route table has 13 unit tests. Stage 2, pubnet, and the review's open points are
+      Future Work, not tasks, at akot's word.
 ---
 
 # Two end-to-end example integrations
@@ -44,9 +54,9 @@ SorobanScan each sell three routes per request for USDC through x402, with no AP
 this project's facilitator and listed in its Bazaar. A buyer in this repository pays each route
 and records the evidence.
 
-## Status: Active
+## Status: Completed
 
-**Current state (2026-12-01):** built, deployed and proven; closes after this branch's merge.
+**Final state (2026-12-01):** built, deployed and proven; #282 merged on 2026-12-01.
 The crate part is 0165. Prices API sells on production (stellar-prices-api #437, with the path
 guard #440, released in #441), SorobanScan on its testnet deployment (soroban-block-explorer
 #765), both at testnet terms, 0.001 or 0.005 USDC. The buyer, its evidence run and its README
@@ -69,13 +79,6 @@ the public addresses passed on 2026-11-30 and again, on the reviewed code, on 20
 - A seller run on `localhost` is refused by the catalog (0054); these sellers have public
   addresses.
 
-## Open
-
-- akot: the buyer's SDK reports a request the seller refused without a settlement (403, 404, 5xx)
-  as `payment_unknown`, counts its price against the budget and drops the seller's answer. So a
-  buyer never reads `sandbox_scope` or `no_data`. Decide before pubnet: leave it, or let the
-  seller say in the answer that it did not settle.
-
 ## Acceptance Criteria
 
 - [x] Two examples, each run end to end on testnet with the settled transaction hashes recorded.
@@ -90,6 +93,25 @@ the public addresses passed on 2026-11-30 and again, on the reviewed code, on 20
 - [x] Each example's routes are listed in the testnet Bazaar, one listing per route: the
       evidence run of 2026-12-01 found, within 60 s of each settlement, exactly one listing of
       the route, by its template, at its price and to the `payTo` of the seller's 402
+
+## Implementation Notes
+
+- `examples/pay-per-request`: the buyer (`src/routes.ts`, `src/index.ts`, `pnpm buy <route>`),
+  its route table's tests (`test/routes.test.ts`, 13), the evidence run
+  (`test/live/pay-per-request.ts`) and its results (`test/live/results/`, the run of 2026-12-01).
+- The sellers are in their own repositories: Prices API task 0356 (with the path guard 0357),
+  SorobanScan task 0682, the Cloudflare rule in soroban-infrastructure #28. The crate's route
+  templates and lazy gate are 0165.
+
+## Issues Encountered
+
+- **A keyless path into keyed routes** in Prices API (a dot segment through the proxy resource),
+  found in the review of #437 and fixed first, as Prices 0357.
+- **The first evidence run claimed more than it checked**: its listing check read the price only
+  and its refusals had no `paid`. Found in the reviews of #282; the checks were tightened and the
+  run repeated on that code, so the committed results are the second run's.
+- **A refusal reads as `payment_unknown`** in the buyer's SDK, with the seller's reason dropped
+  (Future Work).
 
 ## Design Decisions
 
@@ -119,7 +141,10 @@ Kept here, not as tasks, at akot's word (30.11): stage 2, pubnet, is in Prices 0
 SorobanScan 0682's Future Work, as are the crate's points. Also open:
 
 - `decompiled` as a paid route, the hub's documentation page for paid access, a second asset;
-- the buyer's SDK reading a refusal after a sent payment ("Open" above);
+- akot, before pubnet: the buyer's SDK reports a request the seller refused without a settlement
+  (403, 404, 5xx) as `payment_unknown`, counts its price against the budget and drops the
+  seller's answer, so a buyer never reads `sandbox_scope` or `no_data`. Leave it, or let the
+  seller say in the answer that it did not settle;
 - `pathParams` in a 402 keep the raw, percent-encoded path segment, as upstream's do
   (`USDC%3AGA5Z…`), and a settlement with such a path puts it in the listing's example: decide
   before pubnet whether the crate decodes it;

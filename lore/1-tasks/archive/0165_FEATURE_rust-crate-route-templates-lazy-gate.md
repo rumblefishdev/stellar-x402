@@ -38,8 +38,8 @@ for the facilitator.
 
 ## Context
 
-- 0041's design and plan: `lore/1-tasks/active/0041_FEATURE_example-integrations/notes/` on the
-  branch `lore-0041-example-integrations` (decisions 8 and 11, plan Tasks 1 and 2).
+- 0041's design and plan: `lore/1-tasks/archive/0041_FEATURE_example-integrations/notes/`
+  (decisions 8 and 11, plan Tasks 1 and 2).
 - The catalog already keys a listing by its `routeTemplate` (`packages/bazaar/src/url.ts`,
   `matchRouteTemplate`); the crate never sends one.
 - `PaymentGate::connect` reads `/supported` at start. A Lambda would pay that on every cold
