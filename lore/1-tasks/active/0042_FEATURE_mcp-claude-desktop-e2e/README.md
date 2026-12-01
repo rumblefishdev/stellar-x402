@@ -101,4 +101,3 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 
 - [S-design.md](notes/S-design.md): what is built and what is not, with the approaches weighed
 - [G-plan.md](notes/G-plan.md): steps, files, tests and the commit order
-- [claude-desktop-run.md](notes/claude-desktop-run.md): the run in Claude Desktop, step by step
