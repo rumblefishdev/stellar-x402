@@ -2,12 +2,12 @@
 # Starts production's Postgres from deploy/production/compose.yaml as x402-db-testnet@ would (task
 # 0091), so a change that breaks its start fails CI instead of the server. It takes the password
 # secret's owner from the unit's x402-creds line and writes it 0400, as x402-creds does, gives the
-# new data volume to the compose file's `user:` as the unit's x402-pg-owner does, and waits with
-# the unit's own readiness command. So it fails when the compose file's `user:` and the unit's
-# owner disagree, when Postgres starts as root without the capabilities its entrypoint needs, or
-# when an image needs more than the compose file gives. It starts on a new volume, restarts, and is
-# recreated on the used volume, as a new image would be. Not covered: the facilitator, the units
-# themselves, the server's own volume and a reboot.
+# new data volume and the WAL folder to the compose file's `user:` as the unit's x402-pg-owner and
+# the playbook do, and waits with the unit's own readiness command. So it fails when the compose
+# file's `user:` and the unit's owner disagree, when Postgres starts as root without the
+# capabilities its entrypoint needs, or when an image needs more than the compose file gives. It
+# starts on a new volume, restarts, and is recreated on the used volume, as a new image would be.
+# Not covered: the facilitator, the units themselves, the server's own volume and a reboot.
 #
 # Usage: deploy/scripts/check-production-postgres.sh   (Docker and jq; no root needed)
 set -eu
@@ -18,8 +18,9 @@ volume=x402-production-postgres-testnet
 secrets=$(mktemp -d)
 export SECRETS_DIR="$secrets"
 # Archiving goes to a folder of this run's, never the server's /var/lib/x402/wal/testnet, which
-# Compose would otherwise make as root on the machine running the check. Nothing pushes it; a
-# readiness check doesn't need it to.
+# Compose would otherwise make as root on the machine running the check. It is made below and
+# given to the compose file's `user:`, as the playbook does on the server, so archive_command
+# succeeds; nothing pushes it.
 export WAL_DIR_TESTNET="$secrets/wal"
 # The unit's own Environment= line: Compose reads the whole file, and these are the facilitator's.
 export $(sed -n 's/^Environment=//p' "../$unit")
@@ -57,6 +58,9 @@ docker volume create "$volume" > /dev/null
 # path the image doesn't have, so Docker copies nothing into it first. The data mount is nocopy, so
 # Postgres keeps that owner.
 docker run --rm --user 0 -v "$volume:/v" --entrypoint chown "$image" "$user" /v
+# The playbook's WAL folder: the compose file's `user:`, mode 0700.
+docker run --rm --user 0 -v "$secrets:/s" --entrypoint sh "$image" \
+  -c "mkdir /s/wal && chown $user /s/wal && chmod 0700 /s/wal"
 
 # The unit's ExecStartPost, with its 50 s.
 ready() {

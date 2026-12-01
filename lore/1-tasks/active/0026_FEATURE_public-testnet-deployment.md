@@ -504,6 +504,19 @@ history:
     status: active
     who: okarcz
     note: >
+      #292's production-postgres check found that uid 5432 breaks the readiness command
+      (x402-db-testnet@'s ExecStartPost and the checks): with no /etc/passwd entry libpq can't
+      name the user, and pg_isready answers "no attempt" (okarcz reproduced it in one container),
+      so the unit would have failed its start on the server. run.sh never ran pg_isready.
+      Fixed with PGUSER=postgres in postgres-testnet's environment, which covers every libpq tool
+      run through docker compose exec (okarcz, picker, over -U in the commands or a passwd
+      entry). The check also makes its WAL folder and gives it to the compose file's user:, mode
+      0700, as the playbook does (okarcz), since Compose made it root's and archive_command
+      failed.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
       Karol's review of #291 (5 questions). Debian's security fixes reach the pinned image
       through Dependabot (okarcz, picker): .github/dependabot.yml opens a weekly pull request to
       develop when debian:trixie-slim's digest changes, and the Dockerfile names the base in FROM

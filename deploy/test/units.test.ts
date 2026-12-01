@@ -546,6 +546,8 @@ describe("pgBackRest's units", () => {
       compose.match(new RegExp(`^ {2}${name}:\\n((?: {4}.*\\n|\\n)*)`, "m"))?.[1] ?? "";
     const postgres = service("postgres-testnet");
     expect(postgres).toContain('user: "5432:5432"');
+    // Without it pg_isready, the unit's readiness, answers "no attempt" as a uid without a name.
+    expect(postgres).toMatch(/^ {6}PGUSER: postgres$/m);
     expect(postgres).toMatch(
       /source: postgres-testnet\n\s+target: \/var\/lib\/postgresql\n\s+volume:\n\s+nocopy: true/,
     );
