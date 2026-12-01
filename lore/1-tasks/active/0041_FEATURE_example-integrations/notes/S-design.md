@@ -1,7 +1,7 @@
 ---
 title: "0041 design: Prices API and SorobanScan sell data per request through x402"
 type: synthesis
-status: developing
+status: mature
 spawned_from: README.md
 spawns: [G-plan.md]
 tags: [examples, sdk, prices-api, sorobanscan, bazaar, x402]
@@ -20,6 +20,12 @@ history:
       decisions below were made one by one with akot; calls 7 to 10, 12 and 13 were shown to him
       as proposals and not objected to. Calls 11 and 14 to 16 came from the builder check after
       that and wait for his check. The key sale is closed: nothing of it ships.
+  - date: "2026-12-01"
+    status: mature
+    who: akot
+    note: >
+      akot confirmed calls 11 and 14 to 16 as built: 11 with both sellers' 5xx alarms counting
+      the paid routes (their decision 12), 15 as corrected after the review.
 ---
 
 # 0041 design: Prices API and SorobanScan sell data per request through x402

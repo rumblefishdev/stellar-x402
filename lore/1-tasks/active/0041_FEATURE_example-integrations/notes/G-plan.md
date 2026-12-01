@@ -1,7 +1,7 @@
 ---
 title: "0041 plan: pay per request in Prices API and SorobanScan"
 type: generation
-status: developing
+status: mature
 spawned_from: S-design.md
 spawns: []
 tags: [examples, sdk, prices-api, sorobanscan, bazaar, x402, plan]
@@ -10,6 +10,10 @@ history:
     status: developing
     who: akot
     note: "Written with Claude after the design session, for a new session to run. Not yet approved."
+  - date: "2026-12-01"
+    status: mature
+    who: akot
+    note: "Carried out; its Status records each task, and the design's open calls are confirmed."
 ---
 
 # Pay per request in Prices API and SorobanScan: Implementation Plan

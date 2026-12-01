@@ -70,7 +70,6 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
 
 ## Open
 
-- akot: Claude's calls 11 and 14 to 16 in the design, made after the builder check.
 - akot: the buyer's SDK reports a request the seller refused without a settlement (403, 404, 5xx)
   as `payment_unknown`, counts its price against the budget and drops the seller's answer. So a
   buyer never reads `sandbox_scope` or `no_data`. Decide before pubnet: leave it, or let the
@@ -100,9 +99,10 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
 
 ### Emerged
 
-2. Decisions 7 to 16 of the design, Claude's calls, and the cuts each repository's task records:
-   0165's four (no `Listing::path_schema`, no public `with_route_listing`, a lazy gate's failed
-   read answers as upstream, it is not remembered), Prices 0356's and SorobanScan 0682's
+2. Decisions 7 to 16 of the design, Claude's calls (akot confirmed 11 and 14 to 16 on
+   2026-12-01, 11 with the sellers' 5xx alarms as built), and the cuts each repository's task
+   records: 0165's four (no `Listing::path_schema`, no public `with_route_listing`, a lazy gate's
+   failed read answers as upstream, it is not remembered), Prices 0356's and SorobanScan 0682's
    "Emerged".
 3. **One README for both examples:** the buyer is one program and the two sellers differ only in
    their routes, so a second README would repeat the first.
