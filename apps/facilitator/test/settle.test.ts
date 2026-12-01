@@ -1939,6 +1939,32 @@ describe("createSettler", () => {
       });
     });
 
+    it("leaves a success that lands after the pool's pending result to a repeat", async () => {
+      const { settle, store } = setup(async (opts) => {
+        await opts.onSigned?.(HASH, BOUNDS);
+        return result("pending");
+      });
+      vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        errorReason: SETTLE_REASONS.pending,
+        transaction: HASH,
+      });
+      await settle.drain();
+      // The transaction lands and the record turns `success` later (0019).
+      const get = store.get.bind(store);
+      vi.spyOn(store, "get").mockImplementation(async (k) => {
+        const record = await get(k);
+        return record && { ...record, state: "success" };
+      });
+      vi.spyOn(store, "markSuccessAnswered").mockResolvedValue(true);
+      expect((await settle(payload(), requirements)).response).toEqual({
+        success: true,
+        transaction: HASH,
+        network,
+        payer,
+      });
+    });
+
     it("leaves a success from the pool's result to a repeat when the client left before it", async () => {
       const gone = new AbortController();
       const { settle, store } = setup(async (opts) => {
@@ -2121,7 +2147,8 @@ describe("createSettler", () => {
           expect(hooks.onSuccess, name).not.toHaveBeenCalled();
         }
       }
-    });
+      // Three real budgets in one test.
+    }, 10_000);
 
     it("answers a success that lands as the budget runs out with the record, for the header", async () => {
       let answer!: (landed: SubmitResult) => void;
