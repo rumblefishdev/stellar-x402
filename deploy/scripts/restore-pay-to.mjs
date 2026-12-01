@@ -15,7 +15,8 @@
 //               --output text --profile stellar --region eu-central-1 \
 //               | node deploy/scripts/restore-pay-to.mjs <G...>
 //           Never as an argument or in a file: an argument shows in `ps` and the shell's history.
-// Exit:  0 the account can be paid in USDC, 1 it can't yet (the reason on stderr), 2 usage.
+// Exit:  0 the account can be paid in USDC, 1 it can't yet (the reason on stderr), 2 usage, or
+//        stdin is a terminal.
 import { text } from "node:stream/consumers";
 import {
   Asset,
@@ -27,7 +28,7 @@ import {
   StrKey,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
-import { USDC, planRecovery, secretFrom, trustlineRevoked } from "./pay-to.mjs";
+import { USDC, planRecovery, secretFrom, verdict } from "./pay-to.mjs";
 
 const HORIZON_URL = "https://horizon-testnet.stellar.org";
 const FRIENDBOT_URL = "https://friendbot.stellar.org";
@@ -45,10 +46,19 @@ function fail(message) {
   process.exit(1);
 }
 
+// Typed at a terminal the key would show on screen and stay in its scrollback.
+if (process.stdin.isTTY) {
+  console.error("pipe the secret on stdin, don't type or paste it: <command> | node … <G...>");
+  process.exit(2);
+}
+const input = await text(process.stdin);
+if (input.trim() === "")
+  fail("nothing came on stdin: the command before the pipe printed nothing, so check it first");
+
 /** @type {Keypair} */
 let keypair;
 try {
-  keypair = Keypair.fromSecret(secretFrom(await text(process.stdin)));
+  keypair = Keypair.fromSecret(secretFrom(input));
 } catch (error) {
   fail(/** @type {Error} */ (error).message);
 }
@@ -109,21 +119,11 @@ try {
     account = await load();
   }
 
-  const balances = account?.balances ?? [];
-  if (planRecovery(account ? balances : null).length > 0)
-    fail("still not payable after the steps above: read Horizon and rerun");
-  if (trustlineRevoked(balances))
-    fail(
-      `the ${USDC.code} trustline is there but its issuer deauthorized it: only ${USDC.issuer} ` +
-        "can authorize it again, nothing here fixes it",
-    );
-  const amount = (/** @type {(b: (typeof balances)[number]) => boolean} */ is) =>
-    balances.find(is)?.balance ?? "0";
-  const xlm = amount((b) => b.asset_type === "native");
-  const usdc = amount((b) => "asset_code" in b && b.asset_code === USDC.code);
+  const last = verdict(account ? account.balances : null);
+  if (!last.ready) fail(last.reason);
   console.log(
     `${payTo}: ready, ${steps.length === 0 ? "nothing to do" : `done: ${steps.join(", ")}`} ` +
-      `(${xlm} XLM, ${usdc} ${USDC.code})`,
+      `(${last.xlm} XLM, ${last.usdc} ${USDC.code})`,
   );
 } catch (error) {
   // A Horizon or network error: its message holds no key (the key is never sent as text).
