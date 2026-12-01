@@ -22,7 +22,7 @@ import { buy, ROUTES, SERVICES, type Bought, type RouteName } from "../../src/ro
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const FACILITATOR = process.env.FACILITATOR_URL ?? "https://x402-facilitator.sorobanscan.com";
-/** Circle's testnet USDC, as the classic asset Prices API prices. */
+/** Circle's pubnet USDC, the classic asset Prices API prices (it has mainnet data only). */
 const USDC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 /** UptoProxy on testnet (docs/upto-proxy-testnet-report.md): a contract with an interface. */
 const UPTO_PROXY = "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X";
@@ -45,17 +45,24 @@ async function usdc(): Promise<bigint> {
   return BigInt(balance.replace(".", ""));
 }
 
-/** The route's listing in the catalog, once the facilitator has written it; 60 s at most. */
-async function listed(resource: string): Promise<Json | undefined> {
+/** The route's listings in the catalog, once the facilitator has written one; 60 s at most. */
+async function listed(resource: string): Promise<Json[]> {
   for (let attempt = 0; attempt < 12; attempt++) {
     const page = (await (await fetch(`${FACILITATOR}/discovery/resources?limit=100`)).json()) as {
       items: Json[];
     };
-    const item = page.items.find((entry) => entry.resource === resource);
-    if (item) return item;
+    const items = page.items.filter((entry) => entry.resource === resource);
+    if (items.length > 0) return items;
     await sleep(5_000);
   }
-  return undefined;
+  return [];
+}
+
+/** The `payTo` of the seller's own terms: its unpaid 402's first offer. */
+async function payToOf(url: string, init?: RequestInit): Promise<unknown> {
+  const header = (await fetch(url, init)).headers.get("PAYMENT-REQUIRED");
+  const terms = header ? (JSON.parse(Buffer.from(header, "base64").toString()) as Json) : {};
+  return (list(terms.accepts)[0] as Json | undefined)?.payTo;
 }
 
 const resultsDir = join(dirname(fileURLToPath(import.meta.url)), "results");
@@ -92,10 +99,12 @@ async function paid(
   const onChain = transaction
     ? ((await (await fetch(`${HORIZON}/transactions/${transaction}`)).json()) as Json)
     : {};
-  const { service, price, listing } = ROUTES[route];
+  const { service, price, listing, request } = ROUTES[route];
   const resource = `${SERVICES[service]}${listing}`;
-  const entry = transaction ? await listed(resource) : undefined;
-  const accepts = list(entry?.accepts)[0] as Json | undefined;
+  const entries = transaction ? await listed(resource) : [];
+  const accepts = list(entries[0]?.accepts)[0] as Json | undefined;
+  const { init } = request(args) as { init?: RequestInit };
+  const payTo = await payToOf(bought.url, init);
   let body: Json = {};
   try {
     body = JSON.parse(bought.body ?? "{}") as Json;
@@ -109,7 +118,11 @@ async function paid(
       "the seller answered 200 with data": bought.status === 200 && hasData(body),
       "the price paid is the route's price": bought.payment?.amount === price.toString(),
       "the transaction succeeded on testnet": onChain.successful === true,
-      "the catalog lists the route once, by its template": accepts?.amount === price.toString(),
+      "the catalog lists the route once, by its template, at its price, to the 402's payTo":
+        entries.length === 1 &&
+        accepts?.amount === price.toString() &&
+        typeof payTo === "string" &&
+        accepts.payTo === payTo,
     },
     {
       route,
@@ -122,7 +135,10 @@ async function paid(
       ledger: onChain.ledger,
       ledger_closed_at: onChain.created_at,
       explorer: transaction && `https://stellar.expert/explorer/testnet/tx/${transaction}`,
-      listing: entry && { catalog: FACILITATOR, resource, pay_to: accepts?.payTo },
+      listing:
+        entries.length > 0
+          ? { catalog: FACILITATOR, resource, listings: entries.length, pay_to: accepts?.payTo }
+          : undefined,
     },
   );
   return transaction;
