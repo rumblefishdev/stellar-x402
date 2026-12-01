@@ -99,7 +99,9 @@ SorobanScan the other.
     cold starts don't wait for the facilitator; a facilitator that doesn't answer gets the paid
     route upstream's answer (502 with its message, or 500; 0165), asked again on a later request,
     while the rest of the API serves. Each seller's 5xx alarm must not count the paid prefix as
-    the API's own failures. `PaymentGate::connect` at start would leave one Lambda environment without paid
+    the API's own failures; as built, both do (decision 12 of Prices 0356 and of SorobanScan
+    0682), and monitoring that tells a facilitator outage from theirs is in their Future Work.
+    `PaymentGate::connect` at start would leave one Lambda environment without paid
     routes for hours after a facilitator restart (builder check, 2026-11-27).
 12. **Prices API's Lambda timeout goes from 15 s to 29 s** (API Gateway's own limit), and each
     seller's facilitator timeout is 25 s a call. A settlement takes about 6 s and may take up to
@@ -115,7 +117,10 @@ SorobanScan the other.
     would let one loop of unpaid requests starve every buyer. Fairness per caller is Cloudflare's
     limit per address (100 requests in 10 s), which covers SorobanScan's API hosts today and is
     extended to `prices-api.sorobanscan.com` for paths under `/x402/` only: key holders there
-    have plans above it.
+    have plans above it. As built, Prices API's gateway has a bucket per verb (`GET`, `POST`),
+    and the per-address limit gives no fairness: it is one count across both services and
+    equals a bucket, so one caller within it can still fill the bucket. Fairness between callers
+    is in 0041's Future Work.
 16. **The build ends at open pull requests.** Each service is deployed by akot through its own
     release; the evidence run and 0041's closure come after.
 
@@ -181,8 +186,8 @@ commit of `develop` that has the route templates.
   `private` to a paid answer's `Cache-Control`.
 - **Limit**: decision 15. SorobanScan's API is one `ANY /{proxy+}` today and `ANY` can't carry
   a method throttle, so the paid prefix gets explicit gateway methods. One payer also settles
-  one payment at a time (about one per ledger): a second concurrent payment is refused as
-  `payer_busy`.
+  one payment at a time (about one per ledger): a second concurrent payment waits for the first
+  and is refused (`settle_exact_stellar_payer_busy`) only past the facilitator's settle budget.
 - **Tests**: the router in process with a facilitator mocked on loopback: 402 without a payment,
   200 with `PAYMENT-RESPONSE` with one, no settlement for each 4xx of the tables, the sandbox
   scope, no routes without settings, 502 or 500 (as upstream, see 0165) while the facilitator
@@ -198,7 +203,8 @@ commit of `develop` that has the route templates.
 - **The buyer**: `examples/pay-per-request`, on `@stellar-x402/sdk/buyer`: one command pays any of
   the six routes; `test/live/` pays each once, checks the transaction on Horizon and the route's
   listing in the catalog, and records the hashes.
-- **Docs**: the example's README, 0041's closure, and the lines for the M2 evidence (0132).
+- **Docs**: the example's README and 0041's closure. Whether the M2 evidence cites the run is
+  0132's call (0041's Future Work).
 
 ## Checked on 2026-11-27
 
@@ -214,8 +220,8 @@ commit of `develop` that has the route templates.
 
 ## Open with akot
 
-- Whether SorobanScan's maintainers agree to a keyless prefix in the auth gate and to explicit
-  gateway methods for it. Their answer orders the work; nothing in SorobanScan starts before it.
+- Settled on 2026-11-27: akot has SorobanScan's maintainers' agreement (the plan's Status), and
+  soroban-block-explorer #765 merged on 2026-11-30.
 
 ## Stage 2, not planned here
 

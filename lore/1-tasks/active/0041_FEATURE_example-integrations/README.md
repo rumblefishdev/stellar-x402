@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: akot
 related_adr: []
-related_tasks: ["0037", "0136", "0140", "0102", "0126", "0132"]
+related_tasks: ["0037", "0136", "0140", "0102", "0126", "0132", "0165", "0042"]
 tags: [examples, docs, priority-medium, effort-large]
 links:
   - ../../../../docs/rfp/07-x402-facilitator-bazaar.md
@@ -75,9 +75,6 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
   as `payment_unknown`, counts its price against the budget and drops the seller's answer. So a
   buyer never reads `sandbox_scope` or `no_data`. Decide before pubnet: leave it, or let the
   seller say in the answer that it did not settle.
-- The RFP's tranche plan, as `docs/scf/milestone-1-evidence.md` quotes it, puts the example
-  integrations in Tranche #3, and 0132 (the M2 package) does not list them. In M2 this work is
-  evidence of D4 and D5 in use.
 
 ## Acceptance Criteria
 
@@ -88,8 +85,10 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
       `e8a9bd95…837a`. Two refusals settled nothing; the buyer's USDC fell by exactly 0.014.
 - [x] Each has a README a developer can follow from a clean checkout: one README for both,
       [`examples/pay-per-request/README.md`](../../../../examples/pay-per-request/README.md)
-- [x] Each example's routes are listed in the testnet Bazaar, one listing per route (checked by
-      the evidence run within 60 s of each settlement)
+- [x] Each example's routes are listed in the testnet Bazaar, one listing per route. The
+      evidence run of 2026-11-30 found each route's listing by its template, at its price, within
+      60 s of its settlement; one listing per route, to the `payTo` of the seller's 402, was
+      checked against the live catalog on 2026-12-01 in the review, and the run checks it since
 
 ## Design Decisions
 
@@ -102,8 +101,9 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
 ### Emerged
 
 2. Decisions 7 to 16 of the design, Claude's calls, and the cuts each repository's task records:
-   0165's three (no `Listing::path_schema`, a lazy gate's failed read answers as upstream, it is
-   not remembered), Prices 0356's and SorobanScan 0682's "Emerged".
+   0165's four (no `Listing::path_schema`, no public `with_route_listing`, a lazy gate's failed
+   read answers as upstream, it is not remembered), Prices 0356's and SorobanScan 0682's
+   "Emerged".
 3. **One README for both examples:** the buyer is one program and the two sellers differ only in
    their routes, so a second README would repeat the first.
 4. **The path guard shipped first, as its own task (Prices 0357):** found in the review of #437;
@@ -114,6 +114,19 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
 ## Future Work
 
 Kept here, not as tasks, at akot's word (30.11): stage 2, pubnet, is in Prices 0356's and
-SorobanScan 0682's Future Work, as are the crate's points. Also open: `decompiled` as a paid
-route, the hub's documentation page for paid access, a second asset, and the buyer's SDK reading
-a refusal after a sent payment ("Open" above).
+SorobanScan 0682's Future Work, as are the crate's points. Also open:
+
+- `decompiled` as a paid route, the hub's documentation page for paid access, a second asset;
+- the buyer's SDK reading a refusal after a sent payment ("Open" above);
+- `pathParams` in a 402 keep the raw, percent-encoded path segment, as upstream's do
+  (`USDC%3AGA5Z…`), and a settlement with such a path puts it in the listing's example: decide
+  before pubnet whether the crate decodes it;
+- fairness between callers of the paid routes: neither the gateways' buckets nor Cloudflare's
+  per-address limit give it, so one caller can use up a bucket for everyone;
+- the buyer has no deadline of its own (the platform's fetch waits 300 s), and an answer whose
+  body fails after a settled payment loses the transaction hash;
+- the evidence run checks that each transaction succeeded, not its amount, payer and `payTo`, and
+  reads the balance before the refusals' signed payments expire (300 s);
+- M2: 0132 decides whether to cite this run (asked of karczuRF in #282). The RFP's tranche plan,
+  as `docs/scf/milestone-1-evidence.md` quotes it, puts the example integrations in Tranche #3;
+  in M2 this work is evidence of D4 and D5 in use.

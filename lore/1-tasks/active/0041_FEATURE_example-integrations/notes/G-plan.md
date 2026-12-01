@@ -64,7 +64,7 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     `prices/production/x402/testnet-pay-to`;
   - SorobanScan testnet: `GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC`, secret
     `soroban/testnet/x402/pay-to`.
-- **2026-11-27, Tasks 3, 4 and 5: built, pull requests open, none merged or deployed.**
+- **2026-11-27, Tasks 3, 4 and 5: built, none deployed.**
   - Task 4, Prices API: task 0356 there,
     [stellar-prices-api#437](https://github.com/rumblefishdev/stellar-prices-api/pull/437), CI
     green with its ClickHouse tests. Gateway: one `/x402/{proxy+}` with `GET` and `POST`, not
@@ -76,13 +76,14 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
     fixes six infra tests that failed on its `develop` since 2026-11-23 and block every commit
     there. No wrapper handlers: the keyed handlers behind `map_response`.
   - Task 5, Cloudflare:
-    [soroban-infrastructure#28](https://github.com/rumblefishdev/soroban-infrastructure/pull/28).
+    [soroban-infrastructure#28](https://github.com/rumblefishdev/soroban-infrastructure/pull/28),
     merged on 2026-11-27 (618714cf), not applied. `terraform fmt`, `validate` and `plan` were
     not run: no Terraform and no token here, so akot's plan is the first check of it.
   - In both sellers an empty `200` is marked by a response extension in the keyed handler and
     turned into the error by the paid route; a paid answer is `no-store`; a wrong setting
     leaves the API running without paid routes.
-  - Both production 5xx alarms count the paid routes while the facilitator cannot be read.
+  - Prices API's production and SorobanScan's testnet 5xx alarms count the paid routes while the
+    facilitator cannot be read.
 - **2026-11-27, Task 5 applied:** the Terraform state of 14:08 UTC holds the rule with the Prices
   API's `/x402/` paths; the Free plan took `starts_with`. Its effect was not measured.
 - **2026-11-27, Task 6 steps 1 and 4, and a local run of step 3.** The buyer, the evidence run
@@ -117,7 +118,11 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
   Unpaid, every route answered `402` with the testnet terms; keyed routes answered as before.
   The evidence run passed every check, ledgers 6003788 to 6003798, results in
   `examples/pay-per-request/test/live/results/`; the buyer's balance fell by exactly 0.014 USDC.
-- **Next:** Task 6 step 5: this pull request, then `/promote-task 0041 completed`.
+  SorobanScan's refusal was an unknown transaction (`404 not_found`), not the contract without
+  events of step 3.
+- **Next:** Task 6 step 5: this pull request, then `/promote-task 0041 completed`. On closing,
+  the links to `…/blob/develop/lore/1-tasks/active/0041_FEATURE_example-integrations.md` in
+  Prices 0356 and SorobanScan 0682 go to the archived directory.
 - **What 0165 built differs from Tasks 1 and 2 below in three places** (0165's "Emerged"
   decisions): there is no `Listing::path_schema` and no public `with_route_listing`, a seller
   just adds `.listing(...)`; a lazy gate that can't read `/supported` answers as
@@ -562,7 +567,8 @@ Branch `lore-0041-example-integrations` in this repository, after akot deployed 
 - Create: `examples/pay-per-request/` (`package.json`, `tsconfig*.json` as `examples/http-api`
   has them, `src/routes.ts`, `src/index.ts`, `test/live/pay-per-request.ts`,
   `test/live/results/`, `README.md`). Start from `backup/lore-0041-key-sale:examples/buy-a-key`.
-- Modify: `lore/1-tasks/active/0041…/README.md`; with akot's word, `docs/scf/` for 0132.
+- Modify: `lore/1-tasks/active/0041…/README.md`; with akot's word, `docs/scf/` for 0132 (left
+  to 0132: 0041's Future Work).
 
 **Interfaces:**
 
