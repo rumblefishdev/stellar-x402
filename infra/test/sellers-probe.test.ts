@@ -160,6 +160,11 @@ describe("readSeller", () => {
       /lists no exact offer/,
     ],
     [
+      "a listing whose offer names another payTo",
+      json({ items: [item({ accepts: [offer({ payTo: OTHER })] })] }),
+      /lists no exact offer in USDC to GCH5WHIR/,
+    ],
+    [
       "a listing below the 402's price",
       json({ items: [item({ accepts: [offer({ amount: "9999" })] })] }),
       /lists 9999, the 402 asks 10000/,
