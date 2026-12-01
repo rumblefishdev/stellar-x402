@@ -1836,6 +1836,15 @@ describe("createSettler", () => {
       ]);
     });
 
+    it("answers a repeat already_settled from a record marked answered, though its own mark fails", async () => {
+      const { settle, store } = setup();
+      expect((await settle(payload(), requirements)).response.success).toBe(true);
+      expect((await store.get(key))?.successAnsweredAt).toEqual(expect.any(Number));
+      vi.spyOn(store, "markSuccessAnswered").mockRejectedValueOnce(new Error("connection reset"));
+      // The record it reads already says the success was answered.
+      expect((await settle(payload(), requirements)).response).toEqual(alreadySettled);
+    });
+
     it("answers concurrent callers once while the mark is in flight", async () => {
       const { settle, store } = setup(async (opts) => {
         await delay(10);
@@ -3975,6 +3984,83 @@ describe("with reconciliation (0019)", () => {
     expect((await first).response).toEqual(alreadySettled);
     // One landed transaction, one fee: the sweep's write won (0027).
     expect(metrics.value("fee_charged_stroops", { state: "success" })).toBe(41_000);
+  });
+
+  it("runs onFinal once when a sweep finds the record final while this process's write is out (decision 29)", async () => {
+    const { store, hooks, records, reconcilerOn } = shared(landing(), notFound(1));
+    // A hashless claim from a call long past its budget.
+    await store.claim({
+      key,
+      network,
+      payer,
+      nonce: "7",
+      fingerprint: "f",
+      paymentPayload: payload(),
+      paymentRequirements: requirements,
+      createdAt: Date.now() - 60_000,
+    });
+    // An earlier final write for it threw (a store blip), so the key is unconfirmed.
+    await records
+      .finalWrite(key, async () => {
+        throw new Error("store blip");
+      })
+      .catch(() => undefined);
+    expect(records.unconfirmed.has(key)).toBe(true);
+    // A writer in this process now ends it; its store answer comes back late.
+    const transition = store.transition.bind(store);
+    let committed!: () => void;
+    const isCommitted = new Promise<void>((resolve) => (committed = resolve));
+    let returned!: () => void;
+    const back = new Promise<void>((resolve) => (returned = resolve));
+    vi.spyOn(store, "transition").mockImplementationOnce(async (...args) => {
+      const moved = await transition(...args);
+      committed();
+      await back;
+      return moved;
+    });
+    const writer = records.finish(
+      key,
+      { state: "rejected", errorReason: SETTLE_REASONS.timeout },
+      "settle",
+    );
+    await isCommitted;
+    // A sweep finds the record final while the write's answer is still on its way.
+    await reconcilerOn().sweep();
+    returned();
+    await writer;
+    expect(hooks.onFinal).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the hooks to the sweep that ran them when the pool's late answer can't read the record (decision 34)", async () => {
+    const landed = {
+      status: rpc.Api.GetTransactionStatus.SUCCESS,
+      ledger: 1001,
+      resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+    } as unknown as rpc.Api.GetTransactionResponse;
+    let confirm!: () => void;
+    const confirmed = new Promise<void>((resolve) => (confirm = resolve));
+    const { store, hooks, records, settle, reconcilerOn } = shared(async (opts) => {
+      await opts.onSigned?.(HASH, BOUNDS);
+      // The pool is still confirming.
+      await confirmed;
+      return result("success");
+    }, landed);
+    const first = settle(payload(), requirements);
+    await vi.waitFor(async () => expect((await store.get(key))?.hashes).toEqual([HASH]));
+    // A sweep sees it landed first: the hooks run once, there.
+    const reconciler = reconcilerOn();
+    expect(await reconciler.sweep()).toMatchObject({ success: 1 });
+    expect(hooks.onFinal).toHaveBeenCalledTimes(1);
+    expect(hooks.onSuccess).toHaveBeenCalledTimes(1);
+    // The pool's answer comes during a store blip: the read inside `finish` fails.
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("connection terminated"));
+    confirm();
+    await first;
+    // The failed read wrote nothing, so the next sweep has no hooks to run again.
+    expect(records.unconfirmed.has(key)).toBe(false);
+    await reconciler.sweep();
+    expect(hooks.onFinal).toHaveBeenCalledTimes(1);
+    expect(hooks.onSuccess).toHaveBeenCalledTimes(1);
   });
 
   it("adds /settle's own success fee once: a repeat and a sweep add nothing (0027)", async () => {
