@@ -49,6 +49,12 @@ history:
       listed in the testnet catalog today, Prices API and SorobanScan; PR #254 is closed unmerged.
       Summary and criteria rewritten, task converted to a directory; design in notes/S-design.md,
       plan in notes/G-plan.md.
+  - date: "2026-12-01"
+    status: active
+    who: akot
+    note: >
+      Review of #283 to #285 with 0041's #282: no blocker; the fixes are in each pull request, the
+      rest is under Future Work.
 ---
 
 # Real sellers in the testnet catalog, found and paid from Claude Desktop any day
@@ -77,7 +83,8 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 - The `payTo` keys are in AWS Secrets Manager (profile `stellar`, eu-central-1):
   `prices/production/x402/testnet-pay-to` and `soroban/testnet/x402/pay-to`.
 - The dead `trycloudflare.com/weather` listing is 0069's, not this task's. If 0069 drops listings
-  nobody settles on, the probe here is what notices, and paying a route once lists it again.
+  nobody settles on, the probe here notices it for the one route it reads per seller, and paying a
+  route once lists it again.
 
 ## Acceptance Criteria
 
@@ -91,8 +98,9 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 - [x] An alarm goes to Slack when the probe fails or is silent for 15 minutes, and
       `docs/monitoring.md` says what to do (built, its group off; not deployed)
 - [x] After a testnet reset, one script per `payTo` brings the account and its trustline back;
-      `docs/runbook.md` has the steps; run against a fresh testnet account
-      (`GDO2COXD…T4IU`, `changeTrust` in `d3f1dc79…4947`, 2026-11-30)
+      `docs/runbook.md` has the steps; run against a fresh testnet account on this pull
+      request's code (`GANAIRNH…RYYY`, `changeTrust` in `40f804ef…87bd`, 2026-11-30 15:40 UTC;
+      a first run at 13:42, `GDO2COXD…T4IU` and `d3f1dc79…4947`, came before the commit)
 - [ ] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
       published (akot, needs AWS)
 - [x] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
@@ -105,16 +113,18 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 In PRs #283 (docs), #284 (probe and alarm) and #285 (reset), not deployed.
 
 - `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
-  what is sold there and which routes the example limits can pay.
-- `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`): the probe; 44 tests in
+  what is sold there, which routes the example limits can pay, the Prices API's testnet sandbox
+  and what the Linux beta of Claude Desktop needs.
+- `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`): the probe; 50 tests in
   `infra/test/sellers-probe.test.ts`. Run from this machine against the real sellers, catalog and
   Horizon on 2026-11-30: both `payable` in 2 s; the dead tunnel and an unpaid twin route read 0.
 - `infra/`: `uptime.sellers` in the config with its checks, the function
   `x402-production-sellers-probe` in the Uptime stack (every 5 minutes), the metric
   `sellers_ready`, the alarm `sellers` in a group of its own (off). 0027's alarm list and metric
   notes have the rows, since the tests read them.
-- `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (17 tests)
-  and `deploy/test/live/restore-pay-to.ts`.
+- `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (22 tests)
+  and `deploy/test/live/restore-pay-to.ts`. A trustline the issuer deauthorized is reported and
+  exits 1: only the issuer can fix it, and the probe reads it as not payable.
 - `docs/monitoring.md` (The sellers probe, `sellers`), `docs/runbook.md` (After a testnet reset).
 
 ### Claude Desktop run (2026-11-30)
@@ -193,7 +203,33 @@ built from this branch, with the README's config plus `node` by its full path; b
 - Who owns the reset step on 2026-12-16, and does the sellers' owners' side know the alarm lands
   in our channel?
 
+## Future Work
+
+Kept here, not as tasks, at akot's word. From the review of 2026-12-01:
+
+- The probe's tests pass with a wrong timeout, a run stamped at its end, another metric name,
+  namespace or unit, and without the listing's `payTo` check; `uptime-probe.test.ts` has the
+  patterns (a hanging fake with a small `timeoutMs`, the published series against the catalog).
+- The probe reads `payable` for a 402 the CLI would refuse: `maxTimeoutSeconds` above 300, an
+  amount of 0, no `extra.areFeesSponsored`. Today's sellers send 300, 10000 and `true`.
+- `uptime.sellers.catalogUrl` and `horizonUrl` with a path pass the config, and the probe drops
+  the path where the CLI keeps it. Today's values have none.
+- The `sellers` alarm's description holds the sellers' names; enough sellers pass CloudWatch's
+  1024 characters, which the config doesn't check (the synth fails).
+- Unchecked from AWS until the deploy: whether Cloudflare's Browser Integrity Check, on for the
+  sellers' hosts, lets the probe's requests through, as `infra/README.md` lists for the uptime
+  probes.
+- The probe reads one route per seller, so a dropped listing of another route goes unseen.
+- `deploy/test/pay-to.test.ts` reads `infra/envs/production.json`, which turbo doesn't count in
+  `deploy`'s test inputs: a local cached run can replay green after the asset changed (CI has no
+  cache).
+- `restore-pay-to.mjs`'s Horizon reads have no time limit (300 s, Node's default); Friendbot and
+  the submission have 60 s.
+- `pay-to.test.ts` covers the script's logic and its exits before the network, not its network
+  paths; that takes Horizon's and Friendbot's URLs given to the script.
+
 ## Notes
 
 - [S-design.md](notes/S-design.md): what is built and what is not, with the approaches weighed
 - [G-plan.md](notes/G-plan.md): steps, files, tests and the commit order
+- [claude-desktop-run.md](notes/claude-desktop-run.md): the run in Claude Desktop, step by step

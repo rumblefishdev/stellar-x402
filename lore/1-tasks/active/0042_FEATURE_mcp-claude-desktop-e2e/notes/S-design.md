@@ -82,9 +82,9 @@ catalog's database does not reset.
 
 ## Part 4: the Claude Desktop run
 
-By hand, from a step-by-step note the plan's last commit adds (`notes/claude-desktop-run.md`).
-Anthropic ships an official Linux beta through its apt repository (Ubuntu 22.04+), so no community
-build is needed.
+Run by akot on 2026-11-30 (`4375e25e…db71d`, recorded in the README), step by step from
+`notes/claude-desktop-run.md`. Anthropic ships an official Linux beta through its apt repository
+(Ubuntu 22.04+), so no community build is needed.
 
 ## Not doing
 

@@ -20,11 +20,11 @@ history:
 
 # The run in Claude Desktop, step by step
 
-For akot, by hand, on this machine (Ubuntu 26.04, amd64, GNOME on Wayland). Nothing below was run
-in Claude Desktop yet. What was checked on 2026-11-30 without it: the built CLI, driven over stdio
-with the README's catalog and no key, lists three tools, `search_resources` for "current price of
-a Stellar asset in USD" returns `…/x402/v1/assets/:/price` first, and `get_resource` on
-`…/assets/native/price` returns the 402 (10000 to `GCH5WHIR…`).
+For akot, by hand, on Ubuntu 26.04 (amd64, GNOME on Wayland). Run on 2026-11-30 as written below;
+the result is in the task's README. Checked before it, without Claude Desktop: the built CLI,
+driven over stdio with the README's catalog and no key, lists three tools, `search_resources` for
+"current price of a Stellar asset in USD" returns `…/x402/v1/assets/:/price` first, and
+`get_resource` on `…/assets/native/price` returns the 402 (10000 to `GCH5WHIR…`).
 
 **Run it before the testnet reset of 2026-12-16.** The reset removes the buyer below, both sellers'
 `payTo` accounts and USDC's contract; after it, the run waits for the recovery
@@ -48,14 +48,13 @@ sudo apt update && sudo apt install claude-desktop
 ```
 
 Start it and sign in. The page lists what the beta lacks (computer use, dictation); local MCP
-servers are not on that list, and whether Settings → Developer works as on macOS is the first
-thing this run finds out.
+servers are not on that list, and they work, but the beta has no Settings → Developer (step 3).
 
 ## 2. Build the CLI from the worktree
 
 ```sh
-cd /home/fish/Projects/stellar-x402/.claude/worktrees/0042
-export PATH=~/.nvm/versions/node/v22.22.0/bin:$PATH
+cd <this branch's checkout>
+export PATH=~/.nvm/versions/node/v22.22.0/bin:$PATH  # or wherever Node 22+ is
 corepack pnpm install --frozen-lockfile
 corepack pnpm --filter @stellar-x402/mcp-local... build
 ls apps/mcp-local/dist/index.js
@@ -63,20 +62,18 @@ ls apps/mcp-local/dist/index.js
 
 ## 3. The config
 
-Settings → Developer → Edit Config opens `claude_desktop_config.json`, on Linux at
-`~/.config/Claude/claude_desktop_config.json` (seen 2026-11-30 with Claude Desktop 6.28899.6; the
-app writes its own `preferences` into the same file, so add `mcpServers` beside them). It is the README's config with two changes for
-this machine: `node` by its full path, since a desktop app does not see nvm's PATH, and the
-worktree's binary.
+The Linux beta has no Settings → Developer: edit `~/.config/Claude/claude_desktop_config.json`
+directly (seen 2026-11-30 with Claude Desktop 6.28899.6; the app writes its own `preferences` into
+the same file, so add `mcpServers` beside them). It is the README's config with two changes:
+`node` by its absolute path (`command -v node`), since a desktop app does not see nvm's PATH, and
+this checkout's binary.
 
 ```json
 {
   "mcpServers": {
     "stellar-x402": {
-      "command": "/home/fish/.nvm/versions/node/v22.22.0/bin/node",
-      "args": [
-        "/home/fish/Projects/stellar-x402/.claude/worktrees/0042/apps/mcp-local/dist/index.js"
-      ],
+      "command": "<the output of command -v node>",
+      "args": ["<this branch's checkout>/apps/mcp-local/dist/index.js"],
       "env": {
         "STELLAR_X402_DISCOVERY_URL": "https://x402-facilitator.sorobanscan.com",
         "STELLAR_X402_SECRET_KEY": "<THE BUYER'S TESTNET SECRET KEY, S...>",
@@ -98,10 +95,10 @@ worktree's binary.
   PR #254's buyer `GAR7V5…` (19.985 USDC) would do too, but its key is with bstruzyk. Another
   buyer needs a USDC trustline and at least 0.001 testnet USDC
   (<https://faucet.circle.com>, Stellar Testnet).
-- Quit Claude Desktop fully and start it again: the config is read at start. The server should
-  show under Settings → Developer as running, with four tools (`call_paid_http` is there only
-  with a key). Its stderr goes to Claude Desktop's MCP log (expected under
-  `~/.config/Claude/logs/`); the first line names the catalog.
+- Quit Claude Desktop fully and start it again: the config is read only at start, and closing the
+  window leaves the app running. The server then shows under + → Connectors, with four tools
+  (`call_paid_http` is there only with a key). Its stderr goes to Claude Desktop's MCP log
+  (expected under `~/.config/Claude/logs/`); the first line names the catalog.
 
 ## 4. What to ask the agent
 
