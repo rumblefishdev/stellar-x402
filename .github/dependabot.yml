@@ -13,3 +13,20 @@ updates:
     commit-message:
       prefix: build(deps)
     open-pull-requests-limit: 1
+
+  # The @x402 packages (task 0147): one pull request a week upstream has released, raising every
+  # @x402 package together, since they must share one ~X.Y.Z (AD-14). Only @x402: other
+  # dependencies stay raised by hand.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "@x402/*"
+    groups:
+      x402:
+        patterns:
+          - "@x402/*"
+    commit-message:
+      prefix: build(deps)
