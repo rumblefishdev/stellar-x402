@@ -24,6 +24,8 @@ const HORIZON = "https://horizon-testnet.stellar.org";
 const FACILITATOR = process.env.FACILITATOR_URL ?? "https://x402-facilitator.sorobanscan.com";
 /** Circle's pubnet USDC, the classic asset Prices API prices (it has mainnet data only). */
 const USDC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+/** The issuer of the testnet USDC the routes are paid in (`USDC_TESTNET_ADDRESS` is its contract). */
+const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 /** UptoProxy on testnet (docs/upto-proxy-testnet-report.md): a contract with an interface. */
 const UPTO_PROXY = "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X";
 const AQUA = "AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA";
@@ -36,12 +38,15 @@ type Json = Record<string, unknown>;
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The buyer's testnet USDC, in atomic units. */
+/** The buyer's testnet USDC (Circle's, not another issuer's asset of that code), in atomic units. */
 async function usdc(): Promise<bigint> {
   const account = (await (await fetch(`${HORIZON}/accounts/${buyer}`)).json()) as {
-    balances: { asset_code?: string; balance: string }[];
+    balances: { asset_code?: string; asset_issuer?: string; balance: string }[];
   };
-  const balance = account.balances.find((line) => line.asset_code === "USDC")?.balance ?? "0";
+  const balance =
+    account.balances.find(
+      (line) => line.asset_code === "USDC" && line.asset_issuer === TESTNET_USDC_ISSUER,
+    )?.balance ?? "0";
   return BigInt(balance.replace(".", ""));
 }
 
@@ -144,12 +149,26 @@ async function paid(
   return transaction;
 }
 
-/** Sends a payment for a request the seller must refuse: nothing is settled. */
-async function refused(name: string, route: RouteName, args: string[]): Promise<void> {
+/**
+ * Sends a payment for a request the seller must refuse with `status`: nothing is settled. A
+ * request that never got as far as a payment (a price above the limit, no funds, an answer
+ * before the 402) has `paid: "none"` and is no refusal.
+ */
+async function refused(
+  name: string,
+  route: RouteName,
+  args: string[],
+  status: number,
+): Promise<void> {
   const bought = await buy(route, args, secret!);
   report(
     name,
-    { "the seller refused the request without a settlement": bought.payment === undefined },
+    {
+      "a payment was sent and the answer carried no settlement":
+        bought.payment === undefined && bought.error?.paid === "unknown",
+      [`the seller answered ${status}`]:
+        bought.error?.cause.startsWith(`status ${status} `) === true,
+    },
     { route, ran_at: new Date().toISOString(), request: bought.url, error: bought.error },
   );
 }
@@ -168,13 +187,24 @@ await paid(
   [contract ?? UPTO_PROXY],
   (body) => list((body.interface_metadata as Json | undefined)?.functions).length > 0,
 );
-const hash = process.env.SOROBANSCAN_TRANSACTION ?? first ?? "";
-await paid("sorobanscan.transaction", [hash], (body) => body.hash === hash, 12);
+const hash = process.env.SOROBANSCAN_TRANSACTION || first;
+// Without a hash the path's segment is empty: it still answers 402, and each of the 12 tries
+// would send a payment the seller refuses.
+if (hash) await paid("sorobanscan.transaction", [hash], (body) => body.hash === hash, 12);
+else
+  report(
+    "sorobanscan.transaction",
+    { "there is a settled transaction to ask for": false },
+    { route: "sorobanscan.transaction", ran_at: new Date().toISOString() },
+  );
 
-await refused("refused-prices-outside-the-sandbox", "prices.price", [AQUA]);
-await refused("refused-sorobanscan-unknown-transaction", "sorobanscan.transaction", [
-  "0".repeat(64),
-]);
+await refused("refused-prices-outside-the-sandbox", "prices.price", [AQUA], 403);
+await refused(
+  "refused-sorobanscan-unknown-transaction",
+  "sorobanscan.transaction",
+  ["0".repeat(64)],
+  404,
+);
 
 // The ledger's own word that the refusals cost nothing: the balance fell by the settled prices.
 const fell = before - (await usdc());
