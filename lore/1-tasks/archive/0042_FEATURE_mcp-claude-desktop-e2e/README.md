@@ -2,7 +2,7 @@
 id: "0042"
 title: "Real sellers in the testnet catalog, found and paid from Claude Desktop any day"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 2
 related_adr: []
@@ -55,6 +55,17 @@ history:
     note: >
       Review of #283 to #285 with 0041's #282: no blocker; the fixes are in each pull request, the
       rest is under Future Work.
+  - date: "2026-12-01"
+    status: completed
+    who: akot
+    note: >
+      Closed after #283, #284, #285 and #295, at akot's word, without waiting for a testnet reset.
+      The README names our catalog; the sellers probe runs in the Uptime stack and its alarm is
+      live (both stacks deployed 2026-12-01, the fire-test reached Slack); the recovery script ran
+      against a fresh testnet account; Claude Desktop found a seller and paid it (`4375e25e…`).
+      infra 493 tests (+71), deploy 186 (+25). The one criterion left open, the recovery after a
+      real reset, has no date: Stellar lists no more resets for 2026. It is under Future Work, and
+      the sellers alarm is what calls for it.
 ---
 
 # Real sellers in the testnet catalog, found and paid from Claude Desktop any day
@@ -63,7 +74,7 @@ history:
 
 A reader who adds the `stellar-x402-mcp` CLI (0037) to Claude Desktop with the README's config can,
 any day, search our testnet catalog, find a real seller and pay it. When that stops being true an
-alarm fires, and the state comes back after a testnet reset (the next one is 2026-12-16).
+alarm fires, and the state comes back after a testnet reset.
 
 ## Context
 
@@ -110,7 +121,8 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 - [x] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
       recorded here (akot, 2026-11-30: `4375e25e…db71d`, Claude Desktop run below)
-- [ ] After the reset of 2026-12-16 the recovery was run and the alarm is back to OK
+- [ ] After the next testnet reset the recovery was run and the alarm is back to OK (deferred:
+      the reset first named, 2026-12-16, is not on Stellar's schedule; Future Work)
 
 ## Implementation Notes
 
@@ -216,15 +228,20 @@ built from this branch, with the README's config plus `node` by its full path; b
   0069 drops unpaid ones. It needs a funded key somewhere and USDC after each reset. Worth it?
 - The secrets' format in Secrets Manager was not seen: the script takes a bare `S…` or JSON
   holding exactly one.
-- Does the reset of 2026-12-16 still hold? developers.stellar.org (Networks, read 2026-12-01)
-  says no more resets are scheduled for 2026; karczuRF asked the team (#285's review). If it
-  doesn't, the last criterion waits for the next announced reset, and the runbook names no date.
-- Who owns the reset step then, and does the sellers' owners' side know the alarm lands
-  in our channel?
+- Who owns the sellers' part of the reset step, and does the sellers' owners' side know the alarm
+  lands in our channel?
 
 ## Future Work
 
-Kept here, not as tasks, at akot's word. From the review of 2026-12-01:
+Kept here, not as tasks, at akot's word.
+
+- **The recovery after a real reset.** The task first named 2026-12-16 (from 0029); on 2026-12-01
+  developers.stellar.org (Networks) says no more resets are scheduled for 2026 and none is
+  announced for 2027. When one comes, `sellers` fires within 15 minutes and its step 1 leads to
+  the runbook's "After a testnet reset": run it, see the alarm back to OK, and record it there.
+  The facilitator's own drill after a reset is 0026's.
+
+From the review of 2026-12-01:
 
 - The probe's tests pass with a wrong timeout, a run stamped at its end, another metric name,
   namespace or unit; `uptime-probe.test.ts` has the patterns (a hanging fake with a small
