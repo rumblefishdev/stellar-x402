@@ -528,6 +528,26 @@ describe("pgBackRest's units", () => {
     expect(settings(push, "StartLimitIntervalSec")).toEqual(["0"]);
   });
 
+  // The probe overrides nothing on the server: a default that drifted to another folder would
+  // count 0 forever (wal-failing silent), and every host-probe test sets its own folder.
+  test("the probe reads the folder the push drains and the stamp the push touches", () => {
+    const probe = read("libexec/x402-host-probe");
+    const push = read("libexec/x402-pgbackrest-push");
+    const folder = "/var/lib/x402/wal/testnet";
+    expect(probe).toContain(`: "\${X402_WAL_DIR:=${folder}}"`);
+    expect(settings(unit("x402-wal-testnet@.path"), "PathExistsGlob")).toEqual([
+      `${folder}/[0-9A-F]*`,
+    ]);
+    expect(read("production/compose.yaml")).toContain(
+      `\${WAL_DIR_TESTNET:-${folder}}:/pgbackrest-wal`,
+    );
+    expect(read("ansible/playbook.yaml")).toContain(`path: ${folder}, owner: x402-pg`);
+    expect(probe).toContain(': "${X402_STAMPS:=/var/lib/x402/last-ok}"');
+    expect(push).toContain(': "${X402_LAST_OK:=/var/lib/x402/last-ok}"');
+    expect(push).toContain('touch "$X402_LAST_OK/wal-push"');
+    expect(probe).toContain("stamp_age wal-push");
+  });
+
   test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
     const backup = unit("x402-backup-testnet@.service");
     expect(settings(backup, "ExecStart")[0]).toMatch(

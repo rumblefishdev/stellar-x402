@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -296,6 +297,16 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
         expect(r.values["wal_failing"]).toBe(1);
         expect(r.stderr).toMatch(/wal: can't list/);
       }
+    });
+    test("wal_failing counts files only, not a folder inside", async () => {
+      const d = walFolder(10);
+      mkdirSync(join(d, "000000010000000000000099"));
+      expect((await probe({ X402_WAL_DIR: d })).values["wal_failing"]).toBe(0);
+    });
+    test("wal_failing follows a symlinked folder", async () => {
+      const link = join(dir, `wal-link-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(walFolder(11), link);
+      expect((await probe({ X402_WAL_DIR: link })).values["wal_failing"]).toBe(1);
     });
     // Root lists any folder: the probe runs as root on the server, so this is about a later change.
     test.skipIf(process.getuid?.() === 0)("wal_failing when the folder can't be read", async () => {

@@ -102,10 +102,11 @@ openbao_up() {
 
 # 1 when more than WAL_WAITING_MAX segments wait in the folder, so the push is stuck or slower
 # than Postgres, or when the folder can't be listed: a listing that fails never reads as empty.
-# Files starting with a dot are archive_command's copies in progress, not waiting segments.
+# Files starting with a dot are archive_command's copies in progress, not waiting segments. -H
+# follows the folder itself when it is a symlink, which find would otherwise list as empty.
 WAL_WAITING_MAX=10
 wal_failing() {
-  if [ ! -d "$X402_WAL_DIR" ] || ! list=$(timeout 5 find "$X402_WAL_DIR" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
+  if [ ! -d "$X402_WAL_DIR" ] || ! list=$(timeout 5 find -H "$X402_WAL_DIR" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
     -printf . 2> /dev/null); then
     warn "wal: can't list $X402_WAL_DIR"
     echo 1
