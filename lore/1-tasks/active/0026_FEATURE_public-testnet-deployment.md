@@ -452,6 +452,19 @@ history:
       decrypts to a pgBackRest config file ([global] and repo1-cipher-pass=…), mounted as a
       Compose secret at /etc/pgbackrest/conf.d/cipher.conf, never environment:. ADR 0011
       amended.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
+      Karol's review of #291 (5 questions). Debian's security fixes reach the pinned image
+      through Dependabot (okarcz, picker): .github/dependabot.yml opens a weekly pull request to
+      develop when debian:trixie-slim's digest changes, and the Dockerfile names the base in FROM
+      itself, since Dependabot doesn't read an ARG; the digest's pin in compose.yaml stays a
+      reviewed change of its own. develop has no branch protection, so the workflow's comment no
+      longer calls its code reviewed, and the image carries org.opencontainers.image.revision.
+      The digest names the image, not the tag: a rerun pushes a new digest under the same tag.
+      The unpinned syntax line is gone (BuildKit's built-in frontend has COPY --chmod).
+      :unpinned in #292's compose.yaml is a placeholder until the digest's pin.
 ---
 
 # Public testnet deployment

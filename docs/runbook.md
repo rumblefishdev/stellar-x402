@@ -2308,8 +2308,10 @@ change pins that digest in `deploy/production/compose.yaml`.
   `pgbackrest-image` CI job then fails, whatever the pull request changes, and the bump is due.
 - PGDG's apt key is `deploy/pgbackrest/pgdg.asc`, kept in the repo. A new one: download it,
   check its fingerprint (`gpg --show-keys`) against the PostgreSQL wiki's, and replace the file.
-- A new base image: `docker buildx imagetools inspect debian:trixie-slim` for the digest, then the
-  same way.
+- A new base image: Dependabot opens a pull request to `develop` each week Debian has republished
+  `debian:trixie-slim` (`.github/dependabot.yml`), which carries Debian's security fixes. Merge
+  it, then pin the digest the image workflow prints, as above. By hand:
+  `docker buildx imagetools inspect debian:trixie-slim` for the digest.
 
 ## Not here yet
 
