@@ -1660,6 +1660,27 @@ describe("createSettler", () => {
       expect(await store.get(key2)).toMatchObject({ state: "success", hashes: [HASH_2] });
     });
 
+    it("claims again only once the blocker is final, not on each read of it", async () => {
+      const { behaviour, land, isSigned } = held();
+      const { settle, store } = setup(behaviour);
+      const first = settle(payload(), requirements);
+      await isSigned;
+      const claims = vi.spyOn(store, "claim");
+      const reads = vi.spyOn(store, "get");
+      const claimsOfSecond = () => claims.mock.calls.filter(([s]) => s.key === key2).length;
+      const waiting = settle(second(), requirements);
+      // Several reads of the open blocker: the wait has gone round more than once.
+      await vi.waitFor(() =>
+        expect(reads.mock.calls.filter(([k]) => k === key).length).toBeGreaterThan(2),
+      );
+      // Only the claim that was answered busy.
+      expect(claimsOfSecond()).toBe(1);
+      land();
+      await first;
+      expect((await waiting).response).toMatchObject({ success: true, transaction: HASH_2 });
+      expect(claimsOfSecond()).toBe(2);
+    });
+
     it("reads the blocker again after a failed read, as no store failure of its own", async () => {
       const { behaviour, land, isSigned } = held();
       const { settle, store, lines } = setup(behaviour);
@@ -1917,6 +1938,32 @@ describe("createSettler", () => {
         payer,
       });
     });
+
+    it("leaves a success from the pool's result to a repeat when the client left before it", async () => {
+      const gone = new AbortController();
+      const { settle, store } = setup(async (opts) => {
+        await opts.onSigned?.(HASH, BOUNDS);
+        // The client leaves before the pool's success answers it.
+        gone.abort();
+        return result();
+      });
+      vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
+      await settle(payload(), requirements, gone.signal);
+      await settle.drain();
+      // The record turns `success` later (0019), and nobody was answered its success yet.
+      const get = store.get.bind(store);
+      vi.spyOn(store, "get").mockImplementation(async (k) => {
+        const record = await get(k);
+        return record && { ...record, state: "success" };
+      });
+      vi.spyOn(store, "markSuccessAnswered").mockResolvedValue(true);
+      expect((await settle(payload(), requirements)).response).toEqual({
+        success: true,
+        transaction: HASH,
+        network,
+        payer,
+      });
+    });
   });
 
   it("answers pending with the hash of an uncertain send when the store fails, its reads too", async () => {
@@ -2035,6 +2082,45 @@ describe("createSettler", () => {
       // One origin for the one transition: both hooks say `resolved`.
       expect(hooks.onSuccess).toHaveBeenCalledWith(expect.anything(), "resolved");
       expect(hooks.onFinal).toHaveBeenCalledExactlyOnceWith(expect.anything(), "resolved");
+    });
+
+    it("runs onSuccess for a late result only when it is a success this call won", async () => {
+      const cases = [
+        ["a late failure", "failed", false],
+        ["a late success another writer recorded first", "success", true],
+        ["a late success this call recorded", "success", false],
+      ] as const;
+      for (const [name, late, lost] of cases) {
+        await db.empty();
+        fence = await holdLease(db.stores().settlements);
+        let land!: () => void;
+        const lands = new Promise<void>((resolve) => (land = resolve));
+        const { settle, store, hooks } = setup(
+          async (opts) => {
+            await opts.onSigned?.(HASH, BOUNDS);
+            await lands;
+            return result(late);
+          },
+          { budgetMs: BUDGET_MS },
+        );
+        expect((await settle(payload(), requirements)).response, name).toMatchObject({
+          errorReason: SETTLE_REASONS.pending,
+          transaction: HASH,
+        });
+        // E.g. a reconciliation sweep, which runs its own hooks.
+        if (lost)
+          await store.transition(key, "signed", { state: "success", updatedAt: Date.now() });
+        land();
+        await settle.drain();
+        if (late === "success" && !lost) {
+          expect(hooks.onSuccess, name).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ key, state: "success", hashes: [HASH] }),
+            "resolved",
+          );
+        } else {
+          expect(hooks.onSuccess, name).not.toHaveBeenCalled();
+        }
+      }
     });
 
     it("answers a success that lands as the budget runs out with the record, for the header", async () => {
@@ -3207,6 +3293,28 @@ describe("createSettler", () => {
       });
       proceed();
       expect((await answer).response.success).toBe(true);
+    });
+
+    it("never ends a claim reopened while beforeSubmit ran with that hook's refusal", async () => {
+      const { settle, store, hooks, submit } = setup();
+      const fingerprint = fingerprintOf(payload(), requirements);
+      hooks.beforeSubmit.mockImplementationOnce(async () => {
+        // Meanwhile another call ends this claim and reopens the record: a new claim.
+        await store.transition(key, "claimed", {
+          state: "rejected",
+          errorReason: SETTLE_REASONS.noChannelInTime,
+          updatedAt: Date.now(),
+        });
+        await store.reopen(key, fingerprint, [SETTLE_REASONS.noChannelInTime], Date.now());
+        return { allow: false, errorReason: "spend_budget_exceeded" };
+      });
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        success: false,
+        errorReason: "spend_budget_exceeded",
+      });
+      expect(submit).not.toHaveBeenCalled();
+      // The record stays as the other call left it.
+      expect(await store.get(key)).toMatchObject({ state: "claimed", reopened: 1, hashes: [] });
     });
 
     it("never stores a hash for the earlier claim when another process ended and reopened it", async () => {
