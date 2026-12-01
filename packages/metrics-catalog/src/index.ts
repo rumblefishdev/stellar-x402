@@ -713,9 +713,17 @@ export const CATALOG = [
   },
   {
     namespace: HOST,
-    name: "wal_last_archived_age_seconds",
+    name: "wal_push_age_seconds",
     kind: "gauge",
     unit: "Seconds",
+    scope: "process",
+    sets: PLAIN,
+  },
+  {
+    namespace: HOST,
+    name: "wal_copy_failing",
+    kind: "gauge",
+    unit: "None",
     scope: "process",
     sets: PLAIN,
   },

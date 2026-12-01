@@ -105,23 +105,23 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     comparison: ">=",
     threshold: 1,
     description: {
-      what: "Postgres WAL archiving is failing: last_failed_time is past last_archived_time, nothing was archived (yet, or since a Postgres crash reset the view, until the next segment), or the check fails. WAL that isn't archived fills a disk ClickHouse shares, and never leaves the server.",
-      next: "Read pg_stat_archiver and the pgBackRest log; check the repository's sub-account is reachable.",
+      what: "More than 10 WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server.",
+      next: "Read the push's journal (journalctl -u x402-wal-testnet@production) and count the files in /var/lib/x402/wal/testnet; check the repository's sub-account is reachable.",
       noData: PROBE_SILENT,
     },
   });
 
   f.level("wal-stale", {
     group: "backups",
-    signal: { catalog: "wal_last_archived_age_seconds" },
+    signal: { catalog: "wal_push_age_seconds" },
     statistic: "Minimum",
     periodMinutes: 1,
     periods: 3,
     comparison: ">",
     threshold: t.walStaleSeconds,
     description: {
-      what: `The last archived WAL segment is older than ${t.walStaleSeconds / 60} minutes: archiving is stuck, even without a failure, or the facilitator has been stopped that long and no WAL was written.`,
-      next: "Read pg_stat_archiver and the pgBackRest log, and check wal-failing.",
+      what: `No WAL segment has reached the Storage Box for ${t.walStaleSeconds / 60} minutes (the push's stamp is that old, or missing): the push or Postgres's copy into the WAL folder is stuck, even without a failure, or the facilitator has been stopped that long and no WAL was written.`,
+      next: "Check wal-failing, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).",
       noData: PROBE_SILENT,
     },
   });
