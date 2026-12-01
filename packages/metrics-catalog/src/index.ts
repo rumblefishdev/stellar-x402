@@ -830,7 +830,8 @@ export const CATALOG = [
     sets: PLAIN,
   },
   // The sellers probe (task 0042): 1 when every seller the README promises in the testnet catalog
-  // answers 402 as listed and its `payTo` account can receive the asset.
+  // answers 402 as listed, its `payTo` account holds the asset's trustline and the asset's
+  // contract exists.
   {
     namespace: WATCH,
     name: "sellers_ready",

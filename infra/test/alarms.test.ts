@@ -235,7 +235,7 @@ describe("the Alarms template", () => {
     for (const part of [
       "prices, sorobanscan",
       "/aws/lambda/x402-production-sellers-probe",
-      "After a testnet reset",
+      "the step (seller, catalog, horizon or contract)",
     ])
       expect(d).toContain(part);
   });

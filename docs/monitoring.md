@@ -282,31 +282,41 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
 ([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
 
 1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
-   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
-   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
-2. `horizon: status 5xx` or a timeout: Horizon (`uptime.sellers.horizonUrl`) is down, the sellers
-   may be fine. It usually passes by itself; payments don't use Horizon. The same for
-   `contract: status …`, `error …` or a timeout and RPC (`uptime.sellers.rpcUrl`), which payments
-   do use: the facilitator's [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. The
+   `payTo` accounts, their trustlines and USDC's contract have to come back before any payment can
+   (task 0042). `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked
+   it, and only the issuer can authorize it again; tell the service's owners.
+2. `horizon: status …` (5xx, or a 4xx such as 429), `TypeError: fetch failed`, `SyntaxError …` or
+   a timeout: Horizon (`uptime.sellers.horizonUrl`) is failing, the sellers may be fine. It
+   usually passes by itself; payments don't use Horizon. The same for `contract: status …`,
+   `error …`, `no entries in the answer`, `TypeError: fetch failed`, `SyntaxError …` or a timeout
+   and RPC (`uptime.sellers.rpcUrl`), which payments do use: the facilitator's
+   [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
 3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
-   down or no longer asks for a payment on that route. Open the URL from the log line, then tell
-   the service's owners; nothing here fixes it.
+   down or no longer asks for a payment on that route. Its 402 is broken when the reason goes on
+   `a 402 with no PAYMENT-REQUIRED header`, `PAYMENT-REQUIRED does not decode` or
+   `the 402's amount is …, not atomic units`. Open the URL from the log line, then tell the
+   service's owners; nothing here fixes it.
 4. `seller: the 402 names payTo …` or `has no exact offer in USDC`: the seller changed its account
    or its terms. If that was meant, the old listing is now wrong: put the new `payTo` in
    `uptime.sellers`, deploy the Uptime stack, and pay the route once so the catalog lists it
    again (5).
-5. `catalog: not listed for payTo …`: the catalog dropped or never had the listing. A listing is
-   written when a payment settles through our facilitator, so pay each of the seller's routes
-   once, with the MCP CLI or with `examples/pay-per-request` (task 0041), and read
+5. `catalog: not listed for payTo …` or `lists no exact offer in USDC to …`: the catalog dropped
+   the listing, never had it, or keeps it on other terms. A listing is written when a payment
+   settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
+   with `examples/pay-per-request` (task 0041), and read
    `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
 6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
    refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
    the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
-7. `catalog: status …` or a timeout: the facilitator's catalog route is failing;
+7. `catalog: status …`, `TypeError: fetch failed`, `SyntaxError …`, `no items in the answer` or a
+   timeout: the facilitator's catalog route is failing or answers in another shape;
    [uptime](#uptime) and [http-500](#http-500) say more.
 8. No lines at all: the probe isn't running. Check its schedule (`aws scheduler get-schedule
 --name x402-production-sellers-probe`: `ENABLED`, `cron(0/5 * * * ? *)`) and the function's
-   errors; a bad `SELLERS` setting fails every run at start, with the field's name.
+   errors; a bad `SELLERS` setting fails every run at start, with the field's name. Lines that
+   say `"ok":true` while the alarm fires: the run read the sellers and then failed to publish; the
+   function's error after the lines names why (for example `AccessDenied` on `PutMetricData`).
 
 ## The off-server check
 

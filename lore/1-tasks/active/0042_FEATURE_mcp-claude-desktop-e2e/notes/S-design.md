@@ -31,9 +31,9 @@ alarm in the channel we already watch; a reset recovery someone can run in five 
 Search returns a listing → the CLI holds the live 402 to it (`payTo`, price, asset) → the
 facilitator simulates and settles a USDC transfer to `payTo`. So four things must hold: the seller
 answers 402 with the terms the listing has, the catalog lists the route, the `payTo` account
-exists with a USDC trustline, and the facilitator settles. The last is covered by the alarms 0027
-built. The first three are new, and the third is the one a testnet reset breaks without a trace
-in the first two.
+exists with a USDC trustline, and the facilitator settles, which needs USDC's contract. The
+settlement is covered by the alarms 0027 built. The rest is new, and the account and the contract
+are what a testnet reset breaks without a trace in the 402 or the listing.
 
 ## Part 1: the README
 
@@ -47,7 +47,7 @@ in the first two.
 
 | Approach | Verdict |
 | --- | --- |
-| A new probe function in the Uptime stack, every 5 minutes, publishing `sellers_ready` (1 only when every seller passes all three checks), alarm with a missing point as down | **Chosen** |
+| A new probe function in the Uptime stack, every 5 minutes, publishing `sellers_ready` (1 only when every seller passes all four checks), alarm with a missing point as down | **Chosen** |
 | A section of the Watch Lambda (the off-server check) | It has Horizon and TypeScript already, but it is the fee account's security check (ADR 0013): a flaky seller would raise `watch-errors`, and its balance alarms keep their state on silence, where this one must fire |
 | A systemd timer on the server | Stops with the server, and the sellers do not run there |
 | A daily paid run (a canary buyer) | The only check that proves a settlement, and it would keep listings fresh for 0069; but it puts a funded key in AWS or CI, needs USDC from a faucet after every reset, and the settlement path already has alarms. Left as a question |
@@ -55,15 +55,17 @@ in the first two.
 One function for both sellers and one metric: the alarm's message says to read the probe's log,
 which names the seller and the reason. A metric per seller would add a dimension to the catalog
 for two values that change with the config. The probe is plain `.mjs` like the uptime probe (no
-bundle, no SDK): three `fetch` calls per seller. Its `:` matching repeats ten lines of
+bundle, no SDK): four `fetch` calls per seller, the fourth to RPC for USDC's contract (added
+after the comparison of 2026-11-30). Its `:` matching repeats ten lines of
 `apps/mcp-local/src/listing.ts`, because the Lambda's code is not bundled.
 
 The price rule follows the CLI: the listing's amount must be at least the 402's, since the CLI
 refuses a 402 above its listing (`price_raised`) and lets a lower one pass.
 
-Known false alarm: Horizon down for 15 minutes reads as "cannot confirm the account". The log
-says `horizon status …`, and payments still work then. Accepted: rare, and a check that skips
-Horizon's failures would also skip the reset.
+Known false alarm: Horizon or RPC down for 15 minutes reads as "cannot confirm the account" or
+"the contract". The log says which (`horizon: status …`, `contract: …`), and with Horizon down
+payments still work. Accepted: rare, and a check that skips their failures would also skip the
+reset.
 
 ## Part 3: the testnet reset
 

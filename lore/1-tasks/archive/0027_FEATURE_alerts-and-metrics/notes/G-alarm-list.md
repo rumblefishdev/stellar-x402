@@ -139,7 +139,7 @@ published.
 
 | Alarm | Signal | Shape | Fires when | Missing data |
 | --- | --- | --- | --- | --- |
-| `sellers` | The sellers probe's `sellers_ready`: 1 when every seller answers an unpaid request with a 402 naming its `payTo`, the catalog lists that route at a price the 402 does not exceed, and the `payTo` account holds the asset's trustline | Level, `Minimum` below 1, 3 of 3 five-minute periods | Not 1 for 15 minutes: an agent with the README's config could not pay a seller. A testnet reset does it, by removing the `payTo` accounts | Breaching: a missing point counts as down |
+| `sellers` | The sellers probe's `sellers_ready`: 1 when every seller answers an unpaid request with a 402 naming its `payTo`, the catalog lists that route at a price the 402 does not exceed, the `payTo` account holds the asset's trustline, and RPC finds the asset's contract | Level, `Minimum` below 1, 3 of 3 five-minute periods | Not 1 for 15 minutes: an agent with the README's config could not pay a seller. A testnet reset does it, by removing the `payTo` accounts and the asset's contract | Breaching: a missing point counts as down |
 
 ## Money and security
 
