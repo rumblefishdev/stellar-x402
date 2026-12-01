@@ -104,8 +104,9 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       6021044, 2026-12-01 12:41 UTC; the second run sent nothing). Earlier runs, before the
       review's fixes: `GANAIRNH…RYYY` (`40f804ef…87bd`) and `GDO2COXD…T4IU` (`d3f1dc79…4947`),
       both 2026-11-30
-- [ ] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
-      published (akot, needs AWS)
+- [x] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
+      published (akot, 2026-12-01: Uptime at 13:27 UTC, the group on in #295, Alarms at 13:45 UTC;
+      the fire-test of `x402-production-sellers` at 13:46 UTC reached #stellar-x402-bot)
 - [x] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
       finds one of the sellers and pays it on testnet; the listing and the transaction hash are
       recorded here (akot, 2026-11-30: `4375e25e…db71d`, Claude Desktop run below)
@@ -119,8 +120,13 @@ The Uptime stack was deployed on 2026-12-01, 13:27 UTC, from `develop` `1ee3304d
 probe read both sellers `payable` from AWS at 13:28 (Cloudflare lets its requests through), and
 `make check-series GROUP=sellers` passed, so the group `sellers` is on in the config. The same
 deploy brought the portal's and the hub's probes (0159; their groups stay off) and the
-facilitator's probe's code from one spec: all four publish 1. Left: the Alarms stack's deploy and
-its fire-test.
+facilitator's probe's code from one spec: all four publish 1.
+
+The Alarms stack was deployed at 13:45 UTC, after #295; its diff was the one alarm,
+`x402-production-sellers`. The alarm read OK, the fire-test (`make fire-test
+ALARM=x402-production-sellers`, 13:46 UTC) put it in ALARM and it returned to OK by itself at
+13:48; SNS took all three messages and akot saw them in #stellar-x402-bot, so the Slack delivery
+that failed in November (`account_inactive`, 0159) works again.
 
 - `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
   what is sold there, which routes the example limits can pay, the Prices API's testnet sandbox
