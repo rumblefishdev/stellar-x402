@@ -99,8 +99,10 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
       `docs/monitoring.md` says what to do (built, its group off; not deployed)
 - [x] After a testnet reset, one script per `payTo` brings the account and its trustline back;
       `docs/runbook.md` has the steps; run against a fresh testnet account on this pull
-      request's code (`GANAIRNH…RYYY`, `changeTrust` in `40f804ef…87bd`, 2026-11-30 15:40 UTC;
-      a first run at 13:42, `GDO2COXD…T4IU` and `d3f1dc79…4947`, came before the commit)
+      request's code after its review (`GAKZSPCV…3RRM`, `changeTrust` in `edafb337…b123`, ledger
+      6021044, 2026-12-01 12:41 UTC; the second run sent nothing). Earlier runs, before the
+      review's fixes: `GANAIRNH…RYYY` (`40f804ef…87bd`) and `GDO2COXD…T4IU` (`d3f1dc79…4947`),
+      both 2026-11-30
 - [ ] Deployed: the Uptime and Alarms stacks, and the alarm group turned on once the probe has
       published (akot, needs AWS)
 - [x] Given the README's config in Claude Desktop, when an agent searches the catalog, then it
@@ -115,14 +117,14 @@ In PRs #283 (docs), #284 (probe and alarm) and #285 (reset), not deployed.
 - `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
   what is sold there, which routes the example limits can pay, the Prices API's testnet sandbox
   and what the Linux beta of Claude Desktop needs.
-- `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`): the probe; 50 tests in
+- `infra/lambdas/sellers-probe/` (`probe.mjs`, `index.mjs`): the probe; 51 tests in
   `infra/test/sellers-probe.test.ts`. Run from this machine against the real sellers, catalog and
   Horizon on 2026-11-30: both `payable` in 2 s; the dead tunnel and an unpaid twin route read 0.
 - `infra/`: `uptime.sellers` in the config with its checks, the function
   `x402-production-sellers-probe` in the Uptime stack (every 5 minutes), the metric
   `sellers_ready`, the alarm `sellers` in a group of its own (off). 0027's alarm list and metric
   notes have the rows, since the tests read them.
-- `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (22 tests)
+- `deploy/scripts/restore-pay-to.mjs` with `pay-to.mjs`, `deploy/test/pay-to.test.ts` (25 tests)
   and `deploy/test/live/restore-pay-to.ts`. A trustline the issuer deauthorized is reported and
   exits 1: only the issuer can fix it, and the probe reads it as not payable.
 - `docs/monitoring.md` (The sellers probe, `sellers`), `docs/runbook.md` (After a testnet reset).
@@ -200,7 +202,10 @@ built from this branch, with the README's config plus `node` by its full path; b
   0069 drops unpaid ones. It needs a funded key somewhere and USDC after each reset. Worth it?
 - The secrets' format in Secrets Manager was not seen: the script takes a bare `S…` or JSON
   holding exactly one.
-- Who owns the reset step on 2026-12-16, and does the sellers' owners' side know the alarm lands
+- Does the reset of 2026-12-16 still hold? developers.stellar.org (Networks, read 2026-12-01)
+  says no more resets are scheduled for 2026; karczuRF asked the team (#285's review). If it
+  doesn't, the last criterion waits for the next announced reset, and the runbook names no date.
+- Who owns the reset step then, and does the sellers' owners' side know the alarm lands
   in our channel?
 
 ## Future Work
@@ -208,8 +213,8 @@ built from this branch, with the README's config plus `node` by its full path; b
 Kept here, not as tasks, at akot's word. From the review of 2026-12-01:
 
 - The probe's tests pass with a wrong timeout, a run stamped at its end, another metric name,
-  namespace or unit, and without the listing's `payTo` check; `uptime-probe.test.ts` has the
-  patterns (a hanging fake with a small `timeoutMs`, the published series against the catalog).
+  namespace or unit; `uptime-probe.test.ts` has the patterns (a hanging fake with a small
+  `timeoutMs`, the published series against the catalog).
 - The probe reads `payable` for a 402 the CLI would refuse: `maxTimeoutSeconds` above 300, an
   amount of 0, no `extra.areFeesSponsored`. Today's sellers send 300, 10000 and `true`.
 - `uptime.sellers.catalogUrl` and `horizonUrl` with a path pass the config, and the probe drops

@@ -1384,7 +1384,7 @@ Manager; the account comes back under the same address, so nothing is redeployed
    `call_paid_http` on `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, with a
    buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
 
-The script was run on 2026-11-30 against a fresh testnet account
+The script was last run on 2026-12-01 against a fresh testnet account
 (`deploy/test/live/restore-pay-to.ts`), not yet against a real reset. If a seller's key is lost,
 its owners pick a new account and change the service's `payTo`: then the listing and
 `uptime.sellers` change too ([sellers](monitoring.md#sellers), step 4).
