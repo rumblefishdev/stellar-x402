@@ -517,6 +517,21 @@ history:
     status: active
     who: okarcz
     note: >
+      PR 3 split in two (okarcz, picker): 3a, stacked on #292, moves the host probe's WAL checks
+      off pg_stat_archiver with the backups group still off; 3b, after the server's first run,
+      runs check-series, turns the group on and fires each alarm. In 3a the probe sends
+      wal_failing 1 when more than 10 segments wait in /var/lib/x402/wal/testnet or the folder
+      can't be listed, never 0 for a listing that fails (okarcz: the riskiest silent-green case);
+      wal_last_archived_age_seconds becomes wal_push_age_seconds, the age of the wal-push stamp;
+      pg_stat_archiver's check becomes wal_copy_failing, a metric with no alarm (okarcz, pickers,
+      renamed now since the alarms were never on). Proof is host-probe.test.ts cases (okarcz).
+      Emerged (Claude): files starting with a dot are archive_command's copies in progress and
+      don't count; a path that isn't a folder reads as failing; wal_copy_failing drops the age
+      column; the unreadable-folder test skips as root, since root lists any folder.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
       Adam's (approved, 5 fixes) and Karol's (16 questions) reviews of #292, checked against the
       branch. Decided (okarcz, pickers): the push stays a .path unit, fixed rather than replaced
       by a loop service (Karol's suggestion): the container script pushes only regular files with
