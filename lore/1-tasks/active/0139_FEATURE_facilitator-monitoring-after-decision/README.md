@@ -143,6 +143,14 @@ losing an alarm that protects money or a payment.
    $0.50 a month. Each alarm also keeps its own history, runbook text and silencing. Revisit if
    `x402-watch` grows to dozens of findings or moves to Prometheus, where Alertmanager groups
    them. Asked by Oskar before turning the `upstream` group on (0026).
+6. **`certificate` and `credentials-stale` keep no CloudWatch witness of their own (2026-12-01).**
+   Both stay in CloudWatch to page when the monitoring VM can't (ADR 0011), and both read the
+   host probe's EMF lines. With the probe stopped they keep their last state, and only
+   `x402-textfile-stale` on the VM sees it. Risk accepted: it takes the probe stopped and the VM
+   down while the certificate runs out (30 days of warning) or the hourly credentials fail. A
+   `probe-silent` alarm back in CloudWatch would page twice for one stopped probe while the VM
+   runs. Their descriptions name `x402-textfile-stale` instead of `probe-silent`, which left
+   CloudWatch with the switch (#277). Revisit if the probe or the VM is found stopped for a day.
 
 ## For the switch
 
