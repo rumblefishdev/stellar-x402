@@ -282,10 +282,10 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
 ([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
 
 1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
-   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. The
-   `payTo` accounts, their trustlines and USDC's contract have to come back before any payment can
-   (task 0042). `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked
-   it, and only the issuer can authorize it again; tell the service's owners.
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
+   `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked it, and only
+   the issuer can authorize it again; tell the service's owners.
 2. `horizon: status …` (5xx, or a 4xx such as 429), `TypeError: fetch failed`, `SyntaxError …` or
    a timeout: Horizon (`uptime.sellers.horizonUrl`) is failing, the sellers may be fine. It
    usually passes by itself; payments don't use Horizon. The same for `contract: status …`,

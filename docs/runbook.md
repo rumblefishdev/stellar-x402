@@ -1339,11 +1339,16 @@ Manager; the account comes back under the same address, so nothing is redeployed
    isn't) and the facilitator settles again (above). Then USDC's contract,
    `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`uptime.sellers.asset.contract`):
    the reset removes it too, and the issuer's return doesn't bring it back. While it is missing,
-   the probe logs `contract: USDC's contract … does not exist` (run it by hand, step 3) and every
-   payment fails, whatever the accounts hold. If Circle hasn't deployed it again, anyone can, under
-   the same address, with any funded testnet identity, e.g. `deploy-contract.sh`'s:
+   every payment fails, whatever the accounts hold; the probe stops at the first step that fails,
+   so it logs `contract: USDC's contract … does not exist` only once step 2 brought the accounts
+   back. If Circle hasn't deployed it again, anyone can, under the same address. It takes
+   stellar-cli (25.2+, as for contract builds) and a funded testnet identity, whose account the
+   reset removed too: the first line makes `deploy-contract.sh`'s identity on a machine without
+   it, the second funds it again (Friendbot refuses an account that exists, which is harmless).
 
    ```sh
+   stellar keys address x402-testnet-deployer || stellar keys generate x402-testnet-deployer --network testnet
+   stellar keys fund x402-testnet-deployer --network testnet
    stellar contract asset deploy --asset USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 \
      --source x402-testnet-deployer --network testnet
    ```
@@ -1364,7 +1369,8 @@ Manager; the account comes back under the same address, so nothing is redeployed
    ```
 
    Each prints what it did and ends with `ready`: Friendbot when the account was gone,
-   `changeTrust` when the trustline was. A rerun does nothing. The addresses are
+   `changeTrust` when the trustline was. A rerun does nothing. A trustline the issuer deauthorized
+   is not a reset: the script says so and exits 1, and only the issuer can fix it. The addresses are
    `uptime.sellers.targets` in `infra/envs/production.json`.
 
 3. Check: the probe's next run logs `"ok":true` for both
