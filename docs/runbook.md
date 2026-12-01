@@ -134,7 +134,7 @@ sudo /usr/local/libexec/x402/x402-compose production --profile migrate config mi
 ```
 
 Each running container shows `drop=[ALL]`, `add=[]` and `[no-new-privileges:true]`, and Postgres
-`user=999:999`. `migrate-testnet` runs only during a deploy,
+`user=5432:5432`. `migrate-testnet` runs only during a deploy,
 so the second command reads its settings from the compose file instead: `ALL` and
 `no-new-privileges:true`.
 
@@ -160,11 +160,11 @@ and go to no container: the snapshot script decrypts its own on the host, into
 | `borg-passphrase`           | Borg                           | the snapshot job     |
 | `snapshot-role-id`          | the snapshot job's login       | the snapshot job     |
 | `snapshot-secret-id`        | the snapshot job's login       | the snapshot job     |
-| `storage-box-ssh-key`       | pgBackRest (a copy, here)      | the push, the backup |
+| `storage-box-ssh-key`       | pgBackRest (its own account's) | the push, the backup |
 | `pgbackrest-cipher.conf`    | pgBackRest (the passphrase)    | the push, the backup |
 
-The Storage Box key is in both directories, the same `.cred` file: a new key replaces both copies
-(`cp -p` the new `backup/creds/` file over `production/creds/`).
+The two `storage-box-ssh-key` credentials are different keys of different sub-accounts
+(pgBackRest, First run): neither reaches the other's repository.
 
 Write one without the value reaching the disk, the shell history or the screen:
 
@@ -688,10 +688,11 @@ The 3 hours count from the first of the three starts, a start by hand included. 
 again in the 3 hours before 03:15 uses up the limit for the timer's run as well, and that night
 has no snapshot: clear the limit again after the last failed try.
 
-| Storage Box (BX21 `ch-prod-01-backup`, port 23) | Home         | Use                                   |
-| ----------------------------------------------- | ------------ | ------------------------------------- |
-| `u595862-sub2`, reachable only from the server  | `/x402`      | writes: the snapshots, `data/openbao` |
-| `u595862-sub3`, reachable from outside          | `/x402/data` | reads only: a restore, its key in AWS |
+| Storage Box (BX21 `ch-prod-01-backup`, port 23) | Home                    | Use                                   |
+| ----------------------------------------------- | ----------------------- | ------------------------------------- |
+| `u595862-sub2`, reachable only from the server  | `/x402`                 | writes: the snapshots, `data/openbao` |
+| `u595862-sub3`, reachable from outside          | `/x402/data`            | reads only: a restore, its key in AWS |
+| pgBackRest's (pgBackRest, First run)            | `/x402/data/pgbackrest` | writes: Postgres's backups            |
 
 The box's host key is pinned in `deploy/ansible/files/storage-box.known_hosts`
 (`SHA256:XqONwb1S0zuj5A1CDxpOSuD2hnAArV1A3wKY7Z3sdgM`). The box takes its own daily snapshots too,
@@ -2316,10 +2317,19 @@ sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNE
 A failed push is retried once a minute while segments wait; Postgres keeps every segment it
 couldn't copy in `pg_wal` and the folder keeps every one not yet pushed, so an outage costs disk,
 not data: 16 MiB a minute (the lease closes a segment each minute), about 23 GB a day, on a disk
-the ClickHouse project shares. The disk alarm fires at 80%; before the disk fills, fix the push or
-stop the copies (`ALTER SYSTEM SET archive_command = '/bin/false'` and a reload keeps them in
-`pg_wal` instead, which fills the same disk, so only buys time while the folder is cleared). The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
-`systemctl reset-failed` before a start by hand).
+the ClickHouse project shares. The disk alarm fires at 80%; before the disk fills, fix the push.
+`ALTER SYSTEM` can't stop the copies: `archive_command` is set with `-c` on Postgres's command
+line, which overrides it until a restart. Never delete segments from the folder: one that was
+never pushed leaves a gap no point-in-time restore can cross.
+
+The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
+`systemctl reset-failed` before a start by hand). After a long outage its last segment waits
+behind the backlog, and a few hundred waiting segments take longer than `archive-timeout`
+(5 minutes): that night's backup fails until the push has caught up, and a retry usually passes.
+
+To stop the push, stop `x402-wal-testnet@production.path` before removing the marker
+`/var/lib/x402/pgbackrest-stanza.testnet`: with the path unit running and the marker gone, each
+start is skipped at once and the path unit stops at its trigger limit.
 
 Postgres and pgBackRest run as 5432 (`x402-pg` on the host), not the images' 999, which is the
 server's `pcp`. `x402-db-testnet@`'s start gives the data volume to 5432 when it finds it
@@ -2330,11 +2340,21 @@ need no step by hand.
 
 Once, in this order. Postgres stops for its restart (step 3), and `/settle` fails while it is down.
 
-1. **The credentials,** in a root shell on the server. The Storage Box key is the snapshot job's
-   (the same sub-account, `u595862-sub2`), copied, since the name inside is the same:
+1. **The credentials.** pgBackRest has a Storage Box sub-account of its own, so its key reaches
+   neither OpenBao's snapshots (`data/openbao`) nor `data/.ssh`, which holds the read-only
+   account's keys (OpenBao snapshots, the table of sub-accounts). Whoever holds the box's main
+   account makes it: home `/x402/data/pgbackrest`, SSH on, reachable only from the server, the
+   public half below in its `authorized_keys`. Its name, which Hetzner gives it, goes into
+   `pgbackrest.conf`'s `repo1-sftp-host-user` by a reviewed change. The repository is `repo` in
+   its home, apart from the account's `.ssh`; `u595862-sub3` reads it as `/pgbackrest/repo`.
+
+   The key, in a root shell on the server, with the new account's name for `SUB`:
 
    ```sh
-   cp -p /srv/x402/backup/creds/storage-box-ssh-key.cred /srv/x402/production/creds/
+   umask 077; t=$(mktemp -d /run/x402-keygen.XXXXXX)
+   ssh-keygen -q -t ed25519 -N '' -C "x402-pgbackrest@ch-prod-01 (SUB)" -f "$t/key"
+   systemd-creds encrypt --with-key=host --name=storage-box-ssh-key "$t/key" /srv/x402/production/creds/storage-box-ssh-key.cred
+   cat "$t/key.pub"; shred -u "$t/key"; rm -rf "$t"
    ```
 
    The passphrase, from the admin's machine at the root of this repo: made in this subshell's
@@ -2359,22 +2379,48 @@ Once, in this order. Postgres stops for its restart (step 3), and `/settle` fail
    )
    ```
 
+   **On a new server** the secret already holds `pgbackrest_cipher_pass` and the block above
+   stops with "already set": the credential comes from the secret instead, again never on a disk:
+
+   ```sh
+   AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1 aws secretsmanager get-secret-value \
+     --secret-id x402/production/openbao-backup --query SecretString --output text |
+     jq -r '"[global]\nrepo1-cipher-pass=" + .pgbackrest_cipher_pass' | ssh SERVER \
+     'sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+   ```
+
 2. **The playbook** from the reviewed commit (Provisioning): the `x402-pg` user, the WAL folders,
    `pgbackrest.conf`, the scripts and the units, the path unit and the timer enabled, not started.
    Nothing restarts.
 
-3. **The restart,** which turns `archive_mode` on and gives the data to 5432:
+3. **The restart,** which turns `archive_mode` on and gives the data to 5432. The chown of a
+   volume that holds data runs here for the first time (the tests fake it, and the CI check and
+   the rig start from new volumes), so rehearse it first on a copy, with `x402-pg-owner`'s own
+   `find` and `chown`, and start Postgres on the copy with the image `compose.yaml` pins:
+
+   ```sh
+   v=x402-production-postgres-testnet
+   sudo docker volume create $v-rehearsal
+   sudo docker run --rm --user 0 --entrypoint sh -v $v:/from:ro -v $v-rehearsal:/to POSTGRES_IMAGE \
+     -c 'cp -a /from/. /to/ && find /to -mindepth 1 -exec chown -h 5432:5432 {} + && chown 5432:5432 /to'
+   sudo docker run -d --name x402-pg-rehearsal --network none --user 5432:5432 \
+     -v $v-rehearsal:/var/lib/postgresql POSTGRES_IMAGE
+   sleep 15; sudo docker logs x402-pg-rehearsal 2>&1 | tail -3   # … ready to accept connections
+   sudo docker rm -f x402-pg-rehearsal && sudo docker volume rm $v-rehearsal
+   ```
+
+   The copy is of a running database, so Postgres recovers it first; what this looks for is a
+   start refused for permissions. Then:
 
    ```sh
    sudo systemctl restart x402-db-testnet@production
-   journalctl -u x402-db-testnet@production -n 5   # x402-pg-owner: … chowning it to 5432:5432
+   sudo grep x402-pg-owner /var/log/x402/production/postgres-testnet.log   # … chowning it to 5432:5432
    ```
 
    Segments start to wait in `/var/lib/x402/wal/testnet`, about one a minute, until step 5.
 
-4. **The repository.** Check the path first: the sub-account's home is `/x402`, and the snapshot
-   job's repository is `data/openbao` in it, so pgBackRest's `repo1-path=/data/pgbackrest`
-   should list beside it. Then, with the `info` command above in place of `info`:
+4. **The repository.** Check the account first: logged in with its key, its home lists only
+   `.ssh`, and `cd ..` stays in it. Then, with the `info` command above in place of `info`:
 
    ```sh
    … pgbackrest-testnet --stanza=testnet stanza-create
@@ -2382,14 +2428,17 @@ Once, in this order. Postgres stops for its restart (step 3), and `/settle` fail
    ```
 
    `check` waits for a segment it switches to reach the repository, which only the push sends:
-   run it after step 5 if it times out here. A host key or path error stops `stanza-create`.
+   run it after step 5 if it times out here. A host key or path error stops `stanza-create`, and
+   so does a box without the SFTP extension `fsync@openssh.com`, which pgBackRest syncs each file
+   with (`FileSyncError`, code 52; Hetzner's docs don't say). Until that is solved, the segments
+   only wait in the folder.
 
 5. **The push and the timer,** after the marker their conditions wait for:
 
    ```sh
    sudo touch /var/lib/x402/pgbackrest-stanza.testnet
    sudo systemctl start x402-wal-testnet@production.path x402-backup-testnet@production.timer
-   ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empties; touched
+   sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empties; touched
    ```
 
 6. **The first backup,** by hand, then `info` lists it and `verify` passes:
@@ -2412,9 +2461,15 @@ copies from there. `deploy/test/live/pgbackrest/run.sh` does exactly this on a m
 Into testnet's own volume, which replaces the database: the facilitator and the portal are
 down from step 1 to step 6, and anything after the last pushed segment is lost.
 
-1. Stop them, and Postgres: `sudo systemctl stop x402@production x402-portal@production
-x402-db-testnet@production`, and the push and the timer
-   (`x402-wal-testnet@production.path x402-backup-testnet@production.timer`).
+1. Stop them, Postgres, the push and the timer, and check that Postgres is down before step 2
+   empties its volume:
+
+   ```sh
+   sudo systemctl stop x402@production x402-portal@production x402-db-testnet@production \
+     x402-wal-testnet@production.path x402-backup-testnet@production.timer
+   systemctl is-active x402-db-testnet@production   # inactive
+   ```
+
 2. Keep the old data until the restore is checked, then empty the volume (any small image will
    do; the pgBackRest one is on the server):
 
@@ -2437,10 +2492,33 @@ x402-db-testnet@production`, and the push and the timer
 4. The WAL from the backup's `wal start` onward, not all 14 days of it (about 1,400 segments a
    day, 16 MiB each), with `archive-get` into a volume the restored Postgres mounts at
    `/wal-restore` (the loop is in `run.sh`; start it at that segment).
-5. Start Postgres on the volume with that folder mounted (the rig's `postgres-restored` service
-   shows how) and wait: it replays the WAL until the folder runs out, then opens. Stop it.
+5. Start Postgres on the volume with that folder mounted and wait: it replays the WAL until the
+   folder runs out, then opens. Stop it.
 6. Check the data, then start Postgres's unit, the facilitator, the portal, the push and the
    timer. Remove `$v-old` once the restored database has served for a while.
+
+**Steps 4 and 5 are the rig's so far:** production's `pgbackrest-testnet` has no `/wal-restore`
+mount (its root filesystem is read-only), and production has no service like the rig's
+`postgres-restored`, so on the server both need a Compose override of their own. A restore on
+the server, or on a new one (which sub-account's key, which path), gets its steps in 0038.
+
+The restored database keeps the role password it had at the backup: the entrypoint skips its init
+on a volume that holds data. If `postgres-password.testnet` changed since, set it again
+(`ALTER ROLE postgres PASSWORD …` over the socket) before the facilitator starts.
+
+### A new cluster
+
+A new `initdb` (a lost or recreated volume) has a new system id, which the repository refuses:
+the push fails with `[103]`, the backup with `[051]`, `check` with `[028]`. A Stellar testnet
+reset doesn't cause one: it changes the network, not our database. Before Postgres first starts
+on the new volume:
+
+1. Stop the path unit and the timer, and empty the WAL folder: a segment of the old cluster left
+   there fails every push with `[044]`, and when the new cluster reaches the same name,
+   `archive_command`'s `cmp` refuses its segment and WAL piles up in `pg_wal`.
+2. Start Postgres, then `… pgbackrest-testnet --stanza=testnet stanza-upgrade`, which accepts a
+   new system id as well as a new major version.
+3. Start the path unit and the timer, and take a full backup by hand (First run, step 6).
 
 ### Its image
 

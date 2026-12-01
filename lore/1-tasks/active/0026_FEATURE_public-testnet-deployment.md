@@ -517,6 +517,32 @@ history:
     status: active
     who: okarcz
     note: >
+      Adam's (approved, 5 fixes) and Karol's (16 questions) reviews of #292, checked against the
+      branch. Decided (okarcz, pickers): the push stays a .path unit, fixed rather than replaced
+      by a loop service (Karol's suggestion): the container script pushes only regular files with
+      hex names, fails on a folder it can't read, and an empty run is a failure (exit 3), so the
+      unit's minute's wait applies; the service has no start limit (StartLimitIntervalSec=0),
+      since short runs while segments arrive tripped systemd's default and stopped the path unit
+      for good. pgBackRest gets a Storage Box sub-account of its own before the first run, home
+      /x402/data/pgbackrest, repository in repo/ (apart from its .ssh), so its key reaches neither
+      data/openbao nor data/.ssh; pgbackrest.conf's user waits for the name Hetzner gives it (TODO).
+      The restore's steps 4-5 stay the rig's; a restore on the server or a new one, with which key
+      and path, goes to 0038, and the restored role's old password is noted. Fixed: the portal
+      check chowns its volume and makes its WAL folder; the runbook's 5432:5432 and the grep in
+      the Postgres log (StandardOutput is a file); the socket itself 0700
+      (unix_socket_permissions), since the entrypoint makes the directory 3775 at each start; the
+      ALTER SYSTEM stop-gap removed (-c overrides it) and "never delete waiting segments" in its
+      place, ADR 0011's "nothing piles up" qualified; archive_command's cmp branch syncs the
+      folder; x402-creds' temporary file is per run (the push and the backup decrypt the same
+      credential); restore step 1 is a fenced block that checks Postgres is down; First run
+      rehearses the populated volume's chown on a copy, names FileSyncError (fsync@openssh.com),
+      and a new server's passphrase comes from the backup secret; a new cluster's steps (empty
+      the folder, stanza-upgrade, full backup), which a Stellar testnet reset doesn't need.
+      Not done here: a scheduled verify (it exits 0 on errors), proposed for the backlog.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
       Karol's review of #291 (5 questions). Debian's security fixes reach the pinned image
       through Dependabot (okarcz, picker): .github/dependabot.yml opens a weekly pull request to
       develop when debian:trixie-slim's digest changes, and the Dockerfile names the base in FROM

@@ -8,6 +8,10 @@ Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/ru
 Wants=network-online.target
 After=network-online.target x402-db-testnet@%i.service
 ConditionPathExists=/var/lib/x402/pgbackrest-stanza.testnet
+# No start limit: the path unit starts this again each time it ends while a segment waits, and
+# short runs while segments keep arriving would otherwise trip systemd's default (5 in 10 s), which
+# stops the path unit for good. A failed run waits a minute (ExecStopPost), so nothing loops fast.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
