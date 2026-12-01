@@ -46,12 +46,13 @@ and records the evidence.
 
 ## Status: Active
 
-**Current state (2026-11-30):** built, deployed and proven; closes after this branch's merge.
+**Current state (2026-12-01):** built, deployed and proven; closes after this branch's merge.
 The crate part is 0165. Prices API sells on production (stellar-prices-api #437, with the path
 guard #440, released in #441), SorobanScan on its testnet deployment (soroban-block-explorer
 #765), both at testnet terms, 0.001 or 0.005 USDC. The buyer, its evidence run and its README
 are in [`examples/pay-per-request`](../../../../examples/pay-per-request); the evidence run on
-the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" has the record.
+the public addresses passed on 2026-11-30 and again, on the reviewed code, on 2026-12-01
+(criteria below). The plan's "Status" has the record.
 
 - Design, with every decision and who made it: [notes/S-design.md](notes/S-design.md)
 - Plan, task by task across four repositories: [notes/G-plan.md](notes/G-plan.md)
@@ -78,16 +79,17 @@ the public addresses passed on 2026-11-30 (criteria below). The plan's "Status" 
 ## Acceptance Criteria
 
 - [x] Two examples, each run end to end on testnet with the settled transaction hashes recorded.
-      2026-11-30, ledgers 6003788 to 6003798, files in `examples/pay-per-request/test/live/results/`:
-      Prices API `price` `a0d641d6…c73a`, `ohlcv` `9b5420a3…511a`, `batch` `d2b9af4f…bc4a`;
-      SorobanScan `events` `b7dd14a4…491e`, `interface` `89cd4f48…de69`, `transaction`
-      `e8a9bd95…837a`. Two refusals settled nothing; the buyer's USDC fell by exactly 0.014.
+      2026-12-01, ledgers 6021053 to 6021063, files in `examples/pay-per-request/test/live/results/`:
+      Prices API `price` `fb6b2f68…322c`, `ohlcv` `874ee98d…ed26`, `batch` `f04aa2f7…78b6`;
+      SorobanScan `events` `ede45c7f…dbcd`, `interface` `01cd30a2…10e2`, `transaction`
+      `a85642bf…f606`. Two refusals settled nothing; the buyer's USDC fell by exactly 0.014. It
+      is the rerun on the reviewed code; the first run, 2026-11-30, ledgers 6003788 to 6003798,
+      is in the plan's Status.
 - [x] Each has a README a developer can follow from a clean checkout: one README for both,
       [`examples/pay-per-request/README.md`](../../../../examples/pay-per-request/README.md)
-- [x] Each example's routes are listed in the testnet Bazaar, one listing per route. The
-      evidence run of 2026-11-30 found each route's listing by its template, at its price, within
-      60 s of its settlement; one listing per route, to the `payTo` of the seller's 402, was
-      checked against the live catalog on 2026-12-01 in the review, and the run checks it since
+- [x] Each example's routes are listed in the testnet Bazaar, one listing per route: the
+      evidence run of 2026-12-01 found, within 60 s of each settlement, exactly one listing of
+      the route, by its template, at its price and to the `payTo` of the seller's 402
 
 ## Design Decisions
 

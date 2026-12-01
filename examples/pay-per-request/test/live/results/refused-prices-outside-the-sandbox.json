@@ -1,13 +1,15 @@
 {
   "route": "prices.price",
-  "ran_at": "2026-11-30T12:44:00.175Z",
+  "ran_at": "2026-12-01T12:42:45.284Z",
   "request": "https://prices-api.sorobanscan.com/x402/v1/assets/AQUA%3AGBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA/price",
   "error": {
     "code": "payment_unknown",
+    "paid": "unknown",
     "cause": "status 403 without a settlement"
   },
   "checks": {
-    "the seller refused the request without a settlement": true
+    "a payment was sent and the answer carried no settlement": true,
+    "the seller answered 403": true
   },
   "passed": true
 }

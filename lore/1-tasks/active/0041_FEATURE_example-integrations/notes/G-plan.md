@@ -123,7 +123,13 @@ Terraform (Cloudflare), TypeScript with `@stellar-x402/sdk/buyer` and `@x402/*` 
   The evidence run passed every check, ledgers 6003788 to 6003798, results in
   `examples/pay-per-request/test/live/results/`; the buyer's balance fell by exactly 0.014 USDC.
   SorobanScan's refusal was an unknown transaction (`404 not_found`), not the contract without
-  events of step 3.
+  events of step 3. Its hashes: Prices API `a0d641d6…c73a`, `9b5420a3…511a`, `d2b9af4f…bc4a`;
+  SorobanScan `b7dd14a4…491e`, `89cd4f48…de69`, `e8a9bd95…837a`.
+- **2026-12-01, the review and the rerun.** The review of #282 (with 0042's #283 to #285) and
+  karczuRF's tightened the buyer and the evidence run: one listing per route, to the 402's
+  `payTo`; a refusal needs a sent payment and the expected status; a test holds the route table.
+  The run was repeated on that code, every check passed, ledgers 6021053 to 6021063, and its
+  results replaced the first run's files.
 - **Next:** Task 6 step 5: this pull request, then `/promote-task 0041 completed`. On closing,
   the links to `…/blob/develop/lore/1-tasks/active/0041_FEATURE_example-integrations.md` in
   Prices 0356 and SorobanScan 0682 go to the archived directory.

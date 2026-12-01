@@ -111,10 +111,8 @@ succeeded on Horizon, and within 60 seconds the catalog lists the route once, by
 (`…/x402/v1/assets/:/price`, whatever asset was asked for), at its price and to the `payTo` of the
 seller's 402. It then sends two requests that must be refused and checks that the buyer's balance
 fell by exactly the settled prices. Results are in [`test/live/results/`](test/live/results), one
-file a route, with the transaction and no secret: the run of 2026-11-30 against the public
-addresses, every check passed. That run's listing check read the template and the price only;
-the count and the `payTo` were added after the review, which checked them against the live catalog
-on 2026-12-01: each of the six routes listed once, to the `payTo` of its 402.
+file a route, with the transaction and no secret: the run of 2026-12-01 against the public
+addresses, every check passed.
 
 ```bash
 BUYER_SECRET=S... npx tsx test/live/pay-per-request.ts
