@@ -93,10 +93,11 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 - [x] A probe apart from the facilitator's healthcheck reads both sellers every 5 minutes: the
       402 offers `exact` testnet USDC to the expected `payTo`, the catalog lists that route to the
       same `payTo` at a price the 402 does not exceed, the `payTo` account holds a USDC
-      trustline, and USDC's contract exists (built and run from a laptop against the real
-      sellers; not deployed)
+      trustline, and USDC's contract exists (deployed on 2026-12-01: from AWS it reads both
+      sellers `payable`)
 - [x] An alarm goes to Slack when the probe fails or is silent for 15 minutes, and
-      `docs/monitoring.md` says what to do (built, its group off; not deployed)
+      `docs/monitoring.md` says what to do (built; its group is on in the config since
+      2026-12-01, and the Alarms stack's deploy with its fire-test is the next criterion)
 - [x] After a testnet reset, one script per `payTo` brings the account and its trustline back;
       `docs/runbook.md` has the steps; run against a fresh testnet account on this pull
       request's code after its review (`GAKZSPCV…3RRM`, `changeTrust` in `edafb337…b123`, ledger
@@ -112,7 +113,14 @@ alarm fires, and the state comes back after a testnet reset (the next one is 202
 
 ## Implementation Notes
 
-In PRs #283 (docs), #284 (probe and alarm) and #285 (reset), not deployed.
+In PRs #283 (docs), #284 (probe and alarm) and #285 (reset), merged on 2026-12-01.
+
+The Uptime stack was deployed on 2026-12-01, 13:27 UTC, from `develop` `1ee3304d`. The sellers
+probe read both sellers `payable` from AWS at 13:28 (Cloudflare lets its requests through), and
+`make check-series GROUP=sellers` passed, so the group `sellers` is on in the config. The same
+deploy brought the portal's and the hub's probes (0159; their groups stay off) and the
+facilitator's probe's code from one spec: all four publish 1. Left: the Alarms stack's deploy and
+its fire-test.
 
 - `apps/mcp-local/README.md`: the config names `https://x402-facilitator.sorobanscan.com`, with
   what is sold there, which routes the example limits can pay, the Prices API's testnet sandbox
@@ -221,9 +229,6 @@ Kept here, not as tasks, at akot's word. From the review of 2026-12-01:
   the path where the CLI keeps it. Today's values have none.
 - The `sellers` alarm's description holds the sellers' names; enough sellers pass CloudWatch's
   1024 characters, which the config doesn't check (the synth fails).
-- Unchecked from AWS until the deploy: whether Cloudflare's Browser Integrity Check, on for the
-  sellers' hosts, lets the probe's requests through, as `infra/README.md` lists for the uptime
-  probes.
 - The probe reads one route per seller, so a dropped listing of another route goes unseen.
 - `deploy/test/pay-to.test.ts` reads `infra/envs/production.json`, which turbo doesn't count in
   `deploy`'s test inputs: a local cached run can replay green after the asset changed (CI has no

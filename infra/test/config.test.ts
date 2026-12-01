@@ -24,12 +24,13 @@ describe("envs/production.json", () => {
     expect(production().networks).toEqual(["stellar:testnet"]);
   });
 
-  test("has on only the groups whose series have data: EMF errors, uptime, the facilitator, the host, the snapshots, disk, memory, log volume, the balance, the protocol, upstream, the heartbeat (26, 37, 72, 73; 0139; 0029, 23; 0026)", () => {
+  test("has on only the groups whose series have data: EMF errors, uptime, the sellers, the facilitator, the host, the snapshots, disk, memory, log volume, the balance, the protocol, upstream, the heartbeat (26, 37, 72, 73; 0139; 0029, 23; 0026; 0042)", () => {
     const on = Object.entries(production().alarmGroups)
       .filter(([, v]) => v)
       .map(([g]) => g);
     expect(on).toEqual([
       "uptime",
+      "sellers",
       "telemetry",
       "facilitator",
       "host",
@@ -77,8 +78,8 @@ describe("envs/production.json", () => {
     // Off until their probes have published (decision 26); the hub's until its backend is in the
     // explorer's distribution, which today answers /api/hub/me with a redirect to /api/.
     expect(production().alarmGroups).toMatchObject({ portalUptime: false, hubUptime: false });
-    // The sellers probe's too (0042), until it has published: a missing point counts as down.
-    expect(production().alarmGroups.sellers).toBe(false);
+    // The sellers probe's is on (0042): deployed, and its series had data, on 2026-12-01.
+    expect(production().alarmGroups.sellers).toBe(true);
   });
 
   test("names the fee account /supported shows as the signer", () => {

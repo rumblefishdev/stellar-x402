@@ -72,7 +72,7 @@
     "uptime": true,
     "portalUptime": false,
     "hubUptime": false,
-    "sellers": false,
+    "sellers": true,
     "telemetry": true,
     "facilitator": true,
     "channelHeld": false,
