@@ -149,6 +149,7 @@ describe("CATALOG", () => {
       ready: "process",
       portal_ready: "process",
       hub_ready: "process",
+      sellers_ready: "process",
       spendable_stroops: "network",
       protocol_version: "network",
       protocol_supported_version: "network",
@@ -247,6 +248,9 @@ describe("CATALOG", () => {
       "http_requests_total",
       "store_prune_failures_total",
       "search_card_failures_total",
+      "search_vector_failures_total",
+      "search_words_only_total",
+      "search_slow_total",
       "catalog_internal_errors_total",
       "catalog_attempts_total",
       "catalog_upsert_failures_total",
@@ -267,9 +271,11 @@ describe("CATALOG", () => {
       rpc_stalled_seconds: [g, "Seconds", net],
       balance_reading_age_seconds: [g, "Seconds", net],
       channel_longest_hold_seconds: [g, "Seconds", net],
+      search_model_up: [g, "None", proc],
       openbao_up: [g, "None", proc],
       wal_failing: [g, "None", proc],
-      wal_last_archived_age_seconds: [g, "Seconds", proc],
+      wal_push_age_seconds: [g, "Seconds", proc],
+      wal_copy_failing: [g, "None", proc],
       backup_age_seconds: [g, "Seconds", proc],
       snapshot_age_seconds: [g, "Seconds", proc],
       certificate_days_left: [g, "None", proc],
@@ -282,6 +288,7 @@ describe("CATALOG", () => {
       ready: [g, "None", proc],
       portal_ready: [g, "None", proc],
       hub_ready: [g, "None", proc],
+      sellers_ready: [g, "None", proc],
       spendable_stroops: [g, "None", net],
       protocol_version: [g, "None", net],
       protocol_supported_version: [g, "None", net],
@@ -337,6 +344,9 @@ describe("scope-split name types", () => {
       | "http_requests_total"
       | "store_prune_failures_total"
       | "search_card_failures_total"
+      | "search_vector_failures_total"
+      | "search_words_only_total"
+      | "search_slow_total"
       | "catalog_internal_errors_total"
       | "catalog_attempts_total"
       | "catalog_upsert_failures_total"
@@ -355,7 +365,7 @@ describe("scope-split name types", () => {
       | "balance_reading_age_seconds"
       | "channel_longest_hold_seconds"
     >();
-    expectTypeOf<ProcessGaugeName>().toBeNever();
+    expectTypeOf<ProcessGaugeName>().toEqualTypeOf<"search_model_up">();
     expectTypeOf<NetworkCounterName>().toEqualTypeOf<Exclude<CounterName, ProcessCounterName>>();
     expectTypeOf<"settlement_outcomes_total">().toExtend<NetworkCounterName>();
     expectTypeOf<"http_requests_total">().not.toExtend<NetworkCounterName>();

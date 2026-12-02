@@ -145,6 +145,50 @@ describe("the playbook", () => {
     ]);
   });
 
+  // Postgres and pgBackRest run as 5432 (ADR 0011, task 0026): the number is reserved on the host,
+  // and the WAL folder is theirs alone under a root-only parent.
+  test("reserves 5432 for Postgres's files and makes the WAL folders", () => {
+    const group = task("The x402-pg group, gid 5432");
+    expect(group).toContain("name: x402-pg");
+    expect(group).toContain("gid: 5432");
+    const user = task("The x402-pg user, uid 5432, owner of Postgres's files");
+    for (const line of [
+      "uid: 5432",
+      "group: x402-pg",
+      "shell: /usr/sbin/nologin",
+      "create_home: false",
+    ])
+      expect(user).toContain(line);
+    expect(order("The x402-pg user, uid 5432, owner of Postgres's files")).toBeLessThan(
+      order("Directories"),
+    );
+    const dirs = task("Directories");
+    expect(dirs).toContain('- { path: /var/lib/x402/wal, owner: root, mode: "0700" }');
+    expect(dirs).toContain('- { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }');
+    expect(read("production/compose.yaml")).toContain(
+      "${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal",
+    );
+  });
+
+  test("puts pgBackRest's config where compose.yaml mounts it", () => {
+    expect(task("The compose files and the deploy keys' forced commands")).toContain(
+      '- { name: pgbackrest.conf, mode: "0644" }',
+    );
+    expect(read("production/compose.yaml")).toContain(
+      "./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro",
+    );
+  });
+
+  // Started by the runbook's admin step after stanza-create; without the enable, a reboot would
+  // drop them.
+  test("enables pgBackRest's push and backup without starting them", () => {
+    const t = task("pgBackRest's push and backup, enabled at boot");
+    expect(t).toContain(`- "x402-wal-testnet@${ENV}.path"`);
+    expect(t).toContain(`- "x402-backup-testnet@${ENV}.timer"`);
+    expect(t).toContain("enabled: true");
+    expect(t).not.toMatch(/state:/);
+  });
+
   // Started by the runbook's admin step only; without the enable, a reboot would drop it.
   test("enables OpenBao's snapshot timer without starting it", () => {
     const t = task("OpenBao's snapshot timer, enabled at boot");

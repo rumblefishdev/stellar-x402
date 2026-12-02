@@ -2,7 +2,7 @@
   "name": "@stellar-x402/deploy",
   "version": "0.0.0",
   "private": true,
-  "description": "Tests for the server's units, scripts and CloudWatch agent config, against the metric catalog",
+  "description": "The server's units, scripts and CloudWatch agent config, with their tests against the metric catalog",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "clean": "rm -rf .turbo"
   },
   "dependencies": {
-    "@stellar-x402/metrics-catalog": "workspace:*"
+    "@stellar-x402/metrics-catalog": "workspace:*",
+    "@stellar/stellar-sdk": "^16.4.1"
   }
 }

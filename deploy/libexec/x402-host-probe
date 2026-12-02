@@ -16,6 +16,7 @@ set -u
 : "${X402_OPENBAO_SOCKET:=}" # default: testnet's socket under Docker's data root
 : "${X402_PROJECT:=x402-production}"
 : "${X402_STAMPS:=/var/lib/x402/last-ok}"
+: "${X402_WAL_DIR:=/var/lib/x402/wal/testnet}"
 : "${X402_CERT:=/srv/x402/production/cloudwatch-agent.crt}"
 : "${X402_CREDENTIALS:=/run/x402-cloudwatch/credentials}"
 : "${X402_TEXTFILE:=/var/lib/x402/textfile}"
@@ -37,8 +38,9 @@ word() { case $1 in *[!A-Za-z0-9_.-]*) ;; *) printf '%s' "$1" ;; esac; }
 # The catalog's unit for each name this script writes (packages/metrics-catalog; the test pins it).
 unit_of() {
   case $1 in
-    openbao_up | wal_failing | certificate_days_left | host_probe_heartbeat) echo None ;;
-    wal_last_archived_age_seconds | backup_age_seconds | snapshot_age_seconds) echo Seconds ;;
+    openbao_up | wal_failing | wal_copy_failing | certificate_days_left) echo None ;;
+    host_probe_heartbeat) echo None ;;
+    wal_push_age_seconds | backup_age_seconds | snapshot_age_seconds) echo Seconds ;;
     credentials_age_seconds) echo Seconds ;;
     watchdog_restarts_total | facilitator_failures_total) echo Count ;;
     *) return 1 ;;
@@ -94,14 +96,37 @@ openbao_up() {
   echo 0
 }
 
-# "<failing> <age>" from pg_stat_archiver: failing when nothing was archived (yet, or since a
-# crash reset the view) or the last failure is past the last success; the age since the last
-# success. The check failing gives "1 $NO_AGE". The timeout inside the container ends psql too:
-# killing `docker exec` doesn't.
-WAL_SQL="SELECT CASE WHEN last_archived_time IS NULL OR last_failed_time > last_archived_time
-  THEN 1 ELSE 0 END, COALESCE(floor(extract(epoch FROM now() - last_archived_time))::bigint, $NO_AGE)
-  FROM pg_stat_archiver"
-wal() {
+# Postgres copies each WAL segment into the WAL folder, and x402-pgbackrest-push sends what waits
+# there to the Storage Box (ADR 0011, task 0026). pg_stat_archiver sees only the copy, so the
+# alarms read the folder and the push's stamp instead.
+
+# 1 when more than WAL_WAITING_MAX segments wait in the folder, so the push is stuck or slower
+# than Postgres, or when the folder can't be listed: a listing that fails never reads as empty.
+# Files starting with a dot are archive_command's copies in progress, not waiting segments. -H
+# follows the folder itself when it is a symlink, which find would otherwise list as empty.
+WAL_WAITING_MAX=10
+wal_failing() {
+  if [ ! -d "$X402_WAL_DIR" ] || ! list=$(timeout 5 find -H "$X402_WAL_DIR" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
+    -printf . 2> /dev/null); then
+    warn "wal: can't list $X402_WAL_DIR"
+    echo 1
+    return
+  fi
+  if [ "${#list}" -gt "$WAL_WAITING_MAX" ]; then
+    warn "wal: ${#list} segments wait in $X402_WAL_DIR, over $WAL_WAITING_MAX"
+    echo 1
+  else
+    echo 0
+  fi
+}
+
+# 1 when Postgres's copy into the folder fails: nothing archived (yet, or since a crash reset the
+# view) or the last failure is past the last success. A metric only, with no alarm: a failing copy
+# leaves the push nothing new, and wal-stale fires. The check failing gives 1. The timeout inside
+# the container ends psql too: killing `docker exec` doesn't.
+WAL_COPY_SQL="SELECT CASE WHEN last_archived_time IS NULL OR last_failed_time > last_archived_time
+  THEN 1 ELSE 0 END FROM pg_stat_archiver"
+wal_copy_failing() {
   id=$(timeout 5 docker ps --quiet --filter status=running \
     --filter "label=com.docker.compose.project=$X402_PROJECT" \
     --filter label=com.docker.compose.service=postgres-testnet \
@@ -109,15 +134,13 @@ wal() {
   if [ -z "$id" ]; then
     warn "wal: no running postgres-testnet in $X402_PROJECT"
   elif out=$(timeout 10 docker exec -e PGCONNECT_TIMEOUT=4 -e PGOPTIONS='-c statement_timeout=4000' \
-    "$id" timeout 8 psql -XAtq -F ' ' -U postgres -d x402 -c "$WAL_SQL" < /dev/null); then
-    # Unquoted: the two columns become $1 and $2.
-    set -- $out
-    if [ $# -eq 2 ] && is_int "$1" && is_int "$2"; then echo "$1 $2" && return; fi
+    "$id" timeout 8 psql -XAtq -U postgres -d x402 -c "$WAL_COPY_SQL" < /dev/null); then
+    case $out in 0 | 1) echo "$out" && return ;; esac
     warn "wal: unexpected answer '$out'"
   else
     warn "wal: psql in $id failed"
   fi
-  echo "1 $NO_AGE"
+  echo 1
 }
 
 # Seconds since a file's mtime, or $NO_AGE when it's missing or empty.
@@ -186,10 +209,9 @@ esac
 ts=$(date +%s%3N)
 now=${ts%???}
 emit openbao_up "$(openbao_up)" "$ts"
-# Unquoted: the two values become $1 and $2.
-set -- $(wal)
-emit wal_failing "$1" "$ts"
-emit wal_last_archived_age_seconds "$2" "$ts"
+emit wal_failing "$(wal_failing)" "$ts"
+emit wal_push_age_seconds "$(stamp_age wal-push)" "$ts"
+emit wal_copy_failing "$(wal_copy_failing)" "$ts"
 emit backup_age_seconds "$(stamp_age pgbackrest-backup)" "$ts"
 emit snapshot_age_seconds "$(stamp_age openbao-snapshot)" "$ts"
 cloudwatch=$(certificate_days_left)

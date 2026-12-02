@@ -140,7 +140,8 @@
   secret. It is one JSON (`seal_key_hex`, `seal_key_id`, `seal_key_sha256`,
   `previous_seal_key_hex`, `previous_seal_key_id`, `recovery_key`, `borg_passphrase`,
   `borg_key_export`, `seal_config`, `openbao_version`, `storage_box_ro_user`,
-  `storage_box_ro_ssh_key`, `updated`), encrypted with the default
+  `storage_box_ro_ssh_key`, `pgbackrest_cipher_pass` (ADR 0011's Postgres backups, added
+  2026-11-30), `updated`), encrypted with the default
   `aws/secretsmanager` key, with a 30-day recovery window. Tags `Project=stellar-x402`,
   `Environment=production`.
   - **AWS is a store here, not a signer.** People read it during a restore; no settlement calls it.

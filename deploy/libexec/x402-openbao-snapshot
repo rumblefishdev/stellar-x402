@@ -46,8 +46,9 @@ cleanup() {
   # systemd kills the run, and a kill must not leave the decrypted credentials behind.
   rm -f "$snap"
   if [ -z "${X402_CREDS_DIR:-}" ]; then
-    # "$run/.$c": the file x402-creds decrypts into before its mv, left by a decrypt that stopped.
-    for c in "${creds[@]}"; do rm -f "$run/$c" "$run/.$c"; done
+    # "$run/.$c".*: the file x402-creds decrypts into before its mv (named by its pid), left by a
+    # decrypt that stopped; an unmatched glob stays literal, and rm -f ignores it.
+    for c in "${creds[@]}"; do rm -f "$run/$c" "$run/.$c".*; done
   fi
   if [ "$token" ]; then BAO_TOKEN=$token bao token revoke -self > /dev/null 2>&1 || :; fi
   docker compose -f "$X402_OPENBAO_DIR/compose.yaml" exec -T openbao rm -f /tmp/raft.snap > /dev/null 2>&1 || :

@@ -20,6 +20,13 @@ Testnet and mainnet run as separate deployments. They never share keys.
     `UPTO_PROXY_CONTRACT_ID` in `testnet.env.example` is the deployment from task 0034
     (`CDPHI4JY…EA2X`, the 61/61 run of 2026-11-12); whether
     the team shares one deployer key is decided with the public testnet deployment (0026).
+  - `restore-pay-to.mjs <G...>`: after a testnet reset, brings back a seller's `payTo` account
+    and its USDC trustline (Friendbot, then `changeTrust`), with the account's key on stdin. It
+    does nothing to an account that is complete, reports a trustline the issuer deauthorized,
+    and refuses a key that is another account's
+    ([runbook, After a testnet reset](../docs/runbook.md#after-a-testnet-reset), task 0042). Its
+    logic is `pay-to.mjs`, tested in `test/pay-to.test.ts` and, against testnet, by
+    `test/live/restore-pay-to.ts`.
 
 Hosting: Docker Compose on the company Hetzner server, one facilitator and one PostgreSQL
 container per network, with stop-before-start deploys and the facilitator key in OpenBao Transit

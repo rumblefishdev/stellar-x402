@@ -38,6 +38,8 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                          |
 | `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                            |
 | `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                          |
+| `upstream-changed`        | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:14:57, OK 09:16:10 UTC, both seen in Slack                                                             |
+| `upstream-silent`         | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:18:02, OK 09:39:03 UTC, both seen in Slack                                                             |
 | `audit-disk`              | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:39:32, OK 13:49:32 UTC                                                                                           |
 | `telemetry-silent`        | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:40:23, OK 13:48:23 UTC                                                                                                          |
 | `credentials-stale`       | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:13, OK 13:46:13 UTC                                                                                           |
@@ -60,6 +62,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-rpc-on-fallback`            | `facilitator`       | 2026-11-25, the drill textfile: 14:35:15 to 14:42:00 UTC                                                                                 |
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                               |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
+| `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                              |
 | `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop)                                                        |
 | `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                          |
 | `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC                                                                |
@@ -70,6 +73,8 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-memory`                     | `memory`            | Not fired live: a fake point can't hold a minimum over 5 minutes against the real ones                                                   |
 | `x402-agent-certificate`          | `server`            | Not fired: every probe run writes the real days left                                                                                     |
 | `Watchdog`, `NotificationsFailed` | the VM's own        | 2026-11-24: the heartbeat ([Drills](#2026-11-25-the-heartbeat-again)) and a broken credential (soroban-infrastructure#19)                |
+
+`search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
 
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
@@ -92,9 +97,6 @@ once, by the task that turns it on.
 | `channel-held`       | `channelHeld`   | 0089 builds `channel_longest_hold_seconds`; 0027 owns the alarm (alarm list, Deferred) |
 | `hub-uptime`         | `hubUptime`     | 0106, once the hub's backend is in the explorer's distribution and its probe reads 1   |
 | `portal-uptime`      | `portalUptime`  | 0106, `make check-series GROUP=portalUptime` once its probe has published              |
-| `snapshot-age`       | `snapshots`     | 0026, once OpenBao's daily snapshot has run                                            |
-| `upstream-changed`   | `upstream`      | 0026, `make check-series GROUP=upstream` in the 3 hours after a 08:00 UTC run          |
-| `upstream-silent`    | `upstream`      | 0026, as above                                                                         |
 | `wal-failing`        | `backups`       | 0026, once pgBackRest archives WAL (its decision-71 criterion)                         |
 | `wal-stale`          | `backups`       | 0026, as above                                                                         |
 
@@ -169,6 +171,35 @@ alarms, on its Lambda's `Throttles` and `Url5xxCount`, are being added in its re
 (`rumblefishdev/sorobanscan-api-portal`), publishing to this repo's `x402-production-alarms`
 topic, so they reach the same channel.
 
+### The sellers probe
+
+A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+(`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
+([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
+two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
+depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`, in this order:
+
+1. **seller:** an unpaid `GET` of one of its routes answers 402 with a `PAYMENT-REQUIRED` header
+   that offers `exact` in testnet USDC to the seller's `payTo`;
+2. **catalog:** `/discovery/resources`, filtered by that `payTo`, lists the route (a `:` segment of
+   a listed template takes any value, as in the CLI) with the same `payTo`, at a price the 402
+   does not exceed: the CLI refuses a 402 above its listing;
+3. **horizon:** the `payTo` account exists and holds an authorized USDC trustline. A testnet reset
+   removes it while the 402 and the listing stay as they were;
+4. **contract:** RPC's `getLedgerEntries` finds the instance of USDC's contract (`asset.contract`).
+   A reset removes it too, and restoring the issuer and the trustlines doesn't bring it back.
+
+It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all four, else 0.
+Nothing is paid, so it does not prove a settlement: the facilitator's own alarms cover that. Its
+log is `/aws/lambda/x402-production-sellers-probe`, one `sellers_probe` line per seller and run,
+with `ok` and a `reason` that starts with the step that failed. A run by hand:
+
+```sh
+aws lambda invoke --function-name x402-production-sellers-probe --payload '{}' \
+  --cli-binary-format raw-in-base64-out --profile stellar --region eu-central-1 /dev/stdout
+aws logs tail /aws/lambda/x402-production-sellers-probe --since 30m --profile stellar --region eu-central-1
+```
+
 ### The uptime figure
 
 A minute counts as up only when the probe read `ready` (decision 5; a missing point counts as
@@ -240,6 +271,51 @@ down.
    `Url5xxCount`, being added there) post to this channel too.
 2. If the hub answers and the probe still reads 0, read the probe's log,
    `/aws/lambda/x402-production-hub-uptime-probe`.
+
+### sellers
+
+The sellers probe read 0, or published nothing, for 15 minutes (3 runs): an agent set up from the
+MCP CLI's README could not have paid one of the testnet catalog's sellers. Neither seller runs on
+our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
+`soroban-block-explorer`'s. Read the probe's log
+([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
+
+1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
+   `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked it, and only
+   the issuer can authorize it again; tell the service's owners.
+2. `horizon: status …` (5xx, or a 4xx such as 429), `TypeError: fetch failed`, `SyntaxError …` or
+   a timeout: Horizon (`uptime.sellers.horizonUrl`) is failing, the sellers may be fine. It
+   usually passes by itself; payments don't use Horizon. The same for `contract: status …`,
+   `error …`, `no entries in the answer`, `TypeError: fetch failed`, `SyntaxError …` or a timeout
+   and RPC (`uptime.sellers.rpcUrl`), which payments do use: the facilitator's
+   [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
+3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
+   down or no longer asks for a payment on that route. Its 402 is broken when the reason goes on
+   `a 402 with no PAYMENT-REQUIRED header`, `PAYMENT-REQUIRED does not decode` or
+   `the 402's amount is …, not atomic units`. Open the URL from the log line, then tell the
+   service's owners; nothing here fixes it.
+4. `seller: the 402 names payTo …` or `has no exact offer in USDC`: the seller changed its account
+   or its terms. If that was meant, the old listing is now wrong: put the new `payTo` in
+   `uptime.sellers`, deploy the Uptime stack, and pay the route once so the catalog lists it
+   again (5).
+5. `catalog: not listed for payTo …` or `lists no exact offer in USDC to …`: the catalog dropped
+   the listing, never had it, or keeps it on other terms. A listing is written when a payment
+   settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
+   with `examples/pay-per-request` (task 0041), and read
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
+   refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
+   the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
+7. `catalog: status …`, `TypeError: fetch failed`, `SyntaxError …`, `no items in the answer` or a
+   timeout: the facilitator's catalog route is failing or answers in another shape;
+   [uptime](#uptime) and [http-500](#http-500) say more.
+8. No lines at all: the probe isn't running. Check its schedule (`aws scheduler get-schedule
+--name x402-production-sellers-probe`: `ENABLED`, `cron(0/5 * * * ? *)`) and the function's
+   errors; a bad `SELLERS` setting fails every run at start, with the field's name. Lines that
+   say `"ok":true` while the alarm fires: the run read the sellers and then failed to publish; the
+   function's error after the lines names why (for example `AccessDenied` on `PutMetricData`).
 
 ## The off-server check
 
@@ -410,6 +486,78 @@ are refused. A burst sends one message.
    (`horizon.stellar.org` or `horizon-testnet.stellar.org`). Upstream's verify reads it on every
    payment, with no timeout of its own, so a hung Horizon times out every RPC URL.
 3. Otherwise fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+
+### search-words-only
+
+`/discovery/search` answered by words alone ([ADR 0014](adr/0014-bazaar-search.md)): the search
+model did not give the query's vector within 2 s, answered an error, or is down. Such an answer
+ranks worse, misses typos and lets a seller's repeated words rank first, and its
+`partialResults` is `true`. Every fallback fires it. One quiet minute ends it, so an outage sends
+one message and the next outage, a minute or more later, sends another.
+
+A model container that restarts answers nothing until it has loaded the model, a few seconds. A
+search in those seconds falls back and fires this once, as a deploy that restarts the container
+can. That is expected; a fallback outside a restart is not.
+
+1. On the server, the model container's state and its own log lines: `x402@`'s log file holds the
+   facilitator's lines only.
+
+   ```sh
+   sudo /usr/local/libexec/x402/x402-compose production ps search-model
+   sudo /usr/local/libexec/x402/x402-compose production logs --since 30m search-model
+   ```
+
+2. In Logs Insights on `/x402/production/app`, the `search_words_only` lines around that time:
+   their `error` is the cause, a timeout or the model's answer.
+3. A container that exits, out of memory too, comes back by itself (`restart: unless-stopped`).
+   One that runs but doesn't answer, `unhealthy` in `ps`, stays so: nothing restarts it, since
+   a restart of an overloaded model would drop its queue. Many long searches at once slow it as
+   well; fallbacks that end with the burst were load, not a hang. A hung one: restart the model
+   alone, which leaves the facilitator and `/settle` up.
+
+   ```sh
+   sudo /usr/local/libexec/x402/x402-compose production restart search-model
+   ```
+
+### search-model-down
+
+The search model has not answered the facilitator's health check for 5 minutes. The facilitator
+checks it every 30 s whether anyone searches or not ([ADR 0014](adr/0014-bazaar-search.md)), so
+this fires with no traffic, when `search-words-only` and `search-vector-failed` can't. Search runs
+on words alone meanwhile, and no listing gets a vector.
+
+1. The model container's state: `sudo /usr/local/libexec/x402/x402-compose production ps
+search-model`, then `logs search-model`: a restart loop, out of memory, or an image without the
+   model.
+2. Once it answers again, the next search ranks by meaning, and within 30 s the vectors' loop
+   embeds the listings still without a vector.
+
+### search-slow
+
+A search by meaning took over 1 s in the database. The facilitator compares the query's vector
+with every listing's ([ADR 0014](adr/0014-bazaar-search.md)), so the time grows with the catalog;
+at the discovery pool's 2 s statement timeout searches fail with a 500 and `http-500` fires.
+Searches still answer while this fires.
+
+1. In Logs Insights on `/x402/production/app`, the `search_slow` lines: the time and the number
+   of matches.
+2. Measure the scan on the server, then add the index ADR 0014 keeps for this: HNSW, or a cap on
+   the nearest vectors.
+
+### search-vector-failed
+
+The search model, while it answered its health check, gave no vector for a listing, or the
+vectors' loop could not read the cards ([ADR 0014](adr/0014-bazaar-search.md)). Search by meaning
+leaves such a listing out until it has a vector, and answers `partialResults: true` meanwhile. A
+model that is down fires `search-model-down` instead: the loop resumes within 30 s of its return.
+A listing that failed is not tried again until its text changes or the facilitator restarts. One
+quiet minute ends it.
+
+1. In Logs Insights on `/x402/production/app`, the `search_vector_failed` and
+   `search_vectors_read_failed` lines: the listing and the cause.
+2. The model container's state, as for `search-words-only`.
+3. A listing that failed on its own text: once the cause is fixed, a restart of `x402@production`
+   tries it again; it drains, so plan it like a deploy.
 
 ### rpc-stalled
 
@@ -620,14 +768,23 @@ so the fee budgets count low.
 
 ## The server
 
-The host probe (`x402-host-probe.timer`, every minute) writes the server's checks to
-`/var/log/x402/host/metrics.log`, shipped as the stream `host` of `/x402/production/metrics`; the
-agent adds memory and disk. A failed check, or a job that never ran, writes a value past its
-threshold, so a broken check alarms rather than reading as healthy. With the probe stopped, its
-alarms (`openbao-down`, `certificate`, `credentials-stale`, and the backups' and snapshot's)
-keep their state, and [probe-silent](#probe-silent) fires. `audit-disk` comes from the agent,
-covered by [telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart`
-are written by the units themselves.
+The host probe (`x402-host-probe.timer`, every minute) writes each check twice: as textfiles in
+`/var/lib/x402/textfile`, which node_exporter serves to the metrics agent and so to the Prometheus
+rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`, shipped as the
+stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
+disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
+failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
+rather than reading as healthy.
+
+With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
+(`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, and the backups' once on)
+read those last values and keep their state, rather than resolving, and
+[textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
+aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
+`credentials-stale`) get no line and keep their state too: `probe-silent` became that rule at the
+switch. `audit-disk` comes from the CloudWatch agent, covered by
+[telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart` are written by
+the units themselves.
 
 ### openbao-down
 
@@ -637,6 +794,19 @@ facilitator can't sign, so settlement stops. A signature that fails while OpenBa
 
 1. `systemctl status x402-openbao` and `/var/log/x402/openbao/openbao.log`.
 2. Unseal or restart it as the [runbook's OpenBao section](runbook.md#openbao) says.
+
+### snapshot-age
+
+OpenBao's last good snapshot is over 26 hours old, or there is none: the night's run at 03:15 UTC
+and its two retries failed, or the timer didn't start. The rule reads the probe's
+`snapshot_age_seconds`, the age of `/var/lib/x402/last-ok/openbao-snapshot`, so it fires about 2
+hours after the first night that failed. The older archives stay in the Borg repository; what
+changed in OpenBao since the last one has no copy.
+
+1. `journalctl -u x402-openbao-snapshot -n 50 --no-pager` and
+   `systemctl list-timers x402-openbao-snapshot.timer`.
+2. Fix the cause, then run it by hand as the
+   [runbook's OpenBao snapshots](runbook.md#openbao-snapshots) says (`reset-failed` first).
 
 ### disk
 
@@ -938,6 +1108,10 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `lease_changes_total`                       | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
 | `store_prune_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
 | `search_card_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `search_vector_failures_total`              | `x402-facilitator` | counter, Count | none                                                     | [search-vector-failed](#search-vector-failed)                                                                 |
+| `search_model_up`                           | `x402-facilitator` | gauge, None    | none                                                     | [search-model-down](#search-model-down)                                                                       |
+| `search_words_only_total`                   | `x402-facilitator` | counter, Count | none                                                     | [search-words-only](#search-words-only)                                                                       |
+| `search_slow_total`                         | `x402-facilitator` | counter, Count | none                                                     | [search-slow](#search-slow)                                                                                   |
 | `catalog_internal_errors_total`             | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
 | `catalog_attempts_total`                    | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
 | `catalog_upsert_failures_total`             | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
@@ -965,9 +1139,10 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `channel_longest_hold_seconds`              | `x402-facilitator` | gauge, Seconds | `network`                                                | `channel-held` (off), [gauges-silent](#gauges-silent)                                                         |
 | `openbao_up`                                | `x402-host`        | gauge, None    | none                                                     | [openbao-down](#openbao-down)                                                                                 |
 | `wal_failing`                               | `x402-host`        | gauge, None    | none                                                     | `wal-failing` (off)                                                                                           |
-| `wal_last_archived_age_seconds`             | `x402-host`        | gauge, Seconds | none                                                     | `wal-stale` (off)                                                                                             |
+| `wal_push_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | `wal-stale` (off)                                                                                             |
+| `wal_copy_failing`                          | `x402-host`        | gauge, None    | none                                                     | none                                                                                                          |
 | `backup_age_seconds`                        | `x402-host`        | gauge, Seconds | none                                                     | `backup-age` (off)                                                                                            |
-| `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | `snapshot-age` (off)                                                                                          |
+| `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [snapshot-age](#snapshot-age)                                                                                 |
 | `certificate_days_left`                     | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
 | `host_probe_heartbeat`                      | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
 | `credentials_age_seconds`                   | `x402-host`        | gauge, Seconds | none                                                     | [credentials-stale](#credentials-stale)                                                                       |
@@ -978,10 +1153,11 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
+| `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
 | `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
 | `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
-| `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent) (off)                              |
+| `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent)                                    |
 | `account_state_mismatches`                  | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
 | `account_effects_unexpected`                | `x402-watch`       | counter, Count | `network`                                                | `account-effects` (off)                                                                                       |
 | `backup_secret_reads`                       | `x402-watch`       | counter, Count | none                                                     | `backup-secret-read` (off)                                                                                    |
@@ -1170,3 +1346,22 @@ VM's `ALERTS{alertstate="firing"}`, UTC.
   `agent-certificate` (the on-table says why).
 - **In the metrics' history:** every series with `drill="1"` between 14:20 and 14:55 on
   2026-11-25 is the drill's, and the facilitator's and the agent's gaps are the windows above.
+
+### 2026-11-27: the upstream alarms
+
+- **Before:** `make check-series GROUP=upstream` passed at 08:13 and again at 09:05, after the
+  08:00 run's first point (`upstream_files_changed` 0, one sample). With 0, `upstream-changed`
+  can't fire on its first evaluation, and with a point today `upstream-silent` can't either.
+  The Alarms stack deployed both at 09:08:49 (`soroban-admin` SSO profile); `upstream-changed`
+  read OK at 09:09:18 and `upstream-silent` at 09:15:52.
+- **How:** `make fire-test ALARM=x402-production-upstream-changed`, then
+  `ALARM=x402-production-upstream-silent`: set-alarm-state, not a fake point. A fake point can't
+  fire `upstream-silent`, since a point is what keeps it OK, and a fake 1 for `upstream-changed`
+  would stay in its one-day window and keep it in ALARM until the window passes.
+- **What happened:** `upstream-changed` ALARM at 09:14:57 and OK at 09:16:10; `upstream-silent`
+  ALARM at 09:18:02 and OK at 09:39:03, 21 minutes later: CloudWatch evaluates the two-day alarm
+  less often, so wait for it. Each change was delivered by SNS and seen in `#stellar-x402-bot`.
+- **What it shows:** both alarms' path to Slack and their return to OK on the real point. The
+  OK message names the period as 09:00 to 09:00 UTC, not midnight, so the 08:00 run's point
+  falls in the period that ends at 09:00 the same day.
+- **In the metric's history:** nothing: no point was written by hand.

@@ -86,8 +86,8 @@ describe("every alarm reads a series the catalog declares (AD-1)", () => {
 });
 
 describe("the Alarms template", () => {
-  test("has every alarm of the list once per network, 91 with two networks", () => {
-    expect(alarms).toHaveLength(91);
+  test("has every alarm of the list once per network, 96 with two networks", () => {
+    expect(alarms).toHaveLength(96);
     expect(new Set(byName.keys()).size).toBe(alarms.length);
   });
 
@@ -210,6 +210,34 @@ describe("the Alarms template", () => {
       const d = byName.get(name)!["AlarmDescription"] as string;
       expect(d, name).toContain(name === "x402-production-hub-uptime" ? "/api/hub/me" : "/health");
     }
+  });
+
+  test("alarms on the sellers probe after 3 failing or missing runs, in its own group (0042)", () => {
+    const sellers = records.filter((r) => r.group === "sellers");
+    expect(sellers.map((r) => [r.alarmName, r.series[0]?.metricName])).toEqual([
+      ["x402-production-sellers", "sellers_ready"],
+    ]);
+    const p = byName.get("x402-production-sellers")!;
+    expect(p).toMatchObject({
+      Namespace: "x402-watch",
+      MetricName: "sellers_ready",
+      Statistic: "Minimum",
+      // The probe's schedule: one point per period.
+      Period: 300,
+      EvaluationPeriods: 3,
+      DatapointsToAlarm: 3,
+      ComparisonOperator: "LessThanThreshold",
+      Threshold: 1,
+      // A probe that stops publishing must fire, not go quiet.
+      TreatMissingData: "breaching",
+    });
+    const d = p["AlarmDescription"] as string;
+    for (const part of [
+      "prices, sorobanscan",
+      "/aws/lambda/x402-production-sellers-probe",
+      "the step (seller, catalog, horizon or contract)",
+    ])
+      expect(d).toContain(part);
   });
 
   test("puts the upstream alarms in their own group, so they go on only after the first daily run", () => {
@@ -337,7 +365,10 @@ test("production as committed makes only the groups that are on, and of them wha
     "x402-production-protocol-changed-testnet",
     "x402-production-protocol-upgrade-coming-pubnet",
     "x402-production-protocol-upgrade-coming-testnet",
+    "x402-production-sellers",
     "x402-production-telemetry-silent",
+    "x402-production-upstream-changed",
+    "x402-production-upstream-silent",
     "x402-production-uptime",
     "x402-production-uptime-flapping",
     "x402-production-watch-errors",
@@ -425,7 +456,9 @@ const LEVEL: Record<
   "uptime-flapping": ["<", 1, "Minimum", 60, t.uptimeFlapFailingMinutes, t.uptimeFlapWindowMinutes],
   "portal-uptime": ["<", 1, "Minimum", 60, t.uptimeFailingMinutes, t.uptimeFailingMinutes],
   "hub-uptime": ["<", 1, "Minimum", 60, t.uptimeFailingMinutes, t.uptimeFailingMinutes],
+  sellers: ["<", 1, "Minimum", 300, 3, 3],
   "rpc-stalled": [">", t.rpcStalledSeconds, "Maximum", 60, 5, 5],
+  "search-model-down": ["<", 1, "Maximum", 60, 5, 5],
   "balance-stale": [">", t.balanceStaleSeconds, "Maximum", 60, 1, 1],
   "balance-low": ["<", t.balanceLowStroops, "Minimum", 300, 1, 1],
   "balance-critical": ["<", t.balanceCriticalStroops, "Minimum", 300, 1, 1],

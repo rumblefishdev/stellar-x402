@@ -274,7 +274,9 @@ export const CATALOG = [
     scope: "network",
     sets: PLAIN,
     fields: ["hook"],
-    fieldValues: { hook: ["beforeSubmit", "onFinal", "extensionResponses", "onSuccess", "other"] },
+    fieldValues: {
+      hook: ["beforeSubmit", "onFinal", "extensionResponses", "listingOf", "onSuccess", "other"],
+    },
   },
   {
     namespace: FAC,
@@ -328,6 +330,45 @@ export const CATALOG = [
   {
     namespace: FAC,
     name: "search_card_failures_total",
+    kind: "counter",
+    unit: "Count",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // A card's vector the search model failed to give (0120): the same shared table.
+  {
+    namespace: FAC,
+    name: "search_vector_failures_total",
+    kind: "counter",
+    unit: "Count",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // 1 while the search model answers its health check, checked every 30 s whether anyone searches
+  // (0120); the model serves every network.
+  {
+    namespace: FAC,
+    name: "search_model_up",
+    kind: "gauge",
+    unit: "None",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // A fused search slower than 1 s (0120): the exact scan grows with the catalog, so this comes
+  // before the 2 s statement timeout turns searches into 500s.
+  {
+    namespace: FAC,
+    name: "search_slow_total",
+    kind: "counter",
+    unit: "Count",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // A search answered by words alone because the model couldn't be used (0120); the route serves
+  // every network.
+  {
+    namespace: FAC,
+    name: "search_words_only_total",
     kind: "counter",
     unit: "Count",
     scope: "process",
@@ -672,9 +713,17 @@ export const CATALOG = [
   },
   {
     namespace: HOST,
-    name: "wal_last_archived_age_seconds",
+    name: "wal_push_age_seconds",
     kind: "gauge",
     unit: "Seconds",
+    scope: "process",
+    sets: PLAIN,
+  },
+  {
+    namespace: HOST,
+    name: "wal_copy_failing",
+    kind: "gauge",
+    unit: "None",
     scope: "process",
     sets: PLAIN,
   },
@@ -783,6 +832,17 @@ export const CATALOG = [
   {
     namespace: WATCH,
     name: "hub_ready",
+    kind: "gauge",
+    unit: "None",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // The sellers probe (task 0042): 1 when every seller the README promises in the testnet catalog
+  // answers 402 as listed, its `payTo` account holds the asset's trustline and the asset's
+  // contract exists.
+  {
+    namespace: WATCH,
+    name: "sellers_ready",
     kind: "gauge",
     unit: "None",
     scope: "process",

@@ -33,6 +33,9 @@ history:
 - #222's probes are two more functions in the Uptime stack. Their alarm groups, `portalUptime` and
   `hubUptime`, are off in `infra/envs/production.json`: with a missing point counted as down, an
   alarm made before its probe publishes pages at once.
+- 2026-12-01: the Uptime stack was deployed for 0042's sellers probe, and a stack deploys whole,
+  so both probes run and publish `portal_ready` and `hub_ready` (1 at their first runs). Their
+  groups are still off; `check-series`, the groups and the Alarms stack are left here.
 - On 2026-11-23 both URLs answered what the probes expect, and AWS Chatbot answered Slack
   `account_inactive`: no alarm reaches Slack until a Slack admin authorizes the AWS app again.
 

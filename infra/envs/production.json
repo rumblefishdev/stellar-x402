@@ -15,10 +15,33 @@
   "uptime": {
     "url": "https://x402-facilitator.sorobanscan.com/health",
     "portalUrl": "https://x402-portal.sorobanscan.com/health",
-    "hubUrl": "https://sorobanscan.com/api/hub/me"
+    "hubUrl": "https://sorobanscan.com/api/hub/me",
+    "sellers": {
+      "network": "stellar:testnet",
+      "catalogUrl": "https://x402-facilitator.sorobanscan.com",
+      "horizonUrl": "https://horizon-testnet.stellar.org",
+      "rpcUrl": "https://soroban-testnet.stellar.org",
+      "asset": {
+        "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        "code": "USDC",
+        "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+      },
+      "targets": [
+        {
+          "name": "prices",
+          "url": "https://prices-api.sorobanscan.com/x402/v1/assets/native/price",
+          "payTo": "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN"
+        },
+        {
+          "name": "sorobanscan",
+          "url": "https://api-testnet.sorobanscan.com/x402/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000",
+          "payTo": "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC"
+        }
+      ]
+    }
   },
   "feeAccounts": {
-    "stellar:testnet": "GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"
+    "stellar:testnet": "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP"
   },
   "watch": {
     "rpcUrls": {
@@ -49,19 +72,20 @@
     "uptime": true,
     "portalUptime": false,
     "hubUptime": false,
+    "sellers": true,
     "telemetry": true,
     "facilitator": true,
     "channelHeld": false,
     "host": true,
     "backups": false,
-    "snapshots": false,
+    "snapshots": true,
     "disk": true,
     "memory": true,
     "logVolume": true,
     "watch": true,
     "watchSecurity": false,
     "protocol": true,
-    "upstream": false,
+    "upstream": true,
     "heartbeat": true
   },
   "thresholds": {

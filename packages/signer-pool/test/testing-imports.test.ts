@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * The repo's lint rule that keeps `./testing` (`FakeRpc`) out of production code: only lint stops
@@ -17,6 +17,10 @@ async function testingErrors(code: string, filePath: string): Promise<string[]> 
 }
 
 describe("test helpers stay out of production code", () => {
+  // The first lint loads the repo's whole config and its plugins: over 5 s on a busy CI runner,
+  // where every package's tests run side by side. It is setup, not the rule under test.
+  beforeAll(() => eslint.lintText("", { filePath: "apps/facilitator/src/a.ts" }), 60_000);
+
   it.each([
     ['import { FakeRpc } from "@stellar-x402/signer-pool/testing";', "apps/facilitator/src/a.ts"],
     ['export * from "./testing.js";', "packages/signer-pool/src/index.ts"],
