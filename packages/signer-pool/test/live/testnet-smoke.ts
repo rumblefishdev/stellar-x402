@@ -7,7 +7,7 @@
 //      [FEE_MAX] turns fee escalation on with this ceiling in stroops,
 //      [SELLERS] how many sellers to pay (default all; 1 = the one-seller scenario),
 //      [CHANNELS_FILE] JSON list of channel addresses reused across runs; missing channels are
-//      created and appended
+//      created and appended; one run per file, since each run rewrites it whole
 // Usage: tsx test/live/testnet-smoke.ts <channels> <payments>
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -166,6 +166,7 @@ for (let i = 0; i < fresh.length; i += MAX_CHANNELS_PER_TX) {
   const sent = await raw.sendTransaction(setupTx);
   const created = await raw.pollTransaction(sent.hash, { attempts: 30 });
   console.log(`setup ${sent.hash} ${created.status}`);
+  // NOT_FOUND after the last poll may still land: its channels then exist but are not recorded.
   if (created.status !== "SUCCESS") throw new Error(`setup ${sent.hash} ended ${created.status}`);
   // Record only channels that exist on chain, batch by batch, so a later failure keeps them.
   if (channelsFile)
