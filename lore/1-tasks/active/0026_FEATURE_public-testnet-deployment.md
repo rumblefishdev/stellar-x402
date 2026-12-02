@@ -593,6 +593,39 @@ history:
       sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0, now pinned in
       compose.yaml. The GHCR package x402-pgbackrest was already public (it took the public
       repo's visibility): an anonymous token fetches that manifest.
+  - date: "2026-12-02"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's First run (runbook), done on production with the tenth deploy. Step 1: the
+      cipher passphrase as the credential pgbackrest-cipher.conf.cred and as
+      pgbackrest_cipher_pass in the backup secret (put-secret-value, version 25fcae2d…
+      AWSCURRENT); the credential came out 0644 (the runbook's block sets no umask), chmod 600 by
+      hand, under the 0700 creds directory. Promotion #300 (develop 71fd935b onto
+      deploy/production 56c3b77a), approved by Adam and Karol; Karol's note fixed the order,
+      since the migration's CREATE EXTENSION vector needs Postgres on the pgvector image and a
+      deploy never restarts Postgres. Step 2: the playbook from 56c3b77a (check mode changed=7,
+      then changed=8, failed=0; nothing restarted). Step 3: a rehearsal on a copy of the
+      volume (66 MB, 999:999) with the pinned pgvector image as 5432 recovered and started
+      (vector 0.8.7 available, 15 tables); the runbook's block lacked a 5432 tmpfs for the socket
+      (the image's /var/run/postgresql is 999's), added. Then the restart window: x402@ stopped,
+      x402-db-testnet@ restarted (x402-pg-owner: "is 999:999, chowning it to 5432:5432"),
+      x402-tunnel@ restarted, x402@ started; Postgres on pgvector/pgvector:0.8.7-pg18-trixie as
+      5432:5432, archive_mode on, /health ready and listed on 830c836e, /supported 200. The
+      search network's 172.31.200.48/28 was free beforehand. The deploy job of run 46877636629
+      approved by Adam (Prevent self-review: the one who merged the promotion can't approve
+      it): sha256:e0ca2d52eb870cdd448617a26df4f1b2d5c1fe96b3c7e9a1f6385d4d7b1bd0fd, vector 0.8.7
+      created, facilitator and search-model healthy, /health commit 56c3b77a. Step 4:
+      stanza-create on sub4 in 885 ms; it fsyncs every file through fsync@openssh.com, so the
+      box takes that extension (Karol's question 11 on #292). Step 5: the stanza marker, the
+      .path unit and the timer (next 2026-12-03 02:30 UTC); the first push sent the 35 segments
+      waiting since the restart, then one a minute; check passed in 1.5 s (segment …33 archived
+      under /home/repo/archive/testnet/18-1/). check comes after step 5, since only the push
+      sends the segment it waits for; the runbook now says so. Step 6: the first full backup
+      20261202-130954F (55.8 s; 33.3 MB of database, 4 MB in the repository), stamp
+      pgbackrest-backup at 13:10:50; info status ok, WAL 00000001000000000000000C to …35;
+      verify ended successfully with no lines between begin and end. Left for First run's done:
+      the next night's timer adds a backup.
 ---
 
 # Public testnet deployment
