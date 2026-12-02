@@ -166,8 +166,14 @@ describe("search model config (0120 D)", () => {
     });
   });
 
-  it("drops a trailing slash, so the client asks for /embed, not //embed", () => {
-    const config = parseConfig({ ...minimal, SEARCH_MODEL_URL: "http://search-model:8080/" });
-    expect(config).toMatchObject({ searchModel: { url: "http://search-model:8080" } });
+  it("drops a trailing slash, so the client asks for /embed, not //embed", async () => {
+    const model = await stub((_request, _body, response) =>
+      json(response, 200, { model: "granite-test", vector: VECTOR }),
+    );
+    const config = parseConfig({ ...minimal, SEARCH_MODEL_URL: `${model.url}/` });
+    expect(config).toMatchObject({ searchModel: { url: model.url } });
+    const client = createSearchModelClient({ ...config.searchModel, model: "granite-test" });
+    await client.embed("weather", "query");
+    expect(model.requests[0]).toMatchObject({ url: "/embed" });
   });
 });
