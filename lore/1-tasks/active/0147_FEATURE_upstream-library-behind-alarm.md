@@ -33,8 +33,8 @@ history:
 ## Summary
 
 The facilitator verifies and settles through upstream's `@x402/stellar`. Nothing told the team when
-upstream released a newer one. Dependabot now opens one pull request to `develop` in the week
-upstream releases, raising every `@x402` package together.
+upstream released a newer one. Dependabot now opens one pull request to `develop` at its first
+weekly run 3 days or more after a release, raising every `@x402` package together.
 
 ## Context
 
