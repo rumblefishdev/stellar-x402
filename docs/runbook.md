@@ -89,10 +89,12 @@ deploy.
 2. The playbook from that merge, as above, at one of two times. Before approving the `deploy` job,
    which waits for the production environment: run step 3 too, and approve only once both have
    ended, so the deploy starts the new image on the new files (2026-11-04). Or once that deploy
-   has ended. When the new image's migration needs what only step 3's restart brings, the first
-   is the only order: on 2026-12-02 the migration's `CREATE EXTENSION vector` needed Postgres on
-   the pgvector image, which a deploy never restarts (the tenth deploy, 0026). Someone other than
-   whoever merged the promotion approves (Prevent self-review): the merge starts the run. Run during the deploy, it would replace `deploy.sh` and the compose file under it.
+   has ended. Run during the deploy, it would replace `deploy.sh` and the compose file under it.
+   When the new image's migration needs what only step 3's restart brings, run steps 2 and 3
+   before approving: on 2026-12-02 the migration's `CREATE EXTENSION vector` needed Postgres on
+   the pgvector image, which a deploy never restarts (the tenth deploy, 0026). The approval is
+   someone else's than whoever merged the promotion (Prevent self-review: the merge starts the
+   run), so one of the other reviewers approves.
    After the deploy, wait for the workflow run, not the unit: `x402-deploy@production` starts
    only after the image job and the SSH step, so right after the merge it is still inactive and
    looks ended. The run can take as long as a migration:
@@ -172,8 +174,8 @@ The two `storage-box-ssh-key` credentials are different keys of different sub-ac
 Write one without the value reaching the disk, the shell history or the screen:
 
 ```sh
-umask 077; read -rs value   # paste, Enter
-printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/production/creds/NAME.cred
+read -rs value   # paste, Enter
+(umask 077; printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/production/creds/NAME.cred)
 unset value
 ```
 
@@ -181,10 +183,16 @@ unset value
 using anyway". That is `host` mode: the key it encrypts with sits on the server's disk. A TPM is
 ADR 0013's first upgrade (Not here yet).
 
-`systemd-creds` writes the file with the caller's umask, and `sudo` keeps a stricter one: with
-`umask 077` first the file is 0600, without it 0644 (`pgbackrest-cipher.conf.cred` came out 0644
-on 2026-12-02). The `creds` directory is root's 0700, so a 0644 file inside it is still unread by
-others, but every credential should be 0600; over `ssh`, put `umask 077;` before the `sudo`.
+`systemd-creds` writes the file with the umask it runs under, and `sudo` runs it under the union
+of the caller's umask and its own 022: after `umask 077` (in a subshell, as above) the file is
+0600, without it 0644 (`pgbackrest-cipher.conf.cred` came out 0644 on 2026-12-02). The `creds`
+directories are root's 0700, so a 0644 file inside one is still unread by others, but every
+credential should be 0600: over `ssh`, put `umask 077;` before the `sudo`, and for the blocks
+below that don't yet, set it first. Credentials written before then:
+
+```sh
+sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
+```
 
 - **The database password**, once, before `x402-db-testnet@production` first starts: Postgres
   takes it only when it creates the database.
@@ -2355,7 +2363,9 @@ need no step by hand.
 ### First run
 
 Once, in this order. Postgres stops for its restart (step 3), and `/settle` fails while it is down.
-Done on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay for a new server.
+Run on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay for a new server.
+There the `backups` group is already on, so expect `wal-failing` between steps 3 and 5 and
+`backup-age` until step 6.
 
 1. **The credentials.** pgBackRest has a Storage Box sub-account of its own, so its key reaches
    neither OpenBao's snapshots (`data/openbao`) nor `data/.ssh`, which holds the read-only
@@ -2415,30 +2425,34 @@ Done on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay fo
 3. **The restart,** which turns `archive_mode` on and gives the data to 5432. The chown of a
    volume that holds data runs here for the first time (the tests fake it, and the CI check and
    the rig start from new volumes), so rehearse it first on a copy, with `x402-pg-owner`'s own
-   `find` and `chown`, and start Postgres on the copy with the image `compose.yaml` pins (set
-   `img` to its `image:` line). Run the lines one at a time: a copy that fails would leave the
-   start below on an empty volume. The socket gets a tmpfs of 5432's, as in production: the
-   image's `/var/run/postgresql` is 999's, and Postgres as 5432 couldn't make its lock file there.
+   `find` and `chown`, and start Postgres on the copy with the image `compose.yaml` pins. Run the
+   lines one at a time: a copy that fails would leave the start below on an empty volume, and a
+   line that fails needs the last one, the cleanup, before a new try. The socket gets a tmpfs of
+   5432's, as in production: the image's `/var/run/postgresql` is 999's, and Postgres as 5432
+   couldn't make its lock file there.
 
    ```sh
-   v=x402-production-postgres-testnet img=…   # compose.yaml's postgres-testnet image, with its digest
+   v=x402-production-postgres-testnet
+   img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/production/compose.yaml); echo "$img"
    sudo docker volume create $v-rehearsal
    sudo docker run --rm --user 0 --entrypoint sh -v $v:/from:ro -v $v-rehearsal:/to $img \
      -c 'cp -a /from/. /to/ && find /to -mindepth 1 -exec chown -h 5432:5432 {} + && chown 5432:5432 /to'
    sudo docker run -d --name x402-pg-rehearsal --network none --user 5432:5432 \
      --tmpfs /var/run/postgresql:uid=5432,gid=5432,mode=0700 -v $v-rehearsal:/var/lib/postgresql $img
-   sleep 20; sudo docker logs x402-pg-rehearsal 2>&1 | tail -3   # … ready to accept connections
-   sudo docker exec x402-pg-rehearsal psql -U postgres -d x402 -Atc 'select count(*) from pg_tables'
+   until sudo docker exec x402-pg-rehearsal pg_isready -q -U postgres; do sleep 2; done; sudo docker logs x402-pg-rehearsal 2>&1 | tail -3
+   sudo docker exec x402-pg-rehearsal psql -U postgres -d x402 -Atc "select count(*) from pg_tables where schemaname = 'public'"   # 15 on 2026-12-02
    sudo docker rm -f x402-pg-rehearsal && sudo docker volume rm $v-rehearsal
    ```
 
    The copy is of a running database, so Postgres recovers it first; what this looks for is a
-   start refused for permissions. Then the restart, in the window of "A change under `deploy/`"
-   (step 3), the facilitator stopped first:
+   start refused for permissions. Then the restart, the window of "A change under `deploy/`"
+   (step 3), each line once the one before has ended without an error; the tunnel restarts too,
+   since the playbook changed the compose file it runs from:
 
    ```sh
    sudo systemctl stop x402@production
    sudo systemctl restart x402-db-testnet@production
+   sudo systemctl restart x402-tunnel@production
    sudo systemctl start x402@production
    sudo grep x402-pg-owner /var/log/x402/production/postgres-testnet.log   # … chowning it to 5432:5432
    ```
@@ -2456,15 +2470,16 @@ Done on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay fo
    `check` waits for a segment it switches to reach the repository, which only the push sends, so
    it comes after step 5. A host key or path error stops `stanza-create`, and
    so does a box without the SFTP extension `fsync@openssh.com`, which pgBackRest syncs each file
-   with (`FileSyncError`, code 52; Hetzner's docs don't say; the box takes it, 2026-12-02).
-   Until that is solved, the segments only wait in the folder.
+   with (`FileSyncError`, code 52; Hetzner's docs don't say; our box takes it, 2026-12-02). On a
+   box without it, the segments only wait in the folder.
 
 5. **The push and the timer,** after the marker their conditions wait for:
 
    ```sh
    sudo touch /var/lib/x402/pgbackrest-stanza.testnet
    sudo systemctl start x402-wal-testnet@production.path x402-backup-testnet@production.timer
-   sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empties; touched
+   systemctl is-active x402-wal-testnet@production   # wait for inactive: the first push ended
+   sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empty; touched
    … pgbackrest-testnet --stanza=testnet check
    ```
 
@@ -2480,9 +2495,9 @@ Done on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay fo
    ```
 
 `verify` exits 0 even when it finds errors: read its output, which lists nothing between
-`verify command begin` and `verify command end` when the repository is whole (task 0169 checks it
-weekly). Done when `check` and `verify` pass, the folder stays near empty, `wal-push` stays
-fresh, and the next night's timer adds a backup.
+`verify command begin` and `verify command end` when the repository is whole (task 0169 will check
+it weekly; until then, read it by hand). Done when `check` and `verify` pass, the folder stays near
+empty, `wal-push` stays fresh, and the next night's timer adds a backup.
 
 ### A restore
 

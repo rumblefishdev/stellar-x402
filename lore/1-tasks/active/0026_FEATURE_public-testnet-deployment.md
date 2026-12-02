@@ -625,7 +625,10 @@ history:
       20261202-130954F (55.8 s; 33.3 MB of database, 4 MB in the repository), stamp
       pgbackrest-backup at 13:10:50; info status ok, WAL 00000001000000000000000C to …35;
       verify ended successfully with no lines between begin and end. Left for First run's done:
-      the next night's timer adds a backup.
+      the next night's timer adds a backup. The backups group turned on (production.json,
+      make rules): make check-series GROUP=backups checks nothing in CloudWatch since 0139's
+      switch and points to the rules' selectors on the monitoring VM, checked there once the rule
+      file is on it; then each of the three rules is fired once and recorded in monitoring.md.
 ---
 
 # Public testnet deployment
