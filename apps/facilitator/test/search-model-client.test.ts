@@ -165,4 +165,9 @@ describe("search model config (0120 D)", () => {
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
     });
   });
+
+  it("drops a trailing slash, so the client asks for /embed, not //embed", () => {
+    const config = parseConfig({ ...minimal, SEARCH_MODEL_URL: "http://search-model:8080/" });
+    expect(config).toMatchObject({ searchModel: { url: "http://search-model:8080" } });
+  });
 });

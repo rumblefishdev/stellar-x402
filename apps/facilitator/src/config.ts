@@ -127,8 +127,14 @@ function isPostgresUrl(value: string): boolean {
 /** Holds a password, so it is never logged and no message echoes it. */
 const databaseUrl = z.string().refine(isPostgresUrl, "must be a postgres:// URL");
 
-/** The search model container's URL (ADR 0014). */
-const searchModelUrl = z.string().refine(isHttpUrl, "must be an http(s) URL without credentials");
+/**
+ * The search model container's URL (ADR 0014). The client appends `/embed` and `/health`, and the
+ * container matches exact paths, so a trailing slash would make every call a 404.
+ */
+const searchModelUrl = z
+  .string()
+  .refine(isHttpUrl, "must be an http(s) URL without credentials")
+  .transform((url) => url.replace(/\/+$/, ""));
 
 const envSchema = z
   .object({
