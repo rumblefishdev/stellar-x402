@@ -435,7 +435,7 @@ describe("the snapshot job", () => {
     expect(pinned[0]).toMatch(/^\[u595862-sub2\.your-storagebox\.de\]:23 ssh-ed25519 \S+$/);
     expect(pinned[1]).toMatch(/^\[u595862-sub4\.your-storagebox\.de\]:23 ssh-ed25519 \S+$/);
     expect(pinned[2]).toMatch(/^\[u595862-sub4\.your-storagebox\.de\]:23 ecdsa-sha2-nistp521 \S+$/);
-    expect(pinned[1].split(" ")[2]).toBe(pinned[0].split(" ")[2]);
+    expect(pinned[1]?.split(" ")[2]).toBe(pinned[0]?.split(" ")[2]);
   });
 
   test("decrypts its credentials from the directory the playbook makes", () => {
