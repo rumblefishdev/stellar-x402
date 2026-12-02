@@ -713,9 +713,17 @@ export const CATALOG = [
   },
   {
     namespace: HOST,
-    name: "wal_last_archived_age_seconds",
+    name: "wal_push_age_seconds",
     kind: "gauge",
     unit: "Seconds",
+    scope: "process",
+    sets: PLAIN,
+  },
+  {
+    namespace: HOST,
+    name: "wal_copy_failing",
+    kind: "gauge",
+    unit: "None",
     scope: "process",
     sets: PLAIN,
   },
@@ -824,6 +832,17 @@ export const CATALOG = [
   {
     namespace: WATCH,
     name: "hub_ready",
+    kind: "gauge",
+    unit: "None",
+    scope: "process",
+    sets: PLAIN,
+  },
+  // The sellers probe (task 0042): 1 when every seller the README promises in the testnet catalog
+  // answers 402 as listed, its `payTo` account holds the asset's trustline and the asset's
+  // contract exists.
+  {
+    namespace: WATCH,
+    name: "sellers_ready",
     kind: "gauge",
     unit: "None",
     scope: "process",

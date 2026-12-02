@@ -1,0 +1,43 @@
+#!/bin/sh
+# Pushes the WAL segments waiting in a network's WAL folder to pgBackRest's repository (ADR 0011,
+# task 0026). Postgres's archive_command only copies each finished segment into the folder; this
+# sends them, oldest first, one archive-push each in sync mode, and deletes a segment only after its
+# push succeeded. One container for the whole batch. Run by x402-wal-<network>@<environment> when a
+# segment waits, and by deploy/test/live/pgbackrest/run.sh.
+#   x402-pgbackrest-push <network>
+#
+# After a run that pushed every waiting segment, at least one, it touches $X402_LAST_OK/wal-push,
+# which wal-stale reads. A failed push leaves that segment and the ones after it in the folder for
+# the next run, touches nothing, and the exit code says it failed. So does a run that found nothing
+# to push (exit 3) or a folder it can't read: the path unit started it because a name matched, so
+# either means something the push can't send is there, and the unit's failure waits a minute
+# instead of starting again at once into systemd's start limit. Environment, for local runs:
+#   X402_COMPOSE   the Compose command, `docker compose` (in the environment's directory) unless set
+#   X402_LAST_OK   the stamps' directory, /var/lib/x402/last-ok unless set
+set -eu
+network=${1:?usage: x402-pgbackrest-push <network>}
+: "${X402_COMPOSE:=docker compose}"
+: "${X402_LAST_OK:=/var/lib/x402/last-ok}"
+
+# Inside the container: the regular files whose names start with a hex digit, the same names the
+# path unit watches (segments, .partial and .backup files, timeline .history files), in name
+# order; never the copy's dot-named temporary file, nor anything else left in the folder. A
+# folder it can't read fails the run instead of looking empty. Exit 3 when nothing waited.
+# shellcheck disable=SC2016 # expanded inside the container
+push='
+set -eu
+cd /pgbackrest-wal
+ls -A > /dev/null
+n=0
+for f in [0-9A-F]*; do
+  [ -f "$f" ] || continue
+  pgbackrest --stanza="$1" archive-push "/pgbackrest-wal/$f"
+  rm -f "/pgbackrest-wal/$f"
+  n=$((n + 1))
+done
+echo "pushed $n segment(s)"
+[ "$n" -gt 0 ] || exit 3
+'
+
+$X402_COMPOSE run --rm --no-deps --entrypoint sh "pgbackrest-$network" -c "$push" sh "$network"
+touch "$X402_LAST_OK/wal-push"

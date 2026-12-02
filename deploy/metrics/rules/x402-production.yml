@@ -156,6 +156,48 @@
           }
         },
         {
+          "alert": "x402-wal-failing",
+          "expr": "max(max_over_time(wal_failing{project=\"x402\"}[1m])) >= 1",
+          "for": "2m",
+          "labels": {
+            "check": "wal-failing",
+            "severity": "warning",
+            "shape": "level",
+            "project": "x402"
+          },
+          "annotations": {
+            "description": "More than 10 WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server. Next: Check systemctl status x402-wal-testnet@production.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@production), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable. No data: Resolves once its series stops, which is no recovery; textfile-stale covers a stopped host probe. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, wal-failing."
+          }
+        },
+        {
+          "alert": "x402-wal-stale",
+          "expr": "min(min_over_time(wal_push_age_seconds{project=\"x402\"}[1m])) > 600",
+          "for": "2m",
+          "labels": {
+            "check": "wal-stale",
+            "severity": "warning",
+            "shape": "level",
+            "project": "x402"
+          },
+          "annotations": {
+            "description": "No push has finished for 10 minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written. Next: Check wal-failing, systemctl status x402-wal-testnet@production.path and the stanza marker /var/lib/x402/pgbackrest-stanza.testnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder). No data: Resolves once its series stops, which is no recovery; textfile-stale covers a stopped host probe. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, wal-stale."
+          }
+        },
+        {
+          "alert": "x402-backup-age",
+          "expr": "min(min_over_time(backup_age_seconds{project=\"x402\"}[1m])) > 93600",
+          "for": "2m",
+          "labels": {
+            "check": "backup-age",
+            "severity": "warning",
+            "shape": "level",
+            "project": "x402"
+          },
+          "annotations": {
+            "description": "The last pgbackrest backup is older than 26 hours, or there is none: the daily backup didn't run or failed. Next: Check the backup timer and its journal, then run a backup by hand. No data: Resolves once its series stops, which is no recovery; textfile-stale covers a stopped host probe. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, backup-age."
+          }
+        },
+        {
           "alert": "x402-snapshot-age",
           "expr": "min(min_over_time(snapshot_age_seconds{project=\"x402\"}[1m])) > 93600",
           "for": "2m",

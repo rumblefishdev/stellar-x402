@@ -22,6 +22,8 @@ export const names = (envName: string) => ({
   /** The same probe on the portal's backend and on the API hub's backend (0106 decision 21). */
   portalUptimeProbe: `x402-${envName}-portal-uptime-probe`,
   hubUptimeProbe: `x402-${envName}-hub-uptime-probe`,
+  /** The probe of the sellers the README promises in the testnet catalog (task 0042). */
+  sellersProbe: `x402-${envName}-sellers-probe`,
   /** #115's off-server check: the `watch-*` alarms read `AWS/Lambda` by this name. */
   watchFunction: `x402-${envName}-watch`,
   /** The topic Alertmanager's Watchdog reaches every minute, and its alarm (ADR 0011, 0139). */

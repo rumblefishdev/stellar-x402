@@ -2,7 +2,8 @@
 id: "0126"
 title: "Serve testnet and mainnet from one facilitator process, each network with its own pool, key, RPC endpoints and store"
 type: FEATURE
-status: backlog
+status: active
+owner: karolkow
 milestone: 2
 related_adr: ["0004", "0011", "0012", "0013"]
 related_tasks: ["0077", "0038", "0026", "0027"]
@@ -18,6 +19,12 @@ history:
       Split from 0077 as its PR C, the code. Mainnet is out of T1 (docs/planning/m1-epics.md), and
       testnet runs on one network as today, so the code moves to milestone 2 and 0077 closes with
       its docs (PR A #79, PR B #93).
+  - date: "2026-12-02"
+    status: active
+    who: karolkow
+    note: >
+      Started: mainnet gets its own database and everything that depends on the network (portal,
+      API hub, alarms, backups, catalog, MCP), not only a second store.
 ---
 
 # Serve testnet and mainnet from one facilitator process, each network with its own pool, key, RPC endpoints and store

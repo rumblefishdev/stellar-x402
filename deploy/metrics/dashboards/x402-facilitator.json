@@ -1807,8 +1807,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "wal_last_archived_age_seconds{project=\"x402\",drill=\"\"}",
-          "legendFormat": "WAL"
+          "expr": "wal_push_age_seconds{project=\"x402\",drill=\"\"}",
+          "legendFormat": "WAL push"
         }
       ],
       "fieldConfig": {

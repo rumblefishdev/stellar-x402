@@ -161,6 +161,7 @@ The three `ready` metrics, `spendable_stroops` and the two protocol versions are
 | `ready` | The uptime probe, every minute: `/health`'s `ready`, 0 when it can't read it | `Minimum` | `uptime` |
 | `portal_ready` | The portal's uptime probe, every minute: the portal backend's `/health` `ready`, 0 when it can't read it (task 0106) | `Minimum` | `portal-uptime` |
 | `hub_ready` | The hub's uptime probe, every minute: 1 when the API hub's `https://sorobanscan.com/api/hub/me` answers 200 with `"authenticated": false`, through the explorer's CloudFront (task 0106) | `Minimum` | `hub-uptime` |
+| `sellers_ready` | The sellers probe, every 5 minutes: 1 when every seller of the testnet catalog that the MCP CLI's README names answers 402 as the catalog lists it, its `payTo` account holds the asset's trustline and the asset's contract exists (task 0042) | `Minimum` | `sellers` |
 | `spendable_stroops` | The off-server check, every 5 minutes, `checkFacilitatorBalance` | `Minimum` | `balance-low`, `balance-critical` |
 | `protocol_version` | The check, every 5 minutes: Horizon's `current_protocol_version`, for each network in `watch.protocol`, served or not | `Maximum` | `protocol-changed` |
 | `protocol_supported_version` | The check: Horizon's `core_supported_protocol_version`, the highest version the Stellar Core behind that Horizon supports (SDF's fleet, not the validators' vote) | `Maximum` | `protocol-upgrade-coming` |

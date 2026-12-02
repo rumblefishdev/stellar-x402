@@ -10,6 +10,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -32,6 +33,7 @@ const PROBE_NAMES = CATALOG.filter(
 const dir = mkdtempSync(join(tmpdir(), "x402-probe-"));
 const fakes = join(dir, "bin");
 const stamps = join(dir, "last-ok");
+const walDir = join(dir, "wal");
 const cert = join(dir, "agent.crt");
 // The metrics agent's, with another end date, so each labelled sample is checked against its file.
 const metricsCert = join(dir, "metrics-agent.crt");
@@ -59,6 +61,7 @@ const listen = (path: string) =>
 beforeAll(async () => {
   mkdirSync(fakes);
   mkdirSync(stamps);
+  mkdirSync(walDir);
   mkdirSync(join(dir, "docker/volumes/x402-openbao-testnet/_data"), { recursive: true });
   script(
     "docker",
@@ -152,12 +155,13 @@ async function probe(
       X402_HOST_EMF: out,
       X402_OPENBAO_SOCKET: socket,
       X402_STAMPS: stamps,
+      X402_WAL_DIR: walDir,
       X402_CERT: cert,
       X402_CREDENTIALS: credentials,
       X402_TEXTFILE: textfileDir,
       X402_METRICS_CERT: metricsCert,
       FAKE_PG_ID: "pg",
-      FAKE_PSQL: "0 42",
+      FAKE_PSQL: "0",
       ...env,
     },
   });
@@ -270,17 +274,71 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(r.stderr).toMatch(/docker info/);
     });
 
+    /** A WAL folder holding `n` segments and the given other files, made fresh for one run. */
+    const walFolder = (n: number, others: string[] = []) => {
+      const d = mkdtempSync(join(dir, "wal-"));
+      for (let i = 1; i <= n; i++) writeFileSync(join(d, String(i).padStart(24, "0")), "");
+      for (const f of others) writeFileSync(join(d, f), "");
+      return d;
+    };
     test.each([
-      ["archiving", { FAKE_PSQL: "0 42" }, 0, 42],
-      ["never archived (the SQL's answer)", { FAKE_PSQL: `1 ${NO_AGE}` }, 1, NO_AGE],
-      ["archive failing", { FAKE_PSQL: "1 900" }, 1, 900],
-      ["no Postgres running", { FAKE_PG_ID: "" }, 1, NO_AGE],
-      ["psql failing", { FAKE_PSQL: "", FAKE_PSQL_EXIT: "2" }, 1, NO_AGE],
-      ["an answer it can't read", { FAKE_PSQL: "f\t" }, 1, NO_AGE],
-    ])("wal when %s", async (_, env, failing, age) => {
-      const { values } = await probe(env);
-      expect(values["wal_failing"]).toBe(failing);
-      expect(values["wal_last_archived_age_seconds"]).toBe(age);
+      ["empty", 0, [], 0],
+      ["at the limit", 10, [], 0],
+      ["over the limit", 11, [], 1],
+      ["with copies in progress, which don't count", 10, [".000000010000000000000011", ".x"], 0],
+    ])("wal_failing when the folder is %s", async (_, n, others, failing) => {
+      const r = await probe({ X402_WAL_DIR: walFolder(n, others as string[]) });
+      expect(r.values["wal_failing"]).toBe(failing);
+      if (failing) expect(r.stderr).toMatch(/wal: 11 segments wait in .*, over 10/);
+    });
+    test("wal_failing when the folder is missing or not a folder: never read as empty", async () => {
+      for (const path of [join(dir, "no-wal"), credentials]) {
+        const r = await probe({ X402_WAL_DIR: path });
+        expect(r.values["wal_failing"]).toBe(1);
+        expect(r.stderr).toMatch(/wal: can't list/);
+      }
+    });
+    test("wal_failing counts files only, not a folder inside", async () => {
+      const d = walFolder(10);
+      mkdirSync(join(d, "000000010000000000000099"));
+      expect((await probe({ X402_WAL_DIR: d })).values["wal_failing"]).toBe(0);
+    });
+    test("wal_failing follows a symlinked folder", async () => {
+      const link = join(dir, `wal-link-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(walFolder(11), link);
+      expect((await probe({ X402_WAL_DIR: link })).values["wal_failing"]).toBe(1);
+    });
+    // Root lists any folder: the probe runs as root on the server, so this is about a later change.
+    test.skipIf(process.getuid?.() === 0)("wal_failing when the folder can't be read", async () => {
+      const d = walFolder(1);
+      chmodSync(d, 0o000);
+      try {
+        const r = await probe({ X402_WAL_DIR: d });
+        expect(r.values["wal_failing"]).toBe(1);
+        expect(r.stderr).toMatch(/wal: can't list/);
+      } finally {
+        chmodSync(d, 0o700);
+      }
+    });
+
+    test("wal_push_age_seconds from the push's stamp", async () => {
+      const now = 2_000_000_000;
+      writeFileSync(join(stamps, "wal-push"), "");
+      touched(join(stamps, "wal-push"), now - 120);
+      expect((await probe(at(now))).values["wal_push_age_seconds"]).toBe(120);
+      const r = await probe({ ...at(now), X402_STAMPS: join(dir, "none") });
+      expect(r.values["wal_push_age_seconds"]).toBe(NO_AGE);
+      expect(r.stderr).toMatch(/wal-push: no stamp/);
+    });
+
+    test.each([
+      ["copying", { FAKE_PSQL: "0" }, 0],
+      ["never copied or copy failing (the SQL's answer)", { FAKE_PSQL: "1" }, 1],
+      ["no Postgres running", { FAKE_PG_ID: "" }, 1],
+      ["psql failing", { FAKE_PSQL: "", FAKE_PSQL_EXIT: "2" }, 1],
+      ["an answer it can't read", { FAKE_PSQL: "0 42" }, 1],
+    ])("wal_copy_failing when %s", async (_, env, failing) => {
+      expect((await probe(env)).values["wal_copy_failing"]).toBe(failing);
     });
 
     test("backup and snapshot ages from their stamps", async () => {

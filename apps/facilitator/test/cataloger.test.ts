@@ -586,6 +586,16 @@ describe("cataloger", () => {
     expect(internal.logger.info).not.toHaveBeenCalled();
   });
 
+  it("counts a record that is not a success as an internal error and asks no seller", async () => {
+    const { cataloger, metrics, list } = setup();
+    await cataloger.onSuccess(record(valid, { state: "pending" }), "settle");
+    expect(
+      metrics.value("catalog_internal_errors_total", { stage: "not_success", origin: "settle" }),
+    ).toBe(1);
+    expect(seller.requests).toEqual([]);
+    expect(await list()).toEqual([]);
+  });
+
   it("records an attempt the validator failed on, and one whose text Postgres can't store (row 30)", async () => {
     const broken = setup({
       bazaar: {

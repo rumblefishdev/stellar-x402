@@ -1,0 +1,15 @@
+{
+  "route": "sorobanscan.transaction",
+  "ran_at": "2026-12-01T12:42:47.625Z",
+  "request": "https://api-testnet.sorobanscan.com/x402/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000",
+  "error": {
+    "code": "payment_unknown",
+    "paid": "unknown",
+    "cause": "status 404 without a settlement"
+  },
+  "checks": {
+    "a payment was sent and the answer carried no settlement": true,
+    "the seller answered 404": true
+  },
+  "passed": true
+}

@@ -37,6 +37,17 @@ history:
     note: >
       Shape chosen: the buyer reads its own nonce on chain (the `check_payment` row below).
       Unblocked from 0026: the chain decides, whatever the delays. Waits for its grilling round.
+  - date: "2026-11-30"
+    status: active
+    who: bstruzyk
+    note: >
+      Work started: first the nonce test on testnet, then the grilling round and the acceptance
+      criteria.
+  - date: "2026-12-02"
+    status: backlog
+    who: bstruzyk
+    note: >
+      Back to backlog: no time to work on it now. Nothing built; the plan above still stands.
 ---
 
 # Find the settlement on chain when a paid MCP call ends as payment_unknown

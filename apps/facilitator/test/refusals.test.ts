@@ -109,7 +109,6 @@ describe("verifyWithRefusals (0086)", () => {
       logger: jsonLogger("debug", (line) => lines.push(line)),
       latestLedger,
       now: () => 5_000,
-      storeTimeoutMs: 200,
     });
     return { inner, verify, store };
   };

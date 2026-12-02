@@ -24,7 +24,9 @@
   search-model container runs from the facilitator's image, limited to 768 MiB, and the totals
   rise by 256 MiB) and 2026-11-25 (task 0139: the switch went out as three deploys about 8
   minutes apart, not one change; Grafana is at monitoring.sorobanscan.com behind Cloudflare
-  Access, for every @rumblefish.pl address)
+  Access, for every @rumblefish.pl address) and 2026-11-30 (task 0026: pgBackRest runs from our
+  own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
+  run as uid 5432, since 999 is the server's `pcp`)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -476,7 +478,7 @@ One request or one stop must never outlast the layer in front of it:
     migrations need. Compose mounts them as `file:`
     secrets, so they are plain only in memory. Outside swarm those are bind mounts that keep
     the host's owner and mode, so each file is written mode 0400 for the user of the container
-    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 999) for
+    that reads it: `node` (uid 1000) for the facilitator's, `postgres` (uid 5432, below) for
     Postgres's password, and `nonroot` (uid 65532, checked on the pinned digest) for
     `cloudflared`'s tunnel token.
     0026 lists them per file. OpenBao's unit (`x402-openbao.service`) does the same with its
@@ -512,20 +514,51 @@ One request or one stop must never outlast the layer in front of it:
   mainnet at 10,000 payments a day. `pg_wal` stays small, since each segment leaves as it closes
   (below) and Postgres recycles it.
 - **Backups leave the server with pgBackRest,** on testnet as on mainnet:
-  - Postgres hands each WAL segment to pgBackRest (`archive_command`, `archive-async`), which
-    compresses, encrypts and pushes it at once. `archive_timeout` stays 60 s, so a hardware fault
-    loses about a minute. The lease writes WAL every few seconds, so a mostly empty 16 MB segment
-    closes every minute; compressed, it costs little, and nothing piles up on the server's disk;
-  - a systemd timer takes a daily backup (`pgbackrest backup`);
+  - Postgres copies each WAL segment into a WAL folder (`archive_command`), and a `.path`
+    unit runs pgBackRest's `archive-push` on each waiting segment, which compresses, encrypts and
+    pushes it within seconds (amended 2026-11-30: not `archive-async`, which reads
+    `pg_wal/archive_status`). `archive_timeout` stays 60 s, so a hardware fault loses about a
+    minute. The lease writes WAL every few seconds, so a mostly empty 16 MB segment closes every
+    minute; compressed, it costs little, and nothing piles up on the server's disk while the
+    push works. While it fails, segments wait in the folder and in `pg_wal`, about 23 GB a day, and
+    the WAL alarms fire long before the disk fills (amended 2026-12-01);
+  - a systemd timer takes a daily backup (`pgbackrest backup`). It waits for its last WAL
+    segment to reach the repository, through the push above, for up to `archive-timeout`, set to
+    5 minutes instead of the default 1 (amended 2026-11-30);
   - the repository is of type `sftp`, on our own sub-account on the company's existing Hetzner
     Storage Box, the box ADR 0013 uses for OpenBao's snapshots: `pgbackrest/` beside Borg's
     `openbao/`, kept 14 days;
   - it is encrypted. Its passphrase and the Storage Box SSH key are encrypted systemd
-    credentials on the server, and the passphrase is also kept in AWS Secrets Manager beside
-    ADR 0013's backup secret, since the box belongs to another project and the server's only AWS
+    credentials on the server, and the passphrase is also kept in AWS Secrets Manager, in
+    ADR 0013's backup secret (its field `pgbackrest_cipher_pass`, amended 2026-11-30), since the box belongs to another project and the server's only AWS
     role can't read secrets;
-  - how the database reaches the box, a second network for Postgres or pgBackRest on the host, is
-    settled in 0026;
+  - how the database reaches the box (settled in 0026, 2026-11-30): through neither a second
+    network for Postgres nor pgBackRest on the host. pgBackRest 2.60.1 runs from our own image
+    (`debian:trixie-slim` and the PostgreSQL project's package, built in CI, pinned by digest) as
+    uid 5432, the files' owner, in a one-off Compose service our units start with
+    `docker compose run --rm`, on `edge`. Postgres stays on `db`, with no route out, and never
+    holds the box's key or the passphrase. The service mounts the data volume read-only, the WAL
+    folder (a host directory, `/var/lib/x402/wal/testnet`, mode 0700, under a root-only
+    `/var/lib/x402/wal`), and Postgres's socket, in a tmpfs volume owned by 5432, the socket
+    itself mode 0700 (`unix_socket_permissions`; the image's entrypoint makes the directory 3775
+    at each start, amended 2026-12-01), since `pg_hba` trusts the local socket. The passphrase reaches it as a pgBackRest config
+    file, an encrypted credential mounted as a Compose secret in `/etc/pgbackrest/conf.d/`, never
+    an environment variable. Ubuntu 24.04's package (2.50) predates Postgres 17 support (so 18's), and
+    since 2.59.0 pgBackRest refuses to run as root;
+  - Postgres and pgBackRest run as 5432:5432, not the image's 999 (amended 2026-11-30; Postgres
+    moves with the change that adds pgBackRest to the server): on the server 999 is `pcp`,
+    Performance Co-Pilot's account, whose network daemon could then signal Postgres, since the
+    kernel lets a process signal any process whose real or saved uid equals its own real or
+    effective uid. The playbook reserves 5432 with a system user and group that can't log in.
+    Postgres's unit gives the data volume to 5432 at each start that finds it otherwise, so the
+    restart that turns on `archive_mode` changes the existing volume's owner and a new volume's
+    first start its own; the mount sets `nocopy`, since Docker otherwise copies the image's
+    999-owned directory into an empty volume, owner and all, at every mount (amended 2026-11-30);
+  - inside the containers the WAL folder is `/pgbackrest-wal`: pgBackRest's `backup` and `check`
+    refuse an `archive_command` that doesn't name `pgbackrest`, and the name keeps their check
+    that the backup's WAL reached the repository (amended 2026-11-30). The Postgres image has no
+    pgBackRest, so a restore fetches the WAL with `archive-get` into a folder the restored
+    Postgres copies from (runbook, pgBackRest);
   - an S3 bucket in the company AWS account is the fallback. Using it needs its own named,
     write-only role, never the logging role;
   - a restore drill, with `pgbackrest check` and `pgbackrest verify`, runs on testnet before
@@ -712,10 +745,12 @@ One request or one stop must never outlast the layer in front of it:
     - from ADR 0013: OpenBao sealed, down or failing to sign; theft and reads of the backup
       secret, off the server; and OpenBao's audit log disk at 90%, after the server's disk alarm at
       80% (amended 2026-11-09);
-    - WAL archiving failing (`pg_stat_archiver.last_failed_time` past `last_archived_time`, or the
-      last archived segment older than 10 minutes). pgBackRest acknowledges a segment only once it is in the
-      repository, so this one alarm covers a stuck archive, which fills a disk ClickHouse shares,
-      and WAL that doesn't leave the server;
+    - WAL archiving failing, read from the push, since `archive_command` only copies into the WAL
+      folder and `pg_stat_archiver` can't see a push that fails (amended 2026-11-30): the last
+      confirmed push older than 10 minutes (the push touches `/var/lib/x402/last-ok/wal-push`
+      once pgBackRest has a segment in the repository), or more than 10 segments waiting in the
+      folder, about 10 minutes behind. Together they cover a stuck archive, which fills a disk ClickHouse shares,
+      and WAL that doesn't leave the server. `pg_stat_archiver` stays a metric for the copy;
     - the last `pgbackrest backup` or the last OpenBao snapshot older than 26 hours (both run
       daily). Each job touches its stamp, `/var/lib/x402/last-ok/pgbackrest-backup` or
       `openbao-snapshot`, as root and only after it succeeded, and may set its time from the

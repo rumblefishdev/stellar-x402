@@ -1,5 +1,6 @@
 // G-alarm-list, "Availability".
 import type { EnvironmentConfig } from "../config.js";
+import { names } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const FACILITATOR_SILENT = "Keeps its state; facilitator-silent covers a stopped process.";
@@ -77,6 +78,26 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     description: {
       what: `The API hub's backend did not answer ${c.uptime.hubUrl} with a 200 and authenticated false for ${t.uptimeFailingMinutes} minutes in a row, read through the explorer's CloudFront as a browser reaches it: no member can sign in or use the x402 and Prices API tabs. The hub's Lambda, its URL or the distribution's route to it is failing.`,
       next: "Open the URL: a redirect or HTML is the distribution's (soroban-block-explorer infra), anything else the hub's backend, whose own alarms and logs are sorobanscan-api-portal's. The probe's log names what it read.",
+      noData: PROBE_STOPPED,
+    },
+  });
+
+  // The sellers a reader of the MCP CLI's README is promised in the testnet catalog (task 0042):
+  // one point every 5 minutes, 1 only when every seller could be paid. Three runs, so one slow
+  // answer from a seller or from Horizon doesn't page.
+  const { sellers } = c.uptime;
+  f.level("sellers", {
+    group: "sellers",
+    signal: { catalog: "sellers_ready" },
+    statistic: "Minimum",
+    periodMinutes: 5,
+    periods: 3,
+    comparison: "<",
+    threshold: 1,
+    missing: "breaching",
+    description: {
+      what: `An agent with the MCP CLI could not have paid one of the testnet catalog's sellers (${sellers.targets.map((s) => s.name).join(", ")}) for 15 minutes, as the sellers probe reads them every 5: a seller stopped answering 402 with its listed payTo and price, the catalog no longer lists its route, its payTo account lost its ${sellers.asset.code} trustline, or ${sellers.asset.code}'s contract is gone, as after a testnet reset. The README's example fails for a reader meanwhile.`,
+      next: `Read /aws/lambda/${names(c.envName).sellersProbe}: each sellers_probe line names the seller, the step (seller, catalog, horizon or contract) and the reason; docs/monitoring.md, sellers, has a step for each reason.`,
       noData: PROBE_STOPPED,
     },
   });

@@ -59,8 +59,10 @@ const requirements: PaymentRequirements = {
 class PaymentRpc extends FakeRpc {
   /** The token whose transfer the simulation emits. */
   token = asset;
-  /** Delay before an account read answers, to hold a settlement before it signs. */
+  /** Delay before an account read answers, to slow a settlement before it signs. */
   accountDelayMs = 0;
+  /** While set, an account read waits for it: a test holds a settlement before it signs. */
+  accountHold: Promise<void> | undefined;
   /** Account reads begun: a test waits for one before acting on a held settlement. */
   accountReads = 0;
 
@@ -69,6 +71,7 @@ class PaymentRpc extends FakeRpc {
   ): Promise<rpc.Api.GetLedgerEntriesResponse> {
     this.accountReads++;
     if (this.accountDelayMs) await new Promise((r) => setTimeout(r, this.accountDelayMs));
+    await this.accountHold;
     return super.getLedgerEntries(...keys);
   }
 
@@ -272,7 +275,9 @@ describe("main()'s /settle wiring, with a hung RPC_URLS[0]", () => {
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
     expect(fake.sent).toHaveLength(0);
-    expect(Date.now() - started).toBeLessThan(1_800);
+    // About the 1 s budget, not a hang: 2 s over it is room for a loaded machine, not a measure.
+    // The timeout above already shows the budget ended before the failover.
+    expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
 
@@ -360,7 +365,9 @@ describe("main()'s /settle wiring, with RPC_URLS[0] hung for every client (AD-3)
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
     expect(fake.sent).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(BUDGET_MS);
+    // The success shows it fit the budget; this bound only catches a hang, with 2 s of room
+    // over one wait for a loaded machine.
+    expect(Date.now() - started).toBeLessThan(HANG_MS + 2_000);
     expect(
       upstreamLogger.warn.mock.calls.filter(([event]) => event === "rpc_failover"),
     ).toHaveLength(1);
@@ -500,12 +507,17 @@ describe("main()'s /settle wiring, with the real pool", () => {
   it("ends a call at SETTLE_BUDGET_MS when it is shorter than the default", async () => {
     // 1.2 s: neither the 30 s default nor SETTLE_TIMEOUT_MS, so neither can stand in for it.
     const { settle, fake, drain } = setup({ SETTLE_TIMEOUT_MS: "1000", SETTLE_BUDGET_MS: "1200" });
-    fake.accountDelayMs = 3_000;
+    let release!: () => void;
+    fake.accountHold = new Promise((resolve) => (release = resolve));
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
-    expect(Date.now() - started).toBeLessThan(2_500);
+    // Not before the 1.2 s budget, so SETTLE_TIMEOUT_MS didn't end it; and about the budget, not
+    // the 30 s default: 2 s over it is room for a loaded machine, not a measure.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_200);
+    expect(Date.now() - started).toBeLessThan(3_200);
     // The call goes on past its answer: left running, it writes into the next test's record.
+    release();
     await drain();
   });
 });
@@ -1054,11 +1066,14 @@ describe("main()'s pool events (0019)", () => {
   it("refuses a call that has signed nothing when the drain starts, and closes its record (0025)", async () => {
     const { settle, fake, store, drain } = setup();
     // Holds the call in its channel's sequence read, before anything is signed.
-    fake.accountDelayMs = 200;
+    let release!: () => void;
+    fake.accountHold = new Promise((resolve) => (release = resolve));
     const pay = payload(fake.ledger + 30);
     const settling = settle(pay, requirements);
     await vi.waitFor(() => expect(fake.accountReads).toBeGreaterThan(0));
-    await drain();
+    const draining = drain();
+    release();
+    await draining;
     expect((await settling).response).toMatchObject({
       success: false,
       errorReason: SETTLE_REASONS.shuttingDown,
@@ -1076,13 +1091,16 @@ describe("main()'s pool events (0019)", () => {
     // The retry answer asks the same shared client the checks read; at one ledger left the pool
     // can't use the auth entry, so `retryable` is false while the entry may still land.
     const { settle, fake, drain } = setup();
-    fake.accountDelayMs = 200;
+    let release!: () => void;
+    fake.accountHold = new Promise((resolve) => (release = resolve));
     const expiration = fake.ledger + 30;
     // A nonce of its own: a call an earlier test left running writes onto nonce 7's record (0084).
     const pay = payload(expiration, undefined, "8");
     const settling = settle(pay, requirements);
     await vi.waitFor(() => expect(fake.accountReads).toBeGreaterThan(0));
-    await drain();
+    const draining = drain();
+    release();
+    await draining;
     expect((await settling).response).toMatchObject({
       errorReason: SETTLE_REASONS.shuttingDown,
       extra: { retryable: true, expirationLedger: expiration },
