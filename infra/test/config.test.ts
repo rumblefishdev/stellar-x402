@@ -24,7 +24,7 @@ describe("envs/production.json", () => {
     expect(production().networks).toEqual(["stellar:testnet"]);
   });
 
-  test("has on only the groups whose series have data: EMF errors, uptime, the sellers, the facilitator, the host, the snapshots, disk, memory, log volume, the balance, the protocol, upstream, the heartbeat (26, 37, 72, 73; 0139; 0029, 23; 0026; 0042)", () => {
+  test("has on only the groups whose series have data: EMF errors, uptime, the sellers, the facilitator, the host, the backups, the snapshots, disk, memory, log volume, the balance, the protocol, upstream, the heartbeat (26, 37, 72, 73; 0139; 0029, 23; 0026; 0042)", () => {
     const on = Object.entries(production().alarmGroups)
       .filter(([, v]) => v)
       .map(([g]) => g);
@@ -34,6 +34,7 @@ describe("envs/production.json", () => {
       "telemetry",
       "facilitator",
       "host",
+      "backups",
       "snapshots",
       "disk",
       "memory",
