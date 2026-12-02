@@ -166,9 +166,14 @@ for (let i = 0; i < fresh.length; i += MAX_CHANNELS_PER_TX) {
   const sent = await raw.sendTransaction(setupTx);
   const created = await raw.pollTransaction(sent.hash, { attempts: 30 });
   console.log(`setup ${sent.hash} ${created.status}`);
+  if (created.status !== "SUCCESS") throw new Error(`setup ${sent.hash} ended ${created.status}`);
+  // Record only channels that exist on chain, batch by batch, so a later failure keeps them.
+  if (channelsFile)
+    writeFileSync(
+      channelsFile,
+      JSON.stringify([...known, ...fresh.slice(0, i + batch.length).map((k) => k.publicKey())]),
+    );
 }
-if (channelsFile && fresh.length > 0)
-  writeFileSync(channelsFile, JSON.stringify([...known, ...fresh.map((k) => k.publicKey())]));
 const channels = [...known, ...fresh.map((k) => k.publicKey())].slice(0, nChannels);
 for (const c of channels) {
   const problem = await checkChannel(server, c, facilitator.publicKey());
