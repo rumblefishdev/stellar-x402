@@ -77,7 +77,7 @@
     "facilitator": true,
     "channelHeld": false,
     "host": true,
-    "backups": false,
+    "backups": true,
     "snapshots": true,
     "disk": true,
     "memory": true,
