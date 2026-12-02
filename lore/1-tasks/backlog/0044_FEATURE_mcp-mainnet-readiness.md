@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 milestone: 2
 related_adr: []
-related_tasks: ["0037", "0043", "0068", "0092", "0102"]
+related_tasks: ["0037", "0042", "0043", "0068", "0092", "0102", "0126"]
 tags: [mcp, dev-tools, mainnet, security, priority-medium, effort-large]
 links: []
 history:
@@ -32,6 +32,13 @@ history:
     note: >
       Noted from 0068 under "Payee allowlist": the listing check holds a seller to its listing,
       not to a payee anyone vouched for, so the allowlist is still needed.
+  - date: "2026-12-02"
+    status: backlog
+    who: karolkow
+    note: >
+      Starts after 0126: the mainnet catalog exists only once the facilitator serves mainnet, and
+      the paid call on mainnet, from Claude Desktop as 0042 ran it on testnet, finds its seller
+      there. Two claims below corrected against develop.
 ---
 
 # Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage
@@ -56,7 +63,8 @@ is decided with the owner (options and a recommendation) before it is built.
   without it, pay the cheapest allowed offer. Limits apply either way.
 - **Limits across assets.** Limits are per asset in atomic units; with several assets there is no
   single "at most 10 USD a day". Decide: per-asset limits, or one limit in a reference currency.
-- **Tool descriptions** say "on Stellar testnet".
+- **Tool descriptions:** `call_paid_http` says "on Stellar testnet"; the other two name the network
+  the server pays on.
 
 ## Must hold before real money
 
@@ -67,8 +75,9 @@ is decided with the owner (options and a recommendation) before it is built.
   listing can still name any account (ADR 0008), and a call without a listing is held to nothing.
 - **Key storage.** The secret key sits in plain text in the MCP client's config file. Options: the
   OS keychain, an external signer, a hardware wallet.
-- **Catalog guard.** The catalog request has a time limit but no address guard or size cap (0037,
-  "the catalog is trusted as the operator's choice"); a public catalog needs both.
+- **Catalog guard.** The catalog request has a time limit but no address guard (0037, "the catalog
+  is trusted as the operator's choice"); a public catalog needs one. Its size is capped: upstream's
+  discovery client reads at most 4 MiB (0145).
 - **Entries the client can't call (from 0053).** Our catalog now lists `http://`, loopback, private
   and `mcp://tool/<name>` resource URLs as sellers send them. `list_resources` shows them and
   `checkUrl` then refuses them as `unsafe_url`. With `STELLAR_X402_ALLOW_INSECURE_LOCAL=1`, an
