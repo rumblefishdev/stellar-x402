@@ -688,11 +688,19 @@ The 3 hours count from the first of the three starts, a start by hand included. 
 again in the 3 hours before 03:15 uses up the limit for the timer's run as well, and that night
 has no snapshot: clear the limit again after the last failed try.
 
-| Storage Box (BX21 `ch-prod-01-backup`, port 23) | Home                    | Use                                   |
-| ----------------------------------------------- | ----------------------- | ------------------------------------- |
-| `u595862-sub2`, reachable only from the server  | `/x402`                 | writes: the snapshots, `data/openbao` |
-| `u595862-sub3`, reachable from outside          | `/x402/data`            | reads only: a restore, its key in AWS |
-| pgBackRest's (pgBackRest, First run)            | `/x402/data/pgbackrest` | writes: Postgres's backups            |
+| Storage Box (BX21 `ch-prod-01-backup`, port 23)   | Home                    | Use                                   |
+| ------------------------------------------------- | ----------------------- | ------------------------------------- |
+| `u595862-sub2`, reachable only from Hetzner's net | `/x402`                 | writes: the snapshots, `data/openbao` |
+| `u595862-sub3`, reachable from outside            | `/x402/data`            | reads only: a restore, its key in AWS |
+| `u595862-sub4`, reachable only from Hetzner's net | `/x402/data/pgbackrest` | writes: Postgres's backups            |
+
+Hetzner has no IP allowlist for a sub-account: with External reachability off, any machine in
+Hetzner's network reaches the account, not only ch-prod-01, and a login from outside it answers a
+plain "Permission denied", even with the right password. The key is what keeps others out.
+A sub-account always has a password as well (Hetzner can't turn it off); the box's main account
+set a random one and kept it nowhere. Over SFTP `u595862-sub4` sees its home as `/home`, and `/`
+can't be read (checked from ch-prod-01 on 2026-12-02): use paths relative to the home, as Borg and
+the restore drill do, or under `/home` where a tool needs an absolute one.
 
 The box's host key is pinned in `deploy/ansible/files/storage-box.known_hosts`
 (`SHA256:XqONwb1S0zuj5A1CDxpOSuD2hnAArV1A3wKY7Z3sdgM`). The box takes its own daily snapshots too,
@@ -2343,10 +2351,12 @@ Once, in this order. Postgres stops for its restart (step 3), and `/settle` fail
 1. **The credentials.** pgBackRest has a Storage Box sub-account of its own, so its key reaches
    neither OpenBao's snapshots (`data/openbao`) nor `data/.ssh`, which holds the read-only
    account's keys (OpenBao snapshots, the table of sub-accounts). Whoever holds the box's main
-   account makes it: home `/x402/data/pgbackrest`, SSH on, reachable only from the server, the
-   public half below in its `authorized_keys`. Its name, which Hetzner gives it, goes into
-   `pgbackrest.conf`'s `repo1-sftp-host-user` by a reviewed change. The repository is `repo` in
-   its home, apart from the account's `.ssh`; `u595862-sub3` reads it as `/pgbackrest/repo`.
+   account makes it: home `/x402/data/pgbackrest`, SSH on, External reachability off (Hetzner's
+   network only), the public half below in its `authorized_keys`. It is `u595862-sub4` (made
+   2026-12-02), named in `pgbackrest.conf`, with the box's host keys pinned under that name. The
+   repository is `repo` in its home, apart from the account's `.ssh`: `repo1-path=/home/repo`,
+   since pgBackRest takes only a path that starts with `/`; `u595862-sub3` reaches it by the
+   relative path `pgbackrest/repo`.
 
    The key, in a root shell on the server, with the new account's name for `SUB`:
 
@@ -2419,8 +2429,9 @@ Once, in this order. Postgres stops for its restart (step 3), and `/settle` fail
 
    Segments start to wait in `/var/lib/x402/wal/testnet`, about one a minute, until step 5.
 
-4. **The repository.** Check the account first: logged in with its key, its home lists only
-   `.ssh`, and `cd ..` stays in it. Then, with the `info` command above in place of `info`:
+4. **The repository.** Check the account first: logged in with its key, `pwd` answers `/home`,
+   its home lists only `.ssh`, and `/` can't be read. Then, with the `info` command above in place
+   of `info`:
 
    ```sh
    … pgbackrest-testnet --stanza=testnet stanza-create

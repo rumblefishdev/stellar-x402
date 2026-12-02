@@ -552,6 +552,29 @@ history:
       The digest names the image, not the tag: a rerun pushes a new digest under the same tag.
       The unpinned syntax line is gone (BuildKit's built-in frontend has COPY --chmod).
       :unpinned in #292's compose.yaml is a placeholder until the digest's pin.
+  - date: "2026-12-02"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's own Storage Box sub-account. Stan made u595862-sub4 (home
+      /x402/data/pgbackrest, SSH, External reachability off); okarcz made its key on ch-prod-01
+      as the host-encrypted credential /srv/x402/production/creds/storage-box-ssh-key.cred
+      (--name=storage-box-ssh-key, ed25519, SHA256:3iHVeMtW4owLUNS2aoAAnYkaIotVpBIqvSPNoCO4XvA)
+      and Stan put the public half in its authorized_keys; Hetzner keeps a random password,
+      stored nowhere, since a sub-account's password can't be turned off. Correction to the
+      2026-11-05 entry and the runbook: Hetzner has no IP allowlist for a sub-account, so
+      "reachable only from ch-prod-01" means only from Hetzner's network, for sub2 and sub4
+      alike; a login from outside it answers a plain "Permission denied" (Stan). An sftp login
+      from ch-prod-01 as sub4 with the new key (read-only, 2026-12-02): pwd /home, the home
+      holds only .ssh, / can't be read, and the box serves under sub4's name the same ed25519
+      (SHA256:XqONwb1S…) and ECDSA (SHA256:oDHZqKXn…) keys as under sub2's. Decisions (okarcz,
+      picker): pgbackrest.conf uses sub4's own host name, with the box's keys pinned under it in
+      storage-box.known_hosts (sub2 keeps only its ed25519 line, Borg's), instead of keeping
+      sub2's name; repo1-path is /home/repo, checked on the box first: Stan advised relative
+      paths, but pgBackRest 2.60.1 refuses a path option that doesn't start with / (parse.c,
+      repo-path is type path), and /repo would point at the unreadable root. sub3 reaches the
+      repository by the relative pgbackrest/repo. The scheduled verify from Karol's point 10 is
+      backlog task 0169.
 ---
 
 # Public testnet deployment
