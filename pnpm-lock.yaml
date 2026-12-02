@@ -263,6 +263,9 @@ importers:
       '@stellar-x402/metrics-catalog':
         specifier: workspace:*
         version: link:../packages/metrics-catalog
+      '@stellar/stellar-sdk':
+        specifier: ^16.4.1
+        version: 16.4.1
 
   examples/http-api:
     dependencies:
@@ -306,6 +309,15 @@ importers:
       zod:
         specifier: ^3.25.76
         version: 3.25.76
+
+  examples/pay-per-request:
+    dependencies:
+      '@stellar-x402/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      '@x402/stellar':
+        specifier: ~2.31.0
+        version: 2.31.0
 
   infra:
     dependencies:

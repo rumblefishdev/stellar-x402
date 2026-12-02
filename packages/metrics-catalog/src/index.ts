@@ -829,6 +829,17 @@ export const CATALOG = [
     scope: "process",
     sets: PLAIN,
   },
+  // The sellers probe (task 0042): 1 when every seller the README promises in the testnet catalog
+  // answers 402 as listed, its `payTo` account holds the asset's trustline and the asset's
+  // contract exists.
+  {
+    namespace: WATCH,
+    name: "sellers_ready",
+    kind: "gauge",
+    unit: "None",
+    scope: "process",
+    sets: PLAIN,
+  },
   {
     namespace: WATCH,
     name: "spendable_stroops",

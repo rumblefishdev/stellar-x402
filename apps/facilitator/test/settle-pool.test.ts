@@ -275,7 +275,9 @@ describe("main()'s /settle wiring, with a hung RPC_URLS[0]", () => {
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
     expect(fake.sent).toHaveLength(0);
-    expect(Date.now() - started).toBeLessThan(1_800);
+    // About the 1 s budget, not a hang: 2 s over it is room for a loaded machine, not a measure.
+    // The timeout above already shows the budget ended before the failover.
+    expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
 
@@ -363,7 +365,9 @@ describe("main()'s /settle wiring, with RPC_URLS[0] hung for every client (AD-3)
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
     expect(fake.sent).toHaveLength(1);
-    expect(Date.now() - started).toBeLessThan(BUDGET_MS);
+    // The success shows it fit the budget; this bound only catches a hang, with 2 s of room
+    // over one wait for a loaded machine.
+    expect(Date.now() - started).toBeLessThan(HANG_MS + 2_000);
     expect(
       upstreamLogger.warn.mock.calls.filter(([event]) => event === "rpc_failover"),
     ).toHaveLength(1);
@@ -508,7 +512,10 @@ describe("main()'s /settle wiring, with the real pool", () => {
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
-    expect(Date.now() - started).toBeLessThan(2_500);
+    // Not before the 1.2 s budget, so SETTLE_TIMEOUT_MS didn't end it; and about the budget, not
+    // the 30 s default: 2 s over it is room for a loaded machine, not a measure.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_200);
+    expect(Date.now() - started).toBeLessThan(3_200);
     // The call goes on past its answer: left running, it writes into the next test's record.
     release();
     await drain();

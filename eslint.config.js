@@ -48,7 +48,26 @@ export default defineConfig([
     // Lambda handlers run as plain ES modules on the Node.js runtime (infra/, task 0027).
     files: ["infra/lambdas/**/*.mjs"],
     languageOptions: {
-      globals: { console: "readonly", process: "readonly", AbortSignal: "readonly" },
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        AbortSignal: "readonly",
+        Buffer: "readonly",
+        URL: "readonly",
+        URLSearchParams: "readonly",
+      },
+    },
+  },
+  {
+    // Operational scripts run by hand on Node.js (deploy/, task 0042).
+    files: ["deploy/scripts/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        fetch: "readonly",
+        AbortSignal: "readonly",
+      },
     },
   },
   {

@@ -171,6 +171,35 @@ alarms, on its Lambda's `Throttles` and `Url5xxCount`, are being added in its re
 (`rumblefishdev/sorobanscan-api-portal`), publishing to this repo's `x402-production-alarms`
 topic, so they reach the same channel.
 
+### The sellers probe
+
+A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+(`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
+([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
+two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
+depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`, in this order:
+
+1. **seller:** an unpaid `GET` of one of its routes answers 402 with a `PAYMENT-REQUIRED` header
+   that offers `exact` in testnet USDC to the seller's `payTo`;
+2. **catalog:** `/discovery/resources`, filtered by that `payTo`, lists the route (a `:` segment of
+   a listed template takes any value, as in the CLI) with the same `payTo`, at a price the 402
+   does not exceed: the CLI refuses a 402 above its listing;
+3. **horizon:** the `payTo` account exists and holds an authorized USDC trustline. A testnet reset
+   removes it while the 402 and the listing stay as they were;
+4. **contract:** RPC's `getLedgerEntries` finds the instance of USDC's contract (`asset.contract`).
+   A reset removes it too, and restoring the issuer and the trustlines doesn't bring it back.
+
+It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all four, else 0.
+Nothing is paid, so it does not prove a settlement: the facilitator's own alarms cover that. Its
+log is `/aws/lambda/x402-production-sellers-probe`, one `sellers_probe` line per seller and run,
+with `ok` and a `reason` that starts with the step that failed. A run by hand:
+
+```sh
+aws lambda invoke --function-name x402-production-sellers-probe --payload '{}' \
+  --cli-binary-format raw-in-base64-out --profile stellar --region eu-central-1 /dev/stdout
+aws logs tail /aws/lambda/x402-production-sellers-probe --since 30m --profile stellar --region eu-central-1
+```
+
 ### The uptime figure
 
 A minute counts as up only when the probe read `ready` (decision 5; a missing point counts as
@@ -242,6 +271,51 @@ down.
    `Url5xxCount`, being added there) post to this channel too.
 2. If the hub answers and the probe still reads 0, read the probe's log,
    `/aws/lambda/x402-production-hub-uptime-probe`.
+
+### sellers
+
+The sellers probe read 0, or published nothing, for 15 minutes (3 runs): an agent set up from the
+MCP CLI's README could not have paid one of the testnet catalog's sellers. Neither seller runs on
+our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
+`soroban-block-explorer`'s. Read the probe's log
+([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
+
+1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
+   `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked it, and only
+   the issuer can authorize it again; tell the service's owners.
+2. `horizon: status …` (5xx, or a 4xx such as 429), `TypeError: fetch failed`, `SyntaxError …` or
+   a timeout: Horizon (`uptime.sellers.horizonUrl`) is failing, the sellers may be fine. It
+   usually passes by itself; payments don't use Horizon. The same for `contract: status …`,
+   `error …`, `no entries in the answer`, `TypeError: fetch failed`, `SyntaxError …` or a timeout
+   and RPC (`uptime.sellers.rpcUrl`), which payments do use: the facilitator's
+   [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
+3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
+   down or no longer asks for a payment on that route. Its 402 is broken when the reason goes on
+   `a 402 with no PAYMENT-REQUIRED header`, `PAYMENT-REQUIRED does not decode` or
+   `the 402's amount is …, not atomic units`. Open the URL from the log line, then tell the
+   service's owners; nothing here fixes it.
+4. `seller: the 402 names payTo …` or `has no exact offer in USDC`: the seller changed its account
+   or its terms. If that was meant, the old listing is now wrong: put the new `payTo` in
+   `uptime.sellers`, deploy the Uptime stack, and pay the route once so the catalog lists it
+   again (5).
+5. `catalog: not listed for payTo …` or `lists no exact offer in USDC to …`: the catalog dropped
+   the listing, never had it, or keeps it on other terms. A listing is written when a payment
+   settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
+   with `examples/pay-per-request` (task 0041), and read
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
+   refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
+   the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
+7. `catalog: status …`, `TypeError: fetch failed`, `SyntaxError …`, `no items in the answer` or a
+   timeout: the facilitator's catalog route is failing or answers in another shape;
+   [uptime](#uptime) and [http-500](#http-500) say more.
+8. No lines at all: the probe isn't running. Check its schedule (`aws scheduler get-schedule
+--name x402-production-sellers-probe`: `ENABLED`, `cron(0/5 * * * ? *)`) and the function's
+   errors; a bad `SELLERS` setting fails every run at start, with the field's name. Lines that
+   say `"ok":true` while the alarm fires: the run read the sellers and then failed to publish; the
+   function's error after the lines names why (for example `AccessDenied` on `PutMetricData`).
 
 ## The off-server check
 
@@ -694,14 +768,23 @@ so the fee budgets count low.
 
 ## The server
 
-The host probe (`x402-host-probe.timer`, every minute) writes the server's checks to
-`/var/log/x402/host/metrics.log`, shipped as the stream `host` of `/x402/production/metrics`; the
-agent adds memory and disk. A failed check, or a job that never ran, writes a value past its
-threshold, so a broken check alarms rather than reading as healthy. With the probe stopped, its
-alarms (`openbao-down`, `certificate`, `credentials-stale`, and the backups' and snapshot's)
-keep their state, and [probe-silent](#probe-silent) fires. `audit-disk` comes from the agent,
-covered by [telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart`
-are written by the units themselves.
+The host probe (`x402-host-probe.timer`, every minute) writes each check twice: as textfiles in
+`/var/lib/x402/textfile`, which node_exporter serves to the metrics agent and so to the Prometheus
+rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`, shipped as the
+stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
+disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
+failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
+rather than reading as healthy.
+
+With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
+(`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, and the backups' once on)
+read those last values and keep their state, rather than resolving, and
+[textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
+aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
+`credentials-stale`) get no line and keep their state too: `probe-silent` became that rule at the
+switch. `audit-disk` comes from the CloudWatch agent, covered by
+[telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart` are written by
+the units themselves.
 
 ### openbao-down
 
@@ -1069,6 +1152,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
+| `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
 | `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
 | `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |

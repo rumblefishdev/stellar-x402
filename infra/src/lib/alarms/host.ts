@@ -5,6 +5,12 @@ import type { EnvironmentConfig } from "../config.js";
 import type { Alarms } from "./factory.js";
 
 const PROBE_SILENT = "Keeps its state; probe-silent covers a stopped host probe.";
+/**
+ * For the two rows kept in CloudWatch to page when the monitoring VM can't: a stopped probe is
+ * seen only on the VM, a risk accepted in task 0139 (decision 6).
+ */
+const PROBE_SILENT_OFF_VM =
+  "Keeps its state; a stopped host probe is seen only by x402-textfile-stale on the monitoring VM (task 0139, decision 6).";
 const AGENT_SILENT = "Keeps its state; telemetry-silent covers a stopped agent.";
 
 /** `/` -> `root`, `/var/lib/docker` -> `var-lib-docker`: a mount as part of an alarm name. */
@@ -161,7 +167,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     description: {
       what: `The Roles Anywhere certificate the agent ships logs with has under ${t.certificateDaysLeft} days left, or its check fails. When it expires, no log or metric line reaches CloudWatch.`,
       next: `Renew it as docs/runbook.md, The CloudWatch agent, says: a new key and CSR on the server for CN=${c.logging.certificateCn}, signed by the ClickHouse project's CA holder.`,
-      noData: PROBE_SILENT,
+      noData: PROBE_SILENT_OFF_VM,
     },
   });
 
@@ -176,7 +182,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     description: {
       what: `The CloudWatch agent's credentials file is older than ${Math.round(t.credentialsAgeSeconds / 60)} minutes, or missing: the signing helper's hourly run has failed twice. Its 12-hour keys still ship for now; when they expire, no log or metric line reaches CloudWatch.`,
       next: `On the server: journalctl -u x402-cloudwatch-credentials, then the certificate, the key and the ARNs in /etc/x402/cloudwatch-credentials.env (docs/runbook.md, The CloudWatch agent).`,
-      noData: PROBE_SILENT,
+      noData: PROBE_SILENT_OFF_VM,
     },
   });
 

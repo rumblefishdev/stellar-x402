@@ -16,13 +16,13 @@ this code came from in the sibling projects is in
 No stack takes anything from another (decision 27): alarms find metrics, log groups and functions
 by name, so each one deploys alone.
 
-| Stack                       | What                                                                                                                                                                                                                                                                                                            | Changes                                    |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `X402-production-Telemetry` | IAM Roles Anywhere trust anchor (the ClickHouse project's client CA), profile, the logging role, `/x402/production/app` and `/x402/production/metrics` (30 days, kept on a stack delete, not on a failed create's rollback)                                                                                     | Rarely: IAM on a shared account            |
-| `X402-production-Alarms`    | SNS topic `x402-production-alarms`, Amazon Q Developer (Chatbot) to `#stellar-x402-bot`, the alarms of the groups that are on                                                                                                                                                                                   | Thresholds, groups going on                |
-| `X402-production-Uptime`    | Three probes, one code, each every minute to `x402-watch`: `x402-production-uptime-probe` the facilitator's `/health` (`ready`), `-portal-uptime-probe` the portal backend's (`portal_ready`), `-hub-uptime-probe` the API hub's `/api/hub/me` through the explorer's CloudFront (`hub_ready`)                  | The probe's code                           |
-| `X402-production-Watch`     | `x402-production-watch`: every 5 minutes reads each network's fee account through RPC with `checkFacilitatorBalance` and publishes `spendable_stroops`, and each network's protocol from Horizon (`protocol_version`, `protocol_supported_version`), to `x402-watch`; the theft and secret-read sections follow | The check's code, the RPC and Horizon URLs |
-| `X402-production-Heartbeat` | SNS topic `x402-production-monitoring-heartbeat`, which Alertmanager's `Watchdog` on the monitoring VM reaches every minute, the alarm `x402-production-monitoring-heartbeat` on it (group `heartbeat`, missing data breaching), and the VM's own Roles Anywhere anchor (same CA), profile and role             | Rarely: IAM on a shared account            |
+| Stack                       | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Changes                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| `X402-production-Telemetry` | IAM Roles Anywhere trust anchor (the ClickHouse project's client CA), profile, the logging role, `/x402/production/app` and `/x402/production/metrics` (30 days, kept on a stack delete, not on a failed create's rollback)                                                                                                                                                                                                                                                    | Rarely: IAM on a shared account            |
+| `X402-production-Alarms`    | SNS topic `x402-production-alarms`, Amazon Q Developer (Chatbot) to `#stellar-x402-bot`, the alarms of the groups that are on                                                                                                                                                                                                                                                                                                                                                  | Thresholds, groups going on                |
+| `X402-production-Uptime`    | The sellers probe, `x402-production-sellers-probe`, its own code, every 5 minutes: the testnet catalog's sellers as a paying agent needs them (`sellers_ready`, task 0042). And three probes, one code, each every minute to `x402-watch`: `x402-production-uptime-probe` the facilitator's `/health` (`ready`), `-portal-uptime-probe` the portal backend's (`portal_ready`), `-hub-uptime-probe` the API hub's `/api/hub/me` through the explorer's CloudFront (`hub_ready`) | The probes' code, `uptime` in the config   |
+| `X402-production-Watch`     | `x402-production-watch`: every 5 minutes reads each network's fee account through RPC with `checkFacilitatorBalance` and publishes `spendable_stroops`, and each network's protocol from Horizon (`protocol_version`, `protocol_supported_version`), to `x402-watch`; the theft and secret-read sections follow                                                                                                                                                                | The check's code, the RPC and Horizon URLs |
+| `X402-production-Heartbeat` | SNS topic `x402-production-monitoring-heartbeat`, which Alertmanager's `Watchdog` on the monitoring VM reaches every minute, the alarm `x402-production-monitoring-heartbeat` on it (group `heartbeat`, missing data breaching), and the VM's own Roles Anywhere anchor (same CA), profile and role                                                                                                                                                                            | Rarely: IAM on a shared account            |
 
 The logging role trusts only `CN=x402-cloudwatch-agent-production` from that CA, and only on
 our trust anchor. It can only create streams in and write to the two log groups, and put metrics
@@ -111,6 +111,7 @@ exists with its actions off (decision 26).
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `uptime`        | `uptime`, `uptime-flapping`                                                                                                                    | The probe's `ready` has data, a few minutes after the Uptime stack's deploy (decision 37)                                                     |
 | `portalUptime`  | `portal-uptime`                                                                                                                                | The portal's probe's `portal_ready` has data, as `uptime` (0106 decision 21)                                                                  |
+| `sellers`       | `sellers`                                                                                                                                      | The sellers probe's `sellers_ready` has data, a few runs after the Uptime stack's deploy (0042)                                               |
 | `hubUptime`     | `hub-uptime`                                                                                                                                   | The hub's backend is routed in the explorer's distribution, and its probe reads 1 (0106, 21)                                                  |
 | `telemetry`     | `emf-validation`, `emf-parsing`                                                                                                                | On                                                                                                                                            |
 | `facilitator`   | Availability and Settlement, `facilitator-silent`, `gauges-silent`                                                                             | The facilitator's metric lines reach CloudWatch (#113)                                                                                        |
@@ -131,13 +132,31 @@ exists with its actions off (decision 26).
 says "no alarm to check" for it. Its check is the topic's `NumberOfMessagesPublished`
 (docs/monitoring.md, monitoring-heartbeat, step 1), and its deploy `make deploy-production-heartbeat`.
 
-To turn one on: `make check-series GROUP=<group>` until it passes, then set the flag (and any
-threshold it needs; synth refuses a group without one), `make deploy-production-alarms`, and
-`make fire-test`. A series that exists can already be past its threshold, so a Level alarm
+Since 0139's switch a group's rows go one of two ways (`route` in `src/lib/rules.ts`): a row on
+the server's metrics is a Prometheus rule on the monitoring VM, and a row that stays in CloudWatch
+(the off-server check's, the uptime probe's, the log path's, and `audit-disk`, `certificate` and
+`credentials-stale`) is an alarm. `host` has both. `make check-series GROUP=<group>` says which:
+for a group of rules alone it lists them and stops.
+
+To turn on a group of rules: set the flag (and any threshold it needs) in `envs/production.json`
+and run `make rules`, in one pull request; the tests fail while the committed
+`deploy/metrics/rules/x402-production.yml` differs from what `make rules` writes, and
+`test/config.test.ts` pins the groups that are on. After the merge, soroban-infrastructure pins the
+new commit (`x402_rules_commit`, `x402_rules_sha256`, its `monitoring/README.md`) and runs its
+playbook. Then, on the VM: the group's rules are listed (`/api/v1/rules`), and each selector
+returns a value on the healthy side of its threshold, not only a series that exists, since the host
+probe writes a value past the threshold for a job that never ran (`snapshot_age_seconds` at 1e9).
+Fire each new rule once on purpose and record it in
+[docs/monitoring.md, As Prometheus rules](../docs/monitoring.md#as-prometheus-rules). No AWS
+deploy. `snapshots` went on this way (#268, soroban-infrastructure#26).
+
+To turn on a group of alarms: `make check-series GROUP=<group>` until it passes, then set the flag
+(and any threshold it needs; synth refuses a group without one), `make deploy-production-alarms`,
+and `make fire-test`. A series that exists can already be past its threshold, so a Level alarm
 would fire on its first evaluation. Before the deploy, read the latest values of the group's
 Level signals (`aws cloudwatch get-metric-statistics --statistics Maximum` over the last hour):
-for `facilitator` and `host`, `pool_quarantined`, `disk_used_percent` on `/`,
-`certificate_days_left` and `credentials_age_seconds`. After `make fire-test`, list what is in
+for `host`, `certificate_days_left` and `credentials_age_seconds` (`facilitator`'s
+and the disk's are rules now). After `make fire-test`, list what is in
 ALARM (`aws cloudwatch describe-alarms --state-value ALARM --alarm-name-prefix x402-production-
 --query 'MetricAlarms[].[AlarmName,StateReason]'`) and say in `#stellar-x402-bot` that those are
 the state before the deploy, not new incidents. The check lists every series the group reads, and fails on one that is written

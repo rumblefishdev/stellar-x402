@@ -253,6 +253,19 @@ The measurements are in
   ms over 1,637 cards and 140-411 ms over 40,000 with a quarter matching; with all 40,000 matching
   and 32 common words it reached the 2 s statement timeout in 4 of 50 runs (random vectors,
   measured locally on arm64, 2026-11-25). The server's figure follows the first deploy.
+- **The 2,000 ms timeout and the 768 MiB limit leave room** (measured locally before the first
+  deploy, 2026-12-02, under the production limits of 768 MiB and 1 CPU; arm64 native and amd64
+  emulated under Rosetta, so not the server's speed). The model peaked at 267-300 MB over 200
+  listings of 2,000 characters and 1,500 queries, with no out-of-memory kill, and answered
+  `/health` 0.5-1.1 s after start (median of 10). A query took 3-6 ms alone (p50, 200 calls) and
+  at most 1.9 s with 64 at once; none of 2,400 crossed 2,000 ms. A query behind a listing being
+  embedded waits for it: 154-334 ms p50. A listing takes 14-28 ms at today's lengths and 152-325
+  ms at the 2,000-character cap, so 40,000 cards take 10 min to 3.7 h to embed. The fused SQL
+  over cards with real model vectors (noise added past 2,000) took 61 ms p50 at 40,000 cards, 0.66
+  s at 200,000 and 2.0 s at 500,000, so `search-slow` fires near 200,000-300,000 cards; the
+  `waitingForVector` scan took 23 ms at 40,000. At 10 searches a second during testnet
+  settlements, over 40,000 cards, search took 131 ms p50 and 220 ms p95 and settlement time did not
+  change (12 settlements per phase).
 - **A container of its own** keeps the model's memory out of the facilitator's 512 MiB and its
   CPU off the `/settle` path, and lets search fall back to words when it is down. Run from the
   facilitator's image, it needs no image, build or deploy step of its own.

@@ -89,6 +89,25 @@
         home: /srv/x402
         create_home: false
 
+    # Postgres's and pgBackRest's uid in their containers (ADR 0011, task 0026): 5432, not the
+    # images' 999, which is `pcp` here. Reserved, so no account made later takes it, and `ps` names
+    # it. Nobody logs in as it.
+    - name: The x402-pg group, gid 5432
+      ansible.builtin.group:
+        name: x402-pg
+        gid: 5432
+        system: true
+
+    - name: The x402-pg user, uid 5432, owner of Postgres's files
+      ansible.builtin.user:
+        name: x402-pg
+        uid: 5432
+        group: x402-pg
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+        home: /nonexistent
+
     # A shell for its forced command, no password, not in the docker group. Not `deploy`, the
     # explorer's admin user.
     - name: The deploy user, x402-deploy
@@ -188,6 +207,10 @@
         - { path: /var/lib/x402/textfile, owner: root, mode: "0755" }
         # Borg's cache and the repository's last-seen state, so a swapped repository is noticed.
         - { path: /var/lib/x402/borg, owner: root, mode: "0700" }
+        # Postgres copies each WAL segment into its network's folder and pgBackRest pushes it from
+        # there (ADR 0011); only root and the two containers' 5432 reach it.
+        - { path: /var/lib/x402/wal, owner: root, mode: "0700" }
+        - { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }
 
     # After the package, which creates the group, and before any unit that writes here is copied:
     # a reloaded unit opens its new files at its next stop or start. The units append, the agent
@@ -368,6 +391,7 @@
         - { name: deploy.sh, mode: "0755" }
         - { name: portal.compose.yaml, mode: "0644" }
         - { name: deploy-portal.sh, mode: "0755" }
+        - { name: pgbackrest.conf, mode: "0644" }
 
     # OpenBao's own project, one for every environment on the server (ADR 0013).
     - name: OpenBao's compose file and config
@@ -612,6 +636,18 @@
       loop:
         - x402-host-probe.timer
         - x402-logrotate.timer
+      when: not (ansible_check_mode and units is changed)
+
+    # Enabled, not started: the runbook's admin step starts them once stanza-create has made the
+    # repository and written the marker their conditions wait for (pgBackRest, first run). Not
+    # under --check while this run would add the units.
+    - name: pgBackRest's push and backup, enabled at boot
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+      loop:
+        - "x402-wal-testnet@{{ x402_environment }}.path"
+        - "x402-backup-testnet@{{ x402_environment }}.timer"
       when: not (ansible_check_mode and units is changed)
 
     # Enabled, not started: the runbook's admin step starts it once its credentials and the Borg

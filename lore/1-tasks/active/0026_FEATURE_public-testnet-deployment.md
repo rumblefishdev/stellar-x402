@@ -452,6 +452,93 @@ history:
       decrypts to a pgBackRest config file ([global] and repo1-cipher-pass=…), mounted as a
       Compose secret at /etc/pgbackrest/conf.d/cipher.conf, never environment:. ADR 0011
       amended.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's runtime (PR 2), built against a local rig first (okarcz, pickers):
+      deploy/test/live/pgbackrest/run.sh runs compose.yaml's real postgres-testnet and
+      pgbackrest-testnet with an override (an SFTP server for the box), calls the same push
+      script the server's .path unit runs, and passes only when a restore into an empty volume
+      gives back row A (before the full backup) and row B (only in WAL pushed after it); then
+      check and verify. Passed on 2026-11-30. The server proves only what is its own (the box's
+      path, host keys, account): stanza-create and check by hand, then the drained folder, a
+      fresh wal-push stamp, the first timer backup in info, and verify; the restore stays with
+      the drill (okarcz). The riskiest piece named: archive_command failing silently, pg_wal
+      growing until the shared disk is full; the copy succeeds on an identical existing file, so
+      a retry after a crash can't block forever. 0120's Postgres restart already happened
+      (pgvector live since 3c614bfd), so archive_mode's restart is a planned stop of its own, not
+      0120's; the window in which the files say 5432 and the data 999 is closed by the unit, which
+      chowns the volume at any start that finds it otherwise (okarcz), files first and its top
+      directory last. The rig found: Docker copies the image's 999-owned /var/lib/postgresql into
+      an empty volume at every mount (nocopy on the mount); pgBackRest's backup and check refuse
+      an archive_command without "pgbackrest" (the folder is /pgbackrest-wal in the containers,
+      which keeps archive-check; chosen by Claude over archive-check=n, okarcz told);
+      repo1-sftp-host-key-hash-type is required; --type=full only on the command line; initdb as
+      a uid /etc/passwd lacks works. A restore can't use pgBackRest's restore_command, the
+      Postgres image having no pgBackRest: archive-get into a folder, restore_command=cp. The
+      push waits 60 s after a failure, so the path unit retries once a minute, not in a loop
+      against the shared box. The Storage Box key is the snapshot job's (the same sub-account),
+      copied; the passphrase is a new field, pgbackrest_cipher_pass, in the backup secret.
+      Daily full backup at 02:30 UTC, kept 14 days. Postgres's data: one database, x402 (168
+      settlements, 3 API keys, 7 listings on 2026-11-30), the portal's role in it too. Left
+      before the first run: the image digest pinned (after #291), repo1-path checked on the box.
+  - date: "2026-11-30"
+    status: active
+    who: okarcz
+    note: >
+      PR 2's code review before the draft. The passphrase stays a field of the backup secret,
+      pgbackrest_cipher_pass (okarcz, picker), now in ADR 0013's list, ADR 0011 and the drill's
+      note. Fixed: the path unit watches only hex-named files (PathExistsGlob), since a dot-named
+      copy left by a failed cp started pushes with nothing to send until the start limit stopped
+      the unit; pgBackRest's lock path is a tmpfs volume every run shares; the restore steps stop
+      the services, keep the old data, run x402-pg-owner by hand and fetch WAL only from the
+      chosen backup's start; deploy/test/pgbackrest.test.ts runs the owner fix and the push's exit
+      codes, and units.test.ts pins compose's load-bearing settings; storage-box.known_hosts gains
+      the box's ECDSA key (okarcz's ssh-keyscan on the server, SHA256:oDHZqKXn…O5c, as recorded on
+      11-30). Deferred: the host probe still reads pg_stat_archiver for wal-stale and
+      wal-failing; PR 3 moves them to the wal-push stamp and the folder count, with tests, before
+      the backups group is on. Checked and dropped: a tmpfs volume keeps uid 5432, mode 0700, with
+      or without nocopy. Deploy tests 183/183, run.sh passed again.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
+      #292's production-postgres check found that uid 5432 breaks the readiness command
+      (x402-db-testnet@'s ExecStartPost and the checks): with no /etc/passwd entry libpq can't
+      name the user, and pg_isready answers "no attempt" (okarcz reproduced it in one container),
+      so the unit would have failed its start on the server. run.sh never ran pg_isready.
+      Fixed with PGUSER=postgres in postgres-testnet's environment, which covers every libpq tool
+      run through docker compose exec (okarcz, picker, over -U in the commands or a passwd
+      entry). The check also makes its WAL folder and gives it to the compose file's user:, mode
+      0700, as the playbook does (okarcz), since Compose made it root's and archive_command
+      failed.
+  - date: "2026-12-01"
+    status: active
+    who: okarcz
+    note: >
+      Adam's (approved, 5 fixes) and Karol's (16 questions) reviews of #292, checked against the
+      branch. Decided (okarcz, pickers): the push stays a .path unit, fixed rather than replaced
+      by a loop service (Karol's suggestion): the container script pushes only regular files with
+      hex names, fails on a folder it can't read, and an empty run is a failure (exit 3), so the
+      unit's minute's wait applies; the service has no start limit (StartLimitIntervalSec=0),
+      since short runs while segments arrive tripped systemd's default and stopped the path unit
+      for good. pgBackRest gets a Storage Box sub-account of its own before the first run, home
+      /x402/data/pgbackrest, repository in repo/ (apart from its .ssh), so its key reaches neither
+      data/openbao nor data/.ssh; pgbackrest.conf's user waits for the name Hetzner gives it (TODO).
+      The restore's steps 4-5 stay the rig's; a restore on the server or a new one, with which key
+      and path, goes to 0038, and the restored role's old password is noted. Fixed: the portal
+      check chowns its volume and makes its WAL folder; the runbook's 5432:5432 and the grep in
+      the Postgres log (StandardOutput is a file); the socket itself 0700
+      (unix_socket_permissions), since the entrypoint makes the directory 3775 at each start; the
+      ALTER SYSTEM stop-gap removed (-c overrides it) and "never delete waiting segments" in its
+      place, ADR 0011's "nothing piles up" qualified; archive_command's cmp branch syncs the
+      folder; x402-creds' temporary file is per run (the push and the backup decrypt the same
+      credential); restore step 1 is a fenced block that checks Postgres is down; First run
+      rehearses the populated volume's chown on a copy, names FileSyncError (fsync@openssh.com),
+      and a new server's passphrase comes from the backup secret; a new cluster's steps (empty
+      the folder, stanza-upgrade, full backup), which a Stellar testnet reset doesn't need.
+      Not done here: a scheduled verify (it exits 0 on errors), proposed for the backlog.
   - date: "2026-12-01"
     status: active
     who: okarcz
@@ -465,6 +552,32 @@ history:
       The digest names the image, not the tag: a rerun pushes a new digest under the same tag.
       The unpinned syntax line is gone (BuildKit's built-in frontend has COPY --chmod).
       :unpinned in #292's compose.yaml is a placeholder until the digest's pin.
+  - date: "2026-12-02"
+    status: active
+    who: okarcz
+    note: >
+      pgBackRest's own Storage Box sub-account. Stan made u595862-sub4 (home
+      /x402/data/pgbackrest, SSH, External reachability off); okarcz made its key on ch-prod-01
+      as the host-encrypted credential /srv/x402/production/creds/storage-box-ssh-key.cred
+      (--name=storage-box-ssh-key, ed25519, SHA256:3iHVeMtW4owLUNS2aoAAnYkaIotVpBIqvSPNoCO4XvA)
+      and Stan put the public half in its authorized_keys; Hetzner keeps a random password,
+      stored nowhere, since a sub-account's password can't be turned off. Correction to the
+      2026-11-05 entry and the runbook: Hetzner has no IP allowlist for a sub-account, so
+      "reachable only from ch-prod-01" means only from Hetzner's network, for sub2 and sub4
+      alike; a login from outside it answers a plain "Permission denied" (Stan). An sftp login
+      from ch-prod-01 as sub4 with the new key (read-only, 2026-12-02): pwd /home, the home
+      holds only .ssh, / can't be read, and the box serves under sub4's name the same ed25519
+      (SHA256:XqONwb1S…) and ECDSA (SHA256:oDHZqKXn…) keys as under sub2's. Decisions (okarcz,
+      picker): pgbackrest.conf uses sub4's own host name, with the box's keys pinned under it in
+      storage-box.known_hosts (sub2 keeps only its ed25519 line, Borg's), instead of keeping
+      sub2's name; repo1-path is /home/repo, checked on the box first: Stan advised relative
+      paths, but pgBackRest 2.60.1 refuses a path option that doesn't start with / (parse.c,
+      repo-path is type path), and /repo would point at the unreadable root. sub3 reaches the
+      repository by the relative pgbackrest/repo. The scheduled verify from Karol's point 10 is
+      backlog task 0169. #291 merged (3e0165ce); pgbackrest-image.yml run 46848438950 pushed
+      sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0, now pinned in
+      compose.yaml. The GHCR package x402-pgbackrest was already public (it took the public
+      repo's visibility): an anonymous token fetches that manifest.
 ---
 
 # Public testnet deployment
@@ -602,7 +715,7 @@ CloudWatch change, as backlog task 0118.
     never `environment:`. The files are named per network, so mainnet adds its own and renames
     none (ADR 0011): `database-url.testnet`, `rpc-urls.testnet`, `approle-role-id.testnet` and
     `approle-secret-id.testnet` by `node` (uid 1000), `postgres-password.testnet` by `postgres`
-    (uid 999, 5432 from PR 2 of pgBackRest, below), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
+    (uid 5432, below), and `tunnel-token` by `nonroot` (uid 65532), each mode 0400. Each unit decrypts
     the files its container reads;
   - the config reads `DATABASE_URL_FILE`, `RPC_URLS_FILE` and the OpenBao AppRole files when
     they are set, and the plain variables otherwise, for local runs; the deploy points them at
@@ -626,11 +739,11 @@ CloudWatch change, as backlog task 0118.
     runs `archive-push` in sync mode once per waiting segment; `archive-timeout` is 5 minutes;
     `wal-failing` fires above 10 waiting segments; `storage-box.known_hosts` gains the box's
     ECDSA key.
-  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999
-    (Postgres from pgBackRest's PR 2; until then compose still runs it as 999),
-    which is the server's `pcp` (it could signal Postgres). The data volume is chowned in the
-    `archive_mode` restart with 0120, and the playbook reserves 5432 with a system user and
-    group that can't log in. A new volume needs its own chown before its first start.
+  - Since 2026-11-30 (history): `postgres-testnet` and pgBackRest run as 5432:5432, not 999,
+    which is the server's `pcp` (it could signal Postgres). `x402-db-testnet@`'s start chowns
+    the data volume when it isn't 5432's (`x402-pg-owner`), so the `archive_mode` restart, a
+    planned stop of its own, changes it, and the playbook reserves 5432 with a system user and
+    group that can't log in.
 - From 0039: the public URL is `x402-facilitator.sorobanscan.com` through Cloudflare Tunnel
   (ADR 0011; one hostname for both networks, task 0076). Prerequisites, set up by task 0062: the
   `sorobanscan.com` zone on Cloudflare, and the tunnel `x402` with its routing (the hostname to
@@ -724,7 +837,8 @@ CloudWatch change, as backlog task 0118.
   `aws/secretsmanager` key.
   - One JSON: `seal_key_hex`, `seal_key_id`, `seal_key_sha256`, `previous_seal_key_hex`,
     `previous_seal_key_id`, `recovery_key`, `borg_passphrase`, `borg_key_export`, `seal_config`,
-    `openbao_version`, `storage_box_ro_user`, `storage_box_ro_ssh_key`, `updated`.
+    `openbao_version`, `storage_box_ro_user`, `storage_box_ro_ssh_key`,
+    `pgbackrest_cipher_pass` (Postgres's backups, 2026-11-30), `updated`.
   - Made by hand from an admin's machine, never by CDK: the JSON goes over stdin to
     `aws secretsmanager create-secret`, so it never reaches a disk. Every change (a seal key
     rotation, a new Borg passphrase, an OpenBao upgrade) is a `put-secret-value` of the whole JSON;

@@ -2,10 +2,10 @@
 id: "0074"
 title: "Make the timing-sensitive CI tests pass on a slow runner"
 type: BUG
-status: active
+status: completed
 owner: karolkow
 related_adr: ["0011"]
-related_tasks: []
+related_tasks: ["0167"]
 tags: [ci, tests, priority-medium, effort-small]
 links:
   - https://github.com/rumblefishdev/stellar-x402/pull/74
@@ -25,6 +25,14 @@ history:
     who: karolkow
     note: >
       Replanning how the settlement tests are built; first decisions recorded below.
+  - date: "2026-12-01"
+    status: completed
+    who: karolkow
+    note: >
+      Settlement tests on real 1 s budgets with gates, no fake clock (#286, #287, #288, #290);
+      the named-hash send fixed (#175); four mutation gaps and a fifth found in review covered
+      (#293). 50 loaded runs on develop: 49 clean, the one failure a macOS port clash outside the
+      settlement code. Pending vs final answers moved to 0167.
 ---
 
 # Make the timing-sensitive CI tests pass on a slow runner
@@ -215,11 +223,19 @@ move to their own tasks.
 
 ## Acceptance Criteria
 
-- [ ] Each failure's cause is named with evidence (a reproduction before and after the fix)
-- [ ] Both test groups pass 50 looped runs with a busy loop on every core
-- [ ] CI on develop is green
-- [ ] A fixed list of 10–15 seeded defects runs before and after the test rewrite, and its result
-      is in the PR's evidence
+- [x] Each failure's cause is named with evidence (a reproduction before and after the fix):
+      Context, the 68 CI failures of 2026-11-12 to 11-30 and the measured runs above
+- [x] Both test groups pass 50 looped runs with a busy loop on every core: on `develop`
+      `7048c41e`, `settle` + `settle-pool` + `refusals` (256 tests) 50 times, load average about
+      50 on 10 cores: 49 clean. Run 32 failed one `/verify` test in `settle-pool` with a body
+      `"not found"`: the app listens on `::` with a port the OS picked, the test calls
+      `127.0.0.1:<port>`, and macOS lets another process hold that port on `127.0.0.1` (shown with
+      two `net` servers on one port). Linux refuses that bind, so CI is not affected
+- [x] CI on develop is green: the runs after #288, #290 and #293
+- [x] A fixed list of 10–15 seeded defects runs before and after the test rewrite: 11 seeded
+      defects in #287's evidence, each caught after the rewrite; before it, the 2026-11-05
+      measurement (three such defects passed all 864 tests). The same list was not re-run on the
+      old tests; Stryker before and after (decision 6) stands in for it
 
 ## Decisions so far
 
@@ -250,3 +266,48 @@ move to their own tasks.
 
 - An in-memory store for tests (ADR 0012).
 - Automatic test retries (decision 3).
+- A macOS-only port clash in tests that call `127.0.0.1:<port>` of a server on `::` (see the
+  acceptance criteria); CI runs on Linux.
+
+## Implementation Notes
+
+- #101, #103, #109, #129, #188: single tests fixed one at a time (leaks, short real budgets).
+- #175: when the budget ends while the store writes a hash, the hash the budget answer named is
+  sent (decision 12); the lease check is the last step before the send.
+- #286: the leaked first call in "shares one store read per poll…" (26 of the 68 CI failures) now
+  ends in its test; ESLint's config loads in a `beforeAll` before the import rule tests.
+- #287: `settle`, `settle-pool` and `refusals` tests on real 1 s budgets and gates; `onFakeClock`,
+  `elapse` and `storeIdle` removed; three duplicate tests deleted. CI's `pnpm test` grows by about
+  35 s.
+- #288: the review-2 test files folded into `settle.test.ts` and deleted.
+- #290: the remaining tests that raced the clock hold their step with a gate.
+- #293: tests for the four lines the mutation run found (decision 7) and for the
+  `fallback.record` half of the same condition, which survived the whole suite.
+- Stryker 10.1.1 on `settle.ts`, the same source, 971 mutants, no other load (decision 6):
+  before #287 776 killed, 6 timed out, 172 survived; after #293 782 killed, 6 timed out, 165
+  survived. Of the 3 caught before and not after: one now ends in a runtime error, one
+  (`:718`, the shared read) its test still catches when run on its own, and one is `left() <= 0`
+  against `< 0`, a budget of exactly 0 ms that real time does not hit.
+
+## Design Decisions
+
+### From Plan
+
+1. **Real time, budgets of at least 1 s, gates** (decisions 13, 14, 16): the tests behave like
+   production; a fake clock also froze the database client's timers.
+2. **No retries; each failure's cause fixed** (decision 3).
+3. **Test files only** (decision 9), except the named-hash fix in #175 (decision 12), its own PR.
+
+### Emerged
+
+4. **Decision 10's 5 s floor replaced by 1 s** (decision 14): 30 loaded runs showed 1 s holds.
+5. **The one-writer rebuild (decision 11) stopped after its trial**: 12–25 h to finish; the
+   question it raised, whether `/settle` should answer pending at all, went to 0167.
+6. **A fifth gap test in #293**: the spec review found `fallback.record` in the same condition as
+   gap `:1127` untested; added with the four.
+
+## Future Work
+
+- Decision 15 (a docs-only push to `develop` runs only the format and board checks) is due now
+  that this task is closed; no task created yet.
+- `settle.ts`'s pending answer and the seller library's single retry: 0167.
