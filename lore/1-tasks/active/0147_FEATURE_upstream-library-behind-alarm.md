@@ -1,13 +1,13 @@
 ---
 id: "0147"
-title: "Alarm when production runs an older @x402/stellar than npm"
+title: "Learn of a new @x402 release through a Dependabot pull request"
 type: FEATURE
 status: active
 owner: karolkow
 milestone: 1
 related_adr: []
 related_tasks: ["0029", "0026", "0027", "0145"]
-tags: [alarms, upstream, priority-medium, effort-small, platform]
+tags: [dependencies, upstream, priority-medium, effort-small, platform]
 links:
   - ../../../docs/monitoring.md
   - ../../../docs/architecture/m1-spine.md
@@ -19,16 +19,24 @@ history:
       Created after the #149 review: its upstream section reads four spec files, so a new
       @x402/stellar release with no spec change stays silent. On 2026-11-16 production ran 2.28.0
       while npm and develop had 2.31.0.
+  - date: "2026-12-01"
+    status: active
+    who: karolkow
+    note: >
+      Scope changed: a weekly Dependabot pull request for the @x402 packages replaces the alarm.
+      The alarm in #191 would have stayed in ALARM on 19 of the 20 days production has run, so it
+      read as a standing to-do, not an incident. #191 closes unmerged.
 ---
 
-# Alarm when production runs an older @x402/stellar than npm
+# Learn of a new @x402 release through a Dependabot pull request
 
 ## Summary
 
-The facilitator verifies and settles through upstream's `@x402/stellar`. Nothing tells the team when
-upstream releases a newer one, or when a bump is merged but not deployed. A daily read in the
-off-server check compares the version production runs with npm's latest and pages the team's alarm
-channel while production is behind.
+The facilitator verifies and settles through upstream's `@x402/stellar`. Nothing told the team when
+upstream released a newer one. Dependabot now opens one pull request to `develop` at its first
+weekly run 3 days or more after a release, raising every `@x402` package together. The pull
+request tells a person a raise is due; the person finishes it. It starts once the file reaches
+`main` with the next release.
 
 ## Context
 
@@ -48,29 +56,18 @@ channel while production is behind.
 
 | # | What is done | From | vs the task | Who does the same (checked) | Code | Test |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | The version compared is the one production runs: the commit from `/health`, then `apps/facilitator/package.json` at that commit, so a bump merged but not deployed still pages | the owner's decision, 2026-11-16 | as the task says | no standard | | |
-| 2 | Its own alarm and metric, not a fifth entry in `upstream_files_changed`: production is behind for most of the time, which would hide spec changes behind one ALARM state | the owner's decision, 2026-11-16 | as the task says | no standard | | |
-| 3 | The alarm is named `upstream-library-behind`, in the `upstream` group beside `upstream-changed` and `upstream-silent` | the owner's decision, 2026-11-16 | as the task says | no standard | | |
-| 4 | One plain question: is the `@x402/stellar` version production asks for (its `package.json` range, without the `~`) the one npm calls `latest`? 1 when they differ, 0 when equal; no minor count, no major rule | the owner's decision, 2026-11-16 | changes it: the task said minors behind | no standard | | |
-| 5 | A `/health` with no `commit` fails the read loudly (`watch_section_failed`), never falls back to develop | the owner's decision, 2026-11-16 | beyond it | no standard | | |
-| 6 | The version is read with a plain match on `~X.Y.Z`, the shape AD-14 sets; any other shape fails the read | the owner's decision, 2026-11-16 | beyond it | no standard | | |
-| 7 | Once a day, in the 08:00 UTC run with the upstream section, on a one-day alarm period | the owner's decision, 2026-11-16 | beyond it | no standard | | |
-| 8 | No point that day reads as behind: `upstream-library-behind` means "production not confirmed on npm's latest", so a read that breaks (a range shape, a moved file, a source down) pages within a day; no separate silence alarm for it. Built as `FILL(m, 1) >= 1` over the day, the factory's silence shape, not `treatMissingData` alone (the Prices API's 0222: a breaching-only alarm missed a 3-hour halt, `infra/src/lib/alarms/factory.ts:195`) | the owner's decision, 2026-11-16; the alarm's shape agent, from the factory's note | beyond it | the `uptime` alarm reads a missing point as down (`infra/lambdas/uptime-probe/probe.mjs`) | | |
-| 9 | `upstream-changed` takes the same rule: no point that day reads as changed, and `upstream-silent` is removed, so the `upstream` group has one rule for a missing read and two alarms | the owner's decision, 2026-11-16 | changes 0029's decision 17 | no standard | | |
-
-## Not yet decided
-
-- None.
+| 1 | A Dependabot `npm` entry for `@x402/*` only, in one group, weekly, to `develop`: one pull request raises every `@x402` package in every workspace manifest and the lockfile, as AD-14 asks | the owner's decision, 2026-12-01 | changes it: the task built an alarm, and put a bot out of scope | no standard; upstream x402-foundation/x402 runs no dependency bot | `.github/dependabot.yml` | the first Dependabot pull request |
+| 2 | No alarm: the one in #191 (production's version against npm's `latest`, daily) would have been in ALARM on 19 of production's first 20 days from 2026-11-04 (measured from the deploys and the npm release dates); `upstream-silent` stays as 0029 built it | the owner's decision, 2026-12-01 | changes it | no standard | none | none |
+| 3 | The pull request is a notice for a person, not a finished raise: it raises only `@x402/*`, so CI stays red while a release needs a newer `@stellar/stellar-sdk` or AD-14's pinned versions change; the person finishes the raise on its branch | the owner's decision, 2026-12-02 | beyond it | no standard | `.github/dependabot.yml` (`allow`, `groups`) | none |
+| 4 | The file reaches `main`, the default branch Dependabot reads it from, with the next release from `develop`, not by a pull request of its own; until then Dependabot opens nothing | the owner's decision, 2026-12-02 | beyond it | docs.github.com: the file must be in the default branch | none | none |
+| 5 | No assignee: the pull request shows in the team's list | the owner's decision, 2026-12-02 | beyond it | no standard | none | none |
 
 ## Out of scope
 
-- Opening PRs for new versions (a dependency bot); other dependencies than `@x402/*`.
-- Turning the alarm on: 0026's criterion for the `upstream` group, with the next production deploy.
+- Other dependencies than `@x402/*`.
+- Telling when a raise is merged but not deployed: that was the alarm's half, dropped with it.
 
 ## Acceptance Criteria
 
-- [ ] Given production on another `@x402/stellar` version than npm's `latest`, when the 08:00 UTC run reads both, then it publishes 1, and `upstream-library-behind` goes to ALARM
-- [ ] Given production on npm's `latest`, when the run reads both, then it publishes 0 and the alarm is OK
-- [ ] Given `/health`, GitHub or npm failing, when the run reads them, then it publishes nothing for this read, logs `watch_section_failed` with the read that failed, and `upstream-library-behind` goes to ALARM within the day
-- [ ] Given no `upstream_files_changed` point in a day, when the alarm reads it, then `upstream-changed` goes to ALARM, and `upstream-silent` no longer exists
-- [ ] Given the alarm list, when this task is done, then `docs/monitoring.md` lists `upstream-library-behind` among the alarms that are off, turned on by 0026
+- [ ] Given the file on `main` and a new `@x402` release on npm, when Dependabot's weekly run sees it, then one pull request to `develop` raises every `@x402/*` package in every workspace `package.json`, and `pnpm-lock.yaml`, to the same `~X.Y.Z`; its CI may be red, since a person finishes the raise
+- [ ] Given this task's pull request merged, when #191 is read, then it is closed unmerged, and the `upstream` group keeps `upstream-changed` and `upstream-silent`
