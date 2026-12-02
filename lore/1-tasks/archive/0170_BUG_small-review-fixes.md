@@ -2,7 +2,7 @@
 id: "0170"
 title: "Small fixes found in reviews: search model URL slash, smoke channels file, cataloger guard test, search card term"
 type: BUG
-status: active
+status: completed
 owner: karolkow
 related_adr: []
 related_tasks: ["0120", "0063"]
@@ -13,6 +13,14 @@ history:
     status: active
     who: karolkow
     note: "Task created"
+  - date: 2026-12-02
+    status: completed
+    who: karolkow
+    note: >
+      PR #299 merged. The search model URL loses a trailing slash in config, the smoke script
+      records channels only after their setup lands, the cataloger's not_success guard has a
+      test, the glossary defines the search card. Two new tests, both fail without the code
+      they cover.
 ---
 
 # Small fixes found in reviews
@@ -41,7 +49,24 @@ for the search card.
 
 ## Acceptance Criteria
 
-- [ ] A search model URL with a trailing slash reaches `/embed` and `/health`; a test shows it.
-- [ ] The smoke script writes the channels file only after the setup transaction succeeded.
-- [ ] A cataloger test runs the `not_success` guard.
-- [ ] `GLOSSARY.md` defines the search card and names its other spellings.
+- [x] A search model URL with a trailing slash reaches `/embed` and `/health`; a test shows it
+      for `/embed`, and `/health` is built from the same parsed URL.
+- [x] The smoke script writes the channels file only after the setup transaction succeeded.
+- [x] A cataloger test runs the `not_success` guard.
+- [x] `GLOSSARY.md` defines the search card and names its other spellings.
+
+## Design Decisions
+
+### From Plan
+
+1. **Strip the slash where the value is produced**: `parseConfig` drops it, so every client
+   built from config (production, e2e, live scripts) gets the clean URL; the client is
+   unchanged.
+
+### Emerged
+
+2. **Strip rather than refuse**: a trailing slash is rewritten, not turned into a startup
+   error. The result is what the operator meant, and it is the smaller change.
+3. **Write the channels file after each batch**: a later failed batch keeps the channels that
+   earlier batches created. A setup still in flight after the last poll may land unrecorded;
+   the script says so.
