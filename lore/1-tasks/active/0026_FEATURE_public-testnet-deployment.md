@@ -574,7 +574,10 @@ history:
       paths, but pgBackRest 2.60.1 refuses a path option that doesn't start with / (parse.c,
       repo-path is type path), and /repo would point at the unreadable root. sub3 reaches the
       repository by the relative pgbackrest/repo. The scheduled verify from Karol's point 10 is
-      backlog task 0169.
+      backlog task 0169. #291 merged (3e0165ce); pgbackrest-image.yml run 46848438950 pushed
+      sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0, now pinned in
+      compose.yaml. The GHCR package x402-pgbackrest was already public (it took the public
+      repo's visibility): an anonymous token fetches that manifest.
 ---
 
 # Public testnet deployment
