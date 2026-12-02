@@ -29,7 +29,8 @@ for the search card.
 - `apps/facilitator/src/adapters/search-model.ts` builds `${url}/embed` and `${url}/health`.
   With `SEARCH_MODEL_URL=http://search-model:8080/` that asks for `//embed`, the server
   matches exact paths, so every call answers 404 and search falls back to words only
-  (review comment on PR #249).
+  (review comment on PR #249). No deploy config ends in a slash today; the fix guards a
+  hand-typed value.
 - `packages/signer-pool/test/live/testnet-smoke.ts` writes `CHANNELS_FILE` right after the
   setup transaction is polled, whatever its status; a failed setup leaves a file naming
   channels that do not exist on chain.
