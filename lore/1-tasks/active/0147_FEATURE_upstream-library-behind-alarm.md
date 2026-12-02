@@ -34,7 +34,9 @@ history:
 
 The facilitator verifies and settles through upstream's `@x402/stellar`. Nothing told the team when
 upstream released a newer one. Dependabot now opens one pull request to `develop` at its first
-weekly run 3 days or more after a release, raising every `@x402` package together.
+weekly run 3 days or more after a release, raising every `@x402` package together. The pull
+request tells a person a raise is due; the person finishes it. It starts once the file reaches
+`main` with the next release.
 
 ## Context
 
@@ -56,6 +58,9 @@ weekly run 3 days or more after a release, raising every `@x402` package togethe
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | A Dependabot `npm` entry for `@x402/*` only, in one group, weekly, to `develop`: one pull request raises every `@x402` package in every workspace manifest and the lockfile, as AD-14 asks | the owner's decision, 2026-12-01 | changes it: the task built an alarm, and put a bot out of scope | no standard; upstream x402-foundation/x402 runs no dependency bot | `.github/dependabot.yml` | the first Dependabot pull request |
 | 2 | No alarm: the one in #191 (production's version against npm's `latest`, daily) would have been in ALARM on 19 of production's first 20 days from 2026-11-04 (measured from the deploys and the npm release dates); `upstream-silent` stays as 0029 built it | the owner's decision, 2026-12-01 | changes it | no standard | none | none |
+| 3 | The pull request is a notice for a person, not a finished raise: it raises only `@x402/*`, so CI stays red while a release needs a newer `@stellar/stellar-sdk` or AD-14's pinned versions change; the person finishes the raise on its branch | the owner's decision, 2026-12-02 | beyond it | no standard | `.github/dependabot.yml` (`allow`, `groups`) | none |
+| 4 | The file reaches `main`, the default branch Dependabot reads it from, with the next release from `develop`, not by a pull request of its own; until then Dependabot opens nothing | the owner's decision, 2026-12-02 | beyond it | docs.github.com: the file must be in the default branch | none | none |
+| 5 | No assignee: the pull request shows in the team's list | the owner's decision, 2026-12-02 | beyond it | no standard | none | none |
 
 ## Out of scope
 
@@ -64,5 +69,5 @@ weekly run 3 days or more after a release, raising every `@x402` package togethe
 
 ## Acceptance Criteria
 
-- [ ] Given a new `@x402` release on npm, when Dependabot's weekly run sees it, then one pull request to `develop` raises every `@x402/*` package in every workspace `package.json`, and `pnpm-lock.yaml`, to the same `~X.Y.Z`
+- [ ] Given the file on `main` and a new `@x402` release on npm, when Dependabot's weekly run sees it, then one pull request to `develop` raises every `@x402/*` package in every workspace `package.json`, and `pnpm-lock.yaml`, to the same `~X.Y.Z`; its CI may be red, since a person finishes the raise
 - [ ] Given this task's pull request merged, when #191 is read, then it is closed unmerged, and the `upstream` group keeps `upstream-changed` and `upstream-silent`
