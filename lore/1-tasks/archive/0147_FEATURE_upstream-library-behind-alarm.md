@@ -2,7 +2,7 @@
 id: "0147"
 title: "Learn of a new @x402 release through a Dependabot pull request"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 1
 related_adr: []
@@ -26,6 +26,13 @@ history:
       Scope changed: a weekly Dependabot pull request for the @x402 packages replaces the alarm.
       The alarm in #191 would have stayed in ALARM on 19 of the 20 days production has run, so it
       read as a standing to-do, not an incident. #191 closes unmerged.
+  - date: "2026-12-02"
+    status: completed
+    who: karolkow
+    note: >
+      #296 merged: a Dependabot npm entry for @x402/* (one group, weekly, to develop) next to the
+      docker entry from #291. AC 2 checked; AC 1 waits for the file to reach main with the next
+      release from develop, since Dependabot reads it only from the default branch.
 ---
 
 # Learn of a new @x402 release through a Dependabot pull request
@@ -69,5 +76,20 @@ request tells a person a raise is due; the person finishes it. It starts once th
 
 ## Acceptance Criteria
 
-- [ ] Given the file on `main` and a new `@x402` release on npm, when Dependabot's weekly run sees it, then one pull request to `develop` raises every `@x402/*` package in every workspace `package.json`, and `pnpm-lock.yaml`, to the same `~X.Y.Z`; its CI may be red, since a person finishes the raise
-- [ ] Given this task's pull request merged, when #191 is read, then it is closed unmerged, and the `upstream` group keeps `upstream-changed` and `upstream-silent`
+- [ ] (after the next release to `main`) Given the file on `main` and a new `@x402` release on npm, when Dependabot's weekly run sees it, then one pull request to `develop` raises every `@x402/*` package in every workspace `package.json`, and `pnpm-lock.yaml`, to the same `~X.Y.Z`; its CI may be red, since a person finishes the raise
+- [x] Given this task's pull request merged, when #191 is read, then it is closed unmerged, and the `upstream` group keeps `upstream-changed` and `upstream-silent`
+
+## Implementation Notes
+
+- #296 adds one `npm` entry to `.github/dependabot.yml`: `directory: /` (the pnpm workspace root,
+  9 manifests with `@x402/*` and the lockfile), `allow` and one `groups` entry for `@x402/*`.
+- AC 2: #191 is closed; `infra/src/lib/alarms/upstream.ts` keeps `upstream-changed` and
+  `upstream-silent`.
+
+## Issues Encountered
+
+- The repo's default branch is `main`, and Dependabot reads its file only from there. Neither this
+  entry nor #291's docker entry runs until the next release from `develop` (row 4).
+- `@x402/stellar` 2.32 and 2.33 need `@stellar/stellar-sdk` ^17.4.0, and
+  `packages/signer-pool/test/xdr-fixture.test.ts` pins 16.x and 2.31 (AD-14), so a Dependabot pull
+  request is red until a person finishes the raise (row 3).
