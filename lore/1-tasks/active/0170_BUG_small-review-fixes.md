@@ -27,7 +27,7 @@ for the search card.
 ## Context
 
 - `apps/facilitator/src/adapters/search-model.ts` builds `${url}/embed` and `${url}/health`.
-  With `SEARCH_MODEL_URL=http://search-model:8000/` that asks for `//embed`, the server
+  With `SEARCH_MODEL_URL=http://search-model:8080/` that asks for `//embed`, the server
   matches exact paths, so every call answers 404 and search falls back to words only
   (review comment on PR #249).
 - `packages/signer-pool/test/live/testnet-smoke.ts` writes `CHANNELS_FILE` right after the
