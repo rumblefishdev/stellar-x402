@@ -63,6 +63,9 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                               |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                              |
+| `x402-wal-failing`                | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
+| `x402-wal-stale`                  | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
+| `x402-backup-age`                 | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
 | `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop)                                                        |
 | `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                          |
 | `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC                                                                |
@@ -92,13 +95,10 @@ once, by the task that turns it on.
 | -------------------- | --------------- | -------------------------------------------------------------------------------------- |
 | `account-effects`    | `watchSecurity` | 0127, the theft section                                                                |
 | `account-state`      | `watchSecurity` | 0127, the theft section                                                                |
-| `backup-age`         | `backups`       | 0026, once the first pgBackRest backup is made                                         |
 | `backup-secret-read` | `watchSecurity` | 0127, the secret-read section, once 0026 creates the backup secret                     |
 | `channel-held`       | `channelHeld`   | 0089 builds `channel_longest_hold_seconds`; 0027 owns the alarm (alarm list, Deferred) |
 | `hub-uptime`         | `hubUptime`     | 0106, once the hub's backend is in the explorer's distribution and its probe reads 1   |
 | `portal-uptime`      | `portalUptime`  | 0106, `make check-series GROUP=portalUptime` once its probe has published              |
-| `wal-failing`        | `backups`       | 0026, once pgBackRest archives WAL (its decision-71 criterion)                         |
-| `wal-stale`          | `backups`       | 0026, as above                                                                         |
 
 **The logs.** The facilitator, the tunnel, Postgres, OpenBao and the deploy write their output to
 files under `/var/log/x402/` on the server, and the CloudWatch agent ships them ([runbook, The CloudWatch agent](runbook.md#the-cloudwatch-agent)):
@@ -777,7 +777,7 @@ failed check, or a job that never ran, writes a value past its threshold, so a b
 rather than reading as healthy.
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
-(`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, and the backups' once on)
+(`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
 read those last values and keep their state, rather than resolving, and
 [textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
 aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
@@ -794,6 +794,49 @@ facilitator can't sign, so settlement stops. A signature that fails while OpenBa
 
 1. `systemctl status x402-openbao` and `/var/log/x402/openbao/openbao.log`.
 2. Unseal or restart it as the [runbook's OpenBao section](runbook.md#openbao) says.
+
+### wal-failing
+
+More than 10 WAL segments wait in `/var/lib/x402/wal/testnet` for 3 minutes, or the probe can't
+list the folder: the push to the Storage Box is stuck or slower than Postgres. The probe's
+`wal_failing` reads the folder. A segment that isn't pushed has no copy off the server, and the
+folder grows by 16 MiB a minute on a disk ClickHouse shares ([disk](#disk) at 80%).
+
+1. `systemctl status x402-wal-testnet@production.path` (inactive, or at its start limit, starts
+   no push) and that the stanza marker `/var/lib/x402/pgbackrest-stanza.testnet` exists.
+2. `journalctl -u x402-wal-testnet@production -n 50 --no-pager`, `sudo ls /var/lib/x402/wal/testnet`,
+   and pgBackRest's `info` ([runbook, pgBackRest](runbook.md#pgbackrest)) for the box.
+3. Once the cause is fixed, the path unit pushes what waits, oldest first; after a start limit,
+   `sudo systemctl reset-failed x402-wal-testnet@production` first.
+
+### wal-stale
+
+No push has finished for 10 minutes: the stamp `/var/lib/x402/last-ok/wal-push`, the probe's
+`wal_push_age_seconds`, is older or missing. Postgres closes a segment each minute while the
+facilitator runs (the lease), so a push should end every minute or two. Either the push or
+Postgres's copy into the folder is stuck, a backlog is still draining ([wal-failing](#wal-failing)
+fires too), or the facilitator has been stopped that long and nothing was written.
+
+1. [wal-failing](#wal-failing)'s steps, if it fires too.
+2. Otherwise Postgres's copy: `wal_copy_failing` (from `pg_stat_archiver`) and
+   `/var/log/x402/production/postgres-testnet.log` for `archive_command` errors.
+3. A stopped facilitator: start it ([runbook, Deploy](runbook.md#deploy)); the alert resolves
+   with the next push.
+
+### backup-age
+
+The last full pgBackRest backup is over 26 hours old, or there is none: the stamp
+`/var/lib/x402/last-ok/pgbackrest-backup`, the probe's `backup_age_seconds`. The timer runs it at
+02:30 UTC and the unit retries a failure twice, 20 minutes apart, so the rule fires about 2 hours
+after the first night with no backup. The WAL still reaches the box, so recovery to the last
+segment stays possible from the older backup, over more WAL.
+
+1. `systemctl list-timers x402-backup-testnet@production.timer` and
+   `journalctl -u x402-backup-testnet@production -n 50 --no-pager`; the stanza marker
+   `/var/lib/x402/pgbackrest-stanza.testnet` must exist, or the unit skips.
+2. Fix the cause, then `sudo systemctl reset-failed x402-backup-testnet@production` and
+   `sudo systemctl start x402-backup-testnet@production`, which waits for the backup; `info`
+   ([runbook, pgBackRest](runbook.md#pgbackrest)) lists it.
 
 ### snapshot-age
 
@@ -1138,10 +1181,10 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `fee_charged_stroops`                       | `x402-facilitator` | counter, None  | `network`                                                | none                                                                                                          |
 | `channel_longest_hold_seconds`              | `x402-facilitator` | gauge, Seconds | `network`                                                | `channel-held` (off), [gauges-silent](#gauges-silent)                                                         |
 | `openbao_up`                                | `x402-host`        | gauge, None    | none                                                     | [openbao-down](#openbao-down)                                                                                 |
-| `wal_failing`                               | `x402-host`        | gauge, None    | none                                                     | `wal-failing` (off)                                                                                           |
-| `wal_push_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | `wal-stale` (off)                                                                                             |
+| `wal_failing`                               | `x402-host`        | gauge, None    | none                                                     | [wal-failing](#wal-failing)                                                                                   |
+| `wal_push_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [wal-stale](#wal-stale)                                                                                       |
 | `wal_copy_failing`                          | `x402-host`        | gauge, None    | none                                                     | none                                                                                                          |
-| `backup_age_seconds`                        | `x402-host`        | gauge, Seconds | none                                                     | `backup-age` (off)                                                                                            |
+| `backup_age_seconds`                        | `x402-host`        | gauge, Seconds | none                                                     | [backup-age](#backup-age)                                                                                     |
 | `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [snapshot-age](#snapshot-age)                                                                                 |
 | `certificate_days_left`                     | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
 | `host_probe_heartbeat`                      | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
