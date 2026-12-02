@@ -120,7 +120,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     comparison: ">",
     threshold: t.walStaleSeconds,
     description: {
-      what: `No WAL segment has reached the Storage Box for ${t.walStaleSeconds / 60} minutes (the push's stamp is that old, or missing): the push or Postgres's copy into the WAL folder is stuck, even without a failure, or the facilitator has been stopped that long and no WAL was written.`,
+      what: `No push has finished for ${t.walStaleSeconds / 60} minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written.`,
       next: "Check wal-failing, systemctl status x402-wal-testnet@production.path and the stanza marker /var/lib/x402/pgbackrest-stanza.testnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).",
       noData: PROBE_SILENT,
     },
