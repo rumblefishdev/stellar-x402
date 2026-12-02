@@ -9,7 +9,7 @@
 #   SECRETS_DIR        the decrypted credentials, /run/x402/production unless set (local runs)
 #   WAL_DIR_TESTNET    testnet's WAL folder, /var/lib/x402/wal/testnet unless set (local runs)
 #   X402_KNOWN_HOSTS   the Storage Box's host keys, /etc/x402/storage-box.known_hosts unless set
-#   PGBACKREST_IMAGE   only for local runs of the unpinned pgBackRest image
+#   PGBACKREST_IMAGE   only for local runs of a locally built pgBackRest image
 #   FACILITATOR_ADDRESS_TESTNET, CHANNELS_TESTNET, OPENBAO_KEY_TESTNET, OPENBAO_KEY_VERSION_TESTNET
 #                      this directory's .env (see the facilitator's environment below)
 name: x402-production
@@ -198,8 +198,9 @@ services:
   # <command>`, from x402-pgbackrest-push and the backup timer only. On `edge` for the Storage Box;
   # it reaches Postgres through the socket alone. Reads the data volume, never writes it.
   pgbackrest-testnet:
-    # TODO(0026): pin the digest the image workflow reports after #291 merges.
-    image: ${PGBACKREST_IMAGE:-ghcr.io/rumblefishdev/x402-pgbackrest:unpinned}
+    # Pinned by digest: built by pgbackrest-image.yml from 3e0165ce (#291) on 2026-12-02. A new
+    # image is a reviewed change of this line, with the digest from that workflow's summary.
+    image: ${PGBACKREST_IMAGE:-ghcr.io/rumblefishdev/x402-pgbackrest@sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0}
     profiles: [pgbackrest]
     read_only: true
     cap_drop: [ALL]
