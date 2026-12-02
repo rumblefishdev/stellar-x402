@@ -118,3 +118,9 @@ _Po polsku_: próba wpisu
 Leaving out a malformed optional field of a listing while keeping the rest.
 _Avoid_: strip, sanitize
 _Po polsku_: pominięcie pola
+
+**Search card**:
+The searchable text of one listing, split into weighted fields (name, tags, description,
+parameters, host), with its meaning vector; the code keeps it in the `catalog_search` table.
+_Avoid_: search fields, search row, index entry
+_Po polsku_: karta wyszukiwania
