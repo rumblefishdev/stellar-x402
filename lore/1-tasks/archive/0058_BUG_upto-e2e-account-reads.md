@@ -2,7 +2,7 @@
 id: "0058"
 title: "Read accounts in the upto-proxy e2e harness without the SDK's masking catch"
 type: BUG
-status: backlog
+status: superseded
 milestone: 2
 related_adr: []
 related_tasks: ["0051"]
@@ -18,6 +18,13 @@ history:
     who: okarcz
     note: >
       Payments lane, M2 (okarcz, unlaned M1 check): accountExists still swallows every error and getAccount is still called.
+  - date: "2026-12-03"
+    status: superseded
+    who: okarcz
+    by: ["0015"]
+    note: >
+      Folded into 0015 in the Payments-lane cleanup before M3: still true on develop, and the upto
+      e2e harness is used again only when 0015 is built. 0015's Implementation carries it.
 ---
 
 # Read accounts in the upto-proxy e2e harness without the SDK's masking catch
