@@ -3,7 +3,7 @@ id: "0117"
 title: "Decide how the RPC URL list is kept, so its order can be seen and reviewed"
 type: FEATURE
 status: backlog
-milestone: 2
+milestone: 3
 related_adr: ["0011", "0013"]
 related_tasks: ["0026", "0029", "0045", "0077"]
 tags: [facilitator, deploy, rpc, priority-medium, effort-medium, payments]
@@ -15,6 +15,12 @@ history:
     status: backlog
     who: okarcz
     note: "Raised while measuring Karol's RPC order question (0029 decision 8) from the server; okarcz parks it for M2."
+  - date: "2026-12-03"
+    status: backlog
+    who: okarcz
+    note: >
+      Moved to milestone 3 in the Payments-lane cleanup: the choice matters before mainnet
+      launches in M3, likely on a keyed RPC provider.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
