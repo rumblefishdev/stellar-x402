@@ -2,9 +2,9 @@
 id: "0132"
 title: "M2 evidence package for SCF's Tranche 2 verification"
 type: DOCS
-status: backlog
+status: active
 milestone: 2
-owner: okarcz
+owner: akot
 related_adr: []
 related_tasks: ["0128", "0120", "0034", "0102", "0121", "0135", "0136", "0137"]
 tags: [scf, evidence, docs, priority-high, effort-medium, payments]
@@ -23,6 +23,18 @@ history:
     who: okarcz
     note: >
       okarcz takes ownership; a deviation row records the upto replay nonce change after the #3781 review.
+  - date: "2026-12-03"
+    status: backlog
+    who: akot
+    note: >
+      Handoff from okarcz: akot writes the package, the form answers and the video scenario, and
+      records the video.
+  - date: "2026-12-03"
+    status: active
+    who: akot
+    note: >
+      Started. D1, D2, D4 and D5 are finished and deployed (production at 56c3b77a since
+      2026-12-02); D3's #3781 is approved upstream and not merged; D6 has no record in the repo yet.
 ---
 
 # M2 evidence package for SCF's Tranche 2 verification
