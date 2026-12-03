@@ -2,7 +2,7 @@
 id: "0160"
 title: "Bound the ledger poll in the wait between sequence reads"
 type: BUG
-status: backlog
+status: canceled
 related_adr: []
 related_tasks: ["0056"]
 tags: [signer-pool, payments, priority-low, effort-small]
@@ -12,6 +12,15 @@ history:
     status: backlog
     who: okarcz
     note: "Spawned from 0056 future work (stkrolikiewicz's review of PR #218)."
+  - date: "2026-12-03"
+    status: canceled
+    who: okarcz
+    reason: obsolete
+    note: >
+      Closed in the Payments-lane cleanup before M3. The facilitator's budgetOver guard already
+      keeps anything from being signed late, so the poll only holds a channel longer than useful
+      during a slow-RPC outage. Not folded into 0049 (Karol's, active) to keep its scope as it is.
+      Reopen if a held channel shows in production.
 ---
 
 # Bound the ledger poll in the wait between sequence reads
