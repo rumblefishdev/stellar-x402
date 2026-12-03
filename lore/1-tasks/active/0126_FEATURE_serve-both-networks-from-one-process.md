@@ -1,6 +1,6 @@
 ---
 id: "0126"
-title: "Serve testnet and mainnet from one facilitator process, each network with its own pool, key, RPC endpoints and store"
+title: "Serve testnet and mainnet on one address, with a facilitator process and a database server per network"
 type: FEATURE
 status: active
 owner: karolkow
@@ -25,16 +25,24 @@ history:
     note: >
       Started: mainnet gets its own database and everything that depends on the network (portal,
       API hub, alarms, backups, catalog, MCP), not only a second store.
+  - date: "2026-12-03"
+    status: active
+    who: karolkow
+    note: >
+      Layout decided (Design Decisions): a process and a PostgreSQL server per network behind a
+      small router on the one domain. The task ends with mainnet ready and switched off. ADR 0004,
+      0011, 0012 and 0013 and the spine still say one process; the first PR changes them, and the
+      layout is confirmed there.
 ---
 
-# Serve testnet and mainnet from one facilitator process, each network with its own pool, key, RPC endpoints and store
+# Serve testnet and mainnet on one address, with a facilitator process and a database server per network
 
 ## Summary
 
-0077 decided one facilitator service for both networks, the network named in each request, and
-reworked the docs to say so (ADR 0011, 0004, 0012, 0013 and the spine). The code still serves one
-network per process. This task makes it serve the set of networks it is configured for, each with
-its own channel pool, signer, RPC endpoints and store, before mainnet joins.
+Sellers use one address for both networks. A small router reads `network` from the body of
+`/verify` and `/settle` and forwards the request to that network's facilitator, which is a process
+of its own with its own database server, key, channel pool and RPC endpoints. This task makes all of
+it ready with mainnet switched off; a separate task switches it on.
 
 ## Context
 
@@ -46,15 +54,17 @@ its own channel pool, signer, RPC endpoints and store, before mainnet joins.
 
 ## Implementation
 
-- `NETWORK` becomes the set of networks served; config, secret files and OpenBao sockets per
-  network, as ADR 0011 names them (`database-url.<network>`, `rpc-urls.<network>`, …).
-- One store, channel pool, signer and RPC endpoints per network inside the process; `/verify` and
-  `/settle` pick them by the requirements' `network`, and a network not served is
-  `invalid_network`.
-- A channel lease per network; without a network's lease, `/settle` for that network isn't served.
-- `/supported` lists an `exact` kind per network and each network's facilitator key.
-- Spend budgets per network, in that network's store, counting only its own fee account's fees
-  (0077 decision 11, AD-18).
+- A facilitator process per network, the same image, each with its own secret files, OpenBao
+  socket, AppRole, channel lease, spend budgets and store, as ADR 0011 names them
+  (`database-url.<network>`, `rpc-urls.<network>`, …). A process refuses a network it doesn't
+  serve with `invalid_network`.
+- The router forwards and waits; it doesn't redirect, retry a `/settle`, or keep state. It passes
+  the client's disconnect on to the facilitator.
+- `/supported` lists both networks once mainnet is on; `/discovery/*` without a `network` answers
+  one network's listings (Design Decisions).
+- Deploy and roll back per network.
+- What follows was noted when one process was planned. A process per network answers the items
+  on the registry's, the limiter's and the spend budgets' stores; the others stand.
 - From 0105: `/verify` and `/settle` already read the body before they count a request and
   require an API key by `paymentRequirements.network` (`http/admit.ts`), so nothing there changes
   with two networks, but the registry (`stores.apiKeys`) and the counters it uses must become the
@@ -97,37 +107,45 @@ its own channel pool, signer, RPC endpoints and store, before mainnet joins.
 
 ## Open Questions
 
-From 0077 (ADR 0012 lists them):
-
-- **What `ready` reports** with a lease per network (0077 decision 9).
-- **Which database holds the catalog.** `/discovery/resources` without a `network` filter lists
-  both networks, with an exact `total` and an `offset` up to 1 000 000, but each network's entries
-  are in its own database. Merging two queries costs `offset + limit` rows from each; one database
-  for the catalog keeps a testnet reset from wiping testnet's listings.
-  `/discovery/search` (0134) takes the same rule as `/discovery/resources`: with entries in two
-  databases, a search without a `network` filter ranks two candidate lists into one, and testnet
-  listings would sit among mainnet's.
-- **Which database holds the IP rate limiter's counters.** They are counted before the request's
-  network is known, and `/supported` and `/discovery/*` may carry none.
-
-From Oskar's review of #93:
-
-- **One network's failed startup check: refuse the process, or only that network?** AD-12's check
-  refuses the start unless every channel is right, and a schema behind the code stops the start
-  (ADR 0011). With mainnet live, a deploy with testnet's migration behind would keep the whole
-  process down, mainnet with it.
+None on the layout. A process per network answers what `ready` reports, which database holds the
+catalog and the IP limiter's counters, and what a failed startup check stops: each process decides
+for itself. Open until the launch task: the keys already issued in testnet's registry.
 
 ## Acceptance Criteria
 
-- [ ] The facilitator serves `stellar:testnet` and `stellar:pubnet` from one process, each with its
-      own channel pool, key and RPC endpoints, and `/supported` lists both
-- [ ] A payment for a network the process doesn't serve is `invalid_network`
-- [ ] One network's lease lost or database down doesn't stop `/settle` on the other. If the IP
-      rate limiter's counters sit in one network's database, that database down stops both, so the
-      answer to that question decides whether this holds
+- [ ] The router and a process per network are ready to serve `stellar:testnet` and
+      `stellar:pubnet` on one address, each with its own channel pool, key, RPC endpoints and
+      database server; mainnet stays switched off
+- [ ] A payment for a network a process doesn't serve is `invalid_network`
+- [ ] One network's lease lost or database down doesn't stop `/settle` on the other
+- [ ] A failed or rolled-back deploy of one network leaves the other running
 - [ ] Each network's spend budgets, the global one included, count only its own fee account's fees
 - [ ] `deploy/` gives each network its own secret files, OpenBao socket mount and AppRole files
 - [ ] The "until 0126" notes in ADR 0004, ADR 0011 and the spine are gone
 - [ ] Once pubnet has its database, the mainnet sellers are seeded into its catalog with
       `pnpm seed` (0155 decision 6: testnet's catalog holds testnet's listings only)
-- [ ] The open questions above are decided and recorded in ADR 0012 or the spine
+- [ ] The layout is recorded in ADR 0004, 0011, 0012 and 0013 and the spine
+
+## Design Decisions
+
+### From Plan
+
+1. **A process per network behind one domain.** A small router sends a request to its network's
+   facilitator, so a restart, deploy or crash of one network doesn't stop the other. The router
+   is its own small Node program with a forwarding library, not a part of the facilitator, a
+   Cloudflare Worker, nginx, Envoy or Caddy.
+2. **The router forwards and waits.** A 307 redirect would leave it to each client to follow with
+   the body and the key.
+3. **A PostgreSQL server per network.** Measured on a laptop, PostgreSQL 18: a second database in one
+   server lets a crash of testnet's backend drop mainnet's open connections (0.14–0.16 s, 8 runs)
+   and a planned restart stop both (0.6–1.4 s). A schema per network is weaker: an advisory lock
+   on mainnet's migration can be taken by testnet's role. 0077 already decided a database and a
+   container per network.
+4. **A discovery answer holds one network's listings.** Each network's catalog stays in its own
+   facilitator, with no separate Bazaar program. A `/discovery/*` request that names no network gets
+   mainnet's listings once mainnet is on, testnet's until then.
+5. **The task ends with mainnet ready and switched off.** A separate task switches it on.
+6. **The work goes out as ten PRs.** Docs first (the layout is confirmed there), then the deploy
+   scripts taking a network, the seed guard, the router, the router beside the facilitator, host
+   signals per network, mainnet's database and backups, mainnet's OpenBao socket and key, alarm
+   rules for two processes, and mainnet's facilitator with its own deploy, switched off.
