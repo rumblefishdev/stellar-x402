@@ -30,7 +30,11 @@ shape has to be made in the document too, and the hub's copy replaced.
   `maxTimeoutSeconds` is above the cap less a tenth at 5 s a ledger, whatever the ledger, so a
   refused payment stays refused when it comes back: **ask for a `maxTimeoutSeconds` of at most
   300** (at the default). On a day of 4 s ledgers a client signs 300 s for 75 ledgers, which the
-  cap refuses. The cap bounds how long one payment can hold a channel (0073).
+  cap refuses. The cap bounds how long one payment can hold a channel (0073). When the validators
+  announce a vote for shorter ledgers, raise the cap before it takes effect (about 81 for 4 s
+  ledgers: 75 + 2 + 4 spare; 0131). A higher cap also lets a longer `maxTimeoutSeconds` through
+  (368 s at 81), which a client then signs for more ledgers than the cap, so still ask for at
+  most 300; and it holds a stalled channel longer, so check `CHANNELS` again.
 - `CHANNELS`: one payment holds one channel. A sent transaction that never shows up holds it
   until its ledger bound's estimated time plus 30 s (about 426 s by default, 750 s at a cap of
   120), so size the set for such stalls next to the load: with two channels, two of them make
