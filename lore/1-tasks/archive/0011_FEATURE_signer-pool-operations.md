@@ -2,7 +2,7 @@
 id: "0011"
 title: "Resize the signer pool at runtime"
 type: FEATURE
-status: backlog
+status: canceled
 milestone: 3
 related_adr: []
 related_tasks: ["0007", "0016"]
@@ -27,6 +27,15 @@ history:
     who: okarcz
     note: >
       Rescoped by okarcz in the M1 Payments cleanup: detailed errors done by 0024 (b825f537); the task keeps the runtime resize and moves to M3, around mainnet volume.
+  - date: "2026-12-03"
+    status: canceled
+    who: okarcz
+    reason: obsolete
+    note: >
+      Closed in the Payments-lane cleanup before M3. A resize is a change to CHANNELS and a
+      deploy, which is enough at launch volume. The single getLedgerEntries startup read matters
+      less once 0049's hedged reads (PR #233, open) merge, and if 0117 picks a keyed mainnet RPC
+      provider, as it expects. Reopen if mainnet volume or a refused startup read calls for it.
 ---
 
 # Resize the signer pool at runtime
