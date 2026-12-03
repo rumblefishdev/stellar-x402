@@ -6,7 +6,7 @@ status: active
 owner: karolkow
 milestone: 2
 related_adr: ["0004", "0011", "0012", "0013"]
-related_tasks: ["0077", "0038", "0026", "0027"]
+related_tasks: ["0077", "0038", "0026", "0027", "0171"]
 tags: [facilitator, architecture, mainnet, priority-medium, effort-large, platform]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -42,7 +42,7 @@ history:
 Sellers use one address for both networks. A small router reads `network` from the body of
 `/verify` and `/settle` and forwards the request to that network's facilitator, which is a process
 of its own with its own database server, key, channel pool and RPC endpoints. This task makes all of
-it ready with mainnet switched off; a separate task switches it on.
+it ready with mainnet switched off; 0171 switches it on.
 
 ## Context
 
@@ -109,7 +109,7 @@ it ready with mainnet switched off; a separate task switches it on.
 
 None on the layout. A process per network answers what `ready` reports, which database holds the
 catalog and the IP limiter's counters, and what a failed startup check stops: each process decides
-for itself. Open until the launch task: the keys already issued in testnet's registry.
+for itself. Open until 0171: the keys already issued in testnet's registry.
 
 ## Acceptance Criteria
 
@@ -144,7 +144,7 @@ for itself. Open until the launch task: the keys already issued in testnet's reg
 4. **A discovery answer holds one network's listings.** Each network's catalog stays in its own
    facilitator, with no separate Bazaar program. A `/discovery/*` request that names no network gets
    mainnet's listings once mainnet is on, testnet's until then.
-5. **The task ends with mainnet ready and switched off.** A separate task switches it on.
+5. **The task ends with mainnet ready and switched off.** 0171 switches it on.
 6. **The work goes out as ten PRs.** Docs first (the layout is confirmed there), then the deploy
    scripts taking a network, the seed guard, the router, the router beside the facilitator, host
    signals per network, mainnet's database and backups, mainnet's OpenBao socket and key, alarm
