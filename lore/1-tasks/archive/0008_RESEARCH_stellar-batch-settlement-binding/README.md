@@ -2,7 +2,7 @@
 id: "0008"
 title: "Research a Stellar binding for the x402 batch-settlement scheme"
 type: RESEARCH
-status: backlog
+status: canceled
 milestone: 2
 related_adr: []
 related_tasks: ["0006", "0007"]
@@ -27,6 +27,14 @@ history:
     status: backlog
     who: okarcz
     note: "Back to the backlog and moved to M2: outside T1's scope and not an RFP deliverable."
+  - date: "2026-12-03"
+    status: canceled
+    who: okarcz
+    reason: obsolete
+    note: >
+      Closed in the Payments-lane cleanup before M3. It was parked until the RFP deliverables were
+      done or a high-volume user appeared; neither has happened, and the M3 plan has no place for
+      it. Reopen when a user needs more than about 8 payments a second.
 ---
 
 # Research a Stellar binding for the x402 batch-settlement scheme
