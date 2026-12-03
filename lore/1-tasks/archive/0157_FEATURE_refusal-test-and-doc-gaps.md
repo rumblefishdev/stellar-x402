@@ -2,7 +2,7 @@
 id: "0157"
 title: "Close the test and doc gaps the reviews of 0086 and 0156 left"
 type: FEATURE
-status: backlog
+status: completed
 milestone: 2
 related_adr: []
 related_tasks: ["0156", "0086", "0074", "0107", "0126"]
@@ -17,6 +17,12 @@ history:
     status: backlog
     who: akot
     note: "Every criterion met on lore-0157-keyed-compose-test, on top of 0107's branch: 6 tests added or changed, 4 docs fixed. Not promoted: it merges after #236."
+  - date: "2026-12-03"
+    status: completed
+    who: okarcz
+    note: >
+      Closed: all six criteria met by #244 (merged 2026-11-25, right after 0107's #236); only the
+      status was never changed. No follow-ups.
 ---
 
 # Close the test and doc gaps the reviews of 0086 and 0156 left
