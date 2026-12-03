@@ -63,9 +63,9 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                               |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                              |
-| `x402-wal-failing`                | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
-| `x402-wal-stale`                  | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
-| `x402-backup-age`                 | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
+| `x402-wal-failing`                | `backups`           | 2026-12-03, the push stopped ([Drills](#2026-12-03-the-backups-alarms)): firing 10:20, resolved 10:25 UTC, seen in Slack                 |
+| `x402-wal-stale`                  | `backups`           | 2026-12-03, the push stopped: firing 10:20, resolved 10:25 UTC, seen in Slack                                                            |
+| `x402-backup-age`                 | `backups`           | 2026-12-03, the stamp set 27 h back ([Drills](#2026-12-03-the-backups-alarms)): firing 10:12, resolved 10:17 UTC, seen in Slack          |
 | `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop)                                                        |
 | `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                          |
 | `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC                                                                |
@@ -1408,3 +1408,31 @@ VM's `ALERTS{alertstate="firing"}`, UTC.
   OK message names the period as 09:00 to 09:00 UTC, not midnight, so the 08:00 run's point
   falls in the period that ends at 09:00 the same day.
 - **In the metric's history:** nothing: no point was written by hand.
+
+### 2026-12-03: the backups alarms
+
+- **Before:** the rules from #301 reached the monitoring VM at about 13:53 UTC on 2026-12-02
+  (pinned at `048a6779`, soroban-infrastructure#29); all three were inactive, and at 13:54
+  `wal_failing` read 0, `wal_push_age_seconds` 39 and `backup_age_seconds` 2560. That is
+  `make check-series GROUP=backups` for this group: it checks nothing in CloudWatch since 0139's
+  switch and points to the rules' selectors on the VM. The timer's backup `20261203-023001F`
+  ended at 02:31:25, so the backup stamp was fresh before the drill.
+- **How:** `x402-wal-testnet@production.path` stopped at 10:06:25 (the last push's stamp
+  10:05:50), so no push ran while Postgres went on copying a segment a minute into the WAL
+  folder; it was started again at 10:22:14. The backup stamp
+  `/var/lib/x402/last-ok/pgbackrest-backup` had its mtime set 27 hours back with
+  `touch -c -d` at about 10:07:30 (from 02:31:25.761158596 to 2026-12-01 23:31:25.761158596;
+  the probe read `backup_age_seconds` 124625 at 10:08:39) and the original mtime put back at
+  10:12:49. No backup, segment or repository was touched.
+- **What happened:** `x402-backup-age` firing at 10:12 and resolved at 10:17;
+  `x402-wal-stale` and `x402-wal-failing` both firing at 10:20 and resolved at 10:25. 16
+  segments waited at the restart; the push sent them all, the folder was empty by 10:23, and the
+  wal-push stamp read 10:22:51. All six messages were seen in Slack.
+- **What it shows:** each rule's path to Slack and its return to OK on the real values. Stop
+  the push for at least 16 minutes: `wal-stale` needs the stamp 10 minutes old and
+  `wal-failing` more than 10 waiting segments, each with the rule's `for: 2m` and its 1-minute
+  window, so both fired 14 minutes after the stop, and Slack needs time to show them before the
+  restart. A resolved message comes 2 to 5 minutes after
+  the value is back, in Alertmanager's next round.
+- **In the metric's history:** `backup_age_seconds` near 124600 from 10:08 to about 10:13,
+  `wal_push_age_seconds` up to about 1000 and `wal_failing` 1 until 10:23.
