@@ -637,6 +637,25 @@ history:
       the criterion on rerunning the gate after that reset is moot: the report's 18 settlements
       stay on chain and nothing needs rerunning. No follow-up task (okarcz). REPORT.md no longer says a
       reset is scheduled; docs/scf/ stays as approved.
+  - date: "2026-12-03"
+    status: active
+    who: okarcz
+    note: >
+      First run's done: the timer's first backup, 20261203-023001F (the first overall,
+      20261202-130954F, was made by hand on 2026-12-02; full, 33.3 MB, 02:30:01 to
+      02:31:25 UTC, Result=success; expire kept everything, retention not met), and the stamp
+      pgbackrest-backup at 02:31:25. Stan put #301's rules on the monitoring VM at about 13:53
+      UTC on 2026-12-02 (pinned at 048a6779, soroban-infrastructure#29): x402-wal-failing,
+      x402-wal-stale and x402-backup-age inactive, health ok, and at 13:54 wal_failing 0,
+      wal_push_age_seconds 39, backup_age_seconds 2560, which is check-series for the backups
+      group. The drill, after a heads-up to Stan: the backup stamp's mtime set 27 h back at about
+      10:07:30 and restored at 10:12:49, x402-backup-age firing 10:12, resolved 10:17;
+      x402-wal-testnet@production.path stopped 10:06:25 to 10:22:14, x402-wal-stale and
+      x402-wal-failing both firing 10:20, resolved 10:25 (16 segments waited, all pushed by
+      10:23). All six messages seen in Slack; monitoring.md has the times and Drills "2026-12-03:
+      the backups alarms". The backups and snapshots alarms criterion met. Stop the push at least
+      16 minutes: both WAL rules fired 14 minutes after the stop, and Slack needs time to show
+      them.
 ---
 
 # Public testnet deployment
@@ -970,6 +989,6 @@ CloudWatch change, as backlog task 0118.
 - [x] Given the durable stores from 0022, when the service runs, then it uses them, and `docs/runbook.md` has the deploy and rollback steps (2026-11-25: every store is PostgreSQL, the config refuses any other (`config.ts`), and production's `/health` at `0ff9b906` answers `ready` and `listed`, which need the lease and the sweep's read of open records from it; the runbook has Deploy and Rollback, the migration run before the restart and a rollback by an earlier digest)
 - [x] Given the deployed facilitator, when it settles, then it signs through OpenBao Transit over the unix socket, no secret seed is on the server outside OpenBao, the backup secret exists in AWS, and a restore drill from it has passed (2026-11-05: signing over the socket, no seed in the server's files, and the backup secret since 2026-11-02 are shown; 2026-11-25: the restore drill passed, runbook "The restore drill", see history)
 - [x] Given OpenBao's audit log on the server, when `logrotate` runs, then the file is renamed, OpenBao writes to a new `audit.log` and still signs, and old files past a year are removed (runbook, OpenBao) (2026-11-06: rotated at 00:00:15 UTC; OpenBao made the new `audit.log` on the SIGHUP (`nocreate`); after a facilitator restart at 08:16:02 its first entry is 08:16:16, the signer check's AppRole login and `transit/sign`, logged `signer_checked` at 08:16:16.279, and `/health` `signer: ok`; removal past a year rests on `rotate 365` and `maxage 365`)
-- [ ] Given pgBackRest archiving WAL with a first backup made, and OpenBao's daily snapshot run once, when each is true, then `make check-series` passes for its alarm group (`backups`: `wal-failing`, `wal-stale`, `backup-age`; `snapshots`: `snapshot-age`), the group is turned on and deployed, each alarm has fired once on purpose, and `docs/monitoring.md` says how and when (moved from 0027, its decision 71)
+- [x] Given pgBackRest archiving WAL with a first backup made, and OpenBao's daily snapshot run once, when each is true, then `make check-series` passes for its alarm group (`backups`: `wal-failing`, `wal-stale`, `backup-age`; `snapshots`: `snapshot-age`), the group is turned on and deployed, each alarm has fired once on purpose, and `docs/monitoring.md` says how and when (moved from 0027, its decision 71) (2026-11-26: `snapshots`, `snapshot-age` firing 16:14, resolved 16:19 UTC; 2026-12-03: `backups`, turned on by db5446df, after the rules reached the VM on 2026-12-02 (soroban-infrastructure#29) and the first backup `20261202-130954F`, made by hand (the timer's first, `20261203-023001F`, came that night); check-series met by Stan's reading of the rules' selectors on the VM at 13:54 (`wal_failing` 0, `wal_push_age_seconds` 39, `backup_age_seconds` 2560), since `make check-series GROUP=backups` checks nothing in CloudWatch after 0139 and points there; `backup-age` firing 10:12, resolved 10:17, `wal-stale` and `wal-failing` firing 10:20, resolved 10:25 UTC, all seen in Slack; monitoring.md, Drills "2026-12-03: the backups alarms")
 - [x] Given the next production deploy, when it deploys the Watch stack with the upstream section (#149) and a 08:00 UTC run has published, then `make check-series GROUP=upstream` passes in the 3 hours after it, `"upstream": true` goes in `infra/envs/production.json`, the Alarms stack is deployed, `make fire-test` runs, and `docs/monitoring.md` moves `upstream-changed` and `upstream-silent` out of the alarms that are off (moved from 0029, its decision 23) (2026-11-27: check-series passed at 08:13 and 09:05 UTC on the 08:00 run's first point, value 0; "upstream": true by #273; the Alarms stack deployed both alarms at 09:08:49; `make fire-test` on each: `upstream-changed` ALARM 09:14:57, OK 09:16:10, `upstream-silent` ALARM 09:18:02, OK 09:39:03, all seen in Slack; monitoring.md moved both to the on-table, Drills "2026-11-27: the upstream alarms")
 - [x] Given the testnet reset of 2026-12-16 (developers.stellar.org, Networks), when the facilitator settles again on the new network, then the conformance gate reruns against it, its results are committed, and `conformance/REPORT.md`'s settlements are refreshed: the reset removes the run's transactions from the network (moved from 0029) (moot, 2026-12-02: the reset was cancelled, stellar-docs#3197, and none is scheduled, so the report's 18 settlements stay on chain and nothing needs rerunning; okarcz chose no follow-up task. REPORT.md no longer says a reset is scheduled; docs/scf/ stays as approved)
