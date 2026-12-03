@@ -2,7 +2,7 @@
 id: "0026"
 title: "Public testnet deployment"
 type: FEATURE
-status: active
+status: completed
 owner: okarcz
 milestone: 1
 related_adr: ["0011", "0012", "0013"]
@@ -656,6 +656,17 @@ history:
       the backups alarms". The backups and snapshots alarms criterion met. Stop the push at least
       16 minutes: both WAL rules fired 14 minutes after the stop, and Slack needs time to show
       them.
+  - date: "2026-12-03"
+    status: completed
+    who: okarcz
+    note: >
+      Closed after #303 (fa1581c8, 106a50ee), all ten acceptance criteria met. The facilitator
+      runs at x402-facilitator.sorobanscan.com on the Hetzner server under Docker Compose, signs
+      through OpenBao Transit over its socket, and keeps PostgreSQL with WAL archiving and a daily
+      pgBackRest backup to the Storage Box; every alarm group is on and drilled, the backups group
+      last (2026-12-03). The reset rerun criterion is moot (reset cancelled). Follow-ups already
+      in the backlog: 0118 (weekly Borg check), 0169 (weekly pgBackRest verify), 0099 (key theft
+      tool), 0100 (TPM check), 0127 (theft and secret-read watch); the pgBackRest row for the evidence goes to 0132.
 ---
 
 # Public testnet deployment
