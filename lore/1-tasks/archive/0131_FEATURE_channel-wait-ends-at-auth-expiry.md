@@ -2,7 +2,7 @@
 id: "0131"
 title: "Ledger-time guesses in settlement: the channel wait estimate and the 66-ledger cap"
 type: FEATURE
-status: backlog
+status: canceled
 milestone: 2
 related_adr: ["0011"]
 related_tasks: ["0046", "0073", "0074"]
@@ -15,6 +15,17 @@ history:
     note: >
       Spawned from 0074. Left as it is for now; the two ways to change it are kept here, to
       build only once a case shows.
+  - date: "2026-12-03"
+    status: canceled
+    who: okarcz
+    reason: obsolete
+    note: >
+      Closed in the Payments-lane cleanup before M3. The task was kept to build only once a case
+      shows, and none has: 0 of the 279 mainnet settlements in 0043's sample (2026-10-15) came near
+      it, and 99.7% of 725 mainnet settlements in November landed within 4 ledgers (0167).
+      Options A and D stay recorded above for that day. The 66-ledger cap's reminder (raise it before a vote for
+      shorter ledgers takes effect) moves to the facilitator README's MAX_VALIDITY_LEDGERS
+      paragraph. 0167 may change the ledger bound and the wait anyway.
 ---
 
 # Ledger-time guesses in settlement: the channel wait estimate and the 66-ledger cap
