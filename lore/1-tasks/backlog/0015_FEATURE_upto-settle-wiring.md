@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 milestone: 3
 related_adr: ["0003", "0005", "0006"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -53,6 +53,12 @@ history:
       the TSC (0034). Tranche #3 holds the upstream merge, the conformance suite with a settled
       transaction per scheme, and the buffer for TSC turnaround, and all of them need this task.
       It can still start early if upstream accepts the spec during M2.
+  - date: "2026-12-03"
+    status: backlog
+    who: okarcz
+    note: >
+      Took in 0058 (the upto e2e harness's account reads) in the Payments-lane cleanup before M3.
+      related_tasks += 0058.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -156,6 +162,12 @@ address.
   `text[]` column with a GIN index, like `extension_keys`, and backfill the existing rows
   (agreed in PR #50).
 
+- **The `upto` e2e harness reads accounts without masking failures** (from 0058):
+  `contracts/upto-proxy/e2e/src/chain.ts` `accountExists` catches every error and returns `false`,
+  so during an RPC outage `fundIfMissing` calls friendbot for an account that exists; `chain.ts`,
+  `upto.ts` and `world.ts` call `server.getAccount`, which turns any RPC failure into "Account not
+  found". Read accounts with signer-pool's `readAccountEntry`: only no entry means missing.
+
 ## Acceptance Criteria
 
 - [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
@@ -167,6 +179,8 @@ address.
       extends the accepted tokens' instances outside settlements, so the measured 330,032-stroop
       stacked case settles
 - [ ] `/supported` lists `upto` on testnet
+- [ ] The `upto` e2e harness reads accounts through `readAccountEntry`: an RPC failure is an
+      error, never "missing" (from 0058)
 - [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling
