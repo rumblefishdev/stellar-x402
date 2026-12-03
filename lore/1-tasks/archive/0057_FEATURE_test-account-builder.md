@@ -2,7 +2,7 @@
 id: "0057"
 title: "One test account builder, and checkChannel tests for every signer kind"
 type: FEATURE
-status: backlog
+status: canceled
 milestone: 2
 related_adr: []
 related_tasks: ["0051", "0020"]
@@ -18,6 +18,14 @@ history:
     who: okarcz
     note: >
       Payments lane, M2 (okarcz, unlaned M1 check): the duplicate builder and the missing signer-kind tests are still there.
+  - date: "2026-12-03"
+    status: canceled
+    who: okarcz
+    reason: obsolete
+    note: >
+      Closed in the Payments-lane cleanup before M3. Still true on develop (accountEntry in
+      apps/facilitator/test/rpc-stub.ts and packages/signer-pool/test/testing.ts), but it is test
+      tidying with no behavior risk, and nobody took it in M2.
 ---
 
 # One test account builder, and checkChannel tests for every signer kind
