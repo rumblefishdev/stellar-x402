@@ -71,7 +71,7 @@ The options, compared in
     in the server's `.env`, a restart, the alarms on the new addresses, and when the same server may
     stay (only if the leak didn't come from it);
   - `OPENBAO_KEY` and `OPENBAO_KEY_VERSION` read from the server's `.env` instead of
-    `deploy/production/compose.yaml`, so a new key needs no pull request;
+    `deploy/testnet/compose.yaml`, so a new key needs no pull request;
   - a timed testnet drill of that section.
 - **No contract may take a channel address as an authority,** and `upto`'s
   `extra.receiverAuthorizer` stays the facilitator key, never a channel. A channel is the
