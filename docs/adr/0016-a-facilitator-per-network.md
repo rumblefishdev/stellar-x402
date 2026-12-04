@@ -51,12 +51,16 @@ path only.
     budget (ADR 0011), so it never cuts a settle the facilitator still runs.
   - It passes `CF-Connecting-IP` on unchanged, so the IP limiter keys on the client, not on the
     router (task 0023).
-  - `GET /supported` lists the kinds of every network that is on. `/discovery/*` with a
-    `network` goes to that network's facilitator; without one, to mainnet's once mainnet is on,
-    and to testnet's until then.
-  - It keeps no state and holds no key.
-  - Open, decided with its code: what it answers for a body it can't read or that names no
-    network, for a network whose facilitator is down, and on `/health`.
+  - `GET /supported` merges every network's answer into one list, with each network's fee
+    account under its own key (`stellar:testnet`, `stellar:pubnet`), and keeps each network's
+    last good answer for when its facilitator is down. `/discovery/*` with a `network` goes to
+    that network's facilitator; without one, to the default network: mainnet once it is on,
+    testnet until then.
+  - `GET /health` asks every network's facilitator and answers one body with each network's
+    state; it is 200 when the default network is ready and 503 otherwise.
+  - A `/verify` or `/settle` body whose network it can't read gets the router's own 400; a
+    network whose facilitator is down gets a 502 at once, never a retry or another network.
+  - It holds no key; its only state is the last good `/supported` answers.
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
   Testnet's server stays as it is. Every backup and WAL signal carries its network, so a healthy
