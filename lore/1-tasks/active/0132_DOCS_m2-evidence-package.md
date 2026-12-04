@@ -104,7 +104,10 @@ last days of the milestone go to checking it, not to writing it.
 
 - [ ] Given the first week of M2, when it ends, then `docs/scf/milestone-2-evidence.md` exists with
       a section and a done signal for each of D1–D6
-- [ ] The Panel Review response is in `docs/scf/`, or the task records why it stays out
+- [x] The Panel Review response is in `docs/scf/`, or the task records why it stays out (it
+      stays out: it holds the budget's amounts, the rate and the developers' names, which no
+      public document of M1 carries. As in M1, the evidence quotes the tranche's line items word
+      for word. The full text is in the team's private repository of grant documents)
 - [ ] Given a finished line item, when its section is read, then every claim links to evidence in
       the repo or on chain, and no `<TODO:>` marker is left
 - [ ] The dependency licence audit at the Tranche #2 boundary is committed with its commands

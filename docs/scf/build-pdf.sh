@@ -2,8 +2,8 @@
 # Build a milestone evidence PDF.
 #
 # Usage:
-#   ./build-pdf.sh            # defaults to milestone 1
-#   ./build-pdf.sh 1          # milestone-1-evidence.md  -> .pdf
+#   ./build-pdf.sh            # defaults to milestone 2
+#   ./build-pdf.sh 2          # milestone-2-evidence.md  -> .pdf
 #   ./build-pdf.sh some.md    # any source in this directory
 #
 # Requirements:
@@ -31,9 +31,9 @@
 
 set -euo pipefail
 
-# Default to milestone 1; a later milestone passes its number. A `.md` path is taken from the
+# Default to milestone 2; another milestone passes its number. A `.md` path is taken from the
 # caller's directory when it exists there, else from this script's.
-ARG="${1:-1}"
+ARG="${1:-2}"
 case "$ARG" in
     *.md) if [[ -f "$ARG" ]]; then SRC="$(cd "$(dirname "$ARG")" && pwd)/$(basename "$ARG")"
           else SRC="$ARG"; fi ;;
