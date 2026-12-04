@@ -91,12 +91,14 @@ export type Cataloger = Pick<SettlementHooks, "extensionResponses" | "listingOf"
    * learns the listing's keys from the 402, then each key gets the check a payment would start, on
    * that same 402 unless the seller declares another method or an MCP tool. `requests` counts the
    * requests sent, for the seed's pace. Never rejects: every failure is a result with its reason.
-   * `disallowed` is the host's robots.txt: a second request it disallows is not sent.
+   * `disallowed` is the host's robots.txt: a second request it disallows is not sent. Only offers
+   * on `network`, the one whose database the run writes, are listed (ADR 0012).
    */
   seed(
     url: string,
     method: string,
     disallowed: (url: string) => boolean,
+    network: StellarNetwork,
   ): Promise<{ results: SeedResult[]; requests: number }>;
 };
 
@@ -496,7 +498,7 @@ export function createCataloger({
     async drain() {
       await Promise.allSettled([...inFlight]);
     },
-    async seed(url, method, disallowed) {
+    async seed(url, method, disallowed, seeded) {
       const fields = { url, origin: "seed" };
       let requests = 1;
       try {
@@ -506,16 +508,28 @@ export function createCataloger({
           const { reason, detail } = probe;
           return { results: [{ url, method, outcome: "not_askable", reason, detail }], requests };
         }
-        // A listing per account the seller's Stellar offers pay, on either network (decision 6).
+        // A listing per account the seller's offers pay on the seeded network; the other Stellar
+        // network's offers go into that network's own database (ADR 0012), so they are reported.
         const accounts = new Map<string, { network: string; payTo: string }>();
-        for (const { network, payTo } of probe.paymentRequired.accepts)
-          if (isStellarNetwork(network)) accounts.set(`${network} ${payTo}`, { network, payTo });
-        if (accounts.size === 0)
+        const results: SeedResult[] = [];
+        for (const { network, payTo } of probe.paymentRequired.accepts) {
+          if (!isStellarNetwork(network)) continue;
+          if (network === seeded) accounts.set(`${network} ${payTo}`, { network, payTo });
+          else
+            results.push({
+              url,
+              method,
+              network,
+              payTo,
+              outcome: "skipped",
+              reason: "other_network",
+            });
+        }
+        if (accounts.size === 0 && results.length === 0)
           return {
             results: [{ url, method, outcome: "not_askable", reason: "no_stellar_offer" }],
             requests,
           };
-        const results: SeedResult[] = [];
         for (const { network, payTo } of accounts.values()) {
           const listing = bazaarLib.listingFromSeller(
             probe.paymentRequired,

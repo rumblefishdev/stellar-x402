@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { FEE_STATS_MIN_STROOPS } from "@stellar-x402/signer-pool";
-import { STELLAR_NETWORKS } from "@stellar-x402/config";
+import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { z } from "zod";
 import { requiresApiKey } from "./http/api-key.js";
 
@@ -136,11 +136,14 @@ const searchModelUrl = z
   .refine(isHttpUrl, "must be an http(s) URL without credentials")
   .transform((url) => url.replace(/\/+$/, ""));
 
+/** The one network a process serves, and the one its database holds (ADR 0012, ADR 0016). */
+const network = oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]).default(
+  STELLAR_NETWORKS.testnet,
+);
+
 const envSchema = z
   .object({
-    NETWORK: oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]).default(
-      STELLAR_NETWORKS.testnet,
-    ),
+    NETWORK: network,
     /** 0 lets the system pick a free port; the `listening` log line names it. */
     PORT: int(0, 65_535).default("4021"),
     /**
@@ -448,6 +451,9 @@ const envSchema = z
 /** `pnpm migrate` needs only the database. */
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });
 
+/** `pnpm seed` also needs the network whose database it writes: it lists only that one's offers. */
+const seedEnvSchema = z.object({ DATABASE_URL: databaseUrl, NETWORK: network });
+
 export type Env = z.input<typeof envSchema>;
 
 /** `SETTLE_TIMEOUT_MS` when unset, unless `SETTLE_BUDGET_MS` is shorter. */
@@ -666,6 +672,15 @@ export function parseMigrateConfig(env: Record<string, string | undefined>): {
   databaseUrl: string;
 } {
   return { databaseUrl: parseEnv(migrateEnvSchema, env).DATABASE_URL };
+}
+
+/** The config of `pnpm seed`: the database and its network, the facilitator's `NETWORK`. */
+export function parseSeedConfig(env: Record<string, string | undefined>): {
+  databaseUrl: string;
+  network: StellarNetwork;
+} {
+  const e = parseEnv(seedEnvSchema, env);
+  return { databaseUrl: e.DATABASE_URL, network: e.NETWORK };
 }
 
 /** `pnpm keys` reads the plans as the service does, so `plan` sets only one the service knows. */

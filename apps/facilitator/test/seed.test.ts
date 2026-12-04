@@ -172,7 +172,11 @@ describe("seedHosts (0155)", () => {
     });
     seller.reply = async (request) => ({ status: request.url === "/b" ? 404 : 402 });
     const { cataloger, wait, store } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report).toMatchObject({ origin: seller.url, file: "ok", listed: 2 });
     expect(report!.skipped).toEqual([
       { entry: "https://other.example/c", method: "GET", reason: "off_host" },
@@ -193,7 +197,11 @@ describe("seedHosts (0155)", () => {
       resources: [`${seller.url}/private/a`, `${seller.url}/b`],
     });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report!.skipped).toEqual([
       { entry: `${seller.url}/private/a`, method: "GET", reason: "robots" },
     ]);
@@ -206,7 +214,11 @@ describe("seedHosts (0155)", () => {
       "User-agent: *\nDisallow: /\n\nUser-agent: stellar-bazaar\nAllow: /\n";
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report!.skipped).toEqual([]);
     expect(report!.results).toMatchObject([{ outcome: "refreshed" }]);
   });
@@ -215,7 +227,11 @@ describe("seedHosts (0155)", () => {
     seller.files["/robots.txt"] = "User-agent: *\nDisallow: /\n";
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report).toMatchObject({ file: "disallowed by robots.txt", results: [] });
     expect(report!.skipped).toEqual([
       { entry: `${seller.url}/.well-known/x402`, method: "GET", reason: "robots" },
@@ -228,7 +244,11 @@ describe("seedHosts (0155)", () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 301 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report!.file).toMatch(/^robots\.txt: redirect/);
     expect(seller.requests.map((request) => request.url)).toEqual(["/robots.txt"]);
   });
@@ -237,14 +257,18 @@ describe("seedHosts (0155)", () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 404 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report!.results).toMatchObject([{ url: `${seller.url}/a`, outcome: "refreshed" }]);
   });
 
   it("names our robot in every request (decision 8)", async () => {
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    await seedHosts([seller.url], cataloger, { listLocal: true, wait, network: "stellar:testnet" });
     expect(new Set(seller.userAgents)).toEqual(
       new Set(["stellar-bazaar/1 (+https://github.com/rumblefishdev/stellar-x402)"]),
     );
@@ -256,7 +280,11 @@ describe("seedHosts (0155)", () => {
       pad: "x".repeat(SEED_FILE_BYTES),
     });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report!.file).toMatch(/^response_too_large/);
     expect(report!.results).toEqual([]);
   });
@@ -267,7 +295,7 @@ describe("seedHosts (0155)", () => {
     });
     const cataloger = { seed: async () => ({ results: [], requests: 2 }) } as unknown as Cataloger;
     const wait = vi.fn(async () => {});
-    await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    await seedHosts([seller.url], cataloger, { listLocal: true, wait, network: "stellar:testnet" });
     expect(wait.mock.calls).toEqual([[2_000]]);
   });
 
@@ -275,7 +303,11 @@ describe("seedHosts (0155)", () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 503 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report).toMatchObject({ file: "robots.txt: status 503", results: [] });
   });
 
@@ -285,6 +317,7 @@ describe("seedHosts (0155)", () => {
     const reports = await seedHosts(["http://127.0.0.1:1", seller.url], cataloger, {
       listLocal: true,
       wait,
+      network: "stellar:testnet",
     });
     expect(reports[0]).toMatchObject({ origin: "http://127.0.0.1:1", results: [] });
     expect(reports[0]!.file).not.toBe("ok");
@@ -294,8 +327,131 @@ describe("seedHosts (0155)", () => {
   it("reports a file that isn't JSON", async () => {
     seller.files["/.well-known/x402"] = "<html>";
     const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, { listLocal: true, wait });
+    const [report] = await seedHosts([seller.url], cataloger, {
+      listLocal: true,
+      wait,
+      network: "stellar:testnet",
+    });
     expect(report).toMatchObject({ file: "not_json", results: [] });
+  });
+});
+
+describe("the seed writes one network's catalog (0126)", () => {
+  const db = testDatabase();
+  const pubnetOffer: PaymentRequirements = {
+    ...offer,
+    network: "stellar:pubnet",
+    payTo: "GPUBNET",
+  };
+  let seller: Seller;
+  let accepts: PaymentRequirements[];
+  beforeEach(async () => {
+    await db.empty();
+    accepts = [offer, pubnetOffer];
+    seller = await startSeller((url) => ({
+      x402Version: 2,
+      resource: { url, description: "Weather" },
+      accepts,
+      extensions: { bazaar: { info: { input: { type: "http", method: "GET" } } } },
+    }));
+    seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
+  });
+  afterEach(() => {
+    seller.server.close();
+  });
+
+  function setup() {
+    const stores = db.stores();
+    const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const cataloger = createCataloger({
+      store: stores.catalog,
+      attempts: stores.catalogAttempts,
+      rateLimits: stores.rateLimits,
+      metrics: memoryMetrics(),
+      logger,
+      listLocal: true,
+    });
+    const wait = vi.fn(async () => {});
+    const rows = async () =>
+      (await db.pool.query(`SELECT network, pay_to FROM catalog ORDER BY seq`)).rows;
+    return { cataloger, wait, rows };
+  }
+
+  it("on testnet writes the testnet offer and skips the pubnet one", async () => {
+    const { cataloger, wait, rows } = setup();
+    const deps = { listLocal: true, wait, network: "stellar:testnet" } as const;
+    const [report] = await seedHosts([seller.url], cataloger, deps);
+    // The spec doesn't order a checked offer against a skipped one.
+    expect(report!.results).toHaveLength(2);
+    expect(report!.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          network: "stellar:testnet",
+          payTo: "GPAYTO",
+          outcome: "refreshed",
+        }),
+        {
+          url: `${seller.url}/a`,
+          method: "GET",
+          network: "stellar:pubnet",
+          payTo: "GPUBNET",
+          outcome: "skipped",
+          reason: "other_network",
+        },
+      ]),
+    );
+    expect(await rows()).toEqual([{ network: "stellar:testnet", pay_to: "GPAYTO" }]);
+  });
+
+  it("on pubnet writes the pubnet offer and skips the testnet one", async () => {
+    const { cataloger, wait, rows } = setup();
+    const deps = { listLocal: true, wait, network: "stellar:pubnet" } as const;
+    const [report] = await seedHosts([seller.url], cataloger, deps);
+    expect(report!.results).toHaveLength(2);
+    expect(report!.results).toEqual(
+      expect.arrayContaining([
+        {
+          url: `${seller.url}/a`,
+          method: "GET",
+          network: "stellar:testnet",
+          payTo: "GPAYTO",
+          outcome: "skipped",
+          reason: "other_network",
+        },
+        expect.objectContaining({
+          network: "stellar:pubnet",
+          payTo: "GPUBNET",
+          outcome: "refreshed",
+        }),
+      ]),
+    );
+    expect(await rows()).toEqual([{ network: "stellar:pubnet", pay_to: "GPUBNET" }]);
+  });
+
+  it("on pubnet writes nothing for a seller with testnet offers only", async () => {
+    accepts = [offer];
+    const { cataloger, wait, rows } = setup();
+    const deps = { listLocal: true, wait, network: "stellar:pubnet" } as const;
+    const [report] = await seedHosts([seller.url], cataloger, deps);
+    expect(report!.results).toEqual([
+      {
+        url: `${seller.url}/a`,
+        method: "GET",
+        network: "stellar:testnet",
+        payTo: "GPAYTO",
+        outcome: "skipped",
+        reason: "other_network",
+      },
+    ]);
+    expect(await rows()).toEqual([]);
+  });
+
+  it("refuses a NETWORK that is neither testnet nor pubnet, before asking anyone", async () => {
+    const path = join(await mkdtemp(join(tmpdir(), "seed-")), "hosts.txt");
+    await writeFile(path, `${seller.url}\n`);
+    const env = { DATABASE_URL: db.urlFor(db.schema), NETWORK: "stellar:futurenet" };
+    await expect(seedMain([path], env)).rejects.toThrow();
+    expect(seller.requests).toEqual([]);
   });
 });
 
