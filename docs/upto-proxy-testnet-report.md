@@ -172,8 +172,8 @@ allowance expiry.
 - **Two payments from one payer can land in the same ledger.** USDC: both in ledger 5,105,452 ·
   UPTOE2E: both in 5,105,465 · TEST: both in 5,105,479, each on the first attempt. Each went
   through its own channel account.
-- **Replays are refused twice over.** Reusing a signed entry fails in Soroban's own auth
-  (`ExistingValue`). Re-signing the same payment nonce fails in the contract (`NonceUsed`).
+- **A replay is refused.** Reusing a signed entry fails in Soroban's own auth (`ExistingValue`).
+  The contract keeps no nonce of its own, so a payment ID signed again settles as a new payment.
 - **The proxy stays alive.** After the run its instance and code had 3,110,351 and 3,110,353
   ledgers left, the network maximum set at deployment.
 - **The proxy extends itself.** On a fresh instance, which starts at the network's minimum TTL,

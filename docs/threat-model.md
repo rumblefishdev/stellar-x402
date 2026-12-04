@@ -2,8 +2,8 @@
 
 Written so far: the `upto` contract, `/verify` RPC failover, auth-entry expiry, settlement fees
 (what `/settle` can cost the facilitator: spend budgets, breakers, fee griefing with failed
-transactions), API keys and the facilitator key. Planned: catalog integrity, auth-entry
-validation, SSRF in Bazaar metadata.
+transactions), API keys, the facilitator key, monitoring and Bazaar search. Planned: catalog
+integrity, auth-entry validation, SSRF in Bazaar metadata.
 
 ## `upto` contract
 
