@@ -2614,17 +2614,19 @@ Compose project, its networks and its data volume keep their `production` names:
 rename a volume, and renaming the rest would lengthen this break; task 0172 renames them, one at a
 time, and the log groups and other AWS names with them.
 
-`/settle` and the portal are down from T+0 to T+11, about 11 minutes when the drain and Postgres
-take their whole stop limits (200 s and 150 s). Each step names its rollback; nothing moves, everything is copied,
+`/settle` and the portal are down from T+0 until the tunnel is back, about T+14 when the drain and
+Postgres take their whole stop limits (200 s and 150 s). Each step names its rollback; nothing moves, everything is copied,
 so until the cleanup the old files are still where the old units read them.
 
 **Before.**
 
 1. Post the window in the team's channel. The alarms below fire and resolve on their own: nothing
    here silences them, as in the drills' stop windows (monitoring.md, Drills).
-2. Freeze `deploy/production`: no merge into it until the end, beyond the promotion that carries
-   this change. Leave that promotion's **Deploy production** run waiting, then reject it: T+14's
-   deploy by hand replaces it, and run now it would deploy through the old directory.
+2. Freeze `deploy/production`: no merge into it and no run of **Deploy production** or **Deploy
+   portal production** until the end, beyond the promotion that carries this change. Leave the
+   runs that promotion starts waiting for approval: run now, **Deploy production** would deploy
+   through the old directory, and a portal deploy would start the portal mid-move. T+14 approves
+   them.
 3. A fresh backup, and a push that works:
 
    ```sh
@@ -2653,14 +2655,19 @@ so until the cleanup the old files are still where the old units read them.
 
 ```sh
 sudo systemctl stop x402-watchdog@production.timer
+sudo systemctl stop x402-portal@production
 sudo systemctl stop x402@production   # the drain, up to 200 s
 sudo systemctl stop x402-wal-testnet@production.path x402-backup-testnet@production.timer
 sudo systemctl stop x402-db-testnet@production   # up to 150 s
 sudo systemctl stop x402-tunnel@production
 ```
 
+The portal stops too: no one reaches it while the tunnel is down, and its old unit wants testnet's
+database as `x402-db-testnet@production`, so a restart of it would start that again.
+
 Rollback: start them again in the other order: `x402-db-testnet@production`, `x402@production`,
-`x402-tunnel@production`, then the path, the backup timer and the watchdog timer.
+`x402-tunnel@production`, `x402-portal@production`, then the path, the backup timer and the
+watchdog timer.
 
 **T+5, remove the stopped containers.** First, nothing uses the data volume:
 
@@ -2674,6 +2681,9 @@ They hold no state: the data is on the external volume. A stopped container keep
 mounts, which point into `/run/x402/production`, and the tunnel's now belongs to another project,
 so the new units start new ones. The search model keeps running: its settings didn't change, so
 `x402@testnet`'s `up` keeps it. Rollback: none needed; the old units make their containers again.
+
+If the server rebooted between T+0 and T+6, the old units started again at boot: repeat T+0 and
+T+5 before the playbook.
 
 **T+6, the playbook** from the promotion's commit on `deploy/production` (The playbook). It
 copies testnet's files into `/srv/x402/testnet` and the tunnel's compose file into
@@ -2692,7 +2702,7 @@ sudo systemctl start x402@testnet
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
   node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
 sudo systemctl start x402-tunnel@production
-sudo systemctl restart x402-portal@production   # its new unit names testnet's database
+sudo systemctl start x402-portal@production   # its new unit names testnet's database
 sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer \
   x402-watchdog@testnet.timer
 ```
@@ -2706,14 +2716,32 @@ systemctl list-units 'x402*'   # no @production instance of testnet's units, eve
 sudo /usr/local/libexec/x402/x402-host-probe   # no warning on stderr
 sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empty within minutes; fresh
 sudo tail -n 3 /var/log/x402/testnet/facilitator.log   # the new file grows
+sudo docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
+  x402-production-facilitator-1   # /srv/x402/testnet
+sudo docker inspect --format '{{ range .Mounts }}{{ println .Source }}{{ end }}' \
+  x402-production-postgres-testnet-1 | grep /run/x402/   # each under /run/x402/testnet
 ```
 
-Then one deploy of the running image by hand, through the forced command's script, which proves
-the deploy user's new sudo rule and the new directory. It restarts the facilitator, a drain of
-seconds while `/settle` is idle:
+If either of the last two is wrong, the units reused the old containers: stop `x402@testnet` and
+`x402-db-testnet@testnet`, then repeat T+5's `docker rm` and T+11's starts.
+
+Then approve the promotion's waiting **Deploy production** run, and its **Deploy portal
+production** run if it started one. The deploy key's forced command is now
+`/srv/x402/testnet/deploy.sh`, so the run deploys the promoted image through the new directory
+and the deploy user's new sudo rule, and GitHub records the deployment. It restarts the
+facilitator, a drain of seconds while `/settle` is idle:
 
 ```sh
 sudo grep -c 'command="/srv/x402/testnet/deploy.sh"' /var/lib/x402-deploy/.ssh/authorized_keys   # 1
+sudo tail -n 3 /var/log/x402/testnet/deploy.log   # once the run ends: deployed sha256:…
+```
+
+Only if the run can't be approved (it was rejected, or it waited past GitHub's 30 days), deploy
+the running image by hand through the forced command's script instead, the same check of the
+sudo rule and the directory; the promoted image then waits for a **Deploy production** run started
+by hand on `deploy/production`:
+
+```sh
 sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$(sudo cat /srv/x402/testnet/digest.good)" \
   /srv/x402/testnet/deploy.sh
 sudo tail -n 3 /var/log/x402/testnet/deploy.log   # deployed sha256:…
@@ -2723,21 +2751,27 @@ Expected alarms, each resolved once its series is back: `uptime` (about 7 minute
 `target-down` for the facilitator's target, `facilitator-silent` (10 minutes), `wal-stale` (no
 push for 10 minutes), and `portal-uptime` while its group is on. Any other alarm is not the move's.
 
-**Rollback after the playbook ran.** Nothing named moved, and the old credentials and `.env` are
-still in `/srv/x402/production`, so the old commit's playbook puts the old layout back:
+**Rollback after the playbook ran.** The old commit's playbook puts the old layout back, but the
+old units read testnet's `.env`, digests and credentials in `/srv/x402/production` as they were
+at the copy in Before; a deploy or a new credential since then is only in `/srv/x402/testnet`. So
+first stop the new units and copy those back, the credentials with their dated versions and
+links. Once the cleanup ran, this copy-back is the only rollback: the old files are gone.
 
 ```sh
 sudo systemctl disable --now x402-watchdog@testnet.timer x402-wal-testnet@testnet.path \
   x402-backup-testnet@testnet.timer x402@testnet x402-db-testnet@testnet
-sudo systemctl stop x402-tunnel@production
+sudo systemctl stop x402-portal@production x402-tunnel@production
 sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
   x402-tunnel-production-cloudflared-1
+sudo cp -p /srv/x402/testnet/.env /srv/x402/testnet/digest /srv/x402/testnet/digest.good \
+  /srv/x402/production/
+sudo sh -c 'cd /srv/x402/testnet/creds && cp -a ./* /srv/x402/production/creds/'
 ```
 
 Then the playbook from `deploy/production`'s commit before the promotion
 (`git switch --detach origin/deploy/production^1`, the rest as in The playbook): it copies the old
 files back, re-enables the `@production` instances and the old agent config. Start them as in T+0's
-rollback, and restart `x402-portal@production`.
+rollback.
 
 **Cleanup, a day later,** once testnet ran a night's backup from the new directory (`backup-age`
 OK): testnet's leftovers in the shared unit's directories.
