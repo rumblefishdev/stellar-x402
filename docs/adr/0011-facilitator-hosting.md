@@ -1,6 +1,7 @@
 # ADR 0011: Host the facilitator on the company Hetzner server
 
-- Status: accepted; key custody superseded by [ADR 0013](0013-facilitator-key-custody.md)
+- Status: accepted; key custody superseded by [ADR 0013](0013-facilitator-key-custody.md), one
+  process for both networks by [ADR 0016](0016-a-facilitator-per-network.md)
 - Date: 2026-10-09, amended 2026-10-15 (task 0009: the `/settle` budget is 30 s, below the
   seller's own 90 s timeout), 2026-10-16 (task 0009: the checks are inside the budget; RPC
   endpoints are logged as `RPC_URLS[i]`) and 2026-10-20 (task 0009: `RPC_URLS[i]#<fingerprint>`
@@ -81,7 +82,9 @@ The company already runs a Hetzner dedicated server for its production ClickHous
   same compose project as ClickHouse.
 
 Our containers are limited to 2.625 GiB of RAM with OpenBao and the search model while production
-serves testnet, and 3.625 GiB once mainnet's database joins; on testnet they need about 2 GB of disk, WAL included.
+serves testnet; mainnet's facilitator and database add 1.5 GiB, its own search model 0.75 GiB
+more, and the router its own limit (ADR 0016); on testnet they need about 2 GB of disk, WAL
+included.
 The company bought `sorobanscan.com` for sorobanscan and the Stellar Prices API and moves it, as
 a whole zone, to Cloudflare on the Free plan.
 
@@ -92,9 +95,8 @@ a whole zone, to Cloudflare on the Free plan.
 - **Docker Compose on the company Hetzner server, in one environment, `production`,** which
   serves testnet now and mainnet later. A staging environment may come later (0038); nothing
   below needs renaming for it. [ADR 0016](0016-a-facilitator-per-network.md) makes a network the
-  unit
-  on the server, with its own directory, Compose file and units; the names below change with its
-  deploy work in 0126.
+  unit on the server, with its own directory, Compose file and units; what follows is today's
+  layout, testnet's.
   - Our files live in `/srv/x402`, outside the ClickHouse project's directory, which that
     project's deploy overwrites, and are owned by our own Linux user, `x402`.
   - Each environment has its own directory, `/srv/x402/<environment>/` (today
@@ -102,10 +104,10 @@ a whole zone, to Cloudflare on the Free plan.
     credentials, and is its own Compose project, `x402-<environment>`, separate from ClickHouse's
     `app` project. OpenBao has `/srv/x402/openbao/` and its own project, `x402-openbao`.
   - Nothing else is there apart from the data volumes.
-- **Per environment, a facilitator, a tunnel connector, and a database and a migration service
-  per network:**
-  - `facilitator`, memory limit 512 MiB and one CPU while it serves testnet; mainnet's channel
-    pool may need more (0038);
+- **Per environment, a tunnel connector and a router; per network, a facilitator, a database
+  and a migration service** (ADR 0016):
+  - `facilitator`, memory limit 512 MiB and one CPU; mainnet's channel pool may need more
+    (0038);
   - `cloudflared`, Cloudflare's tunnel connector pinned by digest, memory limit 128 MiB. It has a
     unit of its own (below), so a deploy never restarts it and it keeps forwarding while the
     facilitator drains;
@@ -127,7 +129,8 @@ a whole zone, to Cloudflare on the Free plan.
   under 100 long texts at once (2026-11-25); amd64 follows the first deploy. The facilitator
   starts it but never waits for it: without the model, search ranks by words alone.
 - **The limits add up to 2.375 GiB for production with testnet's database and the search model,**
-  2.625 GiB with OpenBao; mainnet's database adds 1 GiB. They are ceilings; testnet uses less. On
+  2.625 GiB with OpenBao; mainnet's facilitator and database add 1.5 GiB (ADR 0016). They are
+  ceilings; testnet uses less. On
   2026-11-19 the server had 125 GiB of RAM, every container's limit together came to about
   110 GiB, and ours used 181 MiB.
 - **Testnet and mainnet share OpenBao, the router and the tunnel,** never a facilitator process,
@@ -138,10 +141,9 @@ a whole zone, to Cloudflare on the Free plan.
     through it: `cloudflared` to Cloudflare, the facilitator to its RPC URLs;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
     services only, with no route out. Only the facilitator and a network's migration
-    service hold that network's database password. Once mainnet joins, every migration service
-    reaches every Postgres, and only the password keeps `migrate-mainnet` out of testnet's
-    database; a network per database would close that, at one more network per database
-    (0077 decision 3);
+    service hold that network's database password. With a unit per network (ADR 0016), each
+    network has its own database network, so a facilitator or migration service reaches only
+    its own network's Postgres;
   - `x402-<environment>-search`: `internal: true`, the facilitator and the search model only
     (ADR 0014), so the model reaches no database and nothing outside.
   - The facilitator never joins the ClickHouse project's `app` network, so it can't reach
@@ -404,11 +406,11 @@ One request or one stop must never outlast the layer in front of it:
 ### Network and URL
 
 - **Cloudflare is the DNS and the edge, through Cloudflare Tunnel.** One hostname,
-  `x402-facilitator.sorobanscan.com`, and one facilitator service, `facilitator`, serve both
-  networks (decided with Marek at the 2026-10-26 daily; `soroban-infrastructure`'s
+  `x402-facilitator.sorobanscan.com`, serves both networks
+  (decided with Marek at the 2026-10-26 daily; `soroban-infrastructure`'s
   `cloudflare/x402.tf`, 12cec25, routes it). It is one label under the zone, since the Free
-  plan's certificate covers only one level of subdomain. Behind it, a router sends each request
-  to its network's facilitator ([ADR 0016](0016-a-facilitator-per-network.md)).
+  plan's certificate covers only one level of subdomain. Behind it, ADR 0016's router will send
+  each request to its network's facilitator ([ADR 0016](0016-a-facilitator-per-network.md)).
   - The client names the network in the request (`network` in the payment requirements:
     `stellar:testnet` or `stellar:pubnet`), and the facilitator settles through that network's
     channel pool, key and RPC endpoints, in that network's own process. The hostname is the
@@ -418,7 +420,7 @@ One request or one stop must never outlast the layer in front of it:
     and switched on in 0171.
   - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844,
     UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, the Compose
-    service, until the router takes its place (0126); anything else gets 404. The server opens no
+    service, where ADR 0016 puts the router; anything else gets 404. The server opens no
     port for it. The compose file keeps
     `PORT` at 4021; changing it means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
@@ -980,7 +982,7 @@ One request or one stop must never outlast the layer in front of it:
   - a second machine or a standby;
   - edge rate limiting, and whether mainnet needs a paid Cloudflare plan for its uptime SLA;
   - once every production deploy reaches mainnet: a staging environment ahead of it or
-    stricter deploy rules (above), and the facilitator's memory limit with two channel pools;
+    stricter deploy rules (above), and each facilitator's memory limit;
   - one uptime check, the 99% figure, the zone's rate limit and its analytics then cover both
     networks at once;
   - what one process would cost once both networks ran in it: answered by a process per network

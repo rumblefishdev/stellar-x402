@@ -104,7 +104,7 @@ A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar
 carry an API key (ADR 0007's amendment of 2026-11-03, task 0105). A request for any other network
 needs none, and its `Authorization` header is not read at all, so testnet answers a caller with a
 key, without one and with a made-up one alike. The rule follows the network the request names,
-not `NETWORK`, so it holds whichever network's process the router sends it to (ADR 0016).
+not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:

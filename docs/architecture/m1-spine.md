@@ -36,7 +36,7 @@ adrs:
 
 **Modular monolith with ports and adapters.**
 
-- **One service.** `apps/facilitator` is the only deployable service and the only composition root. It alone owns HTTP, environment and secrets, store adapters, rate limiting and wiring.
+- **One service.** `apps/facilitator` is the only deployable service that settles or catalogs, and the only composition root; ADR 0016's router and the portal are deployed beside it. It alone owns HTTP, environment and secrets, store adapters, rate limiting and wiring.
 - **Libraries.** `packages/*` take their dependencies through constructors and hold no I/O policy of their own.
 - **Contracts.** `contracts/` is a separate Cargo workspace, reached only through Soroban RPC.
 
@@ -99,7 +99,7 @@ graph TD
     - Upstream's Horizon read of the ledger close time has no URL of ours to fail over to. It falls back to upstream's default on an error. Upstream reads it after its RPC calls, so a Horizon that hangs takes the URL being tried past its 10 s, which counts as that URL's timeout and moves the shared URL: `rpc_failover` with `by: "verify"` blames an RPC URL for Horizon's delay. With healthy RPCs the probe that the last URL's timeout starts brings calls back (`rpc_failback`), so while Horizon hangs the two lines repeat. Every URL times out, `rpc_exhausted` lists them, and the answer is a 503 `rpc_unavailable`, from the `UpstreamTimeoutError` of the first URL tried, the active one, not always `RPC_URLS[0]`: it blames the RPC for Horizon's delay too. Payments are unaffected: the pool's reads and sends answer on either URL.
   - **`/verify`** = upstream `verify()`, then address credentials only, the AD-5 channel check, the AD-6 one-payer-entry check, then the AD-22 validity check. The first rejection returns `isValid: false` with its reason.
     - Address credentials only: an auth entry with source-account credentials would authorize as the call's source, which the pool makes a channel. Upstream refuses it too (`…_unsupported_credential_type`); we check it again because the pin `~2.31.0` lets upstream patches float, and the pool refuses such a call as well.
-    - A network check runs first: a network the process doesn't serve is `invalid_network`, since upstream would verify its payload against that network's default RPC. A process serves the one network in `NETWORK`; a router sends each request to its network's process ([ADR 0016](../adr/0016-a-facilitator-per-network.md)). A V0 envelope is rejected as malformed there too: upstream parses it, but can't assemble its simulation onto it.
+    - A network check runs first: a network the process doesn't serve is `invalid_network`, since upstream would verify its payload against that network's default RPC. A process serves the one network in `NETWORK`; with ADR 0016's router, each request goes to its network's process ([ADR 0016](../adr/0016-a-facilitator-per-network.md)). A V0 envelope is rejected as malformed there too: upstream parses it, but can't assemble its simulation onto it.
     - Upstream answers its own exceptions, such as a failed RPC call, with `unexpected_verify_error`. It says nothing about the payment, and the cause it hides may be the RPC or the payload, so it is no verdict, like a URL that gives no answer within 10 s (upstream's RPC and Horizon clients have no timeout). When no URL gives a verdict, whichever failed first, or our ledger read fails on every URL, `/verify` answers 503 `rpc_unavailable` with `Retry-After: 5`, and `http_requests_total` counts each in its `[route, status]` set for the `verify-rpc-unavailable` alarm. The payment wasn't judged, so the seller may send the same request again.
     - A request whose `amount` isn't a whole number is a 400: upstream's `BigInt(amount)` would throw, which would be a 500.
     - Upstream's `payer` passes on only as a string. Upstream reads it from the client's `from` before any signature check.
@@ -276,7 +276,7 @@ graph TD
 - **Binds:** deployment, startup, shutdown
 - **Prevents:** two processes using one channel's sequence numbers, for example during a rolling deploy.
 - **Rule:**
-  - **Lease.** At startup a process takes an exclusive lease on the channel set of each network it serves, through that network's store, and keeps renewing it. Without a network's lease it doesn't serve `/settle` for that network.
+  - **Lease.** At startup a process takes an exclusive lease on its network's channel set, through its network's store, and keeps renewing it. Without a network's lease it doesn't serve `/settle` for that network.
   - **Fencing.** Every acquire draws a new token; a hash is stored, and so sent, only under the lease's current token (task 0071). A holder that lost the lease while frozen sends nothing new, except an envelope already stored and checked when it froze, one per call in flight: the send loop has no lease check, so it resends that envelope until its bound, under one hash.
   - **Deploys.** They stop the old process before the new one takes the leases.
   - **Shutdown.** The process stops accepting `/settle`, waits until every in-flight submission is final or recorded as pending, then releases its leases.

@@ -1,6 +1,7 @@
 # ADR 0004: One facilitator service; upstream verifies, we settle
 
-- Status: accepted
+- Status: accepted; one process for both networks superseded by
+  [ADR 0016](0016-a-facilitator-per-network.md)
 - Date: 2026-10-07, amended 2026-10-14 (task 0018: the checks around upstream verify),
   2026-10-16 (task 0009: the one-payer-entry and credential checks; repeats answered from the
   record), 2026-10-26 (task 0064: the tests run on PostgreSQL, with no in-memory fakes),
@@ -25,8 +26,9 @@ reimplement verify and settle.
 ## Decision
 
 - **A modular monolith with ports and adapters.**
-  - `apps/facilitator` is the only deployable service and the only composition root. It owns
-    HTTP, environment and secrets, store adapters, rate limiting and wiring.
+  - `apps/facilitator` is the only deployable service that settles or catalogs, and its only
+    composition root. It owns HTTP, environment and secrets, store adapters, rate limiting and
+    wiring. The router of ADR 0016 and the portal (task 0106) are deployed beside it.
   - A process serves one network, the one in `NETWORK`, with its own channel pool, key, RPC
     endpoints and store. Testnet and mainnet each run their own process of the same image,
     behind a router on the one address ([ADR 0016](0016-a-facilitator-per-network.md)).
@@ -88,7 +90,7 @@ reimplement verify and settle.
   Tranche 1. Rejected.
 - **Separate services** (for example Bazaar in its own process). No current need; it adds
   deployment and consistency cost. Rejected for now. The router of ADR 0016 is not one: it holds
-  no logic of the facilitator's and only forwards.
+  no settlement or catalog logic; it forwards, and answers `/supported` and its own health.
 
 ## Consequences
 

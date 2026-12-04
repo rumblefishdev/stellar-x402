@@ -1,6 +1,7 @@
 # ADR 0012: Keep all facilitator state in one PostgreSQL database
 
-- Status: accepted
+- Status: accepted; one process for both networks superseded by
+  [ADR 0016](0016-a-facilitator-per-network.md)
 - Date: 2026-10-12, amended 2026-10-20 (task 0022: pools for `reserve` and the rate limiter; 0026
   measures; hosting note; task 0039: PostgreSQL in a container on the Hetzner server) and
   2026-10-21 (task 0039: how backups leave the server, the migration service and its bounds) and
@@ -46,8 +47,7 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     with a 1 GiB memory limit and its data on a volume. It has a systemd unit of its own, so a
     facilitator deploy never restarts it.
   - Only the facilitator and that network's migration service hold its password. They reach it
-    over the environment's `internal` network `x402-<environment>-db`, which every network's
-    Postgres shares (ADR 0011).
+    over that network's own `internal` database network (ADR 0011, ADR 0016).
   - **A database per network** (task 0077). Each network's facilitator opens only its own,
     beside its pool, key and RPC endpoints (ADR 0016). `settlements`, `settlement_in_flight`,
     `catalog`
@@ -76,10 +76,7 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
       0155), but a network's catalog holds only that network's listings: mainnet's go into
       pubnet's database, not testnet's (amended 2026-11-26). With a process per network (ADR
       0016), each network's catalog and IP limiter's counters are in that network's database,
-      and the router sends `/discovery/*` to one network's facilitator. Since 0105
-      `/verify` and `/settle` count a request after its body named the network, so their counters
-      can sit in that network's database; `/discovery/*` and a body that names no network still
-      count before any network is known.
+      and the router sends `/discovery/*` to one network's facilitator.
   - Backups: pgBackRest pushes each WAL segment as it closes, compressed and encrypted, and takes
     a daily backup, to our own sub-account on the company's existing Hetzner Storage Box over
     SFTP, kept 14 days (ADR 0011). They allow point-in-time restore and lose about a minute. An

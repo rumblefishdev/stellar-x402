@@ -8,7 +8,8 @@
   the timeout, and no words-only window for a model change), 2026-11-25 (task 0154: a payment's
   listing on its settlement's row) and 2026-11-26 (task 0154: a payment counts only on the
   listing's own terms; q is counted inside the search query) and 2026-11-27 (task 0070: the
-  curation bonus)
+  curation bonus) and 2026-12-04 (task 0126: each network's facilitator serves its own catalog,
+  [ADR 0016](0016-a-facilitator-per-network.md))
 
 ## Context
 

@@ -2,8 +2,8 @@
 
 - Status: proposed
 - Date: 2026-12-04 (task 0126)
-- Supersedes: the "one process for both networks" parts of ADR 0004, 0011, 0012 and 0013 and of
-  the spine (task 0077); each says so where it stood
+- Supersedes: the "one process for both networks" parts of ADR 0004, 0007, 0011, 0012, 0013 and
+  0014, of the spine and of the threat model (task 0077); each says so where it stood
 
 ## Context
 
@@ -26,9 +26,10 @@ What one process for both networks would cost (task 0126, read on develop):
   pending migrations, the RPC passphrase, the channels (`apps/facilitator/src/main.ts`). One dead
   testnet RPC endpoint already refused a start on 2026-11-09 (`network-check.ts` refuses on any).
 - A crash, the watchdog's restart of a hung process, every deploy and a key rotation cut both
-  networks' submissions in flight (ADR 0011, "Mainnet availability is open").
+  networks' submissions in flight (listed in ADR 0011's "Mainnet availability is open" until this
+  ADR).
 - Testnet's code paths and switches run in the process that holds mainnet's key (ADR 0013).
-- `main.ts` alone reads the one `config.network` in 21 places, and each would take a network.
+- `main.ts` alone reads the one `config.network` in 20 places, and each would take a network.
 
 A process per network has none of these, but one address then needs something that reads the
 body and sends the request to its network's process. Cloudflare's tunnel routes by hostname and
@@ -73,8 +74,8 @@ path only.
 - **Mainnet is ready and switched off when task 0126 ends.** Its database, backups, OpenBao
   socket, alarms, facilitator and deploy exist; the code still refuses `stellar:pubnet` at
   start, and the router sends every request to testnet. Task 0171 switches it on.
-- **Each network's catalog holds only its own listings,** as since task 0155; no separate Bazaar
-  program.
+- **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
+  only its network's offers from task 0126 on. No separate Bazaar program.
 
 ## Rationale
 
@@ -84,7 +85,7 @@ path only.
 - **The same code as today.** A process per network is what the code already does, so the work
   is deploy and a router, not a refactor of the code to a set of networks.
 - **One address keeps the seller's view simple,** and the router is the smallest piece that
-  gives it: it reads one field and forwards.
+  gives it: it reads one field and forwards, and answers `/supported` and its own health.
 - **A PostgreSQL server per network** keeps task 0126's criterion that one network's database
   down doesn't stop the other's settles. Measured on a laptop with PostgreSQL 18 and the real
   migrations (2026-12-03): with two databases in one server, a crash of a testnet backend dropped
@@ -130,13 +131,13 @@ path only.
   served, as a dropped connection does today. Its tests cover a closed client, a reset, a large
   and a compressed body, and an unknown network.
 - **Deploy scripts must take a network first** (task 0126): today a deploy deletes every
-  facilitator image but its own two, and keeps its run markers per environment, so a second
-  network's deploy would remove the other's images and skip its rollback.
+  facilitator image but its own two, so a second network's deploy would remove the other's, and
+  it names testnet's migration service and database URL.
 - **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
   minimum over all series, so a healthy testnet would hide a stalled mainnet.
-- **More to run:** a second facilitator and Postgres and a router: about 1.5 GiB more of memory
-  limits on a server with 125 GiB (ADR 0011's limits). Whether mainnet shares the search model
-  is decided with its deploy.
+- **More to run:** a second facilitator and Postgres: 1.5 GiB more of memory limits on a server
+  with 125 GiB (ADR 0011's limits); a search model of mainnet's own adds 0.75 GiB, and the router
+  its own limit. Both are decided with their deploys.
 - **Cost:** about 70 hours in eleven pull requests (task 0126, estimate).
 - **ADR 0004, 0007, 0011, 0012, 0013 and 0014, the spine and the threat model** say where this
   replaces them.
