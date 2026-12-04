@@ -102,15 +102,16 @@ last days of the milestone go to checking it, not to writing it.
 
 ## Acceptance Criteria
 
-- [ ] Given the first week of M2, when it ends, then `docs/scf/milestone-2-evidence.md` exists with
-      a section and a done signal for each of D1–D6
+- [x] Given the first week of M2, when it ends, then `docs/scf/milestone-2-evidence.md` exists with
+      a section and a done signal for each of D1–D6 (the document has both, but it was written in
+      the milestone's last week, 2026-12-03, not its first)
 - [x] The Panel Review response is in `docs/scf/`, or the task records why it stays out (it
       stays out: it holds the budget's amounts, the rate and the developers' names, which no
       public document of M1 carries. As in M1, the evidence quotes the tranche's line items word
       for word. The full text is in the team's private repository of grant documents)
-- [ ] Given a finished line item, when its section is read, then every claim links to evidence in
+- [x] Given a finished line item, when its section is read, then every claim links to evidence in
       the repo or on chain, and no `<TODO:>` marker is left
-- [ ] The dependency licence audit at the Tranche #2 boundary is committed with its commands
-- [ ] The nDCG@10 result of 0135 is in the document, with the query set's commit
-- [ ] The video scenario, the form answers and the PDF build exist as in M1, and a tag fixes the
+- [x] The dependency licence audit at the Tranche #2 boundary is committed with its commands
+- [x] The nDCG@10 result of 0135 is in the document, with the query set's commit
+- [x] The video scenario, the form answers and the PDF build exist as in M1, and a tag fixes the
       document's links
