@@ -274,11 +274,12 @@ export function reportLines(reports: HostReport[]): string[] {
       report.skipped.filter((skip) => skip.reason === reason).length;
     // A second request robots.txt disallows is a result of the check, counted with the skips.
     const robotsResults = report.results.filter((r) => r.reason === "robots").length;
+    const elsewhere = report.results.filter((r) => r.reason === "other_network").length;
     lines.push(
       `host ${report.origin}: file ${report.file}, ${report.listed} listed, ` +
         `${skips("off_host")} on another host, ${skips("other_method")} other methods, ` +
         `${skips("unreadable")} unreadable, ${skips("robots") + robotsResults} refused by robots.txt, ` +
-        `${count} written`,
+        `${elsewhere} offers on the other network, ${count} written`,
     );
     for (const r of report.results) {
       if (r.payTo === undefined) continue;

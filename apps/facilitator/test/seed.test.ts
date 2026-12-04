@@ -163,7 +163,8 @@ describe("seedHosts (0155)", () => {
       listLocal: true,
     });
     const wait = vi.fn(async () => {});
-    return { cataloger, wait, store: stores.catalog };
+    const deps = { listLocal: true, wait, network: "stellar:testnet" } as const;
+    return { cataloger, wait, deps, store: stores.catalog };
   }
 
   it("asks every URL of a host, a failing one never stopping the rest (decision 15)", async () => {
@@ -171,12 +172,8 @@ describe("seedHosts (0155)", () => {
       resources: [`${seller.url}/a`, `${seller.url}/b`, "https://other.example/c"],
     });
     seller.reply = async (request) => ({ status: request.url === "/b" ? 404 : 402 });
-    const { cataloger, wait, store } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, wait, deps, store } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report).toMatchObject({ origin: seller.url, file: "ok", listed: 2 });
     expect(report!.skipped).toEqual([
       { entry: "https://other.example/c", method: "GET", reason: "off_host" },
@@ -196,12 +193,8 @@ describe("seedHosts (0155)", () => {
     seller.files["/.well-known/x402"] = JSON.stringify({
       resources: [`${seller.url}/private/a`, `${seller.url}/b`],
     });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report!.skipped).toEqual([
       { entry: `${seller.url}/private/a`, method: "GET", reason: "robots" },
     ]);
@@ -213,12 +206,8 @@ describe("seedHosts (0155)", () => {
     seller.files["/robots.txt"] =
       "User-agent: *\nDisallow: /\n\nUser-agent: stellar-bazaar\nAllow: /\n";
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report!.skipped).toEqual([]);
     expect(report!.results).toMatchObject([{ outcome: "refreshed" }]);
   });
@@ -226,12 +215,8 @@ describe("seedHosts (0155)", () => {
   it("doesn't read the file of a host whose robots.txt disallows it", async () => {
     seller.files["/robots.txt"] = "User-agent: *\nDisallow: /\n";
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report).toMatchObject({ file: "disallowed by robots.txt", results: [] });
     expect(report!.skipped).toEqual([
       { entry: `${seller.url}/.well-known/x402`, method: "GET", reason: "robots" },
@@ -243,12 +228,8 @@ describe("seedHosts (0155)", () => {
   it("names robots.txt as the cause when robots.txt can't be read (W233)", async () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 301 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report!.file).toMatch(/^robots\.txt: redirect/);
     expect(seller.requests.map((request) => request.url)).toEqual(["/robots.txt"]);
   });
@@ -256,19 +237,15 @@ describe("seedHosts (0155)", () => {
   it("reads a robots.txt that answers 404 as no rules (RFC 9309 §2.3.1.3)", async () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 404 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report!.results).toMatchObject([{ url: `${seller.url}/a`, outcome: "refreshed" }]);
   });
 
   it("names our robot in every request (decision 8)", async () => {
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    await seedHosts([seller.url], cataloger, { listLocal: true, wait, network: "stellar:testnet" });
+    const { cataloger, deps } = setup();
+    await seedHosts([seller.url], cataloger, deps);
     expect(new Set(seller.userAgents)).toEqual(
       new Set(["stellar-bazaar/1 (+https://github.com/rumblefishdev/stellar-x402)"]),
     );
@@ -279,12 +256,8 @@ describe("seedHosts (0155)", () => {
       resources: [`${seller.url}/a`],
       pad: "x".repeat(SEED_FILE_BYTES),
     });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report!.file).toMatch(/^response_too_large/);
     expect(report!.results).toEqual([]);
   });
@@ -302,23 +275,15 @@ describe("seedHosts (0155)", () => {
   it("asks nothing of a host whose robots.txt answers a server error (RFC 9309 §2.3.1.4)", async () => {
     seller.reply = async (request) => ({ status: request.url === "/robots.txt" ? 503 : 402 });
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report).toMatchObject({ file: "robots.txt: status 503", results: [] });
   });
 
   it("reports a host whose file can't be read, and seeds the other hosts", async () => {
     seller.files["/.well-known/x402"] = JSON.stringify({ resources: [`${seller.url}/a`] });
-    const { cataloger, wait } = setup();
-    const reports = await seedHosts(["http://127.0.0.1:1", seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const reports = await seedHosts(["http://127.0.0.1:1", seller.url], cataloger, deps);
     expect(reports[0]).toMatchObject({ origin: "http://127.0.0.1:1", results: [] });
     expect(reports[0]!.file).not.toBe("ok");
     expect(reports[1]).toMatchObject({ file: "ok", results: [{ outcome: "refreshed" }] });
@@ -326,12 +291,8 @@ describe("seedHosts (0155)", () => {
 
   it("reports a file that isn't JSON", async () => {
     seller.files["/.well-known/x402"] = "<html>";
-    const { cataloger, wait } = setup();
-    const [report] = await seedHosts([seller.url], cataloger, {
-      listLocal: true,
-      wait,
-      network: "stellar:testnet",
-    });
+    const { cataloger, deps } = setup();
+    const [report] = await seedHosts([seller.url], cataloger, deps);
     expect(report).toMatchObject({ file: "not_json", results: [] });
   });
 });
@@ -428,6 +389,18 @@ describe("the seed writes one network's catalog (0126)", () => {
     expect(await rows()).toEqual([{ network: "stellar:pubnet", pay_to: "GPUBNET" }]);
   });
 
+  it("reports another network's account once, however many of its offers pay it", async () => {
+    accepts = [offer, pubnetOffer, { ...pubnetOffer, asset: "COTHER" }];
+    const { cataloger, wait } = setup();
+    const deps = { listLocal: true, wait, network: "stellar:testnet" } as const;
+    const [report] = await seedHosts([seller.url], cataloger, deps);
+    const skipped = report!.results.filter((r) => r.reason === "other_network");
+    expect(skipped).toHaveLength(1);
+    expect(reportLines([report!]).find((line) => line.startsWith("host "))).toContain(
+      "1 offers on the other network",
+    );
+  });
+
   it("on pubnet writes nothing for a seller with testnet offers only", async () => {
     accepts = [offer];
     const { cataloger, wait, rows } = setup();
@@ -450,7 +423,7 @@ describe("the seed writes one network's catalog (0126)", () => {
     const path = join(await mkdtemp(join(tmpdir(), "seed-")), "hosts.txt");
     await writeFile(path, `${seller.url}\n`);
     const env = { DATABASE_URL: db.urlFor(db.schema), NETWORK: "stellar:futurenet" };
-    await expect(seedMain([path], env)).rejects.toThrow();
+    await expect(seedMain([path], env)).rejects.toThrow(/NETWORK/);
     expect(seller.requests).toEqual([]);
   });
 });
@@ -554,9 +527,9 @@ describe("the seed's report (0155 decision 12)", () => {
       "https://a.example/2\tGET\t\t\tnot_askable\tnot_402\t",
       "https://b.example/1\tGET\tstellar:pubnet\tGSHARED\trefreshed\tupdated\t",
       "https://x.example/1\tGET\t\t\tskipped\toff_host\t",
-      "host https://a.example: file ok, 2 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 1 written",
-      "host https://b.example: file ok, 1 listed, 1 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 1 written",
-      "host https://c.example: file status 404, 0 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 written",
+      "host https://a.example: file ok, 2 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 1 written",
+      "host https://b.example: file ok, 1 listed, 1 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 1 written",
+      "host https://c.example: file status 404, 0 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 0 written",
       "total: 2 written (1 added, 1 updated), 2 hosts with a listing, 1 payTo",
       "payTo GSHARED on 2 hosts: https://a.example, https://b.example",
     ]);

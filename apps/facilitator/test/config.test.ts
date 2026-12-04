@@ -10,6 +10,7 @@ import {
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
+  parseSeedConfig,
 } from "../src/config.js";
 import { signerEnv } from "./fake-openbao.js";
 
@@ -554,6 +555,21 @@ describe("parseMigrateConfig", () => {
     expect(problems({ ...minimal, RPC_URLS: urls(MAX_RPC_URLS + 1) })).toEqual([
       `RPC_URLS must list at most ${MAX_RPC_URLS} URLs`,
     ]);
+  });
+});
+
+describe("parseSeedConfig (0126)", () => {
+  it("takes pubnet, which the facilitator itself refuses before launch", () => {
+    expect(
+      parseSeedConfig({ DATABASE_URL: "postgres://db/x402", NETWORK: "stellar:pubnet" }),
+    ).toEqual({
+      databaseUrl: "postgres://db/x402",
+      network: "stellar:pubnet",
+    });
+  });
+
+  it("defaults to testnet, as the facilitator does", () => {
+    expect(parseSeedConfig({ DATABASE_URL: "postgres://db/x402" }).network).toBe("stellar:testnet");
   });
 });
 

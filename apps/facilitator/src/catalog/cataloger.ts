@@ -77,7 +77,10 @@ export interface SeedResult {
   /** Set once the seller's 402 named the offer's network and account. */
   network?: string;
   payTo?: string;
-  /** An attempt's outcome, or `not_askable` / `refused` / `internal_error` before any attempt. */
+  /**
+   * An attempt's outcome, or `not_askable` / `refused` / `skipped` / `internal_error` before any
+   * attempt.
+   */
   outcome: string;
   reason?: string;
   detail?: string;
@@ -498,7 +501,7 @@ export function createCataloger({
     async drain() {
       await Promise.allSettled([...inFlight]);
     },
-    async seed(url, method, disallowed, seeded) {
+    async seed(url, method, disallowed, network) {
       const fields = { url, origin: "seed" };
       let requests = 1;
       try {
@@ -510,27 +513,28 @@ export function createCataloger({
         }
         // A listing per account the seller's offers pay on the seeded network; the other Stellar
         // network's offers go into that network's own database (ADR 0012), so they are reported.
-        const accounts = new Map<string, { network: string; payTo: string }>();
-        const results: SeedResult[] = [];
-        for (const { network, payTo } of probe.paymentRequired.accepts) {
-          if (!isStellarNetwork(network)) continue;
-          if (network === seeded) accounts.set(`${network} ${payTo}`, { network, payTo });
+        const accounts = new Set<string>();
+        const elsewhere = new Map<string, SeedResult>();
+        for (const { network: offered, payTo } of probe.paymentRequired.accepts) {
+          if (!isStellarNetwork(offered)) continue;
+          if (offered === network) accounts.add(payTo);
           else
-            results.push({
+            elsewhere.set(`${offered} ${payTo}`, {
               url,
               method,
-              network,
+              network: offered,
               payTo,
               outcome: "skipped",
               reason: "other_network",
             });
         }
+        const results: SeedResult[] = [...elsewhere.values()];
         if (accounts.size === 0 && results.length === 0)
           return {
             results: [{ url, method, outcome: "not_askable", reason: "no_stellar_offer" }],
             requests,
           };
-        for (const { network, payTo } of accounts.values()) {
+        for (const payTo of accounts) {
           const listing = bazaarLib.listingFromSeller(
             probe.paymentRequired,
             { url, network, payTo },

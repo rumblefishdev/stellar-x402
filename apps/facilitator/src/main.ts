@@ -875,8 +875,8 @@ export class SeedError extends Error {}
 
 /**
  * The `pnpm seed <hosts file>` command (0155): seeds the catalog once from each host's own
- * `/.well-known/x402`, into the database `DATABASE_URL` names, the offers of `NETWORK` only. What the operator reads goes to
- * stdout; log lines go to stderr.
+ * `/.well-known/x402`, into the database `DATABASE_URL` names, the offers of `NETWORK` only. What
+ * the operator reads goes to stdout; log lines go to stderr.
  */
 export async function seedMain(
   argv: readonly string[],

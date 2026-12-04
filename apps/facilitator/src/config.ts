@@ -452,7 +452,7 @@ const envSchema = z
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });
 
 /** `pnpm seed` also needs the network whose database it writes: it lists only that one's offers. */
-const seedEnvSchema = z.object({ DATABASE_URL: databaseUrl, NETWORK: network });
+const seedEnvSchema = migrateEnvSchema.extend({ NETWORK: network });
 
 export type Env = z.input<typeof envSchema>;
 
