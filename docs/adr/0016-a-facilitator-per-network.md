@@ -1,0 +1,153 @@
+# ADR 0016: One address, a facilitator per network behind a router
+
+- Status: proposed
+- Date: 2026-12-04 (task 0126)
+- Supersedes: the "one process for both networks" parts of ADR 0004, 0011, 0012 and 0013 and of
+  the spine (task 0077); each says so where it stood
+
+## Context
+
+Task 0077 put testnet and mainnet in one facilitator process: one hostname, one service, the
+network named in each request, and inside it a channel pool, key, RPC endpoints and database per
+network. The code still serves one network per process (`NETWORK`); task 0126 was to change that.
+
+On 2026-12-02 the team settled what the one service means:
+
+- Sellers keep one address for both networks, `x402-facilitator.sorobanscan.com`. The seller's
+  config picks the network, and `/verify` and `/settle` carry it in
+  `paymentRequirements.network`. A path or a subdomain per network is out.
+- Testnet stays: sellers test their selling middleware on it.
+- Asked whether that can be a separate process per network, Marek answered yes: settlement must
+  be per network; the API and the Bazaar may be shared.
+
+What one process for both networks would cost (task 0126, read on develop):
+
+- Three whole-process start checks stop the start for both networks when one network fails:
+  pending migrations, the RPC passphrase, the channels (`apps/facilitator/src/main.ts`). One dead
+  testnet RPC endpoint already refused a start on 2026-11-09 (`network-check.ts` refuses on any).
+- A crash, the watchdog's restart of a hung process, every deploy and a key rotation cut both
+  networks' submissions in flight (ADR 0011, "Mainnet availability is open").
+- Testnet's code paths and switches run in the process that holds mainnet's key (ADR 0013).
+- `main.ts` alone reads the one `config.network` in 21 places, and each would take a network.
+
+A process per network has none of these, but one address then needs something that reads the
+body and sends the request to its network's process. Cloudflare's tunnel routes by hostname and
+path only.
+
+## Decision
+
+- **A facilitator process per network.** The same image runs once per network, each with its
+  own channel pool, key, RPC endpoints, database, deploy and lease (AD-12, AD-17). A process
+  serves the one network in its `NETWORK` and answers any other `invalid_network`, as the code
+  does today. Each process takes its own startup checks, so a failing network stops only itself.
+- **A router on the one address.** A small Node program of its own, with a forwarding library
+  (`http-proxy-3` or `httpxy`, chosen with its code), between the tunnel and the facilitators.
+  - It reads `paymentRequirements.network` from the body of `/verify` and `/settle` and
+    forwards the request, body and headers unchanged, to that network's facilitator. It waits
+    for the answer; it never redirects the client.
+  - It never retries a `/settle`, and when the client leaves it aborts the forwarded request, so
+    the facilitator sees the client leave as it does today. Its timeout is above the settle
+    budget (ADR 0011), so it never cuts a settle the facilitator still runs.
+  - It passes `CF-Connecting-IP` on unchanged, so the IP limiter keys on the client, not on the
+    router (task 0023).
+  - `GET /supported` lists the kinds of every network that is on. `/discovery/*` with a
+    `network` goes to that network's facilitator; without one, to mainnet's once mainnet is on,
+    and to testnet's until then.
+  - It keeps no state and holds no key.
+  - Open, decided with its code: what it answers for a body it can't read or that names no
+    network, for a network whose facilitator is down, and on `/health`.
+- **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
+  pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
+  Testnet's server stays as it is. Every backup and WAL signal carries its network, so a healthy
+  network can't hide a stalled one.
+- **One OpenBao, a socket per network,** as ADR 0013 has it, but each facilitator mounts only
+  its own network's socket and AppRole. A break-in on testnet's facilitator can't sign for
+  mainnet, as before task 0077.
+- **A network is one unit on the server.** Mainnet gets its own directory, Compose file, units
+  and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's live names stay until a
+  planned break of about ten minutes renames them by network too. A CI test compares the two
+  Compose files, so they can't drift apart unseen.
+- **Deploy and roll back per network.** Each network has its own image digest, its own
+  `digest.good` and its own run markers; a deploy of one network neither removes the other's
+  images nor rolls it back. One image serves both.
+- **Mainnet is ready and switched off when task 0126 ends.** Its database, backups, OpenBao
+  socket, alarms, facilitator and deploy exist; the code still refuses `stellar:pubnet` at
+  start, and the router sends every request to testnet. Task 0171 switches it on.
+- **Each network's catalog holds only its own listings,** as since task 0155; no separate Bazaar
+  program.
+
+## Rationale
+
+- **Settlement per network is what was asked,** and a process is the boundary that holds it
+  through crashes, hangs, deploys, rotations and bugs. The 0077 layout kept the network apart
+  only inside one process.
+- **The same code as today.** A process per network is what the code already does, so the work
+  is deploy and a router, not a refactor of the code to a set of networks.
+- **One address keeps the seller's view simple,** and the router is the smallest piece that
+  gives it: it reads one field and forwards.
+- **A PostgreSQL server per network** keeps task 0126's criterion that one network's database
+  down doesn't stop the other's settles. Measured on a laptop with PostgreSQL 18 and the real
+  migrations (2026-12-03): with two databases in one server, a crash of a testnet backend dropped
+  mainnet's open connections (new ones worked after 0.14–0.16 s, 8 runs), a planned restart
+  stopped both for 0.6–1.4 s, and a testnet flood raised mainnet's slowest 1% of queries from
+  about 10 ms to 58–177 ms. With two servers, mainnet saw none of it. A restore of one network
+  alone is also simpler with its own server: PostgreSQL's point-in-time recovery is per server.
+- **One unit per network on the server** follows from a process per network: the `production`
+  environment held one process for every network, and with a process per network that dimension
+  is left over. A Compose file that names both networks fails every command on it, a stop of
+  testnet's database included, when one mainnet value is missing (`${X:?}` is checked for the
+  whole file).
+
+## Alternatives considered
+
+- **One process for both networks, a network picked per request** (task 0077): one deployable
+  less, but every whole-process failure above reaches both networks, and testnet's code runs
+  beside mainnet's key. Replaced by this ADR.
+- **One process that holds a failing network** (starts the other alone): keeps one process, but
+  a crash, a hang and every deploy still reach both. Rejected.
+- **A path or a subdomain per network:** no router, but sellers need a second address. Ruled out
+  on 2026-12-02.
+- **The mainnet facilitator as the entrance,** forwarding testnet's requests: no extra program,
+  but mainnet's process then carries testnet's traffic and its deploys move testnet. Rejected.
+- **A redirect (307) to the network's own path:** the router holds no settle, but every seller's
+  client must follow a redirect with its body and key. Rejected.
+- **The router in nginx with njs, Envoy or Caddy:** a second language or tool for the operator;
+  njs reads JSON to a depth of 32 (we accept 256), Envoy cuts routes at 15 s by default, and
+  Caddy has no body matcher. Rejected.
+- **One PostgreSQL server with a database per network,** as the explorer keeps its testnet in its
+  shared ClickHouse: about a third of the work, but measured above, it ties both networks'
+  restarts, crashes and point-in-time recovery together. Rejected.
+- **One database, a schema per network:** weaker still; testnet's role could take the advisory
+  lock of mainnet's migration. Rejected.
+- **Both networks' services in one Compose file, or one Compose file used as a template for
+  both:** the first lets one network's missing value stop the other; the second needs testnet's
+  live names changed and its database recreated under them. Rejected.
+
+## Consequences
+
+- **The router is on the money path.** A bug in it can lose a settle's answer: the facilitator
+  marks a success before it answers, so an answer lost on the way back means paid but not
+  served, as a dropped connection does today. Its tests cover a closed client, a reset, a large
+  and a compressed body, and an unknown network.
+- **Deploy scripts must take a network first** (task 0126): today a deploy deletes every
+  facilitator image but its own two, and keeps its run markers per environment, so a second
+  network's deploy would remove the other's images and skip its rollback.
+- **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
+  minimum over all series, so a healthy testnet would hide a stalled mainnet.
+- **More to run:** a second facilitator and Postgres and a router: about 1.5 GiB more of memory
+  limits on a server with 125 GiB (ADR 0011's limits). Whether mainnet shares the search model
+  is decided with its deploy.
+- **Cost:** about 70 hours in eleven pull requests (task 0126, estimate).
+- **ADR 0004, 0007, 0011, 0012, 0013 and 0014, the spine and the threat model** say where this
+  replaces them.
+
+## References
+
+- Task 0126 (the plan and the pull requests), task 0171 (switching mainnet on), task 0077 (the
+  layout this replaces)
+- [ADR 0011](0011-facilitator-hosting.md): the server, the tunnel and the deploy
+- [ADR 0012](0012-facilitator-state-store.md): the PostgreSQL store
+- [ADR 0013](0013-facilitator-key-custody.md): OpenBao and the sockets
+- [PostgreSQL: continuous archiving](https://www.postgresql.org/docs/current/continuous-archiving.html): point-in-time
+  recovery restores a whole server
+- [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/): `${VAR:?}`

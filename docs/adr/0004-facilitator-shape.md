@@ -5,7 +5,8 @@
   2026-10-16 (task 0009: the one-payer-entry and credential checks; repeats answered from the
   record), 2026-10-26 (task 0064: the tests run on PostgreSQL, with no in-memory fakes),
   2026-10-29 (task 0077: one service for both networks, the network picked per request) and
-  2026-11-06 (the real reason the thin wrapper is rejected)
+  2026-11-06 (the real reason the thin wrapper is rejected) and 2026-12-04 (task 0126: a process
+  per network behind a router, [ADR 0016](0016-a-facilitator-per-network.md))
 
 ## Context
 
@@ -26,9 +27,9 @@ reimplement verify and settle.
 - **A modular monolith with ports and adapters.**
   - `apps/facilitator` is the only deployable service and the only composition root. It owns
     HTTP, environment and secrets, store adapters, rate limiting and wiring.
-  - One process serves every network it is configured for, testnet and later mainnet, each with
-    its own channel pool, key, RPC endpoints and store (task 0077). Until 0126's code, it serves
-    the one in `NETWORK`.
+  - A process serves one network, the one in `NETWORK`, with its own channel pool, key, RPC
+    endpoints and store. Testnet and mainnet each run their own process of the same image,
+    behind a router on the one address ([ADR 0016](0016-a-facilitator-per-network.md)).
   - `packages/*` are libraries that take their dependencies through constructors. They never
     read `process.env` and never open a store or socket themselves.
   - `packages/config` is the leaf of the dependency graph.
@@ -86,7 +87,8 @@ reimplement verify and settle.
 - **Upstream wrapper now, pool later.** Reopens ADR 0003 and delivers the pool unused in
   Tranche 1. Rejected.
 - **Separate services** (for example Bazaar in its own process). No current need; it adds
-  deployment and consistency cost. Rejected for now.
+  deployment and consistency cost. Rejected for now. The router of ADR 0016 is not one: it holds
+  no logic of the facilitator's and only forwards.
 
 ## Consequences
 

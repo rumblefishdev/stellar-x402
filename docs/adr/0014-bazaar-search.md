@@ -31,8 +31,9 @@ What this has to fit:
 
 - All facilitator state is in PostgreSQL, a database per network
   ([ADR 0012](0012-facilitator-state-store.md)); each network's catalog holds
-  only that network's listings (task 0155), and how one process serves both is still open (task
-  0126). The M1 evidence already told SCF that Tranche #2's search is planned on PostgreSQL.
+  only that network's listings (task 0155), and each network's facilitator serves its own
+  ([ADR 0016](0016-a-facilitator-per-network.md)). The M1 evidence already told SCF that Tranche
+  #2's search is planned on PostgreSQL.
 - The server is shared: our containers were limited to 1.875 GiB together while production serves
   testnet, and the facilitator to 512 MiB and one CPU ([ADR 0011](0011-facilitator-hosting.md)).
   The server itself has 125 GiB, so ADR 0011 now adds 768 MiB for the model.
@@ -401,7 +402,7 @@ The measurements are in
   [ADR 0011](0011-facilitator-hosting.md), [ADR 0012](0012-facilitator-state-store.md)
 - [Task 0134](../../lore/1-tasks/archive/0134_RESEARCH_search-in-postgres/README.md) and its
   [measurement](../../lore/1-tasks/archive/0134_RESEARCH_search-in-postgres/notes/R-search-measurement.md);
-  tasks 0120 (the route), 0126 (both networks in one process), 0135 (the evaluation set), 0154
+  tasks 0120 (the route), 0126 (a facilitator per network), 0135 (the evaluation set), 0154
   (quality score and curation) and its
   [measurement](../../lore/1-tasks/archive/0154_FEATURE_bazaar-quality-score/notes/R-quality-measurement.md),
   0069 (dead listings), 0070 (the verified seller), 0129 (x402 payments across Stellar)

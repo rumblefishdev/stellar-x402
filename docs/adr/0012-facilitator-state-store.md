@@ -11,7 +11,8 @@
   registry's reads) and 2026-11-18 (task 0106: the portal's sealed key copies and its role) and
   2026-11-20 (task 0155: one catalog for both networks) and 2026-11-23 (task 0107: the portal's
   role also reads each account's plan and payment times) and 2026-11-26 (task 0155: each
-  network's catalog holds only that network's listings)
+  network's catalog holds only that network's listings) and 2026-12-04 (task 0126: a process and
+  a PostgreSQL server per network, [ADR 0016](0016-a-facilitator-per-network.md))
 
 ## Context
 
@@ -32,7 +33,7 @@ The team agreed on **one database** for all of it, including the search and rank
 catalog gets in Tranche 2 (T2). [ADR 0011](0011-facilitator-hosting.md) puts the facilitator on the
 company Hetzner server under Docker Compose:
 
-- one facilitator container for both networks (task 0077);
+- a facilitator container per network, behind a router on the one address (ADR 0016);
 - stop-before-start deploys;
 - secrets as encrypted systemd credentials, passed to Compose.
 
@@ -47,8 +48,9 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
   - Only the facilitator and that network's migration service hold its password. They reach it
     over the environment's `internal` network `x402-<environment>-db`, which every network's
     Postgres shares (ADR 0011).
-  - **A database per network** (task 0077). The facilitator opens a store per network, beside
-    that network's pool, key and RPC endpoints. `settlements`, `settlement_in_flight`, `catalog`
+  - **A database per network** (task 0077). Each network's facilitator opens only its own,
+    beside its pool, key and RPC endpoints (ADR 0016). `settlements`, `settlement_in_flight`,
+    `catalog`
     and `catalog_attempts` carry the network, but `settlement_hashes` (AD-16's lookup by any of a
     settlement's hashes), `leases`, `rate_limits` and the three spend tables don't, so a shared
     database would need it in their keys and queries. A testnet reset wipes only testnet's
@@ -72,9 +74,9 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     - Each network's spend budgets count only its own fees, paid from its own fee account.
     - Each listing carries its network, and `/discovery/resources` filters by `network` (task
       0155), but a network's catalog holds only that network's listings: mainnet's go into
-      pubnet's database, not testnet's (amended 2026-11-26). Still open, decided with the code in
-      0126: how one process serves both networks' catalogs, and the IP rate
-      limiter's counters. Since 0105
+      pubnet's database, not testnet's (amended 2026-11-26). With a process per network (ADR
+      0016), each network's catalog and IP limiter's counters are in that network's database,
+      and the router sends `/discovery/*` to one network's facilitator. Since 0105
       `/verify` and `/settle` count a request after its body named the network, so their counters
       can sit in that network's database; `/discovery/*` and a body that names no network still
       count before any network is known.

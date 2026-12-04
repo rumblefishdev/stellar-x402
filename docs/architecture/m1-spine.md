@@ -99,7 +99,7 @@ graph TD
     - Upstream's Horizon read of the ledger close time has no URL of ours to fail over to. It falls back to upstream's default on an error. Upstream reads it after its RPC calls, so a Horizon that hangs takes the URL being tried past its 10 s, which counts as that URL's timeout and moves the shared URL: `rpc_failover` with `by: "verify"` blames an RPC URL for Horizon's delay. With healthy RPCs the probe that the last URL's timeout starts brings calls back (`rpc_failback`), so while Horizon hangs the two lines repeat. Every URL times out, `rpc_exhausted` lists them, and the answer is a 503 `rpc_unavailable`, from the `UpstreamTimeoutError` of the first URL tried, the active one, not always `RPC_URLS[0]`: it blames the RPC for Horizon's delay too. Payments are unaffected: the pool's reads and sends answer on either URL.
   - **`/verify`** = upstream `verify()`, then address credentials only, the AD-5 channel check, the AD-6 one-payer-entry check, then the AD-22 validity check. The first rejection returns `isValid: false` with its reason.
     - Address credentials only: an auth entry with source-account credentials would authorize as the call's source, which the pool makes a channel. Upstream refuses it too (`…_unsupported_credential_type`); we check it again because the pin `~2.31.0` lets upstream patches float, and the pool refuses such a call as well.
-    - A network check runs first: the requirements' `network` picks that network's RPC endpoints, pool, key and store, and a network the process doesn't serve is `invalid_network`, since upstream would verify its payload against that network's default RPC. One process serves both networks (task 0077); until 0126's code, it serves the one in `NETWORK`. A V0 envelope is rejected as malformed there too: upstream parses it, but can't assemble its simulation onto it.
+    - A network check runs first: a network the process doesn't serve is `invalid_network`, since upstream would verify its payload against that network's default RPC. A process serves the one network in `NETWORK`; a router sends each request to its network's process ([ADR 0016](../adr/0016-a-facilitator-per-network.md)). A V0 envelope is rejected as malformed there too: upstream parses it, but can't assemble its simulation onto it.
     - Upstream answers its own exceptions, such as a failed RPC call, with `unexpected_verify_error`. It says nothing about the payment, and the cause it hides may be the RPC or the payload, so it is no verdict, like a URL that gives no answer within 10 s (upstream's RPC and Horizon clients have no timeout). When no URL gives a verdict, whichever failed first, or our ledger read fails on every URL, `/verify` answers 503 `rpc_unavailable` with `Retry-After: 5`, and `http_requests_total` counts each in its `[route, status]` set for the `verify-rpc-unavailable` alarm. The payment wasn't judged, so the seller may send the same request again.
     - A request whose `amount` isn't a whole number is a 400: upstream's `BigInt(amount)` would throw, which would be a 500.
     - Upstream's `payer` passes on only as a string. Upstream reads it from the client's `from` before any signature check.
@@ -157,7 +157,7 @@ graph TD
 - **Rule:**
   - All state goes through four interfaces defined in `apps/facilitator`: `SettlementStore`, `CatalogStore`, `RateLimitStore` and `SpendStore`.
   - Concrete adapters live in `apps/facilitator/src/adapters/`; tests run them on PostgreSQL, a schema per test file (task 0064).
-  - The backing store is one PostgreSQL database per network, in a container on the facilitator's server ([ADR 0012](../adr/0012-facilitator-state-store.md), task 0013). The process opens a store per network it serves, beside that network's pool (task 0077). It must support:
+  - The backing store is one PostgreSQL database per network, in a container on the facilitator's server ([ADR 0012](../adr/0012-facilitator-state-store.md), task 0013). Each network's process opens only its own, beside its pool ([ADR 0016](../adr/0016-a-facilitator-per-network.md)). It must support:
     - the atomic claim (AD-6)
     - lookup by any of a settlement's hashes (AD-16)
     - the channel lease (AD-17)
@@ -218,7 +218,7 @@ graph TD
   - **Config.** The Transit key, its version and the fee account's address (ADR 0013), plus `CHANNELS` (addresses, never secrets).
   - **Startup check.** The service refuses to start unless every channel has its master key weight at 0 and the facilitator key as its only signer (`checkChannel`).
   - **Power.** Thresholds stay at 0, so the key can do anything on the fee account and the channels, signer changes included. Accepted until the float and reserves pass 500 XLM or `upto` nears mainnet ([ADR 0015](../adr/0015-hot-key-full-power.md)).
-  - **Separation.** Testnet and mainnet never share a key or a channel. They share the facilitator process and OpenBao, but each network has its own key, Transit policy, OpenBao socket, channels, RPC endpoints and database ([ADR 0011](../adr/0011-facilitator-hosting.md), [ADR 0013](../adr/0013-facilitator-key-custody.md), task 0077).
+  - **Separation.** Testnet and mainnet never share a key or a channel. They share OpenBao, but each network has its own facilitator process, key, Transit policy, OpenBao socket, channels, RPC endpoints and database ([ADR 0011](../adr/0011-facilitator-hosting.md), [ADR 0013](../adr/0013-facilitator-key-custody.md), [ADR 0016](../adr/0016-a-facilitator-per-network.md)).
 
 ### AD-13: Wire protocol is x402 v2 only [ADOPTED]
 
@@ -406,11 +406,11 @@ graph LR
     server --> proxy[conformance/external-proxy]
   end
   proxy -- HTTPS --> api
-  subgraph svc[apps/facilitator: one process for both networks, host per ADR 0011]
+  subgraph svc[apps/facilitator: one process per network behind a router, host per ADR 0011 and 0016]
     api[HTTP: /verify /settle /supported /discovery/resources] --> app[settlement module]
-    app --> pool[signer-pool SettlementSubmitter, one per network]
+    app --> pool[signer-pool SettlementSubmitter]
     app -. on success .-> catalog[bazaar validate + catalog]
-    app --> stores[(Settlement / Catalog / RateLimit / Spend stores, a PostgreSQL database per network per ADR 0012)]
+    app --> stores[(Settlement / Catalog / RateLimit / Spend stores, the network's own PostgreSQL per ADR 0012)]
     catalog --> stores
   end
   pool -- Soroban RPC --> chain[Stellar testnet]
@@ -495,7 +495,7 @@ The rationale and rejected alternatives for these ADs are in ADRs:
 - **Numeric budgets and limits** (AD-11, AD-18, AD-22): set in config during the T1 build and recorded with the facilitator task.
 - **`upto` settlement in `/settle`:** after T1 (task 0015).
 - **Bazaar search and ranking, MCP server, SDK helpers:** later tranches.
-- **Mainnet and its RPC provider:** later tranche, in the same facilitator process, with its own key, channels, RPC endpoints and database per AD-12 (task 0077).
+- **Mainnet and its RPC provider:** later tranche, in a facilitator process of its own behind the router, with its own key, channels, RPC endpoints and database per AD-12 ([ADR 0016](../adr/0016-a-facilitator-per-network.md); tasks 0126, 0171).
 - **Runtime pool resizing and operations:** task 0011.
 - **Batch settlement (B2):** task 0008.
 - **Proposing the AD-4 reading upstream:** after T1; nothing is pushed to `x402-foundation/x402` in M1.

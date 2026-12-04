@@ -180,7 +180,8 @@ a free testnet, configurable mainnet pricing and documented caller authenticatio
 Task 0105 built the key on `/verify` and `/settle`. Decided by akot with it:
 
 - **The rule follows the request's network**, `paymentRequirements.network`, not the process's
-  `NETWORK`: one process serves both networks (task 0126). The network is in the body, so both
+  `NETWORK`, so it holds whichever network's process gets the request (ADR 0016). The network is
+  in the body, so both
   routes now read the body, within the body limit, before they count the request. A client over
   its budget costs a parse of at most that limit where it cost nothing; a body that names no
   network counts under the client's IP, as before.
