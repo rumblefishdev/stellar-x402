@@ -2,7 +2,8 @@
 id: "0084"
 title: "Give every facilitator test its own payment and its own clock"
 type: BUG
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 1
 related_adr: ["0011"]
 related_tasks: ["0074", "0025", "0019", "0009"]
@@ -20,6 +21,11 @@ history:
     who: karolkow
     note: >
       Narrowed by a measurement: per-test payment stays; one injected clock and one timer helper are dropped.
+  - date: "2026-12-04"
+    status: active
+    who: bstruzyk
+    note: >
+      Started.
 ---
 
 # Give every facilitator test its own payment and its own clock
