@@ -68,7 +68,8 @@ path only.
   Docker networks and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's units and
   directory are renamed by network too, early and in a planned break of 15 to 25 minutes, before
   other work builds on the old names; its Docker project, networks and data volume and its AWS
-  names (log groups, parameters, certificate) keep `production` until a staged rename (task 0172). The
+  names (log groups, parameters, certificate) keep `production` until a staged rename (task
+  0172). The
   tunnel, the
   router and the portal are a unit of their own, shared by both networks. A CI test checks that
   no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
