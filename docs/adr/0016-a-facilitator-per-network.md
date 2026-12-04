@@ -68,7 +68,7 @@ path only.
   Docker networks and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's units and
   directory are renamed by network too, early and in a planned break of 15 to 25 minutes, before
   other work builds on the old names; its Docker project, networks and data volume and its AWS
-  names (log groups, parameters, certificate) keep `production` until a later, staged rename. The
+  names (log groups, parameters, certificate) keep `production` until a staged rename (task 0172). The
   tunnel, the
   router and the portal are a unit of their own, shared by both networks. A CI test checks that
   no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
@@ -153,7 +153,7 @@ path only.
 - **More to run:** a second facilitator and Postgres: 1.5 GiB more of memory limits on a server
   with 125 GiB (ADR 0011's limits); a search model of mainnet's own adds 0.75 GiB, and the router
   its own limit. Both are decided with their deploys.
-- **Cost:** about 70 hours in eleven pull requests (task 0126, estimate).
+- **Cost:** about 50 hours in eight pull requests (task 0126, estimate).
 - **ADR 0004, 0007, 0011, 0012, 0013 and 0014, the spine and the threat model** say where this
   replaces them.
 
