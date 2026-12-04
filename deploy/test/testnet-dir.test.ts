@@ -256,6 +256,13 @@ describe("6. the playbook enables testnet's unit instances by network", () => {
     expect(enabled()).not.toContain(name);
   });
 
+  test.each(["x402-tunnel@production", "x402-portal@production"])(
+    "never disables the shared %s",
+    (name) => {
+      expect(disabled().filter((unit) => unit.startsWith(name))).toEqual([]);
+    },
+  );
+
   test.each(["compose.yaml", "deploy.sh", "pgbackrest.conf"])(
     "removes /srv/x402/production/%s",
     (file) => {
