@@ -7,8 +7,9 @@ set -eu
 # Only while the unit is up, never while a deploy, a reboot or an operator stops or starts it, so
 # a draining facilitator is left alone.
 systemctl is-active --quiet "x402@$1" || exit 0
+# The project is the one Compose runs in the environment's directory, whatever its name.
 id=$(docker ps --quiet --filter health=unhealthy \
-  --filter "label=com.docker.compose.project=x402-$1" \
+  --filter "label=com.docker.compose.project.working_dir=/srv/x402/$1" \
   --filter label=com.docker.compose.service=facilitator \
   --filter label=com.docker.compose.oneoff=False)
 [ -n "$id" ] || exit 0
