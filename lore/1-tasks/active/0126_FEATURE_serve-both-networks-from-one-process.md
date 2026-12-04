@@ -145,7 +145,9 @@ for itself. Open until 0171: the keys already issued in testnet's registry.
    facilitator, with no separate Bazaar program. A `/discovery/*` request that names no network gets
    mainnet's listings once mainnet is on, testnet's until then.
 5. **The task ends with mainnet ready and switched off.** 0171 switches it on.
-6. **The work goes out as ten PRs.** Docs first (the layout is confirmed there), then the deploy
+6. **The work goes out as eleven PRs.** Docs first (the layout is confirmed there), then the deploy
    scripts taking a network, the seed guard, the router, the router beside the facilitator, host
    signals per network, mainnet's database and backups, mainnet's OpenBao socket and key, alarm
-   rules for two processes, and mainnet's facilitator with its own deploy, switched off.
+   rules for two processes, and mainnet's facilitator with its own deploy, switched off. The eleventh
+   renames testnet on the server by its network, in a planned break of about ten minutes, so both
+   networks are named alike.
