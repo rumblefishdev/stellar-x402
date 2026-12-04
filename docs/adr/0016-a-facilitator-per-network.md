@@ -78,8 +78,14 @@ path only.
   start, and the router sends every request to testnet. Task 0171 switches it on.
 - **Mainnet's unit is rehearsed on testnet first.** Before 0126 ends, mainnet's directory,
   database, OpenBao socket, AppRole and deploy run once with `NETWORK=stellar:testnet`, a
-  throwaway key and testnet channels, and each network is stopped once to show the other keeps
-  settling. 0171 then changes only the network and the key.
+  throwaway key and a fee account and channels of its own (never live testnet's: each process
+  holds its lease in its own database, so two could send from one channel), and each network is
+  stopped once to show the other keeps settling. 0171 then recreates mainnet's database and
+  stanza, adds the mainnet key's policy, and sets its network, key, fee account and channels.
+- **Every service has a name of its own on every shared Docker network.** Compose names a
+  container after its service on each network it joins, so two services called `facilitator`
+  would answer one name: the router and the metrics agent dial `facilitator-testnet` and
+  `facilitator-pubnet`, and the CI test checks it.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 
