@@ -66,16 +66,19 @@ path only.
   mainnet, as before task 0077.
 - **A network is one unit on the server.** Mainnet gets its own directory, Compose file, units,
   Docker networks and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's units and
-  directory are renamed by network too, in a planned break of about ten minutes; its data volume
-  and its AWS names (log groups, parameters, certificate) keep `production`. The tunnel, the
+  directory are renamed by network too, early and in a planned break of 15 to 25 minutes, before
+  other work builds on the old names; its Docker project, networks and data volume and its AWS
+  names (log groups, parameters, certificate) keep `production` until a later, staged rename. The
+  tunnel, the
   router and the portal are a unit of their own, shared by both networks. A CI test checks that
   no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
 - **Deploy and roll back per network.** Each network has its own image digest, its own
   `digest.good` and its own run markers; a deploy of one network neither removes the other's
   images nor rolls it back. One image serves both.
-- **Mainnet is ready and switched off when task 0126 ends.** Its database, backups, OpenBao
-  socket, alarms, facilitator and deploy exist; the code still refuses `stellar:pubnet` at
-  start, and the router sends every request to testnet. Task 0171 switches it on.
+- **Mainnet is ready and switched off when task 0126 ends.** Its database, OpenBao socket,
+  alarms, facilitator and deploy exist; its backup units exist but stay off until 0171 creates its
+  stanza; the code still refuses `stellar:pubnet` at start. The router serves testnet's live
+  traffic from 0126 on and sends every request to testnet until 0171 switches mainnet on.
 - **Mainnet's unit is rehearsed on testnet first.** Before 0126 ends, mainnet's directory,
   database, OpenBao socket, AppRole and deploy run once with `NETWORK=stellar:testnet`, a
   throwaway key and a fee account and channels of its own (never live testnet's: each process
