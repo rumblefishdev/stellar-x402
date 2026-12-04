@@ -4,10 +4,11 @@
 Description=x402 portal backend (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/apps/portal/README.md
 PartOf=docker.service
-# The registry is in testnet's database until pubnet has one (0126). Wants, not Requires: a
-# restart of the database doesn't stop the backend, whose pool connects again.
-Wants=x402-db-testnet@%i.service
-After=docker.service x402-tunnel@%i.service x402-db-testnet@%i.service
+# The registry is in testnet's database until pubnet has one (0126), so its instance is named
+# here. Wants, not Requires: a restart of the database doesn't stop the backend, whose pool
+# connects again.
+Wants=x402-db-testnet@testnet.service
+After=docker.service x402-tunnel@%i.service x402-db-testnet@testnet.service
 # No image to run before the first deploy, which writes this file: skipped at boot, not failed.
 ConditionPathExists=/srv/x402/%i/portal.digest
 StartLimitIntervalSec=300

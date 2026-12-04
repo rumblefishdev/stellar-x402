@@ -171,7 +171,7 @@ for cred in $portal_creds; do
   esac
   secret "$name" "$value" "${cred##*:}"
 done
-# In production the facilitator's project makes it, with the tunnel; here nothing starts that.
+# In production testnet's facilitator project makes it; here nothing starts that.
 if ! docker network inspect "$edge" > /dev/null 2>&1; then
   docker network create --subnet "$edge_subnet" "$edge" > /dev/null
   made_edge=1

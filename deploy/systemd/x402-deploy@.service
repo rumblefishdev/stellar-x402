@@ -1,4 +1,4 @@
-# A deploy of an environment (ADR 0011): x402-deploy@production, started by deploy.sh, the deploy
+# A deploy of a network (ADR 0011): x402-deploy@testnet, started by deploy.sh, the deploy
 # key's forced command, through the deploy user's one sudo rule. A unit, so a cancelled job or a
 # dropped runner can't cut it between stopping the old facilitator and starting the new one.
 [Unit]

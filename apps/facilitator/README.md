@@ -993,7 +993,7 @@ the sellers and the database (the `migrate` services have no internet). The host
 operator outside the repository, goes in on stdin and the report comes out on stdout:
 
 ```sh
-sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
+sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
   node dist/seed.js /dev/stdin < seed-hosts.txt > seed-report.tsv
 ```
 

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { SERVER_DIR } from "./files.js";
+import { SERVER_DIR, TESTNET_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const REPO = join(DEPLOY, "..");
@@ -133,7 +133,10 @@ describe("the portal's units", () => {
 });
 
 describe("the playbook, for the portal", () => {
-  const playbook = PLAYBOOK.replaceAll("{{ x402_environment }}", SERVER_DIR);
+  const playbook = PLAYBOOK.replaceAll("{{ x402_environment }}", SERVER_DIR).replaceAll(
+    "{{ x402_network }}",
+    TESTNET_DIR,
+  );
 
   test("lets the deploy user start the portal's deploy unit, and write only its digest", () => {
     expect(playbook).toContain(
@@ -142,7 +145,9 @@ describe("the playbook, for the portal", () => {
     expect(read(`${SERVER_DIR}/deploy-portal.sh`)).toContain(
       'sudo systemctl start "x402-portal-deploy@$env"',
     );
-    expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
+    expect(playbook).toContain(
+      `loop:\n        - "/srv/x402/${TESTNET_DIR}/digest.next"\n        - "/srv/x402/${SERVER_DIR}/portal.digest.next"\n`,
+    );
   });
 
   test("holds the portal's key to deploy-portal.sh, once the key is committed", () => {

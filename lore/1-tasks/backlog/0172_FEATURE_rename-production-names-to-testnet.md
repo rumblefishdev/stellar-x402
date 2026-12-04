@@ -28,9 +28,10 @@ them, one stage at a time, so every name on the server and in AWS says which net
 ## Context
 
 - Kept by 0126: the Docker project and networks (`x402-production*`), the Postgres data volume
-  (Docker can't rename a volume), the CloudWatch log groups and file paths, the SSM parameters
-  under `/x402/production/`, the logging certificate's CN, and the GitHub environment
-  `production`.
+  (Docker can't rename a volume), the CloudWatch log groups (`/x402/production/app` and
+  `/metrics`), the SSM parameters under `/x402/production/`, the logging certificate's CN, and
+  the GitHub environment `production`. 0126 does move testnet's log files, to
+  `/var/log/x402/testnet`; they still ship to the `production` log groups.
 - Each name is read in several places (the playbook, the units, the host probe, the infra
   alarms, the deploy workflow), so a stage changes one name everywhere at once.
 

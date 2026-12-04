@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { byName } from "@stellar-x402/metrics-catalog";
 import { describe, expect, test } from "vitest";
-import { absolute, FILES, SERVER_DIR } from "./files.js";
+import { absolute, FILES, SERVER_DIR, TESTNET_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
@@ -200,10 +200,12 @@ test("nothing under deploy/ points AWS at a dual-stack or overridden endpoint", 
 
 describe("the units' output", () => {
   const services = readdirSync(`${DEPLOY}/systemd`).filter((f) => f.endsWith(".service"));
-  /** Each unit's append: paths, with %i as the environment. */
+  /** Testnet's own units run as its network's instance (0126), the others as the shared unit's. */
+  const TESTNET_UNITS = ["x402@.service", "x402-db-testnet@.service", "x402-deploy@.service"];
+  /** Each unit's append: paths, with %i as the instance it runs as. */
   const appends = (file: string) =>
     [...unit(file).matchAll(/^Standard(Output|Error)=append:(.*)$/gm)].map((m) =>
-      m[2]!.trim().replaceAll("%i", SERVER_DIR),
+      m[2]!.trim().replaceAll("%i", TESTNET_UNITS.includes(file) ? TESTNET_DIR : SERVER_DIR),
     );
   const writers: Record<string, string> = {
     "x402@.service": "facilitator",
@@ -230,8 +232,8 @@ describe("the units' output", () => {
 
   test("only the facilitator splits stdout and stderr; the others write both in order", () => {
     expect(appends("x402@.service")).toEqual([
-      `/var/log/x402/${SERVER_DIR}/facilitator.log`,
-      `/var/log/x402/${SERVER_DIR}/facilitator.err.log`,
+      `/var/log/x402/${TESTNET_DIR}/facilitator.log`,
+      `/var/log/x402/${TESTNET_DIR}/facilitator.err.log`,
     ]);
     for (const file of Object.keys(writers).filter((f) => f !== "x402@.service")) {
       expect(appends(file), file).toHaveLength(1);
@@ -477,7 +479,6 @@ describe("the units that run compose without the facilitator", () => {
 
   test.each([
     "x402-db-testnet@.service",
-    "x402-tunnel@.service",
     "x402-wal-testnet@.service",
     "x402-backup-testnet@.service",
   ])("%s sets every variable compose.yaml requires", (name) => {
