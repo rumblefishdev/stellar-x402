@@ -31,14 +31,14 @@ export interface FileRow {
 
 export const FILES: readonly FileRow[] = [
   {
-    path: `${SERVER_DIR}/facilitator.log`,
+    path: `${TESTNET_DIR}/facilitator.log`,
     group: "app",
     stream: "facilitator",
     filter: "exclude-emf",
     emf: true,
   },
   {
-    path: `${SERVER_DIR}/emf/facilitator.log`,
+    path: `${TESTNET_DIR}/emf/facilitator.log`,
     group: "metrics",
     stream: "facilitator",
     filter: "include-emf",
@@ -46,19 +46,19 @@ export const FILES: readonly FileRow[] = [
     symlinkTo: "../facilitator.log",
   },
   {
-    path: `${SERVER_DIR}/facilitator.err.log`,
+    path: `${TESTNET_DIR}/facilitator.err.log`,
     group: "app",
     stream: "facilitator-stderr",
     emf: false,
   },
   {
-    path: `${SERVER_DIR}/postgres-testnet.log`,
+    path: `${TESTNET_DIR}/postgres-testnet.log`,
     group: "app",
     stream: "postgres-testnet",
     emf: false,
   },
   { path: `${SERVER_DIR}/cloudflared.log`, group: "app", stream: "cloudflared", emf: false },
-  { path: `${SERVER_DIR}/deploy.log`, group: "app", stream: "deploy", emf: false },
+  { path: `${TESTNET_DIR}/deploy.log`, group: "app", stream: "deploy", emf: false },
   // The portal's backend and its deploy (0106). The backend's lines carry jti, act, the outcome and
   // a short key_id, never the owner or a Discord id.
   { path: `${SERVER_DIR}/portal.log`, group: "app", stream: "portal", emf: false },
