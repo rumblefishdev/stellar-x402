@@ -9,6 +9,9 @@
 export const SERVER_DIR = "production";
 export const AWS_ENV = "production";
 export const LOG_ROOT = "/var/log/x402";
+/** Testnet's own units run as instance `testnet`, in /srv/x402/testnet and /var/log/x402/testnet
+ * (0126, ADR 0016); SERVER_DIR stays the shared unit's: the portal, the tunnel, the agent. */
+export const TESTNET_DIR = "testnet";
 
 /** Decision 24's two log groups, made by #114's Telemetry stack. */
 export const GROUPS = { app: `/x402/${AWS_ENV}/app`, metrics: `/x402/${AWS_ENV}/metrics` } as const;
