@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { byName } from "@stellar-x402/metrics-catalog";
 import { describe, expect, test } from "vitest";
-import { absolute, ENV, FILES } from "./files.js";
+import { absolute, FILES, SERVER_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
@@ -203,7 +203,7 @@ describe("the units' output", () => {
   /** Each unit's append: paths, with %i as the environment. */
   const appends = (file: string) =>
     [...unit(file).matchAll(/^Standard(Output|Error)=append:(.*)$/gm)].map((m) =>
-      m[2]!.trim().replaceAll("%i", ENV),
+      m[2]!.trim().replaceAll("%i", SERVER_DIR),
     );
   const writers: Record<string, string> = {
     "x402@.service": "facilitator",
@@ -230,8 +230,8 @@ describe("the units' output", () => {
 
   test("only the facilitator splits stdout and stderr; the others write both in order", () => {
     expect(appends("x402@.service")).toEqual([
-      `/var/log/x402/${ENV}/facilitator.log`,
-      `/var/log/x402/${ENV}/facilitator.err.log`,
+      `/var/log/x402/${SERVER_DIR}/facilitator.log`,
+      `/var/log/x402/${SERVER_DIR}/facilitator.err.log`,
     ]);
     for (const file of Object.keys(writers).filter((f) => f !== "x402@.service")) {
       expect(appends(file), file).toHaveLength(1);
@@ -284,7 +284,7 @@ describe("the units' output", () => {
   });
 
   test("no two networks on the server share a subnet: Docker refuses the second one", () => {
-    const subnets = ["production/compose.yaml", "metrics/compose.yaml"].flatMap((path) =>
+    const subnets = ["testnet/compose.yaml", "metrics/compose.yaml"].flatMap((path) =>
       [...read(path).matchAll(/subnet: (\S+)/g)].map((m) => m[1]!),
     );
     expect(subnets.length).toBeGreaterThanOrEqual(4);
@@ -292,7 +292,7 @@ describe("the units' output", () => {
   });
 
   test("the search model runs from the facilitator's image, capped, restarted, on its own network, never waited for (ADR 0014)", () => {
-    const compose = read("production/compose.yaml");
+    const compose = read("testnet/compose.yaml");
     const model = compose.match(/^ {2}search-model:\n((?: {4}.*\n|\n)*)/m)?.[1] ?? "";
     expect(model).toContain("image: ${FACILITATOR_IMAGE:?set from digest by x402-compose}");
     expect(model).toContain("command: [node, /search-model/dist/main.js]");
@@ -460,10 +460,10 @@ describe("the snapshot job", () => {
 });
 
 // Compose interpolates the whole file, so a unit that runs `docker compose` without the facilitator
-// must set every variable `production/compose.yaml` requires (code review of 0048: CI's
+// must set every variable `testnet/compose.yaml` requires (code review of 0048: CI's
 // production-postgres job checks only the database unit).
 describe("the units that run compose without the facilitator", () => {
-  const required = [...read("production/compose.yaml").matchAll(/\$\{([A-Z0-9_]+):\?/g)].map(
+  const required = [...read("testnet/compose.yaml").matchAll(/\$\{([A-Z0-9_]+):\?/g)].map(
     (m) => m[1]!,
   );
 
@@ -538,7 +538,7 @@ describe("pgBackRest's units", () => {
     expect(settings(unit("x402-wal-testnet@.path"), "PathExistsGlob")).toEqual([
       `${folder}/[0-9A-F]*`,
     ]);
-    expect(read("production/compose.yaml")).toContain(
+    expect(read("testnet/compose.yaml")).toContain(
       `\${WAL_DIR_TESTNET:-${folder}}:/pgbackrest-wal`,
     );
     expect(read("ansible/playbook.yaml")).toContain(`path: ${folder}, owner: x402-pg`);
@@ -570,7 +570,7 @@ describe("pgBackRest's units", () => {
   // The settings a rename or an edit would break without any other test failing (code review of
   // PR 2): pgBackRest's backup and check refuse an archive_command without "pgbackrest".
   test("compose.yaml keeps Postgres and pgBackRest as the design needs them", () => {
-    const compose = read("production/compose.yaml");
+    const compose = read("testnet/compose.yaml");
     const service = (name: string) =>
       compose.match(new RegExp(`^ {2}${name}:\\n((?: {4}.*\\n|\\n)*)`, "m"))?.[1] ?? "";
     const postgres = service("postgres-testnet");

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { ENV } from "./files.js";
+import { SERVER_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const REPO = join(DEPLOY, "..");
@@ -27,7 +27,7 @@ const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
 const settings = (text: string, key: string) =>
   [...text.matchAll(new RegExp(`^${key}=(.*)$`, "gm"))].map((m) => m[1]!.trim());
 
-const COMPOSE = read(`${ENV}/portal.compose.yaml`);
+const COMPOSE = read(`${SERVER_DIR}/portal.compose.yaml`);
 const UNIT = read("systemd/x402-portal@.service");
 const DEPLOY_UNIT = read("systemd/x402-portal-deploy@.service");
 const SCRIPT = read("libexec/x402-portal-deploy");
@@ -37,11 +37,11 @@ const WORKFLOW = readFileSync(join(REPO, ".github/workflows/deploy-portal-produc
 const IMAGE = "ghcr.io/rumblefishdev/x402-portal";
 
 describe("the portal's compose project", () => {
-  const facilitators = read(`${ENV}/compose.yaml`);
+  const facilitators = read("testnet/compose.yaml");
   const name = (text: string) => text.match(/^name: (.*)$/m)?.[1];
 
   test("is its own project, on the facilitator project's two networks", () => {
-    expect(name(COMPOSE)).toBe(`x402-portal-${ENV}`);
+    expect(name(COMPOSE)).toBe(`x402-portal-${SERVER_DIR}`);
     expect(name(COMPOSE)).not.toBe(name(facilitators));
     for (const network of ["edge", "db"]) {
       const made = facilitators.match(new RegExp(`^  ${network}:\\n    name: (.*)$`, "m"))?.[1];
@@ -74,7 +74,7 @@ describe("the portal's compose project", () => {
     expect(read("../apps/portal/Dockerfile")).toMatch(/^USER node$/m);
     for (const secret of listed) {
       expect(COMPOSE).toContain(
-        `  ${secret}:\n    file: \${SECRETS_DIR:-/run/x402/${ENV}}/${secret}\n`,
+        `  ${secret}:\n    file: \${SECRETS_DIR:-/run/x402/${SERVER_DIR}}/${secret}\n`,
       );
       expect(COMPOSE, secret).toMatch(new RegExp(`_FILE: /run/secrets/${secret}\\n`));
     }
@@ -106,7 +106,13 @@ describe("the portal's units", () => {
   });
 
   test("neither unit starts, stops or waits for the facilitator, or touches its digests", () => {
-    for (const text of [UNIT, DEPLOY_UNIT, SCRIPT, WRAPPER, read(`${ENV}/deploy-portal.sh`)]) {
+    for (const text of [
+      UNIT,
+      DEPLOY_UNIT,
+      SCRIPT,
+      WRAPPER,
+      read(`${SERVER_DIR}/deploy-portal.sh`),
+    ]) {
       const code = text.replace(/^\s*#.*$/gm, "");
       expect(code).not.toMatch(/x402@|x402-deploy@|x402-compose\b/);
       // The facilitator's are `digest`, `digest.good` and `digest.next`, without the prefix.
@@ -127,13 +133,13 @@ describe("the portal's units", () => {
 });
 
 describe("the playbook, for the portal", () => {
-  const playbook = PLAYBOOK.replaceAll("{{ x402_environment }}", ENV);
+  const playbook = PLAYBOOK.replaceAll("{{ x402_environment }}", SERVER_DIR);
 
   test("lets the deploy user start the portal's deploy unit, and write only its digest", () => {
     expect(playbook).toContain(
-      `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${ENV}\n`,
+      `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
-    expect(read(`${ENV}/deploy-portal.sh`)).toContain(
+    expect(read(`${SERVER_DIR}/deploy-portal.sh`)).toContain(
       'sudo systemctl start "x402-portal-deploy@$env"',
     );
     expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
@@ -141,19 +147,19 @@ describe("the playbook, for the portal", () => {
 
   test("holds the portal's key to deploy-portal.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${ENV}/deploy-portal.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-portal.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
-      `portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-${ENV}.pub"`,
+      `portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-${SERVER_DIR}.pub"`,
     );
-    expect(WORKFLOW).toContain(`deploy/ansible/files/deploy-portal-${ENV}.pub`);
+    expect(WORKFLOW).toContain(`deploy/ansible/files/deploy-portal-${SERVER_DIR}.pub`);
   });
 
   test("copies the compose file and the forced command, and enables the unit", () => {
     expect(playbook).toContain('- { name: portal.compose.yaml, mode: "0644" }');
     expect(playbook).toContain('- { name: deploy-portal.sh, mode: "0755" }');
-    expect(playbook).toContain(`name: "x402-portal@${ENV}.service"\n        enabled: true`);
+    expect(playbook).toContain(`name: "x402-portal@${SERVER_DIR}.service"\n        enabled: true`);
   });
 });
 
@@ -201,8 +207,8 @@ describe("the workflows", () => {
 describe("x402-portal-deploy", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-portal-deploy-"));
   const fakes = join(dir, "bin");
-  const srv = join(dir, "srv", ENV);
-  const run = join(dir, "run", ENV);
+  const srv = join(dir, "srv", SERVER_DIR);
+  const run = join(dir, "run", SERVER_DIR);
   const log = join(dir, "calls.log");
   const A = `sha256:${"a".repeat(64)}`;
   const B = `sha256:${"b".repeat(64)}`;
@@ -246,7 +252,7 @@ esac`,
   const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const deploy = (env: Record<string, string> = {}, args: string[] = []) =>
-    spawnSync("sh", [join(DEPLOY, "libexec/x402-portal-deploy"), ENV, ...args], {
+    spawnSync("sh", [join(DEPLOY, "libexec/x402-portal-deploy"), SERVER_DIR, ...args], {
       encoding: "utf8",
       env: {
         PATH: `${fakes}:${process.env["PATH"]}`,
@@ -270,8 +276,8 @@ esac`,
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([B, B]);
     expect(calls()).toEqual([
       `docker pull --quiet ${IMAGE}@${B}`,
-      `systemctl reset-failed x402-portal@${ENV}`,
-      `systemctl restart x402-portal@${ENV}`,
+      `systemctl reset-failed x402-portal@${SERVER_DIR}`,
+      `systemctl restart x402-portal@${SERVER_DIR}`,
       `docker compose exec image=${IMAGE}@${B}`,
       `docker image ls --digests --format {{.Digest}} ${IMAGE}`,
       // This image and the previous good one stay.
@@ -299,7 +305,7 @@ esac`,
     const r = deploy({ FAKE_HEALTHY: B, FAKE_RESTART_EXIT: "1" });
     expect(r.status).toBe(1);
     expect(state("portal.digest")).toBe(A);
-    expect(r.stderr).toContain(`x402-portal@${ENV} didn't start on ${A}`);
+    expect(r.stderr).toContain(`x402-portal@${SERVER_DIR} didn't start on ${A}`);
   });
 
   test("a first deploy that fails leaves no digest for a reboot to start", () => {
@@ -308,7 +314,7 @@ esac`,
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("back to nothing, the first deploy");
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([undefined, undefined]);
-    expect(calls().at(-1)).toBe(`systemctl stop x402-portal@${ENV}`);
+    expect(calls().at(-1)).toBe(`systemctl stop x402-portal@${SERVER_DIR}`);
   });
 
   test("a first deploy that works needs no good image before it", () => {
@@ -351,7 +357,7 @@ esac`,
       expect(r.status).toBe(0);
       expect(r.stderr).toContain("the deploy ended with timeout; back to portal.digest.good");
       expect(state("portal.digest")).toBe(A);
-      expect(calls().at(-1)).toBe(`systemctl restart --no-block x402-portal@${ENV}`);
+      expect(calls().at(-1)).toBe(`systemctl restart --no-block x402-portal@${SERVER_DIR}`);
       expect(existsSync(join(run, "portal.deploying"))).toBe(false);
     });
 
@@ -365,7 +371,7 @@ esac`,
 
   describe("deploy-portal.sh", () => {
     const forced = (command: string | undefined) => {
-      copyFileSync(join(DEPLOY, ENV, "deploy-portal.sh"), join(srv, "deploy-portal.sh"));
+      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-portal.sh"), join(srv, "deploy-portal.sh"));
       return spawnSync("sh", [join(srv, "deploy-portal.sh")], {
         encoding: "utf8",
         env: {
@@ -381,7 +387,7 @@ esac`,
       expect([r.status, r.stderr]).toEqual([0, ""]);
       expect(state("portal.digest.next")).toBe(B);
       expect(state("digest.next")).toBeUndefined();
-      expect(calls()).toEqual([`sudo systemctl start x402-portal-deploy@${ENV}`]);
+      expect(calls()).toEqual([`sudo systemctl start x402-portal-deploy@${SERVER_DIR}`]);
     });
 
     test.each([
@@ -389,8 +395,8 @@ esac`,
       ["a tag", "latest"],
       ["a short digest", "sha256:abc"],
       ["an upper-case digest", `sha256:${"A".repeat(64)}`],
-      ["a command after the digest", `${B}; systemctl start x402-deploy@${ENV}`],
-      ["a command", `systemctl start x402-deploy@${ENV}`],
+      ["a command after the digest", `${B}; systemctl start x402-deploy@${SERVER_DIR}`],
+      ["a command", `systemctl start x402-deploy@${SERVER_DIR}`],
     ])("refuses %s", (_, command) => {
       const r = forced(command);
       expect(r.status).toBe(2);

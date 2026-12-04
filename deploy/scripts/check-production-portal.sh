@@ -42,7 +42,7 @@ export WAL_DIR_TESTNET="$secrets/wal"
 # facilitator's. Then the image the migration runs from.
 export $(sed -n 's/^Environment=//p' systemd/x402-db-testnet@.service)
 export FACILITATOR_IMAGE=$facilitator PORTAL_IMAGE=$portal
-cd production
+cd testnet
 
 fail() {
   echo "$*" >&2
@@ -86,14 +86,14 @@ case $(docker info --format '{{.DockerRootDir}}') in
     echo "Docker is a snap: starting every service WITHOUT no-new-privileges, which it can't apply"
     ;;
 esac
-pc() { docker compose -f portal.compose.yaml ${portal_override:+-f "$portal_override"} "$@"; }
+pc() { docker compose -f ../production/portal.compose.yaml ${portal_override:+-f "$portal_override"} "$@"; }
 
 made_edge=
 cleanup() {
   status=$?
   # What each container said, when the check failed: the reason is usually its last lines.
   if [ "$status" -ne 0 ]; then
-    for at in "compose postgres-testnet" "compose -f portal.compose.yaml portal"; do
+    for at in "compose postgres-testnet" "compose -f ../production/portal.compose.yaml portal"; do
       echo "-- ${at##* }: state and last lines" >&2
       docker ${at% *} ps --all --format '{{.Name}}: {{.Status}}' "${at##* }" >&2 || true
       docker ${at% *} logs --no-color --tail 30 "${at##* }" >&2 || true

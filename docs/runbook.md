@@ -1465,7 +1465,7 @@ hand.
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
-the quota from it. Each takes it at its start. Today neither `deploy/production/compose.yaml` nor
+the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
 `portal.compose.yaml` passes it, nor `SPEND_FREE_STROOPS` or `SPEND_GLOBAL_STROOPS`: each lists
 its variables by name, so both services run on the defaults built into their images, which are
 the same. Until 0126 a change is a pull request that adds the variable to both files with the
@@ -2271,7 +2271,7 @@ minute, so its age is the probe's; and one file per counter (`watchdog_restarts_
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
 facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
-`METRICS_PORT` in `deploy/production/compose.yaml` sets the port, and unset, the facilitator
+`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
@@ -2324,7 +2324,7 @@ segment waits, which sends them oldest first to the repository on the Storage Bo
 after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@production.timer`
 takes a full backup at 02:30 UTC and touches `/var/lib/x402/last-ok/pgbackrest-backup`; 14 days of
 backups and their WAL are kept. Both run `pgbackrest-testnet`, a one-off container of the image
-below, as 5432, with `deploy/production/pgbackrest.conf`. Their output is in
+below, as 5432, with `deploy/testnet/pgbackrest.conf`. Their output is in
 `journalctl -u x402-wal-testnet@production` and `-u x402-backup-testnet@production`.
 
 pgBackRest's own commands, with the units' credentials and settings (the units decrypt them;
@@ -2576,7 +2576,7 @@ every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the
 log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
 `ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that
 changes it, and by hand. It deploys nothing: its job summary prints the digest, and a reviewed
-change pins that digest in `deploy/production/compose.yaml`.
+change pins that digest in `deploy/testnet/compose.yaml`.
 
 - After the first push: the GHCR package `x402-pgbackrest` made public, so the server pulls
   without a login.

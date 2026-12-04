@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the facilitator's image for the server's platform and runs the search model in it as
-# deploy/production/compose.yaml does (ADR 0014): read-only, no capabilities, 768 MB, one CPU. So a
+# deploy/testnet/compose.yaml does (ADR 0014): read-only, no capabilities, 768 MB, one CPU. So a
 # change that keeps the model from loading or answering in the amd64 image fails CI instead of the
 # server: onnxruntime's native build, the files the build fetched, the memory limit. It waits for
 # /health, asks /embed for one query's vector and checks it has 384 numbers, that a request
@@ -21,7 +21,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The search-model service's settings in deploy/production/compose.yaml. Its port is published to
+# The search-model service's settings in deploy/testnet/compose.yaml. Its port is published to
 # this host only for the check.
 docker run --detach --name "$name" --platform linux/amd64 \
   --read-only --cap-drop ALL --security-opt no-new-privileges:true \

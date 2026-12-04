@@ -378,10 +378,10 @@
         - OPENBAO_KEY_VERSION_TESTNET
       when: x402_env_file.stat.exists
 
-    # The portal's two beside the facilitator's (0106): its own project and forced command.
+    # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
       ansible.builtin.copy:
-        src: "{{ repo_deploy }}/{{ x402_environment }}/{{ item.name }}"
+        src: "{{ repo_deploy }}/testnet/{{ item.name }}"
         dest: "/srv/x402/{{ x402_environment }}/{{ item.name }}"
         owner: x402
         group: x402
@@ -389,9 +389,19 @@
       loop:
         - { name: compose.yaml, mode: "0644" }
         - { name: deploy.sh, mode: "0755" }
+        - { name: pgbackrest.conf, mode: "0644" }
+
+    # The portal's two beside the facilitator's (0106): its own project and forced command.
+    - name: The portal's compose file and its deploy key's forced command
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/{{ x402_environment }}/{{ item.name }}"
+        dest: "/srv/x402/{{ x402_environment }}/{{ item.name }}"
+        owner: x402
+        group: x402
+        mode: "{{ item.mode }}"
+      loop:
         - { name: portal.compose.yaml, mode: "0644" }
         - { name: deploy-portal.sh, mode: "0755" }
-        - { name: pgbackrest.conf, mode: "0644" }
 
     # OpenBao's own project, one for every environment on the server (ADR 0013).
     - name: OpenBao's compose file and config

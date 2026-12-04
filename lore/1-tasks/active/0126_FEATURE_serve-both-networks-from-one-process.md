@@ -97,7 +97,7 @@ it ready with mainnet switched off; 0171 switches it on.
     pubnet's database would delete the month's rows and give every account its quota back
     (Stanisław). Start after 0157's `compose()` test for the keyed wiring exists;
   - take `ACCOUNT_PLANS`, `SPEND_FREE_STROOPS` and `SPEND_GLOBAL_STROOPS` from the server's `.env`
-    through `${…}` in both `deploy/production/compose.yaml` and `portal.compose.yaml`: neither
+    through `${…}` in both `deploy/testnet/compose.yaml` and `portal.compose.yaml`: neither
     passes them today, so both services run on the defaults built into their images, and one
     value read by both keeps the facilitator and the portal on the same plans without a pull
     request (Oskar; the runbook's "Account plans" says how it is until then). Check what each
