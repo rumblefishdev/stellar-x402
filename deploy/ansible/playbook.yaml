@@ -87,6 +87,38 @@
       ansible.builtin.command: systemctl try-restart x402-metrics.service
 
   tasks:
+    # Testnet moved to its own directory (0126): this run removes its old files and disables its old
+    # instances, so it starts only once they are stopped and its .env is copied (runbook, Moving
+    # testnet to /srv/x402/testnet). A unit that doesn't exist reads as inactive.
+    - name: Testnet's old facilitator and database, if they still run
+      ansible.builtin.command:
+        cmd: systemctl is-active x402@{{ x402_environment }}.service x402-db-testnet@{{ x402_environment }}.service
+      register: x402_old_units
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Testnet's .env before the move, if any
+      ansible.builtin.stat:
+        path: "/srv/x402/{{ x402_environment }}/.env"
+      register: x402_old_env_file
+
+    - name: Testnet's .env after the move, if any
+      ansible.builtin.stat:
+        path: "/srv/x402/{{ x402_network }}/.env"
+      register: x402_new_env_file
+
+    - name: Testnet's old layout stopped and its .env copied, before anything changes
+      ansible.builtin.assert:
+        that:
+          - x402_old_units.stdout_lines | difference(['inactive', 'failed']) | length == 0
+          - not x402_old_env_file.stat.exists or x402_new_env_file.stat.exists
+        fail_msg: >-
+          Testnet still runs from /srv/x402/{{ x402_environment }}
+          ({{ x402_old_units.stdout_lines | join(', ') }}), or its .env isn't copied to
+          /srv/x402/{{ x402_network }} yet: follow the runbook's "Moving testnet to
+          /srv/x402/testnet" up to its playbook step first.
+
     - name: The x402 user, owner of /srv/x402; nobody logs in as it
       ansible.builtin.user:
         name: x402

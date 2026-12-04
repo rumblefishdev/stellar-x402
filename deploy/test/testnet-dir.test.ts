@@ -125,7 +125,9 @@ describe("1. testnet's own files live in /srv/x402/testnet", () => {
   test("the playbook reads testnet's .env from there", () => {
     const slurp = RENDERED.find((t) => /ansible\.builtin\.slurp:/.test(t));
     expect(param(slurp ?? "", "src")).toBe(`${SRV}/.env`);
-    const stat = RENDERED.find((t) => /ansible\.builtin\.stat:/.test(t) && /\.env/.test(t));
+    const stat = RENDERED.find(
+      (t) => /ansible\.builtin\.stat:/.test(t) && /register: x402_env_file$/m.test(t),
+    );
     expect(param(stat ?? "", "path")).toBe(`${SRV}/.env`);
   });
 
@@ -382,5 +384,34 @@ describe("10. the host probe keeps the shared names", () => {
   test("the project x402-production and the certificate in /srv/x402/production", () => {
     expect(probe).toMatch(/^: "\$\{X402_PROJECT:=x402-production\}"$/m);
     expect(probe).toContain(`: "\${X402_CERT:=${SHARED}/cloudwatch-agent.crt}"`);
+  });
+});
+
+describe("11. the playbook refuses to move testnet while its old layout runs", () => {
+  const index = (name: string) => RENDERED.findIndex((t) => t.startsWith(`    - name: ${name}\n`));
+  const guard = () =>
+    RENDERED.find((t) => /^ {6}ansible\.builtin\.assert:$/m.test(t) && /x402_old_units/.test(t)) ??
+    "";
+
+  test("it asks systemd whether testnet's old facilitator or database still runs", () => {
+    const ask = RENDERED.find((t) => /register: x402_old_units/.test(t)) ?? "";
+    expect(ask).toContain(
+      "systemctl is-active x402@production.service x402-db-testnet@production.service",
+    );
+    expect(ask).toMatch(/^ {6}check_mode: false$/m);
+  });
+
+  test("it stops unless both are down and the .env was copied", () => {
+    expect(guard()).toMatch(/x402_old_units\.stdout_lines/);
+    expect(guard()).toMatch(/x402_old_env_file\.stat\.exists/);
+    expect(guard()).toMatch(/x402_new_env_file\.stat\.exists/);
+    expect(RENDERED.join("\n")).toContain('path: "/srv/x402/production/.env"');
+  });
+
+  test("before it removes the old files or disables the old instances", () => {
+    const at = RENDERED.indexOf(guard());
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(index("Testnet's old files in the shared directory, removed"));
+    expect(at).toBeLessThan(index("Testnet's old unit instances, disabled"));
   });
 });
