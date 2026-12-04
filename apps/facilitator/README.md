@@ -968,8 +968,9 @@ catalog:
    resource URLs on that host, with GET or POST. Other hosts' URLs, other methods and entries with
    no readable URL are skipped, each named in the report with its reason.
 3. Each URL gets one unpaid request, by the file's method or GET. Its 402 names the listing's
-   method, example and Stellar accounts; each account then gets the check a payment would start,
-   on that same 402, so a seeded listing passes the same gates. Only when the 402 declares another
+   method, example and Stellar accounts; each account on `NETWORK` then gets the check a payment
+   would start, on that same 402, so a seeded listing passes the same gates. Only when the 402
+   declares another
    method, or an MCP tool, is the seller asked once more that way. It has no `ledger` and its
    attempt rows no `payer`; a listing a settlement wrote keeps its `ledger`.
 4. Hosts run at once; within a host the seed waits, after each URL, 1 s for each request it cost (a
@@ -999,6 +1000,9 @@ sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
 
 The report is printed once, at the end, and a large host takes tens of minutes at the seed's pace.
 Run it in `tmux` on the server, so a dropped SSH session doesn't lose the report, and not during a
-deploy, which recreates the container and stops the seed. Run it only with the hosts of the
-network whose database it writes: mainnet sellers wait for pubnet's database (ADR 0012). A
-testnet reset empties testnet's catalog: run it again.
+deploy, which recreates the container and stops the seed. It lists only the offers on `NETWORK`,
+the network whose database it writes (the container's own, `stellar:testnet` when unset): an
+offer on the other Stellar network is a report line with outcome `skipped` and reason
+`other_network`. Mainnet's catalog is seeded with `NETWORK=stellar:pubnet` against pubnet's
+database, as a step of switching mainnet on (task 0171). A testnet reset empties
+testnet's catalog: run it again.
