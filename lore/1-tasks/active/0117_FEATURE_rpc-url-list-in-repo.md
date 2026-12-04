@@ -26,6 +26,12 @@ history:
     status: active
     who: okarcz
     note: "okarcz starts it: write up the options for keeping the RPC URL list, for the team to choose."
+  - date: "2026-12-04"
+    status: active
+    who: okarcz
+    note: >
+      okarcz proposes option 2 (URLs in the repo, only the key secret), for the team to agree or
+      challenge in this task's pull request before any code or ADR 0011 change.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -78,6 +84,40 @@ key in our public repo.
 Whatever is chosen, a change through `develop`, `deploy/production` and a second person's approval
 is slow when an RPC fails at night, so a manual swap on the server may need to stay as the
 emergency path.
+
+## Proposal (okarcz, 2026-12-04): option 2
+
+**Why option 2.** It is the only option in which a reviewer sees an order change in the pull
+request's diff, which is what this task is for. It keeps the API key out of git by design, not by
+encryption, so no ciphertext stays public. And git history becomes the register of versions:
+the dated `.cred` files are no longer needed to read an old list. Option 1's diff is ciphertext,
+option 3's pull request shows only a secret's name, and option 4's register is kept in step by
+hand.
+
+**How it would work.**
+
+- One list file per network in the repo, next to the server's other configuration in
+  `deploy/production/`. The order in the file is the priority, as `RPC_URLS` is today. A keyed
+  URL holds a placeholder in place of its key: `https://provider.example/${RPC_KEY_1}`.
+- Testnet's list has public URLs only, so it needs no secret.
+- Each key stays a systemd credential on the server, encrypted with the host key, as
+  `rpc-urls.<network>` is today (ADR 0011). Only the key changes when a provider rotates it, and
+  that needs no pull request.
+- At startup the facilitator fills each placeholder from its key. It refuses to start when a
+  placeholder has no key, and when a key is given that no placeholder uses.
+- The filled URL never reaches a log. The fingerprint in `RPC_URLS[i]#<fingerprint>`
+  (`apps/facilitator/src/logger.ts`) is computed from the URL with its placeholder, not from the
+  filled URL, so `git log` on the list file maps any past log line back to its URL.
+
+**Emergency path.** When an RPC fails at night, the runbook's manual step stays: change the order
+in the file on the server and restart the facilitator. The pull request with the same change
+follows the next working day.
+
+**Open question for the team.** Where does the likely mainnet provider put its key? In the URL's
+path or query, a placeholder covers it. In an HTTP header, the list needs a header field per URL,
+which is more code. This is checked before the team decides.
+
+ADR 0011 changes only after the team agrees (first acceptance criterion).
 
 ## Acceptance Criteria
 
