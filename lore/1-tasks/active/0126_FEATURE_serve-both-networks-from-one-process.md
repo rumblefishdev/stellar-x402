@@ -6,7 +6,7 @@ status: active
 owner: karolkow
 milestone: 2
 related_adr: ["0004", "0011", "0012", "0013"]
-related_tasks: ["0077", "0038", "0026", "0027", "0171"]
+related_tasks: ["0077", "0038", "0026", "0027", "0171", "0172"]
 tags: [facilitator, architecture, mainnet, priority-medium, effort-large, platform]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -145,9 +145,8 @@ for itself. Open until 0171: the keys already issued in testnet's registry.
    facilitator, with no separate Bazaar program. A `/discovery/*` request that names no network gets
    mainnet's listings once mainnet is on, testnet's until then.
 5. **The task ends with mainnet ready and switched off.** 0171 switches it on.
-6. **The work goes out as eleven PRs.** Docs first (the layout is confirmed there), then the deploy
-   scripts taking a network, the seed guard, the router, the router beside the facilitator, host
-   signals per network, mainnet's database and backups, mainnet's OpenBao socket and key, alarm
-   rules for two processes, and mainnet's facilitator with its own deploy, switched off. The eleventh
-   renames testnet on the server by its network, in a planned break of about ten minutes, so both
-   networks are named alike.
+6. **The work goes out as eight PRs.** Docs; the deploy script taking a network; the seed
+   guard; testnet's units and directory renamed by network in a planned break; the router; the
+   router on the server with the switch of the address to it; mainnet's unit, switched off, with
+   its backups off until 0171; and the rehearsal of mainnet's unit on testnet. The names the break
+   can't change go to 0172.
