@@ -64,16 +64,22 @@ path only.
 - **One OpenBao, a socket per network,** as ADR 0013 has it, but each facilitator mounts only
   its own network's socket and AppRole. A break-in on testnet's facilitator can't sign for
   mainnet, as before task 0077.
-- **A network is one unit on the server.** Mainnet gets its own directory, Compose file, units
-  and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's live names stay until a
-  planned break of about ten minutes renames them by network too. A CI test compares the two
-  Compose files, so they can't drift apart unseen.
+- **A network is one unit on the server.** Mainnet gets its own directory, Compose file, units,
+  Docker networks and names, by network (`pubnet`, as in `stellar:pubnet`). Testnet's units and
+  directory are renamed by network too, in a planned break of about ten minutes; its data volume
+  and its AWS names (log groups, parameters, certificate) keep `production`. The tunnel, the
+  router and the portal are a unit of their own, shared by both networks. A CI test checks that
+  no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
 - **Deploy and roll back per network.** Each network has its own image digest, its own
   `digest.good` and its own run markers; a deploy of one network neither removes the other's
   images nor rolls it back. One image serves both.
 - **Mainnet is ready and switched off when task 0126 ends.** Its database, backups, OpenBao
   socket, alarms, facilitator and deploy exist; the code still refuses `stellar:pubnet` at
   start, and the router sends every request to testnet. Task 0171 switches it on.
+- **Mainnet's unit is rehearsed on testnet first.** Before 0126 ends, mainnet's directory,
+  database, OpenBao socket, AppRole and deploy run once with `NETWORK=stellar:testnet`, a
+  throwaway key and testnet channels, and each network is stopped once to show the other keeps
+  settling. 0171 then changes only the network and the key.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 
