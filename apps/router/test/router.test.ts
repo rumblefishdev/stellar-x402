@@ -1,7 +1,7 @@
 // Black-box tests of the router, written from its spec (task 0126, ADR 0016) without its code.
 // Fake facilitators are plain node:http servers; the tests talk HTTP to the router only.
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -421,5 +421,24 @@ describe("11. an unknown path", () => {
     expect(answer.status).toBe(404);
     expect(() => parse(answer)).not.toThrow();
     expect(testnet.seen).toHaveLength(0);
+  });
+});
+
+describe("a request line the router can't parse", () => {
+  it("gets an answer and leaves the router serving", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+    const { port } = new URL(router);
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(Number(port), "127.0.0.1", () =>
+        socket.end("GET //a:99999 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"),
+      );
+      let text = "";
+      socket.on("data", (chunk: Buffer) => (text += chunk.toString()));
+      socket.on("end", () => resolve(text));
+      socket.on("error", reject);
+    });
+    expect(raw).toMatch(/^HTTP\/1\.1 [45]\d\d /);
+    expect((await send(router, "GET", "/health")).status).toBe(200);
   });
 });

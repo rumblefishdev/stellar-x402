@@ -18,8 +18,9 @@ export interface RouterOptions {
 }
 
 /**
- * Above the longest settle budget a facilitator accepts (`SETTLE_BUDGET_MS`, at most 80 s), so the
- * router never cuts a settle the facilitator still runs.
+ * Above the longest settle budget a facilitator accepts (`SETTLE_BUDGET_MS`, at most 80 s). The
+ * budget starts once the facilitator has admitted the request, so a settle that waited long before
+ * it can still be cut: the seller then gets a 502, and a repeat is answered from its record.
  */
 const FORWARD_TIMEOUT_MS = 85_000;
 /** The facilitator's own healthcheck waits 5 s for `/health`; the router asks the same way. */
@@ -29,9 +30,17 @@ const ASK_TIMEOUT_MS = 5_000;
  * connection the router closed while the tunnel reuses it would reach a seller as a 502.
  */
 const KEEP_ALIVE_TIMEOUT_MS = 125_000;
+/**
+ * Below the facilitator's own 125 s idle timeout, so the router drops an idle connection to it
+ * first and never sends a payment on one the facilitator is closing, which would end in a 502.
+ */
+const UPSTREAM_IDLE_MS = 60_000;
 
 export function createRouter({ networks, defaultNetwork }: RouterOptions): http.Server {
-  const proxy = createProxyServer({ proxyTimeout: FORWARD_TIMEOUT_MS });
+  const proxy = createProxyServer({
+    proxyTimeout: FORWARD_TIMEOUT_MS,
+    agent: new http.Agent({ keepAlive: true, timeout: UPSTREAM_IDLE_MS }),
+  });
   // Each network's last `/supported` answer, so a facilitator that is down still lists its kinds.
   const supported = new Map<string, Supported>();
 
@@ -57,8 +66,8 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
     });
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://router");
     try {
+      const url = new URL(req.url ?? "/", "http://router");
       if (url.pathname === "/verify" || url.pathname === "/settle") {
         const body = await readBody(req);
         const network = paymentNetwork(body, req.headers["content-encoding"]);
@@ -67,15 +76,15 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
             error: "invalid_request",
             detail: "no paymentRequirements.network",
           });
-        return forward(req, res, network, body);
+        return await forward(req, res, network, body);
       }
       if (url.pathname.startsWith("/discovery/"))
-        return forward(req, res, url.searchParams.get("network") ?? defaultNetwork);
+        return await forward(req, res, url.searchParams.get("network") ?? defaultNetwork);
       if (url.pathname === "/health") return await health(res);
       if (url.pathname === "/supported") return await mergedSupported(res);
       return sendJson(res, 404, { error: "not_found" });
     } catch (error) {
-      log("router_error", { path: url.pathname, error: String(error) });
+      log("router_error", { url: req.url, error: String(error) });
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
     }
   });
