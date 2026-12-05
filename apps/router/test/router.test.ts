@@ -442,3 +442,55 @@ describe("a request line the router can't parse", () => {
     expect((await send(router, "GET", "/health")).status).toBe(200);
   });
 });
+
+describe("a network the router doesn't serve", () => {
+  it("gets the router's own invalid_network on /verify, as a facilitator answers it", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+    const answer = await send(router, "POST", "/verify", paymentBody("eip155:8453"), {
+      "content-type": "application/json",
+    });
+    expect(testnet.seen).toHaveLength(0);
+    expect(answer.status).toBe(200);
+    expect(parse(answer)).toMatchObject({ isValid: false, invalidReason: "invalid_network" });
+  });
+
+  it("and on /settle", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+    const answer = await send(router, "POST", "/settle", paymentBody("eip155:8453"), {
+      "content-type": "application/json",
+    });
+    expect(testnet.seen).toHaveLength(0);
+    expect(answer.status).toBe(200);
+    expect(parse(answer)).toMatchObject({
+      success: false,
+      errorReason: "invalid_network",
+      transaction: "",
+      network: "eip155:8453",
+    });
+  });
+});
+
+describe("a compressed body that expands past 64 KiB", () => {
+  it("gets the router's 400 and reaches no facilitator", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+    const padded = `{"pad":"${"a".repeat(70_000)}","paymentRequirements":{"network":"${TESTNET}"}}`;
+    const answer = await send(router, "POST", "/settle", gzipSync(padded), {
+      "content-type": "application/json",
+      "content-encoding": "gzip",
+    });
+    expect(answer.status).toBe(400);
+    expect(testnet.seen).toHaveLength(0);
+  });
+});
+
+describe("/supported before any facilitator answered", () => {
+  it("is 503 with Retry-After, so a seller's client asks again", async () => {
+    const router = await startRouter({ [TESTNET]: await deadUrl() });
+    const answer = await send(router, "GET", "/supported");
+    expect(answer.status).toBe(503);
+    expect(answer.headers["retry-after"]).toBe("5");
+  });
+});

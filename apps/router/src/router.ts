@@ -35,6 +35,13 @@ const KEEP_ALIVE_TIMEOUT_MS = 125_000;
  * first and never sends a payment on one the facilitator is closing, which would end in a 502.
  */
 const UPSTREAM_IDLE_MS = 60_000;
+/** The facilitator's own `Retry-After` when it can't answer yet (`rpc_unavailable`). */
+const RETRY_AFTER_S = 5;
+/**
+ * The facilitator's body limit (`BODY_LIMIT_BYTES`), here on the decompressed body: a small
+ * compressed body can expand a thousand times, and the facilitator refuses anything larger anyway.
+ */
+const MAX_DECODED_BYTES = 65_536;
 
 export function createRouter({ networks, defaultNetwork }: RouterOptions): http.Server {
   const proxy = createProxyServer({
@@ -51,19 +58,12 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
     else if (res instanceof http.ServerResponse) res.destroy();
   });
 
-  // A network the router doesn't know goes to the default network's facilitator, which answers it
-  // as it answers today: `invalid_network`.
-  const facilitatorOf = (network: string) => networks[network] ?? networks[defaultNetwork]!;
   const forward = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
-    network: string,
+    target: string,
     body?: Buffer,
-  ) =>
-    proxy.web(req, res, {
-      target: facilitatorOf(network),
-      ...(body && { buffer: Readable.from([body]) }),
-    });
+  ) => proxy.web(req, res, { target, ...(body && { buffer: Readable.from([body]) }) });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -76,10 +76,15 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
             error: "invalid_request",
             detail: "no paymentRequirements.network",
           });
-        return await forward(req, res, network, body);
+        const target = networks[network];
+        // A network no facilitator serves gets the answer a facilitator gives it, from the router.
+        if (target === undefined) return sendJson(res, 200, unserved(url.pathname, network));
+        return await forward(req, res, target, body);
       }
-      if (url.pathname.startsWith("/discovery/"))
-        return await forward(req, res, url.searchParams.get("network") ?? defaultNetwork);
+      if (url.pathname.startsWith("/discovery/")) {
+        const network = url.searchParams.get("network") ?? defaultNetwork;
+        return await forward(req, res, networks[network] ?? networks[defaultNetwork]!);
+      }
       if (url.pathname === "/health") return await health(res);
       if (url.pathname === "/supported") return await mergedSupported(res);
       return sendJson(res, 404, { error: "not_found" });
@@ -125,10 +130,30 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
       // Each network's own fee account under its own id, not the facilitator's `stellar:*`.
       signers[network] = Object.values(answer.signers ?? {}).flat();
     }
+    if (supported.size === 0) {
+      // No facilitator has answered yet: a seller's client retries an error, but keeps an empty
+      // list as the truth until it restarts.
+      res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
+      return sendJson(res, 503, { error: "facilitators_unavailable" });
+    }
     sendJson(res, 200, { kinds, extensions: [...extensions], signers });
   }
 
   return server;
+}
+
+/** A facilitator's refusal of a network it doesn't serve (`invalid_network`), per route. */
+function unserved(path: string, network: string) {
+  const message = `this facilitator doesn't serve ${network}`;
+  return path === "/verify"
+    ? { isValid: false, invalidReason: "invalid_network", invalidMessage: message }
+    : {
+        success: false,
+        errorReason: "invalid_network",
+        errorMessage: message,
+        transaction: "",
+        network,
+      };
 }
 
 interface Supported {
@@ -166,11 +191,11 @@ function decode(body: Buffer, encoding: string | undefined): Buffer {
     case "identity":
       return body;
     case "gzip":
-      return gunzipSync(body);
+      return gunzipSync(body, { maxOutputLength: MAX_DECODED_BYTES });
     case "deflate":
-      return inflateSync(body);
+      return inflateSync(body, { maxOutputLength: MAX_DECODED_BYTES });
     case "br":
-      return brotliDecompressSync(body);
+      return brotliDecompressSync(body, { maxOutputLength: MAX_DECODED_BYTES });
     default:
       throw new Error(`content-encoding ${encoding} not supported`);
   }
