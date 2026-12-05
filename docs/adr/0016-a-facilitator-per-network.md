@@ -58,8 +58,11 @@ path only.
     testnet until then.
   - `GET /health` asks every network's facilitator and answers one body with each network's
     state; it is 200 when the default network is ready and 503 otherwise.
-  - A `/verify` or `/settle` body whose network it can't read gets the router's own 400; a
-    network whose facilitator is down gets a 502 at once, never a retry or another network.
+  - A `/verify` or `/settle` body whose network it can't read, or a compressed one that expands
+    past 64 KiB, gets the router's own 400; a network it doesn't serve gets its own
+    `invalid_network`, shaped as a facilitator's; a network whose facilitator is down gets a 502
+    at once, never a retry or another network. `/supported` is a 503 with `Retry-After` until a
+    facilitator has answered.
   - It holds no key; its only state is the last good `/supported` answers.
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
