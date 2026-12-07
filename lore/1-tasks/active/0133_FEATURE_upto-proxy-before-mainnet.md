@@ -55,7 +55,8 @@ the contract we will deploy.
     token charges in the same settlement, and "must be checked again before mainnet".
   - **The protocol version**: `extend_ttl_with_limits` needs protocol 26 or later.
 - There is no mainnet deployment yet (`contracts/upto-proxy/README.md`).
-- The audit engagement starts in M2 (0121). The maintainers of the upstream scheme may also ask
+- The SCF Audit Bank runs the audit (0121), so the audit scope is a hand-over to it. The
+  maintainers of the upstream scheme may also ask
   for an audit of the contract before they merge it (0034).
 - A change to the contract's interface changes `scheme_upto_stellar.md`, which is under review
   upstream (0034), so a decision to add `cancel` has to reach that review.
