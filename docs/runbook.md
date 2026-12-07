@@ -18,6 +18,7 @@ portal's backend, below).
 | `/srv/x402/testnet/digest.next`            | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files                 |
 | `/srv/x402/testnet/creds/*.cred`           | testnet's credentials, encrypted with the host key                                                         |
 | `/run/x402/testnet/`                       | testnet's credentials decrypted for the containers (tmpfs)                                                 |
+| `/srv/x402/pubnet/`                        | mainnet's unit, as testnet's, switched off until 0171 (Mainnet's unit)                                     |
 | `/srv/x402/production/`                    | the shared unit, one for every network: the portal, the tunnel, the CloudWatch agent's key and certificate |
 | `/srv/x402/production/portal.*`            | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's         |
 | `/srv/x402/production/router.*`            | the router's: `router.compose.yaml`, and `router.digest`, `.good` and `.next` as the portal's              |
@@ -39,6 +40,8 @@ portal's backend, below).
 | ----------------------------------- | --------------------------------------------------------- |
 | `x402@testnet`                      | the facilitator                                           |
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
+| `x402@pubnet`                       | mainnet's facilitator, not enabled until 0171             |
+| `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL, not enabled until 0171              |
 | `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
@@ -584,7 +587,7 @@ Then step 1 again, which writes a new `seal-key.cred`.
 
 4. Per network, in a root shell on the server with init's root token, one line at a time: `read`
    takes the next line of a paste as the token, and `docker compose exec` reads stdin and swallows
-   the rest. Mainnet first adds its listener and socket volume (0038).
+   the rest. Mainnet's listener and socket volume are in the repo since 0126 (Mainnet's unit).
 
    ```sh
    sudo -i
@@ -601,10 +604,10 @@ Then step 1 again, which writes a new `seal-key.cred`.
      token_ttl=1h token_max_ttl=1h secret_id_ttl=0
    v=$(bao read -field=role_id auth/approle/role/x402-$n/role-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-role-id.$n - \
-       /srv/x402/testnet/creds/approle-role-id.$n.cred
+       /srv/x402/$n/creds/approle-role-id.$n.cred
    v=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/testnet/creds/approle-secret-id.$n.cred
+       /srv/x402/$n/creds/approle-secret-id.$n.cred
    unset v
    bao read -format=json transit/keys/stellar-$n   # .data.keys["1"].public_key
    ```
@@ -1231,9 +1234,9 @@ not here yet).
    done
    s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
      printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/testnet/creds/approle-secret-id.$n.cred
+       /srv/x402/$n/creds/approle-secret-id.$n.cred
    [ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
-     /srv/x402/testnet/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+     /srv/x402/$n/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
    unset s
    bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
    bao token revoke -self; unset BAO_TOKEN
@@ -2881,6 +2884,61 @@ sudo ls -la /srv/x402/production /srv/x402/production/creds /run/x402/production
 The old log files in `/var/log/x402/production` stop growing; the rotation empties them within 30
 days, after which `facilitator.log`, `facilitator.err.log`, `postgres-testnet.log`, `deploy.log`,
 their rotations and the `emf/` symlink there can go.
+
+## Mainnet's unit
+
+Mainnet's facilitator, ready and switched off until task 0171 (ADR 0016): a unit of its own beside
+testnet's, with nothing of testnet's. `deploy/pubnet/compose.yaml` is Compose project `x402-pubnet`
+in `/srv/x402/pubnet`: the facilitator, the search model, `migrate-pubnet` and `postgres-pubnet`,
+on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and on the shared `x402-router` and
+`x402-metrics` as `facilitator-pubnet`. Its database is `x402-pubnet-postgres-pubnet`, its OpenBao
+socket `/run/openbao/pubnet/bao.sock` in `x402-openbao-pubnet`, its credentials `*.pubnet` in
+`/srv/x402/pubnet/creds`. Its units are `x402@pubnet`, `x402-db-pubnet@pubnet`,
+`x402-deploy@pubnet` and `x402-watchdog@pubnet.timer`; the playbook enables none of them, so a
+reboot starts nothing, and `x402@pubnet` is skipped until a deploy writes `digest`. Its deploy is
+**Deploy pubnet**, by hand only, with a digest **Deploy production** built: one image serves both.
+
+Not here until 0171: WAL archiving and pgBackRest (0171 recreates this database), its signals and
+alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
+code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
+failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
+
+Its `/srv/x402/pubnet/.env` names its network, with no default: Compose refuses to start any of
+its services while one of these is empty.
+
+```sh
+NETWORK_PUBNET=              # stellar:pubnet from 0171; stellar:testnet for the rehearsal
+FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
+CHANNELS_PUBNET=             # its channels, never testnet's
+OPENBAO_KEY_PUBNET=stellar-pubnet
+OPENBAO_KEY_VERSION_PUBNET=1
+```
+
+### Setting it up
+
+After the promotion that brings it, in this order:
+
+1. **The playbook** (The playbook). It makes `/srv/x402/pubnet`, its `creds`, its log files and
+   its database volume, copies its compose file and `deploy.sh`, and adds mainnet's sudo rule and,
+   once committed, its deploy key. It restarts nothing and enables nothing of mainnet's.
+2. **OpenBao's restart for the new listener:** `sudo systemctl restart x402-openbao`, in a quiet
+   minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
+   without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
+   `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
+3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
+   land in `/srv/x402/pubnet/creds`.
+4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
+   `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
+   `rpc-urls.pubnet` and `postgres-password.pubnet`.
+5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
+   names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
+   playbook again), the environment `production-pubnet` with `production`'s reviewers and
+   `DEPLOY_HOST`.
+6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
+   find it.
+
+No unit of mainnet's runs after these. The rehearsal (task 0126) runs it once on testnet's values;
+0171 enables it.
 
 ## Not here yet
 
