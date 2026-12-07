@@ -56,8 +56,10 @@ path only.
     last good answer for when its facilitator is down. `/discovery/*` with a `network` goes to
     that network's facilitator; without one, to the default network: mainnet once it is on,
     testnet until then.
-  - `GET /health` asks every network's facilitator and answers one body with each network's
-    state; it is 200 when the default network is ready and 503 otherwise.
+  - `GET /health` asks every network's facilitator and answers one body: the default network's
+    own fields on top, as one facilitator answers them (the uptime probe reads `ready` there),
+    and each network's state under `networks`; it is 200 when the default network is ready and
+    503 otherwise.
   - A `/verify` or `/settle` body whose network it can't read, or a compressed one that expands
     past 64 KiB, gets the router's own 400; a network it doesn't serve gets its own
     `invalid_network`, shaped as a facilitator's; a network whose facilitator is down gets a 502
