@@ -228,7 +228,7 @@ describe("the playbook's order", () => {
   });
 
   test("checks the sudo rules with visudo before it writes anything", () => {
-    const check = tasks.find((t) => isCheck(t) && t.includes("visudo"));
+    const check = tasks.find((t) => isCheck(t) && /^ {8}argv: \[visudo,/m.test(t));
     expect(check, "a visudo check").toBeDefined();
     const rules = tasks.find((t) => t.includes("dest: /etc/sudoers.d/x402-deploy"))!;
     const ruleVar = rules.match(/content: "\{\{ (\w+) \}\}"/)?.[1];
