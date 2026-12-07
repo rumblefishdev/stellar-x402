@@ -260,7 +260,7 @@ describe("the playbook's order", () => {
     const tasks = section("tasks");
     expect(tasks.filter((t) => readOnly(t.text)).map((t) => t.name)).toEqual([]);
     const checking = tasks
-      .filter((t) => /^ {8}(checksum|validate):|fetch-config/m.test(t.text))
+      .filter((t) => /^ {8}(checksum|validate):|^ {6,}[^#\s].*fetch-config/m.test(t.text))
       .map((t) => t.name);
     expect(checking.sort()).toEqual([...WRITES_THAT_CHECK].sort());
   });
