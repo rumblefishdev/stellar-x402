@@ -2910,7 +2910,7 @@ its services while one of these is empty.
 NETWORK_PUBNET=              # stellar:pubnet from 0171; stellar:testnet for the rehearsal
 FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
-OPENBAO_KEY_PUBNET=stellar-pubnet
+OPENBAO_KEY_PUBNET=          # stellar-rehearsal for the rehearsal; stellar-pubnet from 0171
 OPENBAO_KEY_VERSION_PUBNET=1
 ```
 
