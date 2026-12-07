@@ -2,7 +2,6 @@ import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CURATION_RECHECK_MS,
-  STELLAR_TOML_BYTES,
   createCuration,
   provesPayTo,
   stellarTomlUrl,
@@ -10,6 +9,24 @@ import {
 import type { Logger } from "../src/logger.js";
 import type { CurationKey, CurationRecord, CurationStore } from "../src/ports/curation-store.js";
 import { startSeller, type Seller } from "./seller.js";
+
+/**
+ * The seller's fetch, with `seller.vercel.app` answered by the test seller on this machine, so a
+ * check of a free shared host runs without the network. Every other host is fetched as it is.
+ */
+type SellerFetchModule = typeof import("@stellar-x402/seller-fetch");
+vi.mock("@stellar-x402/seller-fetch", async (importActual) => {
+  const actual = await importActual<SellerFetchModule>();
+  const guardedFetch: SellerFetchModule["guardedFetch"] = (limits, deadline) => {
+    const fetch = actual.guardedFetch(limits, deadline);
+    return (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === "seller.vercel.app") url.hostname = "127.0.0.1";
+      return fetch(url, init);
+    };
+  };
+  return { ...actual, guardedFetch };
+});
 
 const PAY_TO = Keypair.random().publicKey();
 const OTHER_PAY_TO = Keypair.random().publicKey();
@@ -166,6 +183,18 @@ describe("createCuration: a finished check", () => {
     expect(read.toXDR("base64")).toBe(accountKey.toXDR("base64"));
   });
 
+  it("checks and curates a listing on a free shared host, as any other", async () => {
+    // vercel.app is on the Public Suffix List: each of its subdomains is a seller of its own.
+    seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n`;
+    const { curation, store } = setup("seller.vercel.app");
+    const resourceUrl = new URL(`${seller.url}/weather/today`);
+    resourceUrl.hostname = "seller.vercel.app";
+    await curation.refresh("stellar:testnet", resourceUrl.href, PAY_TO);
+    expect(seller.requests).toEqual([{ method: "GET", url: TOML_PATH, body: "" }]);
+    const key = { network: "stellar:testnet" as const, host: "seller.vercel.app", payTo: PAY_TO };
+    expect(await store.get(key)).toEqual({ ...key, curated: true, checkedAt: START });
+  });
+
   it("stores curated false when the account does not exist", async () => {
     seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n`;
     const { store, key, getLedgerEntries, refresh } = setup();
@@ -198,7 +227,7 @@ describe("createCuration: when it checks", () => {
   it("does not check again within 6 hours of a finished check", async () => {
     const { store, key, clock, getLedgerEntries, refresh } = setup();
     await store.put({ ...key, curated: true, checkedAt: START });
-    clock.now = START + CURATION_RECHECK_MS - 1;
+    clock.now = START + 6 * 60 * MINUTE - 1;
     await refresh();
     expect(seller.requests).toEqual([]);
     expect(getLedgerEntries).not.toHaveBeenCalled();
@@ -209,22 +238,10 @@ describe("createCuration: when it checks", () => {
     seller.files[TOML_PATH] = `ACCOUNTS = ["${OTHER_PAY_TO}"]\n`;
     const { store, key, clock, refresh } = setup();
     await store.put({ ...key, curated: true, checkedAt: START });
-    clock.now = START + CURATION_RECHECK_MS;
-    await refresh();
-    expect(seller.requests).toHaveLength(1);
-    expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: clock.now });
-  });
-
-  it("checks again 6 hours after a finished check, not 1 ms before", async () => {
-    seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n`;
-    const { store, key, clock, refresh } = setup();
-    await store.put({ ...key, curated: true, checkedAt: START });
-    clock.now = START + 6 * 60 * MINUTE - 1;
-    await refresh();
-    expect(seller.requests).toHaveLength(0);
     clock.now = START + 6 * 60 * MINUTE;
     await refresh();
     expect(seller.requests).toHaveLength(1);
+    expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: clock.now });
   });
 
   it("checks a stored record that no check has finished at once", async () => {
@@ -305,15 +322,6 @@ describe("createCuration: a failed check", () => {
     expect(await store.get(key)).toEqual({ ...key, curated: true, checkedAt: START + MINUTE });
   });
 
-  it("fails on a file over 100 KiB", async () => {
-    const padding = `# ${"x".repeat(STELLAR_TOML_BYTES)}\n`;
-    seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n${padding}`;
-    const { store, key, logger, refresh } = setup();
-    await expect(refresh()).resolves.toBeUndefined();
-    expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: null });
-    expect(logger.warn).toHaveBeenCalledWith("curation_check_failed", expect.anything());
-  });
-
   it("reads a file of 100 KiB as a proof, and fails on one of 100 KiB and 1 byte", async () => {
     const accounts = `ACCOUNTS = ["${PAY_TO}"]\n`;
     /** The proving file, padded with a comment to `bytes`. */
@@ -329,12 +337,13 @@ describe("createCuration: a failed check", () => {
     });
     seller.files[TOML_PATH] = fileOf(102_401);
     const over = setup();
-    await over.refresh();
+    await expect(over.refresh()).resolves.toBeUndefined();
     expect(await over.store.get(over.key)).toEqual({
       ...over.key,
       curated: false,
       checkedAt: null,
     });
+    expect(over.logger.warn).toHaveBeenCalledWith("curation_check_failed", expect.anything());
   });
 
   it("finishes the check on a file that is not TOML, as on any answer from the host", async () => {

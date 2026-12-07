@@ -3232,6 +3232,30 @@ export function catalogQualityContract(make: Make<QualityFixture>) {
         ]);
       });
 
+      it("ranks by words a word in tags, description and parameters (0.67 + 0.5 + 0.33) above one in the name (1.0)", async () => {
+        // A word in several fields scores the sum of their weights. Equal by meaning, so positions
+        // by meaning go by key: three fields, then name.
+        const threeFields = key("https://a-three-fields.example/x");
+        const name = key("https://b-name.example/x");
+        await listing(
+          threeFields,
+          {
+            tags: ["weather"],
+            description: "weather",
+            extensions: {
+              bazaar: { info: { input: { type: "http", queryParams: { weather: "" } } } },
+            },
+          },
+          0.9,
+        );
+        await listing(name, { serviceName: "Weather", description: "Forecasts" }, 0.9);
+        const hits = await fused("weather");
+        expect(hits.map((hit) => [hit.key.resourceUrl, Number(hit.rank)])).toEqual([
+          [threeFields.resourceUrl, expect.closeTo(score(1, 1), 6)],
+          [name.resourceUrl, expect.closeTo(score(2, 2), 6)],
+        ]);
+      });
+
       it("applies the tunnel and empty description penalties to the fused score", async () => {
         await listing(key("https://x.ts.net/x"), { description: "Tides" }, 0.95);
         await listing(key("https://getbits.net/x"), { description: "Waves" }, 0.9);
@@ -3344,14 +3368,44 @@ export function catalogQualityContract(make: Make<QualityFixture>) {
 
       it("gives the bonus to a listing on a free shared host, as to any other", async () => {
         // vercel.app is on the Public Suffix List: each of its subdomains is a seller of its own.
-        await listing(key(BASE), WEATHER);
+        await listing(key(BASE), WEATHER, 0.95);
         const k = key("https://seller.vercel.app/x");
-        await listing(k, WEATHER);
+        await listing(k, WEATHER, 0.95);
         await curate(k);
         expect(ratios(await words("weather"), BASE)).toEqual({
           [BASE]: 1,
           [k.resourceUrl]: round6(qualityFactor(3)),
         });
+        // Equal by meaning and by words, the fused positions go by key: base, then seller.
+        expect(
+          (await fused("weather")).map((hit) => [hit.key.resourceUrl, Number(hit.rank)]),
+        ).toEqual([
+          [k.resourceUrl, expect.closeTo(score(2, 2) * qualityFactor(3), 6)],
+          [BASE, expect.closeTo(score(1, 1), 6)],
+        ]);
+      });
+
+      it("gives no bonus to a subdomain of the proven host: the proof is for that host only", async () => {
+        await listing(key(BASE), WEATHER, 0.95);
+        const k = key("https://api.pogoda.pl/x");
+        await listing(k, WEATHER, 0.95);
+        await curation.put({
+          network: k.network,
+          host: "pogoda.pl",
+          payTo: k.payTo,
+          curated: true,
+          checkedAt: QUALITY_NOW,
+        });
+        const byWords = await words("weather");
+        expect(ratios(byWords, BASE)).toEqual({ [BASE]: 1, [k.resourceUrl]: 1 });
+        // Equal by meaning and by words, the fused positions go by key: api.pogoda.pl, then base.
+        const byFused = await fused("weather");
+        expect(byFused.map((hit) => [hit.key.resourceUrl, Number(hit.rank)])).toEqual([
+          [k.resourceUrl, expect.closeTo(score(1, 1), 6)],
+          [BASE, expect.closeTo(score(2, 2), 6)],
+        ]);
+        expect(hitOf(byWords, k.resourceUrl).resource.curated).toBe(false);
+        expect(hitOf(byFused, k.resourceUrl).resource.curated).toBe(false);
       });
 
       it("gives no bonus on another network's record", async () => {
