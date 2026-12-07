@@ -2921,24 +2921,29 @@ After the promotion that brings it, in this order:
 
 1. **The playbook** (The playbook). It makes `/srv/x402/pubnet`, its `creds`, its log files and
    its database volume, copies its compose file and `deploy.sh`, and adds mainnet's sudo rule and,
-   once committed, its deploy key. It restarts nothing and enables nothing of mainnet's.
-2. **OpenBao's restart for the new listener:** `sudo systemctl restart x402-openbao`, in a quiet
+   once committed, its deploy key. It enables nothing of mainnet's, and restarts only the metrics
+   agent, which then reads testnet's facilitator as `facilitator-testnet`.
+2. **Testnet's facilitator, recreated under that name:** a testnet deploy, or
+   `sudo systemctl restart x402@testnet`, at once. Docker gives a container its alias on the
+   metrics network only when it makes the container, so until then the agent reaches no
+   facilitator, and `target-down` and then `facilitator-silent` fire.
+3. **OpenBao's restart for the new listener:** `sudo systemctl restart x402-openbao`, in a quiet
    minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
    without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
    `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
-3. **Its AppRole, with a throwaway key:** OpenBao, step 4, with `n=pubnet` but the key named
+4. **Its AppRole, with a throwaway key:** OpenBao, step 4, with `n=pubnet` but the key named
    `stellar-rehearsal` in its `transit/keys/…` line and in the policy's path: the rehearsal signs
    with it, never with mainnet's key (ADR 0016). The two AppRole credentials land in
    `/srv/x402/pubnet/creds`. Task 0171 creates `stellar-pubnet`, points the policy at it and
    deletes the throwaway key.
-4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
+5. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
    `rpc-urls.pubnet` and `postgres-password.pubnet`.
-5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
+6. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and
    `DEPLOY_HOST`.
-6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
+7. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
 No unit of mainnet's runs after these. The rehearsal (task 0126) runs it once on testnet's values;

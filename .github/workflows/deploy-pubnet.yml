@@ -1,8 +1,8 @@
 # Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
 # over SSH to mainnet's deploy key's forced command (deploy/pubnet/deploy.sh), which waits for the
 # server's deploy unit. One image serves both networks. By hand only until task 0171: the code
-# refuses stellar:pubnet at start, so a deploy on every promotion would fail every time; the
-# rehearsal runs it on testnet's values. 0171 adds the push.
+# refuses stellar:pubnet at start, so a deploy on every promotion would fail every time. The
+# rehearsal runs off the server (deploy/scripts/check-pubnet-unit.sh). 0171 adds the push.
 #
 # The `production-pubnet` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
