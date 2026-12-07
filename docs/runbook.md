@@ -2925,8 +2925,11 @@ After the promotion that brings it, in this order:
    minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
    without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
    `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
-3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
-   land in `/srv/x402/pubnet/creds`.
+3. **Its AppRole, with a throwaway key:** OpenBao, step 4, with `n=pubnet` but the key named
+   `stellar-rehearsal` in its `transit/keys/…` line and in the policy's path: the rehearsal signs
+   with it, never with mainnet's key (ADR 0016). The two AppRole credentials land in
+   `/srv/x402/pubnet/creds`. Task 0171 creates `stellar-pubnet`, points the policy at it and
+   deletes the throwaway key.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
    `rpc-urls.pubnet` and `postgres-password.pubnet`.
