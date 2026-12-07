@@ -512,12 +512,13 @@
       notify: Reload systemd
 
     # systemd reads the new units before any compose file or forced command they name is copied: a
-    # run that stops after this leaves units and the scripts they call from one commit. Only the
-    # reload: the handlers still run at the end, so an agent's restart can't stop this run here.
+    # run that stops after this leaves units and the scripts they call from one commit. Every run,
+    # so a run that stopped between the copy and here is made good by the next; the module skips it
+    # under --check. Only the reload: the handlers still run at the end.
     - name: The units, reloaded before the files they name
       ansible.builtin.systemd_service:
         daemon_reload: true
-      when: units is changed and not ansible_check_mode
+      changed_when: false
 
     # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
