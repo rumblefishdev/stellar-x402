@@ -106,9 +106,12 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
         return [network, answer] as const;
       }),
     );
-    const body = Object.fromEntries(answers);
-    const ready = (body[defaultNetwork] as { ready?: unknown } | undefined)?.ready === true;
-    sendJson(res, ready ? 200 : 503, body);
+    const networksBody = Object.fromEntries(answers);
+    const own = networksBody[defaultNetwork] as Record<string, unknown> | undefined;
+    // The default network's own fields on top, as one facilitator answers: the uptime probe reads
+    // `ready` and the conformance gate `commit` there. Every network's answer under `networks`.
+    const body = { ...own, network: defaultNetwork, networks: networksBody };
+    sendJson(res, own?.ready === true ? 200 : 503, body);
   }
 
   async function mergedSupported(res: http.ServerResponse): Promise<void> {
