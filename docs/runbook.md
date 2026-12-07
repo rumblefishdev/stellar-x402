@@ -2896,7 +2896,8 @@ socket `/run/openbao/pubnet/bao.sock` in `x402-openbao-pubnet`, its credentials 
 `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`, `x402-db-pubnet@pubnet`,
 `x402-deploy@pubnet` and `x402-watchdog@pubnet.timer`; the playbook enables none of them, so a
 reboot starts nothing, and `x402@pubnet` is skipped until a deploy writes `digest`. Its deploy is
-**Deploy pubnet**, by hand only, with a digest **Deploy production** built: one image serves both.
+**Deploy pubnet**, by hand with a digest **Deploy production** built (one image serves both), and
+it refuses in its first step until 0171 removes that step.
 
 Not here until 0171: pgBackRest and the push of its WAL folder (`/var/lib/x402/wal/pubnet`, empty
 while its database never runs), its signals and

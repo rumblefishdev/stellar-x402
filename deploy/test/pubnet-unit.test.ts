@@ -787,6 +787,14 @@ describe("the playbook, for mainnet", () => {
 describe("mainnet's deploy workflow", () => {
   const path = join(REPO, ".github/workflows/deploy-pubnet.yml");
   const workflow = existsSync(path) ? readFileSync(path, "utf8") : "";
+
+  test("refuses in its first step until task 0171 starts mainnet", () => {
+    const steps = workflow.slice(workflow.indexOf("    steps:"));
+    expect(steps).toMatch(
+      /^ {6}- name: Refuse until task 0171\n {8}run: \|\n(?: {10}.*\n)* {10}exit 1\n/m,
+    );
+    expect(steps.indexOf("Refuse until task 0171")).toBeLessThan(steps.indexOf("Deploy over SSH"));
+  });
   const production = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
   const on = block(workflow, "on");
 

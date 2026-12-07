@@ -1,8 +1,8 @@
 # Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
 # over SSH to mainnet's deploy key's forced command (deploy/pubnet/deploy.sh), which waits for the
-# server's deploy unit. One image serves both networks. By hand only until task 0171: the code
-# refuses stellar:pubnet at start, so a deploy on every promotion would fail every time. The
-# rehearsal runs off the server (deploy/scripts/check-pubnet-unit.sh). 0171 adds the push.
+# server's deploy unit. One image serves both networks. Refused until task 0171 (its first step),
+# which also adds a deploy on every promotion: the code refuses stellar:pubnet at start until then.
+# The rehearsal runs off the server (deploy/scripts/check-pubnet-unit.sh).
 #
 # The `production-pubnet` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
@@ -41,6 +41,13 @@ jobs:
       # The server's ed25519 host key, as deploy-production.yml pins it: change both.
       HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFm1JaGGXGsZ2ENb7Je8nZJAbG9RSsteQG0ake/UuFOB"
     steps:
+      # Task 0171 removes this step (ADR 0016): until then the code refuses stellar:pubnet, and a
+      # deploy would start mainnet's database and count its facilitator's failed starts as testnet's.
+      - name: Refuse until task 0171
+        run: |
+          echo "::error::mainnet's facilitator starts in task 0171; until then this deploy refuses"
+          exit 1
+
       - name: Deploy over SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
