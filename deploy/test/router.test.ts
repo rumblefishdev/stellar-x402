@@ -231,6 +231,19 @@ describe("the router network", () => {
     expect(made[0]).toMatch(/--internal\b|internal: true/);
   });
 
+  test("the playbook makes it before it copies testnet's compose file, which takes it as external", () => {
+    // A run that stops in between must not leave testnet's new compose file without its network.
+    const made = tasks.findIndex(
+      (t) => t.includes("docker network create") && t.includes(ROUTER_NETWORK),
+    );
+    const copied = tasks.findIndex(
+      (t) => t.includes("{{ repo_deploy }}/testnet/") && /name: "?compose\.yaml"?[,\s}]/.test(t),
+    );
+    expect(made).toBeGreaterThanOrEqual(0);
+    expect(copied).toBeGreaterThanOrEqual(0);
+    expect(made).toBeLessThan(copied);
+  });
+
   test("no compose file makes it: each that names it takes it as external", () => {
     const composeFiles = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
