@@ -60,36 +60,52 @@ Tests only; no source file changes. One assertion per rule, in the test file tha
 ## Implementation Notes
 
 Each test was checked by changing its rule in the source, running the test file and restoring
-the source. In every run the new test failed and no other test in its file did.
+the source. In every run the test named in the row failed. Where an older test already covered a
+boundary through the constant, it now holds the literal and no second test was added.
 
-| Rule | Test | Source change made | New test |
+| Rule | Test | Source change made | Test |
 |---|---|---|---|
-| 1 | `search.test.ts` › "answers 400 naming query to a query over 2,000 characters, and serves one of 2,000" | `MAX_QUERY_LENGTH` 2,000 → 3,000 and → 1,999 | fails |
+| 1 | `search.test.ts` › parseSearchQuery › "accepts a query of 2,000 characters, the longest" | `MAX_QUERY_LENGTH` 2,000 → 1,999 | fails |
+| 1 | `search.test.ts` › parseSearchQuery › "refuses a query over 2,000 characters, naming the param"; route › "answers 400 naming the param, before the store" | `MAX_QUERY_LENGTH` 2,000 → 3,000 | both fail |
 | 2 | `search.test.ts` › "answers 400 naming cursor to a cursor over 4,096 characters, and serves one of 4,096" | `MAX_CURSOR_LENGTH` 4,096 → 8,192 and → 4,000 | fails |
 | 3 | `port-contracts.ts` › "weighs a word in the name 1.0, in tags 0.67, in the description 0.5, in the parameters 0.33" | words SQL weights → `{0.1,0.2,0.4,1.0}` and → `{0.3,0.5,0.7,1.0}` | fails |
+| 3 | `port-contracts.ts` › fused › "ranks by words a word in tags, description and parameters (0.67 + 0.5 + 0.33) above one in the name (1.0)" | fused SQL weights → `{0.1,0.2,0.4,1.0}` | fails |
 | 3 | `port-contracts.ts` › fused › "ranks by words a word in the name above tags, then description, then parameters" | fused SQL weights reversed | fails |
 | 4 | `port-contracts.ts` › fused › "counts only success settlements: …" | fused SQL `s.state = 'success'` removed | fails |
-| 5 | `curation.test.ts` › "checks again 6 hours after a finished check, not 1 ms before" | `CURATION_RECHECK_MS` 6 h → 12 h and → 3 h | fails |
+| 5 | `curation.test.ts` › "does not check again within 6 hours of a finished check" | `CURATION_RECHECK_MS` 6 h → 3 h | fails |
+| 5 | `curation.test.ts` › "checks again at exactly 6 hours" | `CURATION_RECHECK_MS` 6 h → 12 h | fails |
 | 6 | `curation.test.ts` › "reads a file of 100 KiB as a proof, and fails on one of 100 KiB and 1 byte" | `STELLAR_TOML_BYTES` → 200 KiB and → 100 KiB − 1 | fails |
 | 7 | `curation-store.test.ts` › "refuses a negative checkedAt in the database, and keeps 0" | `CHECK (checked_at >= 0)` removed from the migration | fails |
-| 8 | `discovery.test.ts` › "answers 400 naming offset to an offset over 1,000,000, and serves an offset of 1,000,000" | `MAX_OFFSET` → 5,000,000 and → 999,999 | fails |
-| 9 | `port-contracts.ts` › curated › "gives the bonus to a listing on a free shared host, as to any other" | curated check excludes `*.vercel.app` | fails |
+| 8 | `discovery.test.ts` › parseDiscoveryQuery › "accepts the deepest offset, 1,000,000" | `MAX_OFFSET` → 999,999 | fails |
+| 8 | `discovery.test.ts` › parseDiscoveryQuery › "refuses an offset past the cap of 1,000,000, naming the param" | `MAX_OFFSET` → 5,000,000 | fails |
+| 9 | `curation.test.ts` › "checks and curates a listing on a free shared host, as any other" | the check returns at once for a host ending in `.vercel.app` | fails |
+| 9 | `port-contracts.ts` › curated › "gives the bonus to a listing on a free shared host, as to any other" (words and fused) | the curated check excludes `*.vercel.app`, in the words SQL alone and in the fused SQL alone | fails |
 | 10 | `packages/config/test/search-model.test.ts` › "is granite-embedding-30m-english at its pinned revision" | revision and repository name changed | fails |
 | 11 | `curation.test.ts` › "is false on a subdomain of the home_domain: only the host itself is proved" | `provesPayTo` accepts subdomains | fails |
+| 11 | `port-contracts.ts` › curated › "gives no bonus to a subdomain of the proven host: the proof is for that host only" (words and fused) | a curation join also accepts `host LIKE '%.' \|\| k.host`, each of the four joins alone (the bonus and `curated`, words and fused) | fails |
 
-Suites: facilitator 1,593 → 1,604 passed (3 skipped); `packages/config` 2 → 3. eslint, prettier and
-`tsc --noEmit` pass on the touched files.
+The `curation.test.ts` shared-host test answers `seller.vercel.app` from the test seller on this
+machine through a mock of `@stellar-x402/seller-fetch`; every other host is fetched as before.
+Reversing the fused weights also fails the older "multiplies both terms, meaning's and words', by q",
+which puts tags above the description.
+
+Suites: facilitator 1,593 → 1,603 passed (3 skipped); `packages/config` 2 → 3. eslint,
+prettier and `tsc --noEmit` pass on the touched files.
 
 ## Design Decisions
 
 ### From Plan
 
-1. **One assertion per rule, with the rule's value written in the test**, in the file that already
-   covers the behaviour, following `search-slow.test.ts`.
+1. **Each rule's test asserts the behaviour at its boundary, with the value written as a literal**,
+   in the file that already covers the behaviour; an older test of the same boundary takes the
+   literal instead of a second test beside it. The search model id has no boundary, so its test
+   pins the exported value as a literal, following `search-slow.test.ts`.
 
 ### Emerged
 
-2. **The fused ranking's copy of the words weights is pinned by field order only.** In the fused
-   score the weights act only through the order of matches by words, so weights in the same order
-   (`{0.1,0.2,0.4,1.0}`) give the same results and no test can tell them apart; a reversed order fails.
+2. **The fused ranking's copy of the words weights is pinned by a pair of listings whose order by
+   words depends on the summed field weights.** `ts_rank_cd` adds up the weights of every field a
+   word is in: a word in tags, description and parameters scores 0.67 + 0.5 + 0.33 = 1.5 and ranks
+   above one in the name alone (1.0); with `{0.1,0.2,0.4,1.0}`, in the same order, it scores 0.7 and
+   ranks below. The field-order test stays, because the pair alone passes when the order is reversed.
 3. **The over-limit cursor is 4,098 characters**, because base64url has no length of 4,097.
