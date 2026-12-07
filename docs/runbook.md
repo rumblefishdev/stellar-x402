@@ -2899,8 +2899,7 @@ reboot starts nothing, and `x402@pubnet` is skipped until a deploy writes `diges
 **Deploy pubnet**, by hand only, with a digest **Deploy production** built: one image serves both.
 
 Not here until 0171: pgBackRest and the push of its WAL folder (`/var/lib/x402/wal/pubnet`, empty
-while its database never runs), its signals and
-alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
+while its database never runs), its signals and alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
 code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
 failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
 
@@ -2908,10 +2907,10 @@ Its `/srv/x402/pubnet/.env` names its network, with no default: Compose refuses 
 its services while one of these is empty.
 
 ```sh
-NETWORK_PUBNET=              # stellar:pubnet from 0171; stellar:testnet for the rehearsal
+NETWORK_PUBNET=              # stellar:pubnet, from 0171
 FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
-OPENBAO_KEY_PUBNET=          # stellar-rehearsal for the rehearsal; stellar-pubnet from 0171
+OPENBAO_KEY_PUBNET=stellar-pubnet
 OPENBAO_KEY_VERSION_PUBNET=1
 ```
 
@@ -2926,11 +2925,8 @@ After the promotion that brings it, in this order:
    minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
    without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
    `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
-3. **Its AppRole, with a throwaway key:** OpenBao, step 4, with `n=pubnet` but the key named
-   `stellar-rehearsal` in its `transit/keys/…` line and in the policy's path: the rehearsal signs
-   with it, never with mainnet's key (ADR 0016). The two AppRole credentials land in
-   `/srv/x402/pubnet/creds`. Task 0171 creates `stellar-pubnet`, points the policy at it and
-   deletes the throwaway key.
+3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
+   land in `/srv/x402/pubnet/creds`. The key's account holds nothing until 0171 funds it.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
    `rpc-urls.pubnet` and `postgres-password.pubnet`.
@@ -2941,8 +2937,22 @@ After the promotion that brings it, in this order:
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
-No unit of mainnet's runs after these. The rehearsal (task 0126) runs it once on testnet's values;
-0171 enables it.
+No unit of mainnet's runs after these; 0171 enables them, after the rehearsal below.
+
+### The rehearsal
+
+`deploy/scripts/check-pubnet-unit.sh` runs mainnet's unit beside testnet's on any machine with
+Docker, never on the server (ADR 0016): OpenBao from its own compose file and config, each
+network's database, Transit key, AppRole, fee account and channels (friendbot), each facilitator
+from its own compose file, mainnet's on testnet's values, and the router. It checks that each
+facilitator is ready, listed and signing, that a payment settles through the router and one
+through mainnet's unit, each fee paid by its own key's account, that with testnet's facilitator
+stopped the router's `/health` is 503 and mainnet's unit still settles, and that with mainnet's
+stopped the router still settles. It ends on `ok` and removes everything it made. Run it before a
+change to either unit is promoted, and in 0171 before mainnet is switched on.
+
+Not covered: the units and the deploy on a real systemd (`deploy/test` runs their scripts with
+fakes), the playbook, the server's Docker, Cloudflare, mainnet itself.
 
 ## Not here yet
 
