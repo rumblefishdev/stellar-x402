@@ -40,7 +40,7 @@ describe("the facilitator's /metrics", () => {
     const port = PRODUCTION.match(/^ {6}METRICS_PORT: "(\d+)"$/m)![1];
     expect(CONFIG).toMatch(
       new RegExp(
-        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator:${port}\\]`,
+        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet:${port}\\]`,
       ),
     );
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;

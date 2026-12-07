@@ -32,7 +32,7 @@ services:
       # the router: change them with it.
       PORT: "4021"
       # /metrics for the metrics agent, which reaches it over the `metrics` network; no port is
-      # published (deploy/metrics; 0139). deploy/metrics/prometheus.yml scrapes facilitator:9464,
+      # published (deploy/metrics; 0139). deploy/metrics/prometheus.yml scrapes facilitator-testnet:9464,
       # and deploy/test/metrics.test.ts holds the two together.
       METRICS_PORT: "9464"
       CLIENT_IP: cloudflare
@@ -67,10 +67,11 @@ services:
     networks:
       edge:
       db:
+      # The router's (deploy/production/router.compose.yaml) and the metrics agent's, each shared
+      # with mainnet's facilitator: by a name unique across networks there (ADR 0016).
       metrics:
+        aliases: [facilitator-testnet]
       search:
-      # The router's (deploy/production/router.compose.yaml), by a name unique across networks:
-      # mainnet's facilitator joins it as facilitator-pubnet (ADR 0016).
       router:
         aliases: [facilitator-testnet]
     # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
