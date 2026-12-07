@@ -198,6 +198,70 @@ describe("the playbook", () => {
   });
 });
 
+// A run that stops part way leaves the server's files in one of two states that work: all old,
+// when it stops at a check, or the units already reloaded with the scripts they call, when it
+// stops while writing. So every check that can fail runs before the first write, and among the
+// writes a unit reaches the server, and systemd reads it, before the compose file it names.
+describe("the playbook's order", () => {
+  /** The tasks section's tasks, in order, without the handlers above it. */
+  const tasks = PLAYBOOK.slice(PLAYBOOK.indexOf("\n  tasks:\n"))
+    .split(/\n(?= {4}- name: )/)
+    .slice(1);
+  /** A check reads and can fail; it writes nothing on the server. */
+  const isCheck = (t: string) =>
+    /^ {6}ansible\.builtin\.(assert|stat|slurp):/m.test(t) ||
+    (/^ {6}ansible\.builtin\.(command|shell):/m.test(t) && /^ {6}changed_when: false$/m.test(t));
+  const isMeta = (t: string) => /^ {6}ansible\.builtin\.meta:/m.test(t);
+  const name = (t: string) => t.match(/- name: (.*)/)![1]!;
+  /** Writes allowed before a check, each with its reason. None today. */
+  const WRITES_BEFORE_CHECKS: string[] = [];
+
+  test("runs every check before its first write", () => {
+    const lastCheck = tasks.map(isCheck).lastIndexOf(true);
+    expect(lastCheck).toBeGreaterThan(0);
+    const early = tasks
+      .slice(0, lastCheck)
+      .filter((t) => !isCheck(t) && !isMeta(t))
+      .map(name)
+      .filter((n) => !WRITES_BEFORE_CHECKS.includes(n));
+    expect(early).toEqual([]);
+  });
+
+  test("checks the sudo rules with visudo before it writes anything", () => {
+    const check = tasks.find((t) => isCheck(t) && t.includes("visudo"));
+    expect(check, "a visudo check").toBeDefined();
+    const rules = tasks.find((t) => t.includes("dest: /etc/sudoers.d/x402-deploy"))!;
+    const ruleVar = rules.match(/content: "\{\{ (\w+) \}\}"/)?.[1];
+    expect(ruleVar, "the rules from one var").toBeDefined();
+    expect(check).toContain(`{{ ${ruleVar} }}`);
+  });
+
+  test("copies the scripts, then the units, reloads them, then copies the compose files", () => {
+    const at = (find: (t: string) => boolean, what: string) => {
+      const i = tasks.findIndex(find);
+      expect(i, what).toBeGreaterThanOrEqual(0);
+      return i;
+    };
+    const scripts = at((t) => t.includes('src: "{{ repo_deploy }}/libexec/"'), "the scripts");
+    const units = at((t) => t.includes('src: "{{ repo_deploy }}/systemd/"'), "the units");
+    const reload = tasks.findIndex(
+      (t, i) => i > units && /^ {6}ansible\.builtin\.meta: flush_handlers$/m.test(t),
+    );
+    expect(scripts).toBeLessThan(units);
+    expect(reload, "a flush of the units' reload after them").toBeGreaterThan(units);
+    const composeCopies = tasks
+      .map((t, i) => [t, i] as const)
+      .filter(
+        ([t]) =>
+          /^ {6}ansible\.builtin\.copy:/m.test(t) &&
+          /compose\.yaml/.test(t) &&
+          /dest: "?\/srv\/x402\//.test(t),
+      );
+    expect(composeCopies.length).toBeGreaterThan(0);
+    for (const [t, i] of composeCopies) expect(i, name(t)).toBeGreaterThan(reload);
+  });
+});
+
 describe("check-agent-certificate.sh", () => {
   const CHECK = `${DEPLOY}/scripts/check-agent-certificate.sh`;
   const CN = `x402-cloudwatch-agent-${AWS_ENV}`;
