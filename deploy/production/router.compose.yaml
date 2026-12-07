@@ -23,14 +23,14 @@ services:
     networks:
       - edge
       - router
-    # 200 while the default network's facilitator is ready (`/health`); the deploy waits with the
-    # same one-liner, so a router that can't reach it goes back to the last good image.
+    # Healthy while the router answers /health at all, 200 or 503: a 503 is the default network's
+    # facilitator not ready, which the uptime probe watches. The deploy waits the same way.
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+        - fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))
       interval: 10s
       timeout: 5s
       start_period: 15s

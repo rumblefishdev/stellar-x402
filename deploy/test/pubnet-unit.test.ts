@@ -662,8 +662,64 @@ exit 0`,
     expect(r.systemctl.at(-1)).toMatch(/^systemctl stop (--\S+ )*x402@pubnet$/);
   });
 
-  test("x402@ is skipped while its directory has no digest, so nothing restarts it", () => {
-    expect(settings(unit("x402@.service"), "ConditionPathExists")).toContain("/srv/x402/%i/digest");
+  // The deploy's ExecStopPost, after the deploy was stopped by hand or by its unit's time cap.
+  const C = `sha256:${"c".repeat(64)}`;
+  const stopped = (env: string, result: string, files: Record<string, string>) => {
+    mkdirSync(join(dir, "srv", env), { recursive: true });
+    mkdirSync(join(dir, "run", env), { recursive: true });
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(dir, "srv", env, name), text);
+    const r = spawnSync("sh", [join(DEPLOY, "libexec/x402-deploy"), env, "stopped"], {
+      encoding: "utf8",
+      env: {
+        PATH: `${fakes}:${process.env["PATH"]}`,
+        X402_SRV: join(dir, "srv"),
+        X402_RUN: join(dir, "run"),
+        X402_LIBEXEC: libexec,
+        FAKE_LOG: log,
+        FAKE_CLOCK: clock,
+        FAKE_IMAGES: `${B} ${C}`,
+        SERVICE_RESULT: result,
+      },
+    });
+    const systemctl = (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []).filter(
+      (c) => c.startsWith("systemctl "),
+    );
+    const has = (file: string) => existsSync(join(dir, "srv", env, file));
+    const text = (file: string) => readFileSync(join(dir, "srv", env, file), "utf8");
+    return { ...r, systemctl, has, text };
+  };
+
+  test.each(
+    [TESTNET_DIR, PUBNET_DIR].flatMap((env) =>
+      ["timeout", "exit-code", "signal"].map((result) => [env, result]),
+    ),
+  )("stopped on %s (%s) with no digest.good stops x402@ and leaves no digest", (env, result) => {
+    const r = stopped(env, result, { digest: `${B}\n` });
+    expect(r.has("digest")).toBe(false);
+    expect(r.has("digest.good")).toBe(false);
+    expect(r.systemctl.at(-1)).toMatch(new RegExp(`^systemctl stop (--\\S+ )*x402@${env}$`));
+  });
+
+  test("stopped with a digest.good goes back to it, and doesn't stop x402@", () => {
+    const r = stopped(PUBNET_DIR, "timeout", { digest: `${B}\n`, "digest.good": `${C}\n` });
+    expect(r.text("digest")).toBe(`${C}\n`);
+    expect(r.text("digest.good")).toBe(`${C}\n`);
+    expect(r.systemctl.some((c) => /^systemctl stop (--\S+ )*x402@pubnet$/.test(c))).toBe(false);
+  });
+
+  test("stopped after a success, with no digest.good, changes nothing", () => {
+    const r = stopped(PUBNET_DIR, "success", { digest: `${B}\n` });
+    expect(r.status).toBe(0);
+    expect(r.text("digest")).toBe(`${B}\n`);
+    expect(r.systemctl).toEqual([]);
+  });
+
+  test("x402@ starts when digest or digest.good exists, and is skipped when neither does", () => {
+    expect(settings(unit("x402@.service"), "ConditionPathExists").sort()).toEqual([
+      "|/srv/x402/%i/digest",
+      "|/srv/x402/%i/digest.good",
+    ]);
   });
 });
 
@@ -787,6 +843,14 @@ describe("the playbook, for mainnet", () => {
 describe("mainnet's deploy workflow", () => {
   const path = join(REPO, ".github/workflows/deploy-pubnet.yml");
   const workflow = existsSync(path) ? readFileSync(path, "utf8") : "";
+
+  test("refuses in its first step until task 0171 starts mainnet", () => {
+    const steps = workflow.slice(workflow.indexOf("    steps:"));
+    expect(steps).toMatch(
+      /^ {6}- name: Refuse until task 0171\n {8}run: \|\n(?: {10}.*\n)* {10}exit 1\n/m,
+    );
+    expect(steps.indexOf("Refuse until task 0171")).toBeLessThan(steps.indexOf("Deploy over SSH"));
+  });
   const production = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
   const on = block(workflow, "on");
 

@@ -86,6 +86,20 @@ const ROUTER_NETWORK = "x402-router";
 const ALIAS = "facilitator-testnet";
 const SUBNET = "172.31.200.64/28";
 
+/** A stand-in for fetch, loaded before a probe: it answers FAKE_STATUS, or fails on "fail". */
+const STUB_DIR = mkdtempSync(join(tmpdir(), "x402-fetch-stub-"));
+const FETCH_STUB = join(STUB_DIR, "fetch.cjs");
+writeFileSync(
+  FETCH_STUB,
+  `globalThis.fetch = async (url) => {
+  if (process.env.FAKE_URLS) require("node:fs").appendFileSync(process.env.FAKE_URLS, String(url) + "\\n");
+  if (process.env.FAKE_STATUS === "fail") throw new TypeError("fetch failed");
+  return new Response(null, { status: Number(process.env.FAKE_STATUS) });
+};
+`,
+);
+afterAll(() => rmSync(STUB_DIR, { recursive: true, force: true }));
+
 describe("the router's compose project", () => {
   const services = block(COMPOSE, "services");
   const router = child(services, "router", 2);
@@ -132,12 +146,43 @@ describe("the router's compose project", () => {
     }
   });
 
-  test("checks its health with the portal's one-liner, on 4021", () => {
-    const probe = (text: string, service: string) =>
-      child(child(child(block(text, "services"), service, 2), "healthcheck", 4), "test", 6);
-    const portal = probe(PORTAL_COMPOSE, "portal");
-    expect(portal).toContain("fetch('http://127.0.0.1:4022/health',");
-    expect(probe(COMPOSE, "router")).toBe(portal.replace("4022", "4021"));
+  describe("its healthcheck: the router itself answers HTTP on 4021, whatever the status", () => {
+    const items = [
+      ...child(
+        child(child(block(COMPOSE, "services"), "router", 2), "healthcheck", 4),
+        "test",
+        6,
+      ).matchAll(/^\s+- (.*)$/gm),
+    ].map((m) => m[1]!.trim().replace(/^(['"])(.*)\1$/, "$2"));
+    const probe = items[3] ?? "";
+    const urls = join(STUB_DIR, "healthcheck-urls");
+    const answer = (status: string) => {
+      rmSync(urls, { force: true });
+      return spawnSync(process.execPath, ["--require", FETCH_STUB, "-e", probe], {
+        encoding: "utf8",
+        env: { ...process.env, FAKE_STATUS: status, FAKE_URLS: urls },
+      });
+    };
+
+    test("is a node one-liner that asks 127.0.0.1:4021/health", () => {
+      expect(items.slice(0, 3)).toEqual(["CMD", "node", "-e"]);
+      answer("200");
+      expect(readFileSync(urls, "utf8").trim()).toBe("http://127.0.0.1:4021/health");
+    });
+
+    test.each([
+      ["200", 0, "200"],
+      ["503, the default network not ready", 0, "503"],
+      ["500", 0, "500"],
+      ["a failed request", 1, "fail"],
+    ])("on %s exits %i", (_, code, status) => {
+      expect(answer(status).status).toBe(code);
+    });
+
+    test("doesn't look at the status", () => {
+      expect(probe).not.toBe("");
+      expect(probe).not.toContain("r.ok");
+    });
   });
 });
 
@@ -273,6 +318,115 @@ describe("the router's units", () => {
     expect(settings(DEPLOY_UNIT, "TimeoutStartSec")).toEqual(["10min"]);
     for (const unit of units(DEPLOY_UNIT, "Wants")) expect(unit).not.toMatch(/^x402-db-/);
   });
+
+  test("the deploy unit tells the script any answer on /health will do; the portal's doesn't", () => {
+    expect(settings(DEPLOY_UNIT, "Environment")).toContain("X402_APP_ANY_ANSWER=1");
+    expect(read("systemd/x402-portal-deploy@.service")).not.toContain("X402_APP_ANY_ANSWER");
+  });
+});
+
+// The real x402-app-deploy and x402-app-compose under sh, with fakes first on PATH (docker,
+// systemctl, sleep), as portal.test.ts runs them. The fake `docker compose exec … node -e PROBE`
+// runs the script's own probe under node, its fetch answering FAKE_STATUS.
+describe("x402-app-deploy, for the router and the portal", () => {
+  const dir = mkdtempSync(join(tmpdir(), "x402-app-deploy-router-"));
+  const fakes = join(dir, "bin");
+  const srv = join(dir, "srv", SERVER_DIR);
+  const log = join(dir, "calls.log");
+  const urls = join(dir, "urls.log");
+  const A = `sha256:${"a".repeat(64)}`;
+  const B = `sha256:${"b".repeat(64)}`;
+
+  const fake = (name: string, body: string) => {
+    writeFileSync(join(fakes, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(fakes, name), 0o755);
+  };
+
+  beforeAll(() => {
+    mkdirSync(fakes);
+    fake(
+      "docker",
+      `echo "docker $1" >> "$FAKE_LOG"
+case "$1" in
+  pull) exit 0 ;;
+  image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
+  compose)
+    while [ $# -gt 0 ] && [ "$1" != -e ]; do shift; done
+    [ $# -gt 1 ] || exit 1
+    exec "$FAKE_NODE" --require "$FAKE_STUB" -e "$2" ;;
+esac`,
+    );
+    fake("systemctl", `echo "systemctl $*" >> "$FAKE_LOG"`);
+    fake("sleep", ":");
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  beforeEach(() => {
+    rmSync(join(dir, "srv"), { recursive: true, force: true });
+    rmSync(join(dir, "run"), { recursive: true, force: true });
+    rmSync(log, { force: true });
+    rmSync(urls, { force: true });
+    mkdirSync(srv, { recursive: true });
+  });
+
+  const state = (file: string) =>
+    existsSync(join(srv, file)) ? readFileSync(join(srv, file), "utf8").trim() : undefined;
+  const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
+  /** A deploy of B over a good A, the container's /health answering `status`. */
+  const deploy = (app: string, port: string, status: string, env: Record<string, string> = {}) => {
+    put(`${app}.digest.next`, B);
+    put(`${app}.digest`, A);
+    put(`${app}.digest.good`, A);
+    const r = spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), app, port, SERVER_DIR], {
+      encoding: "utf8",
+      env: {
+        PATH: `${fakes}:${process.env["PATH"]}`,
+        X402_SRV: join(dir, "srv"),
+        X402_RUN: join(dir, "run"),
+        X402_LIBEXEC: join(DEPLOY, "libexec"),
+        X402_APP_WAIT: "0",
+        FAKE_LOG: log,
+        FAKE_IMAGES: "",
+        FAKE_NODE: process.execPath,
+        FAKE_STUB: FETCH_STUB,
+        FAKE_STATUS: status,
+        FAKE_URLS: urls,
+        ...env,
+      },
+    });
+    const asked = existsSync(urls) ? readFileSync(urls, "utf8").trim().split("\n") : [];
+    return { ...r, asked, digest: state(`${app}.digest`), good: state(`${app}.digest.good`) };
+  };
+  const ANY = { X402_APP_ANY_ANSWER: "1" };
+
+  test.each([
+    ["503, the default network not ready", "503"],
+    ["200", "200"],
+  ])("with X402_APP_ANY_ANSWER=1, a router answering %s counts as started", (_, status) => {
+    const r = deploy("router", "4021", status, ANY);
+    expect([r.status, r.stdout.trim()]).toEqual([0, `deployed ${B}`]);
+    expect([r.digest, r.good]).toEqual([B, B]);
+    expect(r.asked[0]).toBe("http://127.0.0.1:4021/health");
+  });
+
+  test("with X402_APP_ANY_ANSWER=1, a router that doesn't answer at all goes back to the good one", () => {
+    const r = deploy("router", "4021", "fail", ANY);
+    expect(r.status).toBe(1);
+    expect([r.digest, r.good]).toEqual([A, A]);
+    expect(r.asked.length).toBeGreaterThan(0);
+  });
+
+  test("without it, a portal answering 503 goes back to the good one, as before", () => {
+    const r = deploy("portal", "4022", "503");
+    expect(r.status).toBe(1);
+    expect([r.digest, r.good]).toEqual([A, A]);
+    expect(r.asked[0]).toBe("http://127.0.0.1:4022/health");
+  });
+
+  test("without it, a portal answering 200 is deployed, as before", () => {
+    const r = deploy("portal", "4022", "200");
+    expect([r.status, r.stdout.trim()]).toEqual([0, `deployed ${B}`]);
+    expect([r.digest, r.good]).toEqual([B, B]);
+  });
 });
 
 describe("the playbook, for the router", () => {
@@ -349,20 +503,20 @@ describe("the workflows", () => {
       ).matchAll(/^ {6}- (.*)$/gm),
     ].map((m) => m[1]!.trim().replace(/^"(.*)"$/, "$1"));
 
-  test("a push to deploy/production that changes what the router's image is built from", () => {
+  test("a push to deploy/production that changes the router's own files or this workflow", () => {
     expect(WORKFLOW).toContain("branches: [deploy/production]\n");
-    expect(pushList(WORKFLOW, "paths").sort()).toEqual(
-      [
-        "apps/router/**",
-        "package.json",
-        "pnpm-lock.yaml",
-        "pnpm-workspace.yaml",
-        "tsconfig.base.json",
-        ".dockerignore",
-        ".github/workflows/deploy-router-production.yml",
-        "!**/*.md",
-      ].sort(),
+    const paths = pushList(WORKFLOW, "paths");
+    expect(paths.filter((p) => p !== "!**/*.md").sort()).toEqual(
+      ["apps/router/**", ".github/workflows/deploy-router-production.yml"].sort(),
     );
+    for (const shared of [
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "tsconfig.base.json",
+      ".dockerignore",
+    ])
+      expect(paths).not.toContain(shared);
     expect(WORKFLOW).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}digest:$/m);
   });
 
