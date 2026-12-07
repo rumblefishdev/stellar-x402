@@ -1,12 +1,12 @@
 import { createRouter } from "./router.js";
 
 /**
- * Each network's facilitator on the server's Docker network (ADR 0016). Mainnet's answers once
- * task 0171 starts it; until then a mainnet request gets a 502.
+ * Each network's facilitator on the server's Docker network (ADR 0016). Testnet's only until task
+ * 0171 starts mainnet's and adds `"stellar:pubnet": "http://facilitator-pubnet:4021"`; until then
+ * a mainnet request gets the router's own `invalid_network`, as any network it doesn't serve.
  */
 const NETWORKS = {
   "stellar:testnet": "http://facilitator-testnet:4021",
-  "stellar:pubnet": "http://facilitator-pubnet:4021",
 };
 /** Where `/discovery/*` without a network goes and whose readiness `/health` reports: 0171 makes it pubnet. */
 const DEFAULT_NETWORK = "stellar:testnet";
