@@ -2309,8 +2309,8 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
    and its deploy key once committed, enables `x402-router@production`, which its condition skips
    until the first deploy, and restarts the CloudWatch agent, whose config gained two files.
 2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the network
-   `x402-router` as `facilitator-testnet`. Until then the router can't reach it, and the router's
-   first deploy fails.
+   `x402-router` as `facilitator-testnet`. Until then the router can't reach it: its deploy still
+   succeeds, but its `/health` answers 503 and `/supported` 503.
 3. **The deploy key and its environment**, as the portal's (The portal's backend, step 7), with
    these names: `ssh-keygen -t ed25519 -N '' -C x402-deploy-router-production -f
 deploy-router-production`, the public half in
@@ -2325,9 +2325,10 @@ deploy-router-production`, the public half in
 
 The promotion that brings the router starts **Deploy router production**. Its image job pushes
 the first image; make the GHCR package `x402-router` public, then approve the `deploy` job. The
-deploy waits up to 60 s for `/health` 200, which needs testnet's facilitator (step 2). If it
-fails there is no good image to go back to: the router stays down, and nothing sends it traffic
-yet.
+deploy waits up to 60 s for the router to answer `/health` at all, 200 or 503: a 503 is the
+default network's facilitator not ready, which a router deploy neither causes nor fixes, and the
+check below shows. If it fails there is no good image to go back to: the router stays down, and
+nothing sends it traffic yet.
 
 Then, on the server, the router answers as the facilitator does:
 
@@ -2355,7 +2356,9 @@ A `networks` key in the `/health` body says the router answered. **Back** is the
 
 As the portal's (The portal's backend, Deploy and rollback), with `deploy-router.sh`,
 `router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
-push that changes only `apps/router` or its workflow starts no facilitator deploy. The restart
+push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
+push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
+update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
 gives requests in flight up to 100 s to finish, so a settle waiting for its ledger gets its
 answer; new requests in that time get a 502 from the tunnel, on every network.
 

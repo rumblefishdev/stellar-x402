@@ -12,6 +12,9 @@ Type=oneshot
 # The deploy's output, in order, for the CloudWatch agent (0027 decision 1).
 StandardOutput=append:/var/log/x402/%i/router-deploy.log
 StandardError=inherit
+# Started once the router answers /health at all: a 503 says the default network's facilitator
+# isn't ready, which a router deploy neither causes nor fixes.
+Environment=X402_APP_ANY_ANSWER=1
 ExecStart=/usr/local/libexec/x402/x402-app-deploy router 4021 %i
 # After any end: removes the marker and, unless the deploy succeeded, puts the router back on
 # router.digest.good.

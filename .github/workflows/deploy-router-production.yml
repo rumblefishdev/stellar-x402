@@ -16,15 +16,12 @@ name: Deploy router production
 on:
   push:
     branches: [deploy/production]
-    # What apps/router/Dockerfile copies and builds. A promotion that changes none of it deploys
-    # no router.
+    # The router's own files only: every restart of the router is a moment without the address for
+    # every network, so a promotion that only bumps the repo's dependencies doesn't restart it. A
+    # change to its own dependencies changes apps/router/package.json; a lockfile-only update
+    # reaches it with its next change, or by hand.
     paths:
       - apps/router/**
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - tsconfig.base.json
-      - .dockerignore
       - .github/workflows/deploy-router-production.yml
       - "!**/*.md"
   workflow_dispatch:

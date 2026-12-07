@@ -57,6 +57,11 @@ docker pull --quiet "$repo@$new"
 
 # The healthcheck's one-liner.
 probe="fetch('http://127.0.0.1:$port/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# An app whose /health reports something it doesn't run, as the router's reports the default
+# network's facilitator, is started once it answers at all (its deploy unit sets this).
+if [ "${X402_APP_ANY_ANSWER:-}" = 1 ]; then
+  probe="fetch('http://127.0.0.1:$port/health',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))"
+fi
 started() {
   restart || return 1
   deadline=$(($(date +%s) + X402_APP_WAIT))
