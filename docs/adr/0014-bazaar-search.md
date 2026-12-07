@@ -321,7 +321,7 @@ The measurements are in
 - **Words only.** nDCG@10 0.436 against 0.726; misses paraphrases and typos. Rejected.
 - **Meaning only.** Within noise of fused on our test, but §4 promises both. Rejected for now.
 - **Equal-weight RRF, and §4's unweighted fusion.** Worse than meaning alone. Rejected.
-- **`all-MiniLM-L6-v2`, §4's example.** −5.97 nDCG@10 on ToolRet and −0.066 on our test against
+- **`all-MiniLM-L6-v2`, §4's example.** −6.52 nDCG@10 on ToolRet and −0.066 on our test against
   granite, both outside noise. Rejected.
 - **`bge-small-en-v1.5`.** The same quality as granite at twice its time, and it needs a query
   prefix. Rejected.

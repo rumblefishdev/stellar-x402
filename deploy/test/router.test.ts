@@ -1,6 +1,7 @@
 // The router's deploy on the server (0126, ADR 0016), as the portal's is (portal.test.ts): its
 // compose file, units, forced command, playbook entries, workflow and log files against each
-// other and against testnet's compose file, and deploy-router.sh run under sh with a fake sudo.
+// other and against testnet's compose file, and the shared deploy-app.sh with the router's key
+// line, run under sh with a fake sudo.
 // What the path promises: the router reaches testnet's facilitator by an alias on a network of
 // its own, no network's database or deploy holds the router up, and the router's key and deploy
 // never reach the facilitator.
@@ -319,10 +320,10 @@ describe("the router's units", () => {
   test("the deploy unit runs the script, and again after any end", () => {
     expect(settings(DEPLOY_UNIT, "Type")).toEqual(["oneshot"]);
     expect(settings(DEPLOY_UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy router 4021 %i",
+      "/usr/local/libexec/x402/x402-app-deploy router %i",
     ]);
     expect(settings(DEPLOY_UNIT, "ExecStopPost")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy router 4021 %i stopped",
+      "/usr/local/libexec/x402/x402-app-deploy router %i stopped",
     ]);
     expect(settings(DEPLOY_UNIT, "StandardOutput")).toEqual([
       "append:/var/log/x402/%i/router-deploy.log",
@@ -331,21 +332,22 @@ describe("the router's units", () => {
     for (const unit of units(DEPLOY_UNIT, "Wants")) expect(unit).not.toMatch(/^x402-db-/);
   });
 
-  test("the deploy unit tells the script any answer on /health will do; the portal's doesn't", () => {
-    expect(settings(DEPLOY_UNIT, "Environment")).toContain("X402_APP_ANY_ANSWER=1");
-    expect(read("systemd/x402-portal-deploy@.service")).not.toContain("X402_APP_ANY_ANSWER");
+  // Its one health rule is the compose file's healthcheck, which the deploy waits for.
+  test("the deploy unit sets nothing about health for the script", () => {
+    expect(settings(DEPLOY_UNIT, "Environment")).toEqual([]);
+    expect(read("libexec/x402-app-deploy")).not.toContain("X402_APP_ANY_ANSWER");
   });
 });
 
 // The real x402-app-deploy and x402-app-compose under sh, with fakes first on PATH (docker,
-// systemctl, sleep), as portal.test.ts runs them. The fake `docker compose exec … node -e PROBE`
-// runs the script's own probe under node, its fetch answering FAKE_STATUS.
-describe("x402-app-deploy, for the router and the portal", () => {
+// systemctl, sleep), as portal.test.ts runs them. The fake `docker compose … ps --format
+// {{.Health}}` reports FAKE_HEALTH, as Docker does from the router's compose healthcheck, which
+// passes on a 503 (its tests above).
+describe("x402-app-deploy, for the router", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-app-deploy-router-"));
   const fakes = join(dir, "bin");
   const srv = join(dir, "srv", SERVER_DIR);
   const log = join(dir, "calls.log");
-  const urls = join(dir, "urls.log");
   const A = `sha256:${"a".repeat(64)}`;
   const B = `sha256:${"b".repeat(64)}`;
 
@@ -358,14 +360,11 @@ describe("x402-app-deploy, for the router and the portal", () => {
     mkdirSync(fakes);
     fake(
       "docker",
-      `echo "docker $1" >> "$FAKE_LOG"
+      `echo "docker $* image=$APP_IMAGE" >> "$FAKE_LOG"
 case "$1" in
   pull) exit 0 ;;
   image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
-  compose)
-    while [ $# -gt 0 ] && [ "$1" != -e ]; do shift; done
-    [ $# -gt 1 ] || exit 1
-    exec "$FAKE_NODE" --require "$FAKE_STUB" -e "$2" ;;
+  compose) echo "$FAKE_HEALTH" ;;
 esac`,
     );
     fake("systemctl", `echo "systemctl $*" >> "$FAKE_LOG"`);
@@ -376,19 +375,19 @@ esac`,
     rmSync(join(dir, "srv"), { recursive: true, force: true });
     rmSync(join(dir, "run"), { recursive: true, force: true });
     rmSync(log, { force: true });
-    rmSync(urls, { force: true });
     mkdirSync(srv, { recursive: true });
   });
 
   const state = (file: string) =>
     existsSync(join(srv, file)) ? readFileSync(join(srv, file), "utf8").trim() : undefined;
   const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
-  /** A deploy of B over a good A, the container's /health answering `status`. */
-  const deploy = (app: string, port: string, status: string, env: Record<string, string> = {}) => {
-    put(`${app}.digest.next`, B);
-    put(`${app}.digest`, A);
-    put(`${app}.digest.good`, A);
-    const r = spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), app, port, SERVER_DIR], {
+  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  /** A deploy of B over a good A, Docker reporting `health` for the new container. */
+  const deploy = (health: string) => {
+    put("router.digest.next", B);
+    put("router.digest", A);
+    put("router.digest.good", A);
+    const r = spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), "router", SERVER_DIR], {
       encoding: "utf8",
       env: {
         PATH: `${fakes}:${process.env["PATH"]}`,
@@ -398,47 +397,31 @@ esac`,
         X402_APP_WAIT: "0",
         FAKE_LOG: log,
         FAKE_IMAGES: "",
-        FAKE_NODE: process.execPath,
-        FAKE_STUB: FETCH_STUB,
-        FAKE_STATUS: status,
-        FAKE_URLS: urls,
-        ...env,
+        FAKE_HEALTH: health,
       },
     });
-    const asked = existsSync(urls) ? readFileSync(urls, "utf8").trim().split("\n") : [];
-    return { ...r, asked, digest: state(`${app}.digest`), good: state(`${app}.digest.good`) };
+    return { ...r, digest: state("router.digest"), good: state("router.digest.good") };
   };
-  const ANY = { X402_APP_ANY_ANSWER: "1" };
 
-  test.each([
-    ["503, the default network not ready", "503"],
-    ["200", "200"],
-  ])("with X402_APP_ANY_ANSWER=1, a router answering %s counts as started", (_, status) => {
-    const r = deploy("router", "4021", status, ANY);
+  test("a router Docker reports healthy is deployed, its own image and unit", () => {
+    const r = deploy("healthy");
     expect([r.status, r.stdout.trim()]).toEqual([0, `deployed ${B}`]);
     expect([r.digest, r.good]).toEqual([B, B]);
-    expect(r.asked[0]).toBe("http://127.0.0.1:4021/health");
+    expect(calls()).toContain(`docker pull --quiet ${IMAGE}@${B} image=`);
+    expect(calls()).toContain(`systemctl restart x402-router@${SERVER_DIR}`);
+    expect(
+      calls().some((c) => c.includes(`ps --format {{.Health}} router image=${IMAGE}@${B}`)),
+    ).toBe(true);
   });
 
-  test("with X402_APP_ANY_ANSWER=1, a router that doesn't answer at all goes back to the good one", () => {
-    const r = deploy("router", "4021", "fail", ANY);
-    expect(r.status).toBe(1);
-    expect([r.digest, r.good]).toEqual([A, A]);
-    expect(r.asked.length).toBeGreaterThan(0);
-  });
-
-  test("without it, a portal answering 503 goes back to the good one, as before", () => {
-    const r = deploy("portal", "4022", "503");
-    expect(r.status).toBe(1);
-    expect([r.digest, r.good]).toEqual([A, A]);
-    expect(r.asked[0]).toBe("http://127.0.0.1:4022/health");
-  });
-
-  test("without it, a portal answering 200 is deployed, as before", () => {
-    const r = deploy("portal", "4022", "200");
-    expect([r.status, r.stdout.trim()]).toEqual([0, `deployed ${B}`]);
-    expect([r.digest, r.good]).toEqual([B, B]);
-  });
+  test.each(["starting", "unhealthy"])(
+    "a router Docker reports %s goes back to the good one",
+    (health) => {
+      const r = deploy(health);
+      expect(r.status).toBe(1);
+      expect([r.digest, r.good]).toEqual([A, A]);
+    },
+  );
 });
 
 describe("the playbook, for the router", () => {
@@ -461,7 +444,9 @@ describe("the playbook, for the router", () => {
   test("copies the compose file and the forced command to the shared directory", () => {
     const copy = tasks.find((t) => t.includes(`dest: "${SHARED}/{{ item.name }}"`)) ?? "";
     expect(copy).toContain('- { name: router.compose.yaml, mode: "0644" }');
-    expect(copy).toContain('- { name: deploy-router.sh, mode: "0755" }');
+    // The router's key runs the shared unit's forced command, which the playbook already copies.
+    expect(copy).toContain('- { name: deploy-app.sh, mode: "0755" }');
+    expect(playbook).not.toContain("deploy-router.sh");
   });
 
   test("makes router.digest.next as it makes portal.digest.next", () => {
@@ -476,10 +461,10 @@ describe("the playbook, for the router", () => {
     );
   });
 
-  test("holds the router's key to deploy-router.sh, once the key is committed", () => {
+  test("holds the router's key to deploy-app.sh router, once the key is committed", () => {
     const line = playbook.match(
       new RegExp(
-        `\\{% if (\\w+) is file %\\}\\n\\s*command="${SHARED}/deploy-router\\.sh",restrict \\{\\{ lookup\\('ansible\\.builtin\\.file', (\\w+)\\) \\}\\}\\n\\s*\\{% endif %\\}`,
+        `\\{% if (\\w+) is file %\\}\\n\\s*command="${SHARED}/deploy-app\\.sh router",restrict \\{\\{ lookup\\('ansible\\.builtin\\.file', (\\w+)\\) \\}\\}\\n\\s*\\{% endif %\\}`,
       ),
     );
     expect(line).not.toBeNull();
@@ -538,14 +523,14 @@ describe("the workflows", () => {
     expect(existsSync(join(REPO, "apps/router/Dockerfile"))).toBe(true);
   });
 
-  test("has an environment and a queue of its own, and the same host key", () => {
-    expect(WORKFLOW).toContain("name: production-router\n");
+  test("deploys through the shared deploy job, in an environment and a queue of its own", () => {
+    expect(WORKFLOW).toContain("uses: ./.github/workflows/deploy-app.yml\n");
+    expect(WORKFLOW).toContain("environment: production-router\n");
+    expect(WORKFLOW).toContain("secrets: inherit\n");
+    expect(WORKFLOW).not.toContain("HOST_KEY");
     expect(WORKFLOW).toMatch(
       /^concurrency:\n {2}group: deploy-router-production\n {2}cancel-in-progress: false$/m,
     );
-    const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
-    expect(hostKey(facilitators)).toBeDefined();
-    expect(hostKey(WORKFLOW)).toBe(hostKey(facilitators));
   });
 
   test("a push that changes only the router doesn't deploy the facilitator", () => {
@@ -586,8 +571,9 @@ describe("the CloudWatch agent, for the router", () => {
   });
 });
 
-// The forced command itself, on a directory standing in for /srv/x402/<environment>.
-describe("deploy-router.sh", () => {
+// The shared forced command with the router's key line, on a directory standing in for
+// /srv/x402/<environment>.
+describe("deploy-app.sh router", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-deploy-router-"));
   const fakes = join(dir, "bin");
   const log = join(dir, "calls.log");
@@ -608,8 +594,8 @@ describe("deploy-router.sh", () => {
   const forced = (env: string, command: string | undefined) => {
     const srv = join(dir, "srv", env);
     mkdirSync(srv, { recursive: true });
-    copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-router.sh"), join(srv, "deploy-router.sh"));
-    const r = spawnSync("sh", [join(srv, "deploy-router.sh")], {
+    copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
+    const r = spawnSync("sh", [join(srv, "deploy-app.sh"), "router"], {
       encoding: "utf8",
       env: {
         PATH: `${fakes}:${process.env["PATH"]}`,

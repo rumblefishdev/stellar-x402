@@ -1,6 +1,6 @@
 // The portal backend's deploy path (task 0106 decision 5): its compose file, units, scripts,
 // playbook entries and workflow against each other, and the real x402-app-deploy and
-// deploy-portal.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
+// deploy-app.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
 // the path promises: the portal's key and deploy never reach the facilitator, a start that
 // doesn't answer /health ends on the last good image, and a first deploy that fails leaves
 // nothing a reboot would start.
@@ -33,7 +33,15 @@ const DEPLOY_UNIT = read("systemd/x402-portal-deploy@.service");
 const SCRIPT = read("libexec/x402-app-deploy");
 const WRAPPER = read("libexec/x402-app-compose");
 const PLAYBOOK = read("ansible/playbook.yaml");
-const WORKFLOW = readFileSync(join(REPO, ".github/workflows/deploy-portal-production.yml"), "utf8");
+const workflow = (file: string) => readFileSync(join(REPO, ".github/workflows", file), "utf8");
+const WORKFLOW = workflow("deploy-portal-production.yml");
+const FACILITATOR_WORKFLOW = workflow("deploy-production.yml");
+// main keeps a stub of each deploy workflow (#126; docs/runbook.md, the portal's setup, step 9):
+// Run workflow finds it there, and a run from main fails with this message. The tests of a real
+// workflow's content skip on a stub; the stub's own tests check what main needs of it.
+const STUB_MESSAGE = "Run this from deploy/production";
+const isStub = (text: string) => text.includes(STUB_MESSAGE);
+const STUBS = isStub(WORKFLOW) || isStub(FACILITATOR_WORKFLOW);
 const IMAGE = "ghcr.io/rumblefishdev/x402-portal";
 
 describe("the portal's compose project", () => {
@@ -82,11 +90,12 @@ describe("the portal's compose project", () => {
     expect(COMPOSE).not.toMatch(/^\s+(DATABASE_URL|\w*SECRET|\w*KEY):/m);
   });
 
-  test("listens where the healthcheck, the deploy and the tunnel look", () => {
+  test("listens where the healthcheck and the tunnel look, and the deploy waits for that healthcheck", () => {
     expect(COMPOSE).toContain('PORT: "4022"');
-    const probe = "fetch('http://127.0.0.1:4022/health',";
-    expect(COMPOSE).toContain(probe);
-    expect(SCRIPT).toContain(probe.replace("4022", "$port"));
+    expect(COMPOSE).toContain("fetch('http://127.0.0.1:4022/health',");
+    // The deploy reads Docker's own health status, so the compose file is the one health rule.
+    expect(SCRIPT).toContain(`ps --format '{{.Health}}' "$app"`);
+    expect(SCRIPT).not.toContain("fetch(");
     expect(COMPOSE).toContain("CLIENT_IP: cloudflare");
   });
 });
@@ -108,13 +117,7 @@ describe("the portal's units", () => {
   });
 
   test("neither unit starts, stops or waits for the facilitator, or touches its digests", () => {
-    for (const text of [
-      UNIT,
-      DEPLOY_UNIT,
-      SCRIPT,
-      WRAPPER,
-      read(`${SERVER_DIR}/deploy-portal.sh`),
-    ]) {
+    for (const text of [UNIT, DEPLOY_UNIT, SCRIPT, WRAPPER, read(`${SERVER_DIR}/deploy-app.sh`)]) {
       const code = text.replace(/^\s*#.*$/gm, "");
       expect(code).not.toMatch(/x402@|x402-deploy@|x402-compose\b/);
       // The facilitator's are `digest`, `digest.good` and `digest.next`, without the prefix.
@@ -125,10 +128,10 @@ describe("the portal's units", () => {
   test("the deploy unit runs the script, and again after any end", () => {
     expect(settings(DEPLOY_UNIT, "Type")).toEqual(["oneshot"]);
     expect(settings(DEPLOY_UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy portal 4022 %i",
+      "/usr/local/libexec/x402/x402-app-deploy portal %i",
     ]);
     expect(settings(DEPLOY_UNIT, "ExecStopPost")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy portal 4022 %i stopped",
+      "/usr/local/libexec/x402/x402-app-deploy portal %i stopped",
     ]);
     expect(settings(DEPLOY_UNIT, "TimeoutStartSec")).toHaveLength(1);
   });
@@ -144,62 +147,72 @@ describe("the playbook, for the portal", () => {
     expect(playbook).toContain(
       `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
-    expect(read(`${SERVER_DIR}/deploy-portal.sh`)).toContain(
-      'sudo systemctl start "x402-portal-deploy@$env"',
+    expect(read(`${SERVER_DIR}/deploy-app.sh`)).toContain(
+      'sudo systemctl start "x402-$app-deploy@$env"',
     );
     expect(playbook).toContain(
       `loop:\n        - "/srv/x402/${TESTNET_DIR}/digest.next"\n        - "/srv/x402/${SERVER_DIR}/portal.digest.next"\n`,
     );
   });
 
-  test("holds the portal's key to deploy-portal.sh, once the key is committed", () => {
+  test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${SERVER_DIR}/deploy-portal.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
       `portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-${SERVER_DIR}.pub"`,
     );
+  });
+
+  test.skipIf(STUBS)("names the same key file as the portal's workflow", () => {
     expect(WORKFLOW).toContain(`deploy/ansible/files/deploy-portal-${SERVER_DIR}.pub`);
   });
 
   test("copies the compose file and the forced command, and enables the unit", () => {
     expect(playbook).toContain('- { name: portal.compose.yaml, mode: "0644" }');
-    expect(playbook).toContain('- { name: deploy-portal.sh, mode: "0755" }');
+    expect(playbook).toContain('- { name: deploy-app.sh, mode: "0755" }');
     expect(playbook).toContain(`name: "x402-portal@${SERVER_DIR}.service"\n        enabled: true`);
   });
 });
 
 describe("the workflows", () => {
-  const facilitators = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
+  const facilitators = FACILITATOR_WORKFLOW;
 
-  test("build the image the server pulls, from the portal's Dockerfile", () => {
+  test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
     expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
     expect(SCRIPT).toContain(`repo=${IMAGE.replace(/portal$/, "$app")}\n`);
     expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
-  test("a push that changes only the portal deploys the portal and not the facilitator", () => {
-    for (const path of ["apps/portal/**"]) {
-      expect(WORKFLOW).toMatch(
-        new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-      expect(facilitators).toMatch(
-        new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-    }
-    // The registry's package is in both images.
-    expect(WORKFLOW).toContain("- packages/api-keys/**\n");
-    expect(facilitators).not.toContain("packages/api-keys");
-  });
+  test.skipIf(STUBS)(
+    "a push that changes only the portal deploys the portal and not the facilitator",
+    () => {
+      for (const path of ["apps/portal/**"]) {
+        expect(WORKFLOW).toMatch(
+          new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+        expect(facilitators).toMatch(
+          new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+      }
+      // The registry's package is in both images.
+      expect(WORKFLOW).toContain("- packages/api-keys/**\n");
+      expect(facilitators).not.toContain("packages/api-keys");
+    },
+  );
 
-  test("the portal's has an environment, a key and a queue of its own", () => {
-    expect(WORKFLOW).toContain("name: production-portal\n");
+  test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
+    // The deploy job is the shared unit's, deploy-app.yml, called with the portal's environment.
+    const deployJob = readFileSync(join(REPO, ".github/workflows/deploy-app.yml"), "utf8");
+    expect(WORKFLOW).toContain("uses: ./.github/workflows/deploy-app.yml\n");
+    expect(WORKFLOW).toContain("environment: production-portal\n");
+    expect(deployJob).toContain("name: ${{ inputs.environment }}\n");
     expect(facilitators).toContain("name: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
     expect(facilitators).toContain("group: deploy-production\n");
     const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
-    expect(hostKey(WORKFLOW)).toBe(hostKey(facilitators));
+    expect(hostKey(deployJob)).toBe(hostKey(facilitators));
   });
 
   test("both images start from the same pinned base", () => {
@@ -207,6 +220,23 @@ describe("the workflows", () => {
       read(path).match(/^ARG NODE_IMAGE=(.*@sha256:[0-9a-f]{64})$/m)?.[1];
     expect(base("../apps/portal/Dockerfile")).toBeDefined();
     expect(base("../apps/portal/Dockerfile")).toBe(base("../apps/facilitator/Dockerfile"));
+  });
+});
+
+// What Run workflow and `gh workflow run -f` read from main, where the file is a stub: its name
+// and inputs must be the real workflow's. Checked on the real files and on the stubs alike.
+describe.each([
+  { file: "deploy-production.yml", name: "Deploy production", text: FACILITATOR_WORKFLOW },
+  { file: "deploy-portal-production.yml", name: "Deploy portal production", text: WORKFLOW },
+])("$file, real or main's stub", ({ file, name, text }) => {
+  test("keeps its name and the digest input of a rollback", () => {
+    expect(text).toMatch(new RegExp(`^name: ${name}$`, "m"));
+    expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}digest:\n/m);
+  });
+
+  test.runIf(isStub(text))("as a stub, fails and names the ref to run it from", () => {
+    expect(text).toContain(`gh workflow run ${file} --ref deploy/production`);
+    expect(text).toMatch(/^\s+exit 1$/m);
   });
 });
 
@@ -228,15 +258,15 @@ describe("x402-app-deploy, for the portal", () => {
 
   beforeAll(() => {
     mkdirSync(fakes);
-    // `exec … portal node -e PROBE` answers for the image x402-app-compose named: healthy
-    // when FAKE_HEALTHY lists its digest.
+    // `compose … ps --format {{.Health}} portal` reports Docker's health status of the image
+    // x402-app-compose named: healthy when FAKE_HEALTHY lists its digest, starting otherwise.
     fake(
       "docker",
-      `if [ "$1" = compose ]; then echo "docker compose exec image=$APP_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
+      `if [ "$1" = compose ]; then echo "docker compose $4 image=$APP_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
 case "$1" in
   pull) exit "\${FAKE_PULL_EXIT:-0}" ;;
   image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
-  compose) case " $FAKE_HEALTHY " in *" \${APP_IMAGE#*@} "*) exit 0 ;; *) exit 1 ;; esac ;;
+  compose) case " $FAKE_HEALTHY " in *" \${APP_IMAGE#*@} "*) echo healthy ;; *) echo starting ;; esac ;;
 esac`,
     );
     fake(
@@ -259,24 +289,20 @@ esac`,
   const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const deploy = (env: Record<string, string> = {}, args: string[] = []) =>
-    spawnSync(
-      "sh",
-      [join(DEPLOY, "libexec/x402-app-deploy"), "portal", "4022", SERVER_DIR, ...args],
-      {
-        encoding: "utf8",
-        env: {
-          PATH: `${fakes}:${process.env["PATH"]}`,
-          X402_SRV: join(dir, "srv"),
-          X402_RUN: join(dir, "run"),
-          X402_LIBEXEC: join(DEPLOY, "libexec"),
-          X402_APP_WAIT: "0",
-          FAKE_LOG: log,
-          FAKE_HEALTHY: "",
-          FAKE_IMAGES: "",
-          ...env,
-        },
+    spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), "portal", SERVER_DIR, ...args], {
+      encoding: "utf8",
+      env: {
+        PATH: `${fakes}:${process.env["PATH"]}`,
+        X402_SRV: join(dir, "srv"),
+        X402_RUN: join(dir, "run"),
+        X402_LIBEXEC: join(DEPLOY, "libexec"),
+        X402_APP_WAIT: "0",
+        FAKE_LOG: log,
+        FAKE_HEALTHY: "",
+        FAKE_IMAGES: "",
+        ...env,
       },
-    );
+    });
 
   test("a healthy image becomes the good one, and older images go", () => {
     put("portal.digest.next", B);
@@ -289,7 +315,7 @@ esac`,
       `docker pull --quiet ${IMAGE}@${B}`,
       `systemctl reset-failed x402-portal@${SERVER_DIR}`,
       `systemctl restart x402-portal@${SERVER_DIR}`,
-      `docker compose exec image=${IMAGE}@${B}`,
+      `docker compose ps image=${IMAGE}@${B}`,
       `docker image ls --digests --format {{.Digest}} ${IMAGE}`,
       // This image and the previous good one stay.
       `docker image rm ${IMAGE}@${OLD}`,
@@ -304,7 +330,7 @@ esac`,
     put("portal.digest.good", A);
     const r = deploy({ FAKE_HEALTHY: A });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`${B} didn't answer /health within 0 s; back to ${A}`);
+    expect(r.stderr).toContain(`${B} wasn't healthy within 0 s; back to ${A}`);
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([A, A]);
     expect(calls().filter((c) => c.startsWith("systemctl restart"))).toHaveLength(2);
   });
@@ -380,10 +406,10 @@ esac`,
     });
   });
 
-  describe("deploy-portal.sh", () => {
-    const forced = (command: string | undefined) => {
-      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-portal.sh"), join(srv, "deploy-portal.sh"));
-      return spawnSync("sh", [join(srv, "deploy-portal.sh")], {
+  describe("deploy-app.sh", () => {
+    const forced = (command: string | undefined, app = "portal") => {
+      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
+      return spawnSync("sh", [join(srv, "deploy-app.sh"), app], {
         encoding: "utf8",
         env: {
           PATH: `${fakes}:${process.env["PATH"]}`,
@@ -412,6 +438,15 @@ esac`,
       const r = forced(command);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("expected an image digest");
+      expect(state("portal.digest.next")).toBeUndefined();
+      expect(calls()).toEqual([]);
+    });
+
+    // The key's line names the app; sudoers lets the deploy user start only the listed units.
+    test("refuses a key line that names no app", () => {
+      const r = forced(B, "");
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("expected the app's name");
       expect(state("portal.digest.next")).toBeUndefined();
       expect(calls()).toEqual([]);
     });
