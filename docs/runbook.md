@@ -1825,7 +1825,7 @@ doesn't start.
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
    "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
    and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
-   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh`. A new
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh portal`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
    in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
@@ -1883,11 +1883,11 @@ through the same lock:
 
 ```sh
 DIGEST=   # the image to deploy: sha256: and 64 hex digits
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh portal
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-app.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
+`deploy-app.sh` refuses anything but a digest, and any app but the one its key's line names. The deploy unit pulls the image, restarts
 `x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
 database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that

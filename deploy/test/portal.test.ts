@@ -134,14 +134,14 @@ describe("the playbook, for the portal", () => {
       `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
     expect(read(`${SERVER_DIR}/deploy-app.sh`)).toContain(
-      'sudo systemctl start "x402-portal-deploy@$env"',
+      'sudo systemctl start "x402-$app-deploy@$env"',
     );
     expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
   });
 
   test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
@@ -364,9 +364,9 @@ esac`,
   });
 
   describe("deploy-app.sh", () => {
-    const forced = (command: string | undefined) => {
+    const forced = (command: string | undefined, app = "portal") => {
       copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
-      return spawnSync("sh", [join(srv, "deploy-app.sh")], {
+      return spawnSync("sh", [join(srv, "deploy-app.sh"), app], {
         encoding: "utf8",
         env: {
           PATH: `${fakes}:${process.env["PATH"]}`,
@@ -396,6 +396,13 @@ esac`,
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("expected an image digest");
       expect(state("portal.digest.next")).toBeUndefined();
+      expect(calls()).toEqual([]);
+    });
+
+    test("refuses an app the shared unit doesn't deploy", () => {
+      const r = forced(B, "facilitator");
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("expected an app the shared unit deploys");
       expect(calls()).toEqual([]);
     });
   });
