@@ -2,7 +2,7 @@
 id: "0133"
 title: "Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit"
 type: FEATURE
-status: active
+status: blocked
 owner: okarcz
 milestone: 3
 related_adr: ["0010"]
@@ -43,6 +43,13 @@ history:
       okarcz decides the fee criterion is met by the calculation, and spawns 0173 for the mainnet
       deployment and its measured fee; the audit scope goes to `docs/security/` once the Audit
       Bank says what format it wants.
+  - date: "2026-12-07"
+    status: blocked
+    who: okarcz
+    note: >
+      Blocked on an outside dependency: the SCF Audit Bank sends the audit's details, its format
+      included, only after M2 is closed and approved. The audit scope (the last criterion) waits for
+      them; everything else is merged in #317.
 ---
 
 # Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit
