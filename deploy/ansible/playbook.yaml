@@ -46,6 +46,10 @@
     # The metrics agent's client certificate for the monitoring VM's ingest, committed the same way
     # (runbook, The metrics agent).
     metrics_agent_cert: "{{ playbook_dir }}/files/metrics-agent-{{ x402_environment }}.crt"
+    # One per deploy unit, and nothing else: checked with visudo before any write, then written.
+    deploy_sudoers: |
+      x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-deploy@{{ x402_environment }}
+      x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@{{ x402_environment }}
     # The files table of 0027's server-side spine; deploy/test checks both lists against it.
     x402_log_dirs:
       - /var/log/x402
@@ -81,6 +85,136 @@
       ansible.builtin.command: systemctl try-restart x402-metrics.service
 
   tasks:
+    # Every check that can fail runs first, writing nothing, so a run that stops at one leaves the
+    # server's files as they were.
+    #
+    # Copied from the Telemetry stack's outputs (runbook, The CloudWatch agent). Until then the
+    # signing helper can't run, and nothing else here needs them.
+    - name: The logging role's ARNs from inventory.ini, if it has them
+      ansible.builtin.assert:
+        that:
+          - logging_trust_anchor_arn is defined
+          - logging_profile_arn is defined
+          - logging_trust_anchor_arn is match('^arn:aws:rolesanywhere:' ~ aws_region ~ ':[0-9]{12}:trust-anchor/[0-9a-f-]{36}$')
+          - logging_profile_arn is match('^arn:aws:rolesanywhere:' ~ aws_region ~ ':[0-9]{12}:profile/[0-9a-f-]{36}$')
+          - logging_trust_anchor_arn.split(':')[4] == logging_profile_arn.split(':')[4]
+        fail_msg: Copy TrustAnchorArn and ProfileArn from X402-production-Telemetry into inventory.ini (runbook, The CloudWatch agent).
+        quiet: true
+      when: logging_trust_anchor_arn is defined or logging_profile_arn is defined
+
+    # The CN the logging role accepts, a client certificate, not expired (runbook): checked here,
+    # on the admin's machine, before it reaches the server.
+    - name: The agent's certificate, checked
+      ansible.builtin.command:
+        argv:
+          - "{{ repo_deploy }}/scripts/check-agent-certificate.sh"
+          - "{{ cwagent_cert }}"
+          - "x402-cloudwatch-agent-{{ x402_environment }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+      when: cwagent_cert is file
+
+    # Only the public key leaves systemd-creds; no_log in case anything else does.
+    - name: The agent's key's public half
+      ansible.builtin.shell: >-
+        systemd-creds decrypt --name=cloudwatch-agent-key
+        /srv/x402/{{ x402_environment }}/creds/cloudwatch-agent-key.cred - < /dev/null
+        | openssl pkey -pubout
+      register: agent_key_public
+      changed_when: false
+      check_mode: false
+      no_log: true
+      when: cwagent_cert is file
+
+    - name: The certificate is the key's
+      ansible.builtin.assert:
+        that: agent_key_public.stdout == lookup('ansible.builtin.pipe', 'openssl x509 -pubkey -noout -in ' ~ cwagent_cert)
+        fail_msg: The committed certificate isn't for the agent's active key (runbook, The CloudWatch agent).
+        quiet: true
+      when: cwagent_cert is file
+
+    # Its CN is the one the VM's metrics_writer_cns lets write; checked here, on the admin's machine.
+    - name: The metrics agent's certificate, checked
+      ansible.builtin.command:
+        argv:
+          - "{{ repo_deploy }}/scripts/check-agent-certificate.sh"
+          - "{{ metrics_agent_cert }}"
+          - "x402-metrics-agent-{{ x402_environment }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+      when: metrics_agent_cert is file
+
+    - name: The metrics agent's key's public half
+      ansible.builtin.shell: >-
+        systemd-creds decrypt --name=metrics-agent-key
+        /srv/x402/metrics/creds/metrics-agent-key.cred - < /dev/null
+        | openssl pkey -pubout
+      register: metrics_key_public
+      changed_when: false
+      check_mode: false
+      no_log: true
+      when: metrics_agent_cert is file
+
+    - name: The metrics agent's certificate is the key's
+      ansible.builtin.assert:
+        that: metrics_key_public.stdout == lookup('ansible.builtin.pipe', 'openssl x509 -pubkey -noout -in ' ~ metrics_agent_cert)
+        fail_msg: The committed certificate isn't for the metrics agent's active key (runbook, The metrics agent).
+        quiet: true
+      when: metrics_agent_cert is file
+
+    # compose.yaml requires these from .env (ADR 0015, 0048). Once it is copied, any start of x402@
+    # stops at interpolation without them, so a server that has a .env must hold all four first.
+    # A new server has none yet: the runbook writes it after this playbook ("Before the first
+    # deploy").
+    - name: The environment's .env, if any
+      ansible.builtin.stat:
+        path: "/srv/x402/{{ x402_environment }}/.env"
+      register: x402_env_file
+
+    - name: Read the environment's .env
+      ansible.builtin.slurp:
+        src: "/srv/x402/{{ x402_environment }}/.env"
+      register: x402_env_content
+      when: x402_env_file.stat.exists
+
+    # Read the way Compose reads .env: `export ` and leading blanks allowed, and an empty value
+    # (`NAME=`, `NAME=""`) counts as missing, since `${NAME:?}` stops on it too.
+    - name: The .env holds every name compose.yaml requires, with a value
+      ansible.builtin.assert:
+        that: (x402_env_content.content | b64decode) is search(x402_env_set | replace('NAME', item))
+        fail_msg: >-
+          /srv/x402/{{ x402_environment }}/.env has no {{ item }} with a value: add it before
+          this playbook copies compose.yaml (runbook, "Before the first deploy").
+        quiet: true
+      vars:
+        x402_env_set: '(?m)^[ \t]*(export[ \t]+)?NAME=[ \t]*(?![''"]{2}[ \t]*$)\S'
+      loop:
+        - FACILITATOR_ADDRESS_TESTNET
+        - CHANNELS_TESTNET
+        - OPENBAO_KEY_TESTNET
+        - OPENBAO_KEY_VERSION_TESTNET
+      when: x402_env_file.stat.exists
+
+    # Where the audit volume's files sit on the host, for logrotate below.
+    - name: Docker's data root
+      ansible.builtin.command: docker info --format json
+      register: docker_info
+      changed_when: false
+      check_mode: false
+
+    # The rules below, as visudo reads them, from stdin: a rule it refuses stops the run here,
+    # before anything is written.
+    - name: The deploy user's sudo rules, checked
+      ansible.builtin.command:
+        argv: [visudo, -c, -q, -f, "-"]
+        stdin: "{{ deploy_sudoers }}"
+      changed_when: false
+      check_mode: false
+
     - name: The x402 user, owner of /srv/x402; nobody logs in as it
       ansible.builtin.user:
         name: x402
@@ -116,20 +250,6 @@
         system: true
         shell: /bin/sh
         home: /var/lib/x402-deploy
-
-    # Copied from the Telemetry stack's outputs (runbook, The CloudWatch agent). Until then the
-    # signing helper can't run, and nothing else here needs them.
-    - name: The logging role's ARNs from inventory.ini, if it has them
-      ansible.builtin.assert:
-        that:
-          - logging_trust_anchor_arn is defined
-          - logging_profile_arn is defined
-          - logging_trust_anchor_arn is match('^arn:aws:rolesanywhere:' ~ aws_region ~ ':[0-9]{12}:trust-anchor/[0-9a-f-]{36}$')
-          - logging_profile_arn is match('^arn:aws:rolesanywhere:' ~ aws_region ~ ':[0-9]{12}:profile/[0-9a-f-]{36}$')
-          - logging_trust_anchor_arn.split(':')[4] == logging_profile_arn.split(':')[4]
-        fail_msg: Copy TrustAnchorArn and ProfileArn from X402-production-Telemetry into inventory.ini (runbook, The CloudWatch agent).
-        quiet: true
-      when: logging_trust_anchor_arn is defined or logging_profile_arn is defined
 
     # What the host probe and the rotation run; the server has them already.
     - name: The host probe's and the rotation's tools
@@ -248,39 +368,6 @@
         force: true
       when: not (ansible_check_mode and cwagent_deb is changed)
 
-    # The CN the logging role accepts, a client certificate, not expired (runbook): checked here,
-    # on the admin's machine, before it reaches the server.
-    - name: The agent's certificate, checked
-      ansible.builtin.command:
-        argv:
-          - "{{ repo_deploy }}/scripts/check-agent-certificate.sh"
-          - "{{ cwagent_cert }}"
-          - "x402-cloudwatch-agent-{{ x402_environment }}"
-      delegate_to: localhost
-      become: false
-      changed_when: false
-      check_mode: false
-      when: cwagent_cert is file
-
-    # Only the public key leaves systemd-creds; no_log in case anything else does.
-    - name: The agent's key's public half
-      ansible.builtin.shell: >-
-        systemd-creds decrypt --name=cloudwatch-agent-key
-        /srv/x402/{{ x402_environment }}/creds/cloudwatch-agent-key.cred - < /dev/null
-        | openssl pkey -pubout
-      register: agent_key_public
-      changed_when: false
-      check_mode: false
-      no_log: true
-      when: cwagent_cert is file
-
-    - name: The certificate is the key's
-      ansible.builtin.assert:
-        that: agent_key_public.stdout == lookup('ansible.builtin.pipe', 'openssl x509 -pubkey -noout -in ' ~ cwagent_cert)
-        fail_msg: The committed certificate isn't for the agent's active key (runbook, The CloudWatch agent).
-        quiet: true
-      when: cwagent_cert is file
-
     # Public, signed by the ClickHouse project's CA for a year (0027 decision 25).
     - name: The agent's certificate
       ansible.builtin.copy:
@@ -345,38 +432,73 @@
         group: root
         mode: "0644"
 
-    # compose.yaml requires these from .env (ADR 0015, 0048). Once it is copied, any start of x402@
-    # stops at interpolation without them, so a server that has a .env must hold all four first.
-    # A new server has none yet: the runbook writes it after this playbook ("Before the first
-    # deploy").
-    - name: The environment's .env, if any
-      ansible.builtin.stat:
-        path: "/srv/x402/{{ x402_environment }}/.env"
-      register: x402_env_file
+    # The Storage Box's host key, pinned: the snapshot job refuses any other (StrictHostKeyChecking).
+    - name: The Storage Box's host key
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/storage-box.known_hosts"
+        dest: /etc/x402/storage-box.known_hosts
+        owner: root
+        group: root
+        mode: "0644"
 
-    - name: Read the environment's .env
-      ansible.builtin.slurp:
-        src: "/srv/x402/{{ x402_environment }}/.env"
-      register: x402_env_content
-      when: x402_env_file.stat.exists
+    # A request OpenBao can't log fails, so a full disk stops /settle (ADR 0013). After the rename,
+    # SIGHUP makes OpenBao open a new file under the old name; it's sent through the project, as the
+    # unit does, since a missed one leaves OpenBao on the renamed file. A year kept: the log is the
+    # only record of which token signed what, and a leak can come out months later.
+    - name: OpenBao's audit log, rotated daily
+      ansible.builtin.copy:
+        content: |
+          {{ (docker_info.stdout | from_json).DockerRootDir }}/volumes/x402-openbao-audit/_data/audit.log {
+            daily
+            rotate 365
+            maxage 365
+            compress
+            delaycompress
+            missingok
+            notifempty
+            nocreate
+            postrotate
+              /usr/bin/docker compose -f /srv/x402/openbao/compose.yaml kill -s HUP openbao > /dev/null
+            endscript
+          }
+        dest: /etc/logrotate.d/x402-openbao
+        owner: root
+        group: root
+        mode: "0644"
 
-    # Read the way Compose reads .env: `export ` and leading blanks allowed, and an empty value
-    # (`NAME=`, `NAME=""`) counts as missing, since `${NAME:?}` stops on it too.
-    - name: The .env holds every name compose.yaml requires, with a value
-      ansible.builtin.assert:
-        that: (x402_env_content.content | b64decode) is search(x402_env_set | replace('NAME', item))
-        fail_msg: >-
-          /srv/x402/{{ x402_environment }}/.env has no {{ item }} with a value: add it before
-          this playbook copies compose.yaml (runbook, "Before the first deploy").
-        quiet: true
-      vars:
-        x402_env_set: '(?m)^[ \t]*(export[ \t]+)?NAME=[ \t]*(?![''"]{2}[ \t]*$)\S'
+    # External in the compose files, so `compose down -v` can't remove them.
+    - name: Testnet's database volume and OpenBao's storage and audit log
+      ansible.builtin.shell: >-
+        docker volume inspect {{ item }} > /dev/null 2>&1 || docker volume create {{ item }}
       loop:
-        - FACILITATOR_ADDRESS_TESTNET
-        - CHANNELS_TESTNET
-        - OPENBAO_KEY_TESTNET
-        - OPENBAO_KEY_VERSION_TESTNET
-      when: x402_env_file.stat.exists
+        - "x402-{{ x402_environment }}-postgres-testnet"
+        - x402-openbao-data
+        - x402-openbao-audit
+      register: volume
+      changed_when: volume.stdout != ""
+
+    - name: The units' scripts
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/libexec/"
+        dest: /usr/local/libexec/x402/
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: The units
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/systemd/"
+        dest: /etc/systemd/system/
+        owner: root
+        group: root
+        mode: "0644"
+      register: units
+      notify: Reload systemd
+
+    # systemd reads the new units before any compose file or forced command they name is copied: a
+    # run that stops after this leaves units and the scripts they call from one commit.
+    - name: The units, reloaded before the files they name
+      ansible.builtin.meta: flush_handlers
 
     # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
@@ -430,37 +552,6 @@
         - prometheus.yml
       notify: Restart the metrics agent if it runs
 
-    # Its CN is the one the VM's metrics_writer_cns lets write; checked here, on the admin's machine.
-    - name: The metrics agent's certificate, checked
-      ansible.builtin.command:
-        argv:
-          - "{{ repo_deploy }}/scripts/check-agent-certificate.sh"
-          - "{{ metrics_agent_cert }}"
-          - "x402-metrics-agent-{{ x402_environment }}"
-      delegate_to: localhost
-      become: false
-      changed_when: false
-      check_mode: false
-      when: metrics_agent_cert is file
-
-    - name: The metrics agent's key's public half
-      ansible.builtin.shell: >-
-        systemd-creds decrypt --name=metrics-agent-key
-        /srv/x402/metrics/creds/metrics-agent-key.cred - < /dev/null
-        | openssl pkey -pubout
-      register: metrics_key_public
-      changed_when: false
-      check_mode: false
-      no_log: true
-      when: metrics_agent_cert is file
-
-    - name: The metrics agent's certificate is the key's
-      ansible.builtin.assert:
-        that: metrics_key_public.stdout == lookup('ansible.builtin.pipe', 'openssl x509 -pubkey -noout -in ' ~ metrics_agent_cert)
-        fail_msg: The committed certificate isn't for the metrics agent's active key (runbook, The metrics agent).
-        quiet: true
-      when: metrics_agent_cert is file
-
     - name: The metrics agent's certificate
       ansible.builtin.copy:
         src: "{{ metrics_agent_cert }}"
@@ -471,53 +562,9 @@
       when: metrics_agent_cert is file
       notify: Restart the metrics agent if it runs
 
-    # The Storage Box's host key, pinned: the snapshot job refuses any other (StrictHostKeyChecking).
-    - name: The Storage Box's host key
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/files/storage-box.known_hosts"
-        dest: /etc/x402/storage-box.known_hosts
-        owner: root
-        group: root
-        mode: "0644"
-
-    # The only files the deploy user writes; each deploy unit reads its own as root.
-    - name: digest.next and portal.digest.next
-      ansible.builtin.file:
-        path: "/srv/x402/{{ x402_environment }}/{{ item }}"
-        state: touch
-        owner: x402-deploy
-        group: x402-deploy
-        mode: "0644"
-        modification_time: preserve
-        access_time: preserve
-      loop:
-        - digest.next
-        - portal.digest.next
-
-    - name: The units' scripts
-      ansible.builtin.copy:
-        src: "{{ repo_deploy }}/libexec/"
-        dest: /usr/local/libexec/x402/
-        owner: root
-        group: root
-        mode: "0755"
-
-    - name: The units
-      ansible.builtin.copy:
-        src: "{{ repo_deploy }}/systemd/"
-        dest: /etc/systemd/system/
-        owner: root
-        group: root
-        mode: "0644"
-      register: units
-      notify: Reload systemd
-
-    # One per deploy unit, and nothing else.
     - name: The deploy user's sudo rules
       ansible.builtin.copy:
-        content: |
-          x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-deploy@{{ x402_environment }}
-          x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@{{ x402_environment }}
+        content: "{{ deploy_sudoers }}"
         dest: /etc/sudoers.d/x402-deploy
         owner: root
         group: root
@@ -538,48 +585,19 @@
         group: x402-deploy
         mode: "0600"
 
-    # External in the compose files, so `compose down -v` can't remove them.
-    - name: Testnet's database volume and OpenBao's storage and audit log
-      ansible.builtin.shell: >-
-        docker volume inspect {{ item }} > /dev/null 2>&1 || docker volume create {{ item }}
-      loop:
-        - "x402-{{ x402_environment }}-postgres-testnet"
-        - x402-openbao-data
-        - x402-openbao-audit
-      register: volume
-      changed_when: volume.stdout != ""
-
-    # Where the audit volume's files sit on the host, for logrotate below.
-    - name: Docker's data root
-      ansible.builtin.command: docker info --format json
-      register: docker_info
-      changed_when: false
-      check_mode: false
-
-    # A request OpenBao can't log fails, so a full disk stops /settle (ADR 0013). After the rename,
-    # SIGHUP makes OpenBao open a new file under the old name; it's sent through the project, as the
-    # unit does, since a missed one leaves OpenBao on the renamed file. A year kept: the log is the
-    # only record of which token signed what, and a leak can come out months later.
-    - name: OpenBao's audit log, rotated daily
-      ansible.builtin.copy:
-        content: |
-          {{ (docker_info.stdout | from_json).DockerRootDir }}/volumes/x402-openbao-audit/_data/audit.log {
-            daily
-            rotate 365
-            maxage 365
-            compress
-            delaycompress
-            missingok
-            notifempty
-            nocreate
-            postrotate
-              /usr/bin/docker compose -f /srv/x402/openbao/compose.yaml kill -s HUP openbao > /dev/null
-            endscript
-          }
-        dest: /etc/logrotate.d/x402-openbao
-        owner: root
-        group: root
+    # The only files the deploy user writes; each deploy unit reads its own as root.
+    - name: digest.next and portal.digest.next
+      ansible.builtin.file:
+        path: "/srv/x402/{{ x402_environment }}/{{ item }}"
+        state: touch
+        owner: x402-deploy
+        group: x402-deploy
         mode: "0644"
+        modification_time: preserve
+        access_time: preserve
+      loop:
+        - digest.next
+        - portal.digest.next
 
     - name: Reload systemd before enabling
       ansible.builtin.meta: flush_handlers
