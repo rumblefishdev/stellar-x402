@@ -4332,8 +4332,8 @@ describe("with reconciliation (0019)", () => {
 // The two tests run in order: the first leaves a call running, the second checks it can't reach
 // the record of the second's own payment. Both shared nonce 7, and so one key, before 0084.
 describe("a call an earlier test left running (0084)", () => {
-  let release!: () => void;
-  let leftover: ReturnType<typeof setup>["settle"];
+  let release: (() => void) | undefined;
+  let leftover: ReturnType<typeof setup>["settle"] | undefined;
 
   it("goes on past its test, held until the next one releases it", async () => {
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -4350,7 +4350,9 @@ describe("a call an earlier test left running (0084)", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  it("can't write onto the record of the next test's payment", async () => {
+  it("can't write onto the record of the next test's payment", async ({ skip }) => {
+    // Run alone (`-t`, `it.only`), there is no call left running to check.
+    if (!release || !leftover) return skip();
     const { store } = setup();
     await store.claim({
       key,

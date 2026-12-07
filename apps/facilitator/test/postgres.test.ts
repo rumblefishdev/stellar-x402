@@ -110,8 +110,11 @@ describe("PostgreSQL stores", () => {
       extra: {},
     } satisfies PaymentRequirements;
     const payer = Keypair.random().publicKey();
-    /** Each test's own payment, so a call one test leaves running can't reach the next's (0084). */
-    let nonces = 0;
+    /**
+     * Each test's own payment, so a call one test leaves running can't reach the next's (0084);
+     * counted from 1000, as in the settle tests.
+     */
+    let nonces = 1_000;
     let nonce: string;
     let paymentPayload: PaymentPayload;
     beforeEach(() => {
