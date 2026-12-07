@@ -33,7 +33,15 @@ const DEPLOY_UNIT = read("systemd/x402-portal-deploy@.service");
 const SCRIPT = read("libexec/x402-app-deploy");
 const WRAPPER = read("libexec/x402-app-compose");
 const PLAYBOOK = read("ansible/playbook.yaml");
-const WORKFLOW = readFileSync(join(REPO, ".github/workflows/deploy-portal-production.yml"), "utf8");
+const workflow = (file: string) => readFileSync(join(REPO, ".github/workflows", file), "utf8");
+const WORKFLOW = workflow("deploy-portal-production.yml");
+const FACILITATOR_WORKFLOW = workflow("deploy-production.yml");
+// main keeps a stub of each deploy workflow (#126; docs/runbook.md, the portal's setup, step 9):
+// Run workflow finds it there, and a run from main fails with this message. The tests of a real
+// workflow's content skip on a stub; the stub's own tests check what main needs of it.
+const STUB_MESSAGE = "Run this from deploy/production";
+const isStub = (text: string) => text.includes(STUB_MESSAGE);
+const STUBS = isStub(WORKFLOW) || isStub(FACILITATOR_WORKFLOW);
 const IMAGE = "ghcr.io/rumblefishdev/x402-portal";
 
 describe("the portal's compose project", () => {
@@ -153,6 +161,9 @@ describe("the playbook, for the portal", () => {
     expect(playbook).toContain(
       `portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-${SERVER_DIR}.pub"`,
     );
+  });
+
+  test.skipIf(STUBS)("names the same key file as the portal's workflow", () => {
     expect(WORKFLOW).toContain(`deploy/ansible/files/deploy-portal-${SERVER_DIR}.pub`);
   });
 
@@ -164,29 +175,32 @@ describe("the playbook, for the portal", () => {
 });
 
 describe("the workflows", () => {
-  const facilitators = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
+  const facilitators = FACILITATOR_WORKFLOW;
 
-  test("build the image the server pulls, from the portal's Dockerfile", () => {
+  test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
     expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
     expect(SCRIPT).toContain(`repo=${IMAGE}\n`);
     expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
-  test("a push that changes only the portal deploys the portal and not the facilitator", () => {
-    for (const path of ["apps/portal/**"]) {
-      expect(WORKFLOW).toMatch(
-        new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-      expect(facilitators).toMatch(
-        new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-    }
-    // The registry's package is in both images.
-    expect(WORKFLOW).toContain("- packages/api-keys/**\n");
-    expect(facilitators).not.toContain("packages/api-keys");
-  });
+  test.skipIf(STUBS)(
+    "a push that changes only the portal deploys the portal and not the facilitator",
+    () => {
+      for (const path of ["apps/portal/**"]) {
+        expect(WORKFLOW).toMatch(
+          new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+        expect(facilitators).toMatch(
+          new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+      }
+      // The registry's package is in both images.
+      expect(WORKFLOW).toContain("- packages/api-keys/**\n");
+      expect(facilitators).not.toContain("packages/api-keys");
+    },
+  );
 
-  test("the portal's has an environment, a key and a queue of its own", () => {
+  test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
     expect(WORKFLOW).toContain("name: production-portal\n");
     expect(facilitators).toContain("name: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
@@ -200,6 +214,23 @@ describe("the workflows", () => {
       read(path).match(/^ARG NODE_IMAGE=(.*@sha256:[0-9a-f]{64})$/m)?.[1];
     expect(base("../apps/portal/Dockerfile")).toBeDefined();
     expect(base("../apps/portal/Dockerfile")).toBe(base("../apps/facilitator/Dockerfile"));
+  });
+});
+
+// What Run workflow and `gh workflow run -f` read from main, where the file is a stub: its name
+// and inputs must be the real workflow's. Checked on the real files and on the stubs alike.
+describe.each([
+  { file: "deploy-production.yml", name: "Deploy production", text: FACILITATOR_WORKFLOW },
+  { file: "deploy-portal-production.yml", name: "Deploy portal production", text: WORKFLOW },
+])("$file, real or main's stub", ({ file, name, text }) => {
+  test("keeps its name and the digest input of a rollback", () => {
+    expect(text).toMatch(new RegExp(`^name: ${name}$`, "m"));
+    expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}digest:\n/m);
+  });
+
+  test.runIf(isStub(text))("as a stub, fails and names the ref to run it from", () => {
+    expect(text).toContain(`gh workflow run ${file} --ref deploy/production`);
+    expect(text).toMatch(/^\s+exit 1$/m);
   });
 });
 
