@@ -25,6 +25,7 @@ on:
       - .github/workflows/deploy-portal-production.yml
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
+      - .github/workflows/deploy-app.yml
   workflow_dispatch:
     inputs:
       digest:
