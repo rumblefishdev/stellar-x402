@@ -23,6 +23,9 @@
 - name: x402 on the server
   hosts: x402
   become: true
+  # A task that fails after a change still lets the handlers that change notified run: the
+  # agents' restarts and systemd's reload, which a re-run would no longer notify.
+  force_handlers: true
   vars:
     x402_environment: production
     repo_deploy: "{{ playbook_dir }}/.."
@@ -421,8 +424,9 @@
         mode: "0644"
 
     # fetch-config validates the file and fails the run on a bad one; without -s it neither starts
-    # nor restarts the agent. Compared with the agent's copy rather than run as a handler, so a run
-    # that failed after the copy still applies it. Off AWS it wants a region before it reads the
+    # nor restarts the agent, so its handler does (force_handlers runs it after a later failure
+    # too). Compared with the agent's copy rather than run as a handler, so a re-run after a run
+    # that failed between the copy and here still writes it. Off AWS it wants a region before it reads the
     # file; the agent itself takes the region from the file.
     - name: The agent's config, applied
       ansible.builtin.shell: >-
