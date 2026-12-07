@@ -200,81 +200,103 @@ describe("the playbook", () => {
 
 // A run that stops part way leaves the server's files in one of two states that work: all old,
 // when it stops at a check, or the units already reloaded with the scripts they call, when it
-// stops while writing. So every check that can fail runs before the first write, and among the
-// writes a unit reaches the server, and systemd reads it, before the compose file it names.
+// stops while writing. Ansible runs the play's pre_tasks before its tasks, so the checks live
+// there, after the few empty things they read from; among the writes a unit reaches the server,
+// and systemd reads it, before the compose file it names. Only that order is pinned here.
 describe("the playbook's order", () => {
-  /** The tasks section's tasks, in order, without the handlers above it. */
-  const tasks = PLAYBOOK.slice(PLAYBOOK.indexOf("\n  tasks:\n"))
-    .split(/\n(?= {4}- name: )/)
-    .slice(1);
-  /** A check reads and can fail; it writes nothing on the server. */
-  const isCheck = (t: string) =>
-    /^ {6}ansible\.builtin\.(assert|stat|slurp|fail|getent|uri|wait_for):/m.test(t) ||
+  /** A section of the play (`pre_tasks`, `tasks`) as its tasks' names and texts, in order. */
+  const section = (key: string) => {
+    const start = PLAYBOOK.indexOf(`\n  ${key}:\n`);
+    expect(start, key).toBeGreaterThan(0);
+    const rest = PLAYBOOK.slice(start + key.length + 4);
+    const end = rest.search(/\n {2}[a-z_]+:\n/);
+    return (end < 0 ? rest : rest.slice(0, end))
+      .split(/\n(?= {4}- name: )/)
+      .slice(1)
+      .map((t) => ({ name: t.match(/- name: (.*)/)![1]!, text: t }));
+  };
+  /** Reads and can fail; writes nothing on the server. */
+  const readOnly = (t: string) =>
+    /^ {6}ansible\.builtin\.(assert|stat|slurp):/m.test(t) ||
     (/^ {6}ansible\.builtin\.(command|shell):/m.test(t) && /^ {6}changed_when: false$/m.test(t));
-  const isMeta = (t: string) => /^ {6}ansible\.builtin\.meta:/m.test(t);
-  const name = (t: string) => t.match(/- name: (.*)/)![1]!;
-  /** Writes allowed before a check, each with its reason. None today. */
-  const WRITES_BEFORE_CHECKS: string[] = [];
+  /** Writes before the checks: empty, additive, and what the checks read from (the creds
+   * directories the key checks decrypt in, and the users that own them). */
+  const BEFORE_CHECKS = [
+    "The x402 user, owner of /srv/x402; nobody logs in as it",
+    "The x402-pg group, gid 5432",
+    "The x402-pg user, uid 5432, owner of Postgres's files",
+    "The deploy user, x402-deploy",
+    "Directories",
+  ];
 
-  test("runs every check before its first write", () => {
-    const lastCheck = tasks.map(isCheck).lastIndexOf(true);
-    expect(lastCheck).toBeGreaterThan(0);
-    const early = tasks
-      .slice(0, lastCheck)
-      .filter((t) => !isCheck(t) && !isMeta(t))
-      .map(name)
-      .filter((n) => !WRITES_BEFORE_CHECKS.includes(n));
-    expect(early).toEqual([]);
+  test("runs the users and the directories first, then only checks, before any write", () => {
+    const pre = section("pre_tasks");
+    expect(pre.slice(0, BEFORE_CHECKS.length).map((t) => t.name)).toEqual(BEFORE_CHECKS);
+    const notReadOnly = pre
+      .slice(BEFORE_CHECKS.length)
+      .filter((t) => !readOnly(t.text))
+      .map((t) => t.name);
+    expect(notReadOnly).toEqual([]);
+    expect(
+      pre.some((t) => /^ {8}argv: \[visudo,/m.test(t.text)),
+      "the sudo rules' check",
+    ).toBe(true);
+    expect(
+      pre.some((t) => /deploy_key is match\('\^ssh-'\)/.test(t.text)),
+      "the deploy key's lookup, checked",
+    ).toBe(true);
   });
 
-  test("checks the sudo rules with visudo before it writes anything", () => {
-    const check = tasks.find((t) => isCheck(t) && /^ {8}argv: \[visudo,/m.test(t));
-    expect(check, "a visudo check").toBeDefined();
+  // The only writes that also check what they write: the owner accepted them among the writes,
+  // since a check of either is the write itself.
+  const WRITES_THAT_CHECK = [
+    "IAM Roles Anywhere's signing helper", // get_url refuses a file whose checksum differs
+    "The CloudWatch agent's package", // the same
+    "The agent's config, applied", // fetch-config refuses a bad config
+    "The deploy user's sudo rules", // validate: visudo, the rules pre_tasks checked already
+  ];
+
+  test("leaves among the writes only checks that are the write itself", () => {
+    const tasks = section("tasks");
+    expect(tasks.filter((t) => readOnly(t.text)).map((t) => t.name)).toEqual([]);
+    const checking = tasks
+      .filter((t) => /^ {8}(checksum|validate):|fetch-config/m.test(t.text))
+      .map((t) => t.name);
+    expect(checking.sort()).toEqual([...WRITES_THAT_CHECK].sort());
+  });
+
+  test("checks the sudo rules with visudo, loudly, from the var the write uses", () => {
+    const check = section("pre_tasks").find((t) => /^ {8}argv: \[visudo,/m.test(t.text))!.text;
     // Without -q visudo names the line and column of a refused rule.
     expect(check).not.toMatch(/argv: \[visudo,[^\]]*-q/);
-    const rules = tasks.find((t) => t.includes("dest: /etc/sudoers.d/x402-deploy"))!;
-    const ruleVar = rules.match(/content: "\{\{ (\w+) \}\}"/)?.[1];
+    const ruleVar = task("The deploy user's sudo rules").match(/content: "\{\{ (\w+) \}\}"/)?.[1];
     expect(ruleVar, "the rules from one var").toBeDefined();
     expect(check).toContain(`{{ ${ruleVar} }}`);
   });
 
-  test("touches the deploy user's digest.next files before it lets the deploy keys in", () => {
-    const touch = tasks.findIndex((t) => /state: touch/.test(t) && /digest\.next/.test(t));
-    const keys = tasks.findIndex((t) =>
-      t.includes("dest: /var/lib/x402-deploy/.ssh/authorized_keys"),
-    );
-    expect(touch).toBeGreaterThanOrEqual(0);
-    expect(touch).toBeLessThan(keys);
+  test("writes scripts, units, their reload, compose files, sudo, digest.next, then keys", () => {
+    const steps = [
+      "The units' scripts",
+      "The units",
+      "The units, reloaded before the files they name",
+      "The compose files and the deploy keys' forced commands",
+      "The portal's compose file and its deploy key's forced command",
+      "OpenBao's compose file and config",
+      "The metrics agent's compose file and config",
+      "The deploy user's sudo rules",
+      "digest.next and portal.digest.next",
+      "The deploy keys, each held to its script",
+    ].map(order);
+    expect(steps.every((i) => i >= 0)).toBe(true);
+    expect([...steps].sort((a, b) => a - b)).toEqual(steps);
   });
 
-  test("copies the scripts, then the units, reloads them, then copies the compose files", () => {
-    const at = (find: (t: string) => boolean, what: string) => {
-      const i = tasks.findIndex(find);
-      expect(i, what).toBeGreaterThanOrEqual(0);
-      return i;
-    };
-    const scripts = at((t) => t.includes('src: "{{ repo_deploy }}/libexec/"'), "the scripts");
-    const units = at((t) => t.includes('src: "{{ repo_deploy }}/systemd/"'), "the units");
-    // A reload of its own, not a flush of every handler: an agent's restart then can't stop the
-    // run before the compose files.
-    const reload = tasks.findIndex(
-      (t, i) =>
-        i > units &&
-        /^ {6}ansible\.builtin\.systemd_service:\n {8}daemon_reload: true$/m.test(t) &&
-        /^ {6}when: units is changed/m.test(t),
-    );
-    expect(scripts).toBeLessThan(units);
-    expect(reload, "the units' reload after them").toBeGreaterThan(units);
-    const composeCopies = tasks
-      .map((t, i) => [t, i] as const)
-      .filter(
-        ([t]) =>
-          /^ {6}ansible\.builtin\.copy:/m.test(t) &&
-          /compose\.yaml/.test(t) &&
-          /dest: "?\/srv\/x402\//.test(t),
-      );
-    expect(composeCopies.length).toBeGreaterThan(0);
-    for (const [t, i] of composeCopies) expect(i, name(t)).toBeGreaterThan(reload);
+  test("reloads the units every run, and runs notified handlers even after a failed task", () => {
+    const reload = task("The units, reloaded before the files they name");
+    expect(reload).toMatch(/^ {6}ansible\.builtin\.systemd_service:\n {8}daemon_reload: true$/m);
+    expect(reload).not.toMatch(/^ {6}when:/m);
+    expect(reload).toMatch(/^ {6}changed_when: false$/m);
+    expect(PLAYBOOK).toMatch(/^ {2}force_handlers: true$/m);
   });
 });
 
