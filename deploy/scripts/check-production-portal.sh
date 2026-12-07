@@ -62,8 +62,8 @@ postgres_owner=$(sed -n 's/^ExecStartPre=.*x402-creds .*postgres-password\.testn
 # The runbook's grants, so the role here is the one an admin makes.
 grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
 [ "$(printf '%s\n' "$grants" | grep -c .)" -ge 4 ] || fail "no GRANT lines for x402_portal in docs/runbook.md"
-probe=$(sed -n 's/^probe="\(.*\)"$/\1/p' ../libexec/x402-portal-deploy)
-[ -n "$probe" ] || fail "no probe in libexec/x402-portal-deploy"
+probe=$(sed -n 's/^probe="\(.*\)"$/\1/p' ../libexec/x402-app-deploy)
+[ -n "$probe" ] || fail "no probe in libexec/x402-app-deploy"
 
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
