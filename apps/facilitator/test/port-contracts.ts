@@ -2226,6 +2226,28 @@ export function catalogSearchContract(make: Make<CatalogStore>) {
       ]);
     });
 
+    it("weighs a word in the name 1.0, in tags 0.67, in the description 0.5, in the parameters 0.33", async () => {
+      // Each listing has a description, so none takes the empty description's ×0.9.
+      await listing("https://params.example/x", {
+        description: "Forecasts",
+        extensions: {
+          bazaar: { info: { input: { type: "http", queryParams: { weather: "" } } } },
+        },
+      });
+      await listing("https://description.example/x", { description: "weather" });
+      await listing("https://tags.example/x", { tags: ["weather"], description: "Forecasts" });
+      await listing("https://name.example/x", { serviceName: "Weather", description: "Forecasts" });
+      const hits = await search("weather");
+      expect(
+        Object.fromEntries(hits.map((hit) => [hit.key.resourceUrl, Number(hit.rank)])),
+      ).toEqual({
+        "https://name.example/x": 1,
+        "https://tags.example/x": 0.67,
+        "https://description.example/x": 0.5,
+        "https://params.example/x": 0.33,
+      });
+    });
+
     it("reads the name from the URL path and an MCP tool's name", async () => {
       await listing("https://a.example/v1/forecast?city=x", {});
       await listing("mcp://tool/lookup", {
@@ -3159,6 +3181,57 @@ export function catalogQualityContract(make: Make<QualityFixture>) {
         ]);
       });
 
+      it("counts only success settlements: claimed, signed, pending, failed, rejected, expired and refused ones don't", async () => {
+        const k = key("https://paid.example/x");
+        await listing(key("https://a.example/x"), { description: "Tides" }, 0.95);
+        await listing(k, { description: "Tides" }, 0.9);
+        await pay(k);
+        for (const ending of [
+          "claimed",
+          "signed",
+          "pending",
+          "failed",
+          "rejected",
+          "expired",
+          "refused",
+        ] as const)
+          await pay(k, { ending });
+        const hits = await fused("zebra");
+        expect(hits.map((hit) => [hit.key.resourceUrl, Number(hit.rank)])).toEqual([
+          [k.resourceUrl, expect.closeTo(score(2) * qualityFactor(1), 6)],
+          ["https://a.example/x", expect.closeTo(score(1), 6)],
+        ]);
+      });
+
+      it("ranks by words a word in the name above tags, then description, then parameters", async () => {
+        // Equal by meaning, so positions by meaning go by key (a, b, c, d), the reverse of the
+        // field order; each listing has a description, so none takes the ×0.9.
+        const params = key("https://a-params.example/x");
+        const description = key("https://b-description.example/x");
+        const tags = key("https://c-tags.example/x");
+        const name = key("https://d-name.example/x");
+        await listing(
+          params,
+          {
+            description: "Forecasts",
+            extensions: {
+              bazaar: { info: { input: { type: "http", queryParams: { weather: "" } } } },
+            },
+          },
+          0.9,
+        );
+        await listing(description, { description: "weather" }, 0.9);
+        await listing(tags, { tags: ["weather"], description: "Forecasts" }, 0.9);
+        await listing(name, { serviceName: "Weather", description: "Forecasts" }, 0.9);
+        const hits = await fused("weather");
+        expect(hits.map((hit) => [hit.key.resourceUrl, Number(hit.rank)])).toEqual([
+          [params.resourceUrl, expect.closeTo(score(1, 4), 6)],
+          [description.resourceUrl, expect.closeTo(score(2, 3), 6)],
+          [tags.resourceUrl, expect.closeTo(score(3, 2), 6)],
+          [name.resourceUrl, expect.closeTo(score(4, 1), 6)],
+        ]);
+      });
+
       it("applies the tunnel and empty description penalties to the fused score", async () => {
         await listing(key("https://x.ts.net/x"), { description: "Tides" }, 0.95);
         await listing(key("https://getbits.net/x"), { description: "Waves" }, 0.9);
@@ -3267,6 +3340,18 @@ export function catalogQualityContract(make: Make<QualityFixture>) {
         expect(curated((await catalog.list({ limit: 10, offset: 0 }, QUALITY_NOW)).items)).toEqual(
           listed,
         );
+      });
+
+      it("gives the bonus to a listing on a free shared host, as to any other", async () => {
+        // vercel.app is on the Public Suffix List: each of its subdomains is a seller of its own.
+        await listing(key(BASE), WEATHER);
+        const k = key("https://seller.vercel.app/x");
+        await listing(k, WEATHER);
+        await curate(k);
+        expect(ratios(await words("weather"), BASE)).toEqual({
+          [BASE]: 1,
+          [k.resourceUrl]: round6(qualityFactor(3)),
+        });
       });
 
       it("gives no bonus on another network's record", async () => {

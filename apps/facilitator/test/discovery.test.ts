@@ -289,6 +289,13 @@ describe("GET /discovery/resources", () => {
     spy.mockRestore();
   });
 
+  it("answers 400 naming offset to an offset over 1,000,000, and serves an offset of 1,000,000", async () => {
+    expect((await list("offset=1000000")).response.status).toBe(200);
+    const { response, body } = await list("offset=1000001");
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param: "offset" });
+  });
+
   it("ignores an unknown param, and logs and counts it", async () => {
     const before = metrics.value("discovery_unknown_params_total");
     const { response, body } = await list("foo=1");

@@ -294,6 +294,32 @@ describe("GET /discovery/search", () => {
     spy.mockRestore();
   });
 
+  it("answers 400 naming query to a query over 2,000 characters, and serves one of 2,000", async () => {
+    expect((await search(`query=${"w".repeat(2_000)}`)).response.status).toBe(200);
+    const { response, body } = await search(`query=${"w".repeat(2_001)}`);
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param: "query" });
+  });
+
+  it("answers 400 naming cursor to a cursor over 4,096 characters, and serves one of 4,096", async () => {
+    /** A words cursor padded through its URL to `length` characters. */
+    const cursorOfLength = (length: number) => {
+      for (let resourceUrl = "https://seller.example.com/"; ; resourceUrl += "x") {
+        const key = { network: SERVED, payTo: "GB", method: "GET", resourceUrl };
+        const cursor = cursorOf({ ranking: "words", rank: "0.1", key });
+        if (cursor.length >= length) return cursor;
+      }
+    };
+    const longest = cursorOfLength(4_096);
+    // base64url has no length of 4,097: the next one is 4,098.
+    const over = cursorOfLength(4_097);
+    expect([longest.length, over.length]).toEqual([4_096, 4_098]);
+    expect((await search(`query=weather&cursor=${longest}`)).response.status).toBe(200);
+    const { response, body } = await search(`query=weather&cursor=${over}`);
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param: "cursor" });
+  });
+
   it("answers a filter nothing can match without the store", async () => {
     const spy = vi.spyOn(stores.catalog, "search");
     const { response, body } = await search("query=weather&scheme=upto");

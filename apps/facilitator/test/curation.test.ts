@@ -38,6 +38,10 @@ describe("provesPayTo", () => {
     expect(provesPayTo(toml, "pogoda.com", "pogoda.pl", PAY_TO)).toBe(false);
   });
 
+  it("is false on a subdomain of the home_domain: only the host itself is proved", () => {
+    expect(provesPayTo(toml, "pogoda.pl", "api.pogoda.pl", PAY_TO)).toBe(false);
+  });
+
   it("is false when the file has no ACCOUNTS", () => {
     const noAccounts = `VERSION = "2.0.0"\nNETWORK_PASSPHRASE = "Test SDF Network ; September 2015"\n`;
     expect(provesPayTo(noAccounts, "pogoda.pl", "pogoda.pl", PAY_TO)).toBe(false);
@@ -211,6 +215,18 @@ describe("createCuration: when it checks", () => {
     expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: clock.now });
   });
 
+  it("checks again 6 hours after a finished check, not 1 ms before", async () => {
+    seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n`;
+    const { store, key, clock, refresh } = setup();
+    await store.put({ ...key, curated: true, checkedAt: START });
+    clock.now = START + 6 * 60 * MINUTE - 1;
+    await refresh();
+    expect(seller.requests).toHaveLength(0);
+    clock.now = START + 6 * 60 * MINUTE;
+    await refresh();
+    expect(seller.requests).toHaveLength(1);
+  });
+
   it("checks a stored record that no check has finished at once", async () => {
     seller.files[TOML_PATH] = `ACCOUNTS = ["${PAY_TO}"]\n`;
     const { store, key, refresh } = setup();
@@ -296,6 +312,29 @@ describe("createCuration: a failed check", () => {
     await expect(refresh()).resolves.toBeUndefined();
     expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: null });
     expect(logger.warn).toHaveBeenCalledWith("curation_check_failed", expect.anything());
+  });
+
+  it("reads a file of 100 KiB as a proof, and fails on one of 100 KiB and 1 byte", async () => {
+    const accounts = `ACCOUNTS = ["${PAY_TO}"]\n`;
+    /** The proving file, padded with a comment to `bytes`. */
+    const fileOf = (bytes: number) => `${accounts}#${"x".repeat(bytes - accounts.length - 2)}\n`;
+    expect(fileOf(102_400)).toHaveLength(102_400);
+    seller.files[TOML_PATH] = fileOf(102_400);
+    const atCap = setup();
+    await atCap.refresh();
+    expect(await atCap.store.get(atCap.key)).toEqual({
+      ...atCap.key,
+      curated: true,
+      checkedAt: START,
+    });
+    seller.files[TOML_PATH] = fileOf(102_401);
+    const over = setup();
+    await over.refresh();
+    expect(await over.store.get(over.key)).toEqual({
+      ...over.key,
+      curated: false,
+      checkedAt: null,
+    });
   });
 
   it("finishes the check on a file that is not TOML, as on any answer from the host", async () => {
