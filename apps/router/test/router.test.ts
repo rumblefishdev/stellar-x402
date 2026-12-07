@@ -308,10 +308,11 @@ describe("8. /discovery/* goes to the named network, else to the default one", (
   }
 });
 
-describe("9. /health keys every network's /health by network id", () => {
+describe("9. /health carries the default network's fields on top and every network under `networks`", () => {
   const ready = (network: string) => ({ ready: true, network, channels: 4 });
+  type Health = Record<string, unknown> & { networks: Record<string, { ready?: unknown }> };
 
-  it("answers 200 when both are ready, each value the facilitator's own JSON", async () => {
+  it("answers 200 when both are ready: the default's fields on top, each answer under `networks`", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
     const pubnet = await startFake((_req, res) => json(res, 200, ready(PUBNET)));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
@@ -319,34 +320,44 @@ describe("9. /health keys every network's /health by network id", () => {
     const answer = await send(router, "GET", "/health");
 
     expect(answer.status).toBe(200);
-    expect(parse(answer)).toEqual({ [TESTNET]: ready(TESTNET), [PUBNET]: ready(PUBNET) });
+    expect(parse(answer)).toEqual({
+      ...ready(TESTNET),
+      network: TESTNET,
+      networks: { [TESTNET]: ready(TESTNET), [PUBNET]: ready(PUBNET) },
+    });
     expect(testnet.seen.map((s) => s.url)).toEqual(["/health"]);
     expect(pubnet.seen.map((s) => s.url)).toEqual(["/health"]);
   });
 
-  it("answers 200 when only the non-default network is down, that key not ready", async () => {
+  it("answers 200 when only the non-default network is down, ready on top, that network not ready", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
 
     const answer = await send(router, "GET", "/health");
-    const body = parse(answer) as Record<string, { ready?: unknown }>;
+    const body = parse(answer) as Health;
 
     expect(answer.status).toBe(200);
-    expect(body[TESTNET]).toEqual(ready(TESTNET));
-    expect(body[PUBNET]).toBeDefined();
-    expect(body[PUBNET]!.ready).not.toBe(true);
+    expect(body.ready).toBe(true);
+    expect(body.network).toBe(TESTNET);
+    expect(body.channels).toBe(4);
+    expect(body.networks[TESTNET]).toEqual(ready(TESTNET));
+    expect(body.networks[PUBNET]).toBeDefined();
+    expect(body.networks[PUBNET]!.ready).not.toBe(true);
   });
 
-  it("answers 503 when the default network is down", async () => {
+  it("answers 503 when the default network is down, still with `network` and `networks` on top", async () => {
     const pubnet = await startFake((_req, res) => json(res, 200, ready(PUBNET)));
     const router = await startRouter({ [TESTNET]: await deadUrl(), [PUBNET]: pubnet.url });
 
     const answer = await send(router, "GET", "/health");
-    const body = parse(answer) as Record<string, { ready?: unknown }>;
+    const body = parse(answer) as Health;
 
     expect(answer.status).toBe(503);
-    expect(body[TESTNET]!.ready).not.toBe(true);
-    expect(body[PUBNET]).toEqual(ready(PUBNET));
+    expect(body.ready).not.toBe(true);
+    expect(body.network).toBe(TESTNET);
+    expect(body.networks[TESTNET]).toBeDefined();
+    expect(body.networks[TESTNET]!.ready).not.toBe(true);
+    expect(body.networks[PUBNET]).toEqual(ready(PUBNET));
   });
 
   it("answers 503 when the default network answers ready: false", async () => {
@@ -360,9 +371,29 @@ describe("9. /health keys every network's /health by network id", () => {
 
     expect(answer.status).toBe(503);
     expect(parse(answer)).toEqual({
-      [TESTNET]: { ready: false, network: TESTNET },
-      [PUBNET]: ready(PUBNET),
+      ready: false,
+      network: TESTNET,
+      networks: {
+        [TESTNET]: { ready: false, network: TESTNET },
+        [PUBNET]: ready(PUBNET),
+      },
     });
+  });
+
+  it("copies the default's `commit` to the top, with the router's `network` winning over the facilitator's", async () => {
+    const own = { ready: true, commit: "abc123", network: "stellar:testnet-own" };
+    const testnet = await startFake((_req, res) => json(res, 200, own));
+    const pubnet = await startFake((_req, res) => json(res, 200, ready(PUBNET)));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    const answer = await send(router, "GET", "/health");
+    const body = parse(answer) as Health;
+
+    expect(answer.status).toBe(200);
+    expect(body.ready).toBe(true);
+    expect(body.commit).toBe("abc123");
+    expect(body.network).toBe(TESTNET);
+    expect(body.networks[TESTNET]).toEqual(own);
   });
 });
 
