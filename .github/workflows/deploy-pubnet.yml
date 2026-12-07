@@ -1,0 +1,75 @@
+# Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
+# over SSH to mainnet's deploy key's forced command (deploy/pubnet/deploy.sh), which waits for the
+# server's deploy unit. One image serves both networks. By hand only until task 0171: the code
+# refuses stellar:pubnet at start, so a deploy on every promotion would fail every time; the
+# rehearsal runs it on testnet's values. 0171 adds the push.
+#
+# The `production-pubnet` environment holds the rules (deploy/production only) and:
+#   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
+#                           deploy/ansible/files/deploy-pubnet.pub); not testnet's key, which can't
+#                           start this deploy
+#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
+#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+name: Deploy pubnet
+
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "The facilitator image's digest to deploy (sha256:…), from Deploy production's summary"
+        required: true
+
+permissions: {}
+
+# One mainnet deploy at a time: a second waits instead of cancelling one in progress. Its own
+# group, so it never waits for testnet's deploy nor cancels it.
+concurrency:
+  group: deploy-pubnet
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    # Above the deploy unit's 60 min cap on a long migration.
+    timeout-minutes: 75
+    environment:
+      name: production-pubnet
+    permissions:
+      deployments: write
+    env:
+      DIGEST: ${{ inputs.digest }}
+      # The server's ed25519 host key, as deploy-production.yml pins it: change both.
+      HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFm1JaGGXGsZ2ENb7Je8nZJAbG9RSsteQG0ake/UuFOB"
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          case $DIGEST in
+            sha256:*) ;;
+            *) echo "::error::not an image digest (sha256:…)"; exit 1 ;;
+          esac
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          # deploy.sh reads only the digest and waits for the deploy unit, so this ends with its
+          # result; keep-alives hold the session through a long migration.
+          ssh -i ~/.ssh/deploy -p "$PORT" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \
+            -o HostKeyAlias=x402-server -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "x402-deploy@$HOST" "$DIGEST"
+
+      # The environment's deployment records the commit; its status adds the digest, which a
+      # rollback by hand passes back as `digest`.
+      - name: Record the digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production-pubnet&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
+            -f description="$DIGEST" > /dev/null
+          echo "Deployed \`$DIGEST\` from \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
