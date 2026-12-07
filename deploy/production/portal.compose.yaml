@@ -6,7 +6,7 @@
 # x402-portal@production (`deploy/systemd`), so it has no restart policy, and it publishes no
 # port. On the server this is /srv/x402/production/portal.compose.yaml.
 #
-#   PORTAL_IMAGE  the backend's image; `x402-app-compose` sets it from `portal.digest`
+#   PORTAL_IMAGE  the backend's image; `x402-app-compose portal` sets it from `portal.digest`
 #   SECRETS_DIR   the decrypted credentials, /run/x402/production unless set
 name: x402-portal-production
 
