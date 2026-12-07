@@ -56,7 +56,7 @@ URL="https://github.com/rumblefishdev/stellar-x402/blob/$TAG"
     == "[x]($URL/docs/a.md#b) [y]($URL/c.md)" ]] \
     || { echo "❌ repo-links.lua no longer rewrites relative links"; exit 1; }
 
-# The links resolve only once the tag is on origin (README, step 4): a build before that still
+# The links resolve only once the tag is on origin (README, step 5): a build before that still
 # runs, for a preview, but says so.
 git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1 \
     || echo "⚠  tag $TAG is not on origin: the PDF's repository links 404 until it is pushed"

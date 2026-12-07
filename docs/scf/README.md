@@ -12,17 +12,18 @@ structure as `docs/scf/` in the Soroban Block Explorer and Stellar Prices API re
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `milestone-N-evidence.md`                               | Full evidence companion to the submission video — **source of truth**.                                            |
 | `milestone-N-evidence.pdf`                              | PDF render of the above, uploaded to Google Drive next to the video. **Build output, not committed.**             |
-| `milestone-N-video-scenario.md`                         | Scene-by-scene recording script for the 4–5 minute demo video.                                                    |
+| `milestone-N-video-scenario.md`                         | Scene-by-scene recording script for the demo video (M1: 4–5 minutes; M2: 5 minutes).                              |
 | `milestone-N-license-audit.md`                          | The dependency tree's license audit at the tranche boundary, with its commands.                                   |
 | `milestone-N-form-answers.md`                           | Text for each field of SCF's Build Tranche Completion form.                                                       |
 | `architecture.mmd`                                      | Mermaid source of the architecture diagram, as of Milestone 2.                                                    |
 | `architecture.png`                                      | Rendered diagram, embedded in the PDF; committed, so render it again after changing the `.mmd`.                   |
 | `build-pdf.sh`                                          | PDF render script (pandoc + typst).                                                                               |
-| `screenshots/`                                          | Images the evidence documents embed, named after the deliverable (`d2-…`, `d5-…`).                                |
+| `screenshots/`                                          | Images Milestone 1's evidence embeds, named after the deliverable (`d2-…`, `ops-…`); Milestone 2's embeds none.   |
 | `header.typ`, `full-width-tables.lua`, `repo-links.lua` | Typst and pandoc styling; `repo-links.lua` turns relative links into GitHub URLs at the `tranche-2-evidence` tag. |
 
-Milestone 1's PDF was built with `REF = "tranche-1-evidence"` in `repo-links.lua` and the diagram
-at that tag; set both back to rebuild it.
+To rebuild Milestone 1's PDF, check out the `tranche-1-evidence` tag and run `./build-pdf.sh 1`.
+That gives the exact submitted version: this directory's filters, diagram and defaults have
+changed since.
 
 ## Build the PDF
 
