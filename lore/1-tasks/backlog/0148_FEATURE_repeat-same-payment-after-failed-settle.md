@@ -18,8 +18,8 @@ history:
     status: backlog
     who: karolkow
     note: >
-      Waits for 0167's rule on which ended records reopen (okarcz's backlog cleanup); this task
-      builds it for the records that spent no nonce.
+      Waits for 0167's rule on which ended records reopen (okarcz's backlog cleanup); the rule
+      decides whether this task is built.
 ---
 
 # Repeat the same payment after a failed settlement instead of signing a new one

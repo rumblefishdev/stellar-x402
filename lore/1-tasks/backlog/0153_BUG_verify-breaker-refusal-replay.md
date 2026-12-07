@@ -19,7 +19,7 @@ history:
     who: karolkow
     note: >
       Waits for 0167's rule on which ended records reopen (okarcz's backlog cleanup): 0124 had a
-      breaker's refusal reopen, this task keeps it final.
+      breaker's refusal reopen, this task keeps it final; the rule decides which holds.
 ---
 
 # Keep a payment a breaker refused in /verify from settling once the breaker closes
