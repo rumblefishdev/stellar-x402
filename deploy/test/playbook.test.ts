@@ -209,7 +209,7 @@ describe("the playbook's order", () => {
     .slice(1);
   /** A check reads and can fail; it writes nothing on the server. */
   const isCheck = (t: string) =>
-    /^ {6}ansible\.builtin\.(assert|stat|slurp):/m.test(t) ||
+    /^ {6}ansible\.builtin\.(assert|stat|slurp|fail|getent|uri|wait_for):/m.test(t) ||
     (/^ {6}ansible\.builtin\.(command|shell):/m.test(t) && /^ {6}changed_when: false$/m.test(t));
   const isMeta = (t: string) => /^ {6}ansible\.builtin\.meta:/m.test(t);
   const name = (t: string) => t.match(/- name: (.*)/)![1]!;
@@ -230,10 +230,21 @@ describe("the playbook's order", () => {
   test("checks the sudo rules with visudo before it writes anything", () => {
     const check = tasks.find((t) => isCheck(t) && /^ {8}argv: \[visudo,/m.test(t));
     expect(check, "a visudo check").toBeDefined();
+    // Without -q visudo names the line and column of a refused rule.
+    expect(check).not.toMatch(/argv: \[visudo,[^\]]*-q/);
     const rules = tasks.find((t) => t.includes("dest: /etc/sudoers.d/x402-deploy"))!;
     const ruleVar = rules.match(/content: "\{\{ (\w+) \}\}"/)?.[1];
     expect(ruleVar, "the rules from one var").toBeDefined();
     expect(check).toContain(`{{ ${ruleVar} }}`);
+  });
+
+  test("touches the deploy user's digest.next files before it lets the deploy keys in", () => {
+    const touch = tasks.findIndex((t) => /state: touch/.test(t) && /digest\.next/.test(t));
+    const keys = tasks.findIndex((t) =>
+      t.includes("dest: /var/lib/x402-deploy/.ssh/authorized_keys"),
+    );
+    expect(touch).toBeGreaterThanOrEqual(0);
+    expect(touch).toBeLessThan(keys);
   });
 
   test("copies the scripts, then the units, reloads them, then copies the compose files", () => {
@@ -244,11 +255,16 @@ describe("the playbook's order", () => {
     };
     const scripts = at((t) => t.includes('src: "{{ repo_deploy }}/libexec/"'), "the scripts");
     const units = at((t) => t.includes('src: "{{ repo_deploy }}/systemd/"'), "the units");
+    // A reload of its own, not a flush of every handler: an agent's restart then can't stop the
+    // run before the compose files.
     const reload = tasks.findIndex(
-      (t, i) => i > units && /^ {6}ansible\.builtin\.meta: flush_handlers$/m.test(t),
+      (t, i) =>
+        i > units &&
+        /^ {6}ansible\.builtin\.systemd_service:\n {8}daemon_reload: true$/m.test(t) &&
+        /^ {6}when: units is changed/m.test(t),
     );
     expect(scripts).toBeLessThan(units);
-    expect(reload, "a flush of the units' reload after them").toBeGreaterThan(units);
+    expect(reload, "the units' reload after them").toBeGreaterThan(units);
     const composeCopies = tasks
       .map((t, i) => [t, i] as const)
       .filter(
