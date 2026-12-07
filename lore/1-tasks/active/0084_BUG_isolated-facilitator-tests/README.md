@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 1
 related_adr: ["0011"]
-related_tasks: ["0074", "0167", "0025", "0019", "0009"]
+related_tasks: ["0074", "0167", "0174", "0025", "0019", "0009"]
 tags: [facilitator, tests, ci, priority-medium, effort-small, dev-tools]
 links: []
 history:
@@ -88,45 +88,18 @@ has, so no test can read a record another test wrote.
 | 1 | Only a payment of its own per test; no clock work (0074 did it on real time). Options A, B and C of 2026-11-03 are dropped: each changes a fake clock that #287 removed | review against `develop`, 2026-12-07 | narrows it | — | — |
 | 2 | The nonce comes from a counter set in `beforeEach`, as in `settle-pool.test.ts`, not a random one: a failure replays with the same keys. A repeat inside one test keeps its test's nonce | review, 2026-12-07 | sharpens it | — | `settle`, `refusals`, `postgres` tests |
 | 3 | Each file gets its own edit; no shared payment builder in `test/payment.ts`: the edits did not need one | implementation, 2026-12-07 | matches | — | — |
-| 4 | The run of 50 loads the test PostgreSQL to 2 CPUs (`docker update --cpus 2`) with a busy loop on every core, not 0.1 CPU. Below 2 CPUs `develop` fails in schema setup before any test runs, so such a run says nothing about leaks (measured below) | owner, measured 2026-12-07 | changes the criterion | — | — |
+| 4 | The run of 50 loads the test PostgreSQL to 2 CPUs (`docker update --cpus 2`) with a busy loop on every core, not 0.1 CPU. Below 2 CPUs `develop` fails in schema setup before any test runs, so such a run says nothing about leaks ([R-load-measured](notes/R-load-measured.md)) | owner, measured 2026-12-07 | changes the criterion | — | — |
+| 5 | The run of 50 is judged by leaks, not by a clean suite: it passes when no test that writes a record under a payment's key fails in it. A failure elsewhere is recorded and goes to 0174; `rate-limit` and `api-key-route` failed under this load (runs 13, 14, 27) | owner, 2026-12-07 | changes the criterion | — | — |
 
 ## Not yet decided
 
 - **Order with 0167.** Agree with karolkow who edits `settle.test.ts` first; the key change is
   mechanical, so rebasing it is cheap either way.
 
-## Load measured, 2026-12-07
+## Notes
 
-`develop` `82fd5c6a`, the whole facilitator suite (1,596 tests), macOS, 24 cores, the compose
-PostgreSQL in Docker Desktop:
-
-| Load | Runs clean | Per run |
-| --- | --- | --- |
-| none | 1 of 1 | 76 s |
-| PostgreSQL at 0.1, 0.5 or 1 CPU | 0: schema setup times out (`statement timeout`, `transaction timeout` in `migrate`), up to 1,065 tests skipped | — |
-| PostgreSQL at 1.5 CPUs | 1 of 2: the other failed in schema setup | 84 s |
-| PostgreSQL at 2 CPUs | 4 of 4 | 77–85 s |
-| PostgreSQL at 4 CPUs | 1 of 1 | 80 s |
-| a busy loop on each of 24 cores | 3 of 3 | 82 s |
-| PostgreSQL at 2 CPUs and the busy loop | 3 of 3 | 83–87 s |
-
-At 0.1 CPU only `settle`, `settle-pool` and `refusals` fail as well, in setup. On 24 cores the
-busy loop slows a run by about 8%, a weaker load than 0074's on 10 cores.
-
-## Steps
-
-1. ~~Settle the open questions~~: decisions 3, 4; the order with 0167 is still open.
-2. `settle.test.ts`: a nonce per test from a counter in `beforeEach`; `transaction()`,
-   `payerNonceKey` and `key` take it. Tests that build an auth entry with `"7"` themselves are
-   read one by one: a deliberate second payer or nonce stays explicit.
-3. `refusals.test.ts`: the same, including the four records built with `nonce: "7"`.
-4. `git grep` the facilitator tests for `"7"` and `` :7` ``: what is left is deliberate, and
-   `postgres.test.ts` is checked.
-5. Prove it: a test that leaves a call running into the next one fails before the change and
-   passes after it (the drain-test reproduction of 2026-10-30 is the model).
-6. 50 runs of the facilitator suite under the load chosen above; the result goes here and in the
-   PR.
-7. Run "gives the lease up at once past a stalled client" on macOS (fixed by #109).
+- [R-load-measured](notes/R-load-measured.md): which load the suite survives (below 2 CPUs
+  `develop` fails in schema setup), the method, and the run of 50.
 
 ## Acceptance Criteria
 
@@ -138,9 +111,74 @@ busy loop slows a run by about 8%, a weaker load than 0074's on 10 cores.
 - [x] A test leaking into the next one fails before the change and passes after it: "a call an
       earlier test left running (0084)" in `settle.test.ts`. On nonce 7 the next test's record goes
       from `claimed` to `rejected` (3 of 3 runs); on per-test nonces it stays (3 of 3)
-- [ ] The facilitator suite passes 50 runs in a row with PostgreSQL at 2 CPUs and a busy loop on
-      every core (decision 4)
-- [ ] "gives the lease up at once past a stalled client" passes on macOS
+- [x] In 50 runs of the facilitator suite with PostgreSQL at 2 CPUs and a busy loop on every core
+      (decision 4), no test that writes a record under a payment's key fails (decision 5).
+      Until 2026-12-07 this read "passes 50 runs in a row with PostgreSQL limited to 0.1 CPU".
+      Failures in other files are listed in the note and go to 0174. 50 of 50 runs: no such
+      failure; 47 clean, and runs 13, 14 and 27 failed one test each in `rate-limit` and
+      `api-key-route`. Result: [R-load-measured](notes/R-load-measured.md)
+- [x] "gives the lease up at once past a stalled client" passes on macOS: 5 of 5 runs on macOS
+      27.2.1, 2026-12-07, beside the run of 50 (PostgreSQL at 2 CPUs, a busy loop on every core)
+
+## Implementation Notes
+
+Test files only, three commits on `lore-0084-isolated-facilitator-tests`:
+
+- `9a2ed9ee`, `refusals.test.ts` (+22/−9): a counter from 1000 sets `nonce` and `key` in
+  `beforeEach`; `payload()` takes the test's nonce by default; the four hand-built records and the
+  pubnet key use it; the payer's other payment takes the next nonce instead of `"8"`.
+- `816f1a13`, `settle.test.ts` (+99/−31): the same counter, with `nextNonce()` for a second
+  payment. `transaction()`, `payerNonceKey` and `sim()` take the test's nonce; the four
+  hand-built records and the four `nonceUsed(payer, …)` checks use it. The 0024 block sets
+  `nonce2`/`key2` in its own `beforeEach`; two more tests take `nextNonce()` for their second
+  payment. The 0107 `keyed()` setups take their ranges of 100 from the same counter. New describe
+  "a call an earlier test left running (0084)", two tests in order: the first lets its budget end
+  with the submission held; the second claims its own payment, releases the held call, waits for
+  it with `drain()` and checks its record is unchanged.
+- `07bd4fb2`, `postgres.test.ts`: the two "two settlers on one store" tests get a payment each
+  (a nonce per test in `beforeEach`; the `check` answers with it).
+- `settle-route.test.ts` needed nothing: its settler is a mock and nothing is written under a key.
+- Checks: typecheck, ESLint and Prettier clean; `settle` + `refusals` + `settle-pool` (263 tests)
+  5 of 5 runs clean with no load; the whole suite under load: the run of 50.
+
+## Issues Encountered
+
+- **0.1 CPU can't run the suite:** each file migrates a schema of its own, and at 0.1–1 CPU that
+  times out before any test runs, also one file at a time (`migrate.test.ts` lost 11 tests in
+  3 min). Not a regression: `develop` fails the same. Decision 4, [R-load-measured](notes/R-load-measured.md).
+- **The first leak test waited on the wrong signal:** `onFinal` already runs for the budget
+  answer, not only when the held submission ends. Fixed by waiting on the settler's `drain()`.
+- **`transferPayload` still defaults to nonce `"7"`** (`test/payment.ts`): changing the default
+  is not needed today. Of its 10 calls in 5 files, every one that writes to the database passes a nonce of
+  its own (`settle-pool`, `channel-hold-takeover`, `drain-takeover`, `postgres`'s two-settlers
+  block) or has a random payer, so a key of its own (`postgres.test.ts`'s test of a hash stored
+  without bounds); `open-channels` has no database. A new caller on the database without a nonce
+  would bring the shared key back.
+- **The measuring setup's own pitfalls** (a limit Docker Desktop keeps, PostgreSQL slow to
+  start under load, an unbuilt workspace): [R-load-measured](notes/R-load-measured.md), Method.
+
+## Design Decisions
+
+### From Plan
+
+1. **A payment of its own per test, no clock work** (decision 1).
+2. **A counter, not a random nonce** (decision 2): a failure replays with the same keys.
+
+### Emerged
+
+3. **One counter per file, shared with the existing ranges:** `settle.test.ts`'s `keyedNonces`
+   (from 0, steps of 100) would have reached the new counter's 1001+ after ten setups; the
+   `keyed()` setups now take their ranges from the same counter.
+4. **`expectTransfer` keeps nonce 7:** it checks a simulation and never touches the store, so it
+   gets a `sim` of its own on a fixed nonce (`simOf`).
+5. **`postgres.test.ts`'s two-settlers block changed too:** the plan only had it checked; its two
+   tests shared one key, against the criterion.
+6. **The leak proof stays in the suite:** two ordered tests rather than a one-off script, so a
+   return to a shared nonce fails CI.
+7. **The run of 50 at 2 CPUs and a busy loop** (decision 4), instead of the criterion's 0.1 CPU.
+8. **The run of 50 judged by leaks, not by a clean suite** (decision 5): under this load
+   `rate-limit` and `api-key-route` fail now and then, files this task does not touch and that
+   write no record under a payment's key. "50 in a row" would hold 0084 on them; they go to 0174.
 
 ## Out of scope
 
