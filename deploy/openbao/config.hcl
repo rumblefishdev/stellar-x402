@@ -44,6 +44,15 @@ listener "unix" {
   socket_group = "1000"
 }
 
+# Mainnet's facilitator, the same way, on a socket and volume of its own (ADR 0016): testnet's
+# facilitator never mounts it.
+listener "unix" {
+  address      = "/run/openbao/pubnet/bao.sock"
+  socket_mode  = "0660"
+  socket_user  = "100"
+  socket_group = "1000"
+}
+
 # Admin, and Raft's cluster address, which OpenBao takes only from a TCP listener: loopback in a
 # container with no network, so only `docker compose exec openbao bao …`, by root or the docker
 # group on the host, reaches it. A root token is regenerated from the recovery key through the

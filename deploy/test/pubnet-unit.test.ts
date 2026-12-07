@@ -698,7 +698,7 @@ describe("OpenBao's listener for mainnet", () => {
     expect(pubnet).toBeDefined();
     expect(mounts).toMatch(new RegExp(`^ {6}- ${pubnet}:/run/openbao/pubnet$`, "m"));
     const without = (key: string) => child(volumes, key, 2).replace(/^ {4}name: .*\n/m, "");
-    expect(without(pubnet ?? "")).toBe(without(testnet ?? ""));
+    expect(without(pubnet ?? "").trimEnd()).toBe(without(testnet ?? "").trimEnd());
   });
 
   test("testnet's socket volume is unchanged", () => {
