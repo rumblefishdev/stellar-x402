@@ -71,7 +71,6 @@ const range = (cidr: string) => {
 };
 
 const COMPOSE = read(`${SERVER_DIR}/router.compose.yaml`);
-const PORTAL_COMPOSE = read(`${SERVER_DIR}/portal.compose.yaml`);
 const TESTNET = read("testnet/compose.yaml");
 const UNIT = read("systemd/x402-router@.service");
 const DEPLOY_UNIT = read("systemd/x402-router-deploy@.service");
