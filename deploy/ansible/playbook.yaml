@@ -269,6 +269,7 @@
         # there (ADR 0011); only root and the two containers' 5432 reach it.
         - { path: /var/lib/x402/wal, owner: root, mode: "0700" }
         - { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }
+        - { path: /var/lib/x402/wal/pubnet, owner: x402-pg, mode: "0700" }
 
     # After the package, which creates the group, and before any unit that writes here is copied:
     # a reloaded unit opens its new files at its next stop or start. The units append, the agent

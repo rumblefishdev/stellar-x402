@@ -2898,7 +2898,8 @@ socket `/run/openbao/pubnet/bao.sock` in `x402-openbao-pubnet`, its credentials 
 reboot starts nothing, and `x402@pubnet` is skipped until a deploy writes `digest`. Its deploy is
 **Deploy pubnet**, by hand only, with a digest **Deploy production** built: one image serves both.
 
-Not here until 0171: WAL archiving and pgBackRest (0171 recreates this database), its signals and
+Not here until 0171: pgBackRest and the push of its WAL folder (`/var/lib/x402/wal/pubnet`, empty
+while its database never runs), its signals and
 alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
 code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
 failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.

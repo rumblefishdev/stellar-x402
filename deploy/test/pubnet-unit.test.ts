@@ -2,7 +2,8 @@
 // OpenBao listener, playbook entries, workflow and log files, against testnet's and each other.
 // What it promises: mainnet's facilitator shares no secret, volume, network, subnet, socket or
 // .env variable with testnet's, reaches the router and the metrics agent by a name of its own,
-// runs without WAL archiving or backups until they come, and nothing starts it before its first
+// archives its WAL as testnet's does into a folder of its own, with no backups until they come,
+// and nothing starts it before its first
 // deploy; a first deploy that fails leaves nothing a reboot would start.
 import { spawnSync } from "node:child_process";
 import {
@@ -417,11 +418,14 @@ describe("each facilitator's name on the shared networks", () => {
 describe("mainnet's database", () => {
   const postgres = service(PUBNET, "postgres-pubnet");
 
-  test("archives no WAL until its backups come", () => {
-    expect(postgres).not.toBe("");
-    expect(postgres).not.toMatch(/archive_mode=on/);
-    expect(postgres).not.toContain("archive_command");
-    expect(postgres).not.toContain("/pgbackrest-wal");
+  test("archives its WAL as testnet's does, into its own folder", () => {
+    const testnet = service(TESTNET, "postgres-testnet");
+    const archive = (s: string) => s.match(/^ {6}- archive_command=.*$/m)?.[0];
+    expect(postgres).toMatch(/^ {6}- archive_mode=on$/m);
+    expect(archive(postgres)).toBeDefined();
+    expect(archive(postgres)).toBe(archive(testnet));
+    expect(postgres).toContain("- ${WAL_DIR_PUBNET:-/var/lib/x402/wal/pubnet}:/pgbackrest-wal");
+    expect(postgres).not.toContain("wal/testnet");
   });
 
   test("keeps its data in the external volume x402-pubnet-postgres-pubnet", () => {

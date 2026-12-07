@@ -2,12 +2,13 @@
 # database and migration service, as testnet's (deploy/testnet/compose.yaml) with mainnet's own
 # names, networks, volumes and credentials; nothing here is testnet's. Ready and switched off until
 # task 0171: no unit of it is enabled, and the code refuses stellar:pubnet at start. 0171 adds
-# pgBackRest and turns WAL archiving on, with the database it recreates. Each service but the
+# pgBackRest and the push of its WAL folder. Each service but the
 # search model has a systemd unit of its own (`deploy/systemd`), so none has a restart policy, and
 # none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
 #
 #   FACILITATOR_IMAGE  the facilitator's image; `x402-compose` sets it from `digest`
 #   SECRETS_DIR        the decrypted credentials, /run/x402/pubnet unless set (local runs)
+#   WAL_DIR_PUBNET     mainnet's WAL folder, /var/lib/x402/wal/pubnet unless set (local runs)
 #   NETWORK_PUBNET, FACILITATOR_ADDRESS_PUBNET, CHANNELS_PUBNET, OPENBAO_KEY_PUBNET,
 #   OPENBAO_KEY_VERSION_PUBNET
 #                      this directory's .env (see the facilitator's environment below)
@@ -147,11 +148,24 @@ services:
     # root's (nocopy, below) included. Run as root it would need CHOWN, SETUID, SETGID and DAC_READ_SEARCH,
     # the last outside Docker's defaults.
     user: "5432:5432"
-    # No WAL archiving until 0171, which recreates this database and adds pgBackRest: with no push,
-    # the segments would stay in the WAL folder, and the rehearsal's would block the new database's
-    # archive under the same names (ADR 0016).
+    # WAL leaves through the WAL folder as testnet's does (ADR 0011): Postgres copies each finished
+    # segment into /pgbackrest-wal. Until task 0171 adds pgBackRest and its push, nothing sends
+    # the segments on, and nothing starts this database: the folder stays empty. The
+    # copy refuses to overwrite a different file and succeeds on an identical one (a retry after a
+    # crash; the folder is synced again, since the rename may not have been), is synced before and
+    # after its rename so a power cut can't lose a segment Postgres
+    # has let go, and the push never sees a half-written file. Any failure keeps the segment in
+    # pg_wal and Postgres retries. archive_mode needs a restart; archive_timeout closes a segment
+    # each minute. The folder's name puts `pgbackrest` in the command, which pgBackRest's backup
+    # and check require of it.
     command:
       - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=if [ -f /pgbackrest-wal/%f ]; then cmp -s %p /pgbackrest-wal/%f && sync /pgbackrest-wal; else cp %p /pgbackrest-wal/.%f && sync /pgbackrest-wal/.%f && mv /pgbackrest-wal/.%f /pgbackrest-wal/%f && sync /pgbackrest-wal; fi
+      - -c
+      - archive_timeout=60
       # pg_hba trusts the local socket. The image's entrypoint makes its directory 3775 at each
       # start, so the socket itself is 5432's alone.
       - -c
@@ -179,6 +193,7 @@ services:
         target: /var/lib/postgresql
         volume:
           nocopy: true
+      - ${WAL_DIR_PUBNET:-/var/lib/x402/wal/pubnet}:/pgbackrest-wal
       # pg_hba trusts the local socket, so the socket is 5432's alone (unix_socket_permissions
       # above; ADR 0011).
       - postgres-socket-pubnet:/var/run/postgresql
