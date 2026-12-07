@@ -1,13 +1,14 @@
 #!/bin/sh
 # The deploy of an app of the shared unit, the portal's backend (task 0106 decision 5), run by
-# x402-<app>-deploy@<environment>.service, which deploy-<app>.sh starts after writing
+# x402-<app>-deploy@<environment>.service, which deploy-app.sh starts after writing
 # <app>.digest.next under its lock. It pulls the image, restarts x402-<app>@<environment> on it
-# and waits up to 60 s for /health on the app's port, which the portal answers 200 once the
-# database does. A failed start goes back to <app>.digest.good. It never touches the facilitator,
+# and waits up to 60 s for Docker to report the app healthy, by the healthcheck in its compose
+# file: the portal's passes once its database answers. A failed start goes back to
+# <app>.digest.good. It never touches the facilitator,
 # and it migrates nothing: the schema is the facilitator's, so a portal that needs a new table is
 # deployed after the facilitator that makes it (runbook).
-#   x402-app-deploy <app> <port> <environment>           the unit's ExecStart
-#   x402-app-deploy <app> <port> <environment> stopped   its ExecStopPost, after any end
+#   x402-app-deploy <app> <environment>           the unit's ExecStart
+#   x402-app-deploy <app> <environment> stopped   its ExecStopPost, after any end
 set -eu
 # Its output goes to /var/log/x402/<env>/<app>-deploy.log. Under set -e a failed write, a full
 # disk, would end the script before a rollback, so every message goes through this.
@@ -19,8 +20,7 @@ say() { printf '%s\n' "$*" || :; }
 : "${X402_APP_WAIT:=60}"
 export X402_SRV
 app=$1
-port=$2
-env=$3
+env=$2
 repo=ghcr.io/rumblefishdev/x402-$app
 run=$X402_RUN/$env
 cd "$X402_SRV/$env"
@@ -31,7 +31,7 @@ restart() {
   systemctl restart "$@" "x402-$app@$env"
 }
 
-if [ "${4:-}" = stopped ]; then
+if [ "${3:-}" = stopped ]; then
   rm -f "$run/$app.deploying"
   # Stopped by the cap or by hand after `<app>.digest` moved: end on the last good image, written
   # before the restart since x402-app-compose reads `<app>.digest` at ExecStart. After a success
@@ -55,17 +55,12 @@ new=$(cat "$app.digest.next")
 good=$(cat "$app.digest.good" 2>/dev/null || true)
 docker pull --quiet "$repo@$new"
 
-# The healthcheck's one-liner.
-probe="fetch('http://127.0.0.1:$port/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"
-# An app whose /health reports something it doesn't run, as the router's reports the default
-# network's facilitator, is started once it answers at all (its deploy unit sets this).
-if [ "${X402_APP_ANY_ANSWER:-}" = 1 ]; then
-  probe="fetch('http://127.0.0.1:$port/health',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))"
-fi
+# Docker's own health status, from the healthcheck in the app's compose file: one health rule
+# per app, kept beside the app.
 started() {
   restart || return 1
   deadline=$(($(date +%s) + X402_APP_WAIT))
-  until "$X402_LIBEXEC/x402-app-compose" "$app" "$env" exec -T "$app" node -e "$probe"; do
+  until [ "$("$X402_LIBEXEC/x402-app-compose" "$app" "$env" ps --format '{{.Health}}' "$app")" = healthy ]; do
     [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 2
   done
@@ -82,7 +77,7 @@ if started; then
   exit 0
 fi
 
-say "$new didn't answer /health within $X402_APP_WAIT s; back to ${good:-nothing, the first deploy}" >&2
+say "$new wasn't healthy within $X402_APP_WAIT s; back to ${good:-nothing, the first deploy}" >&2
 if [ -n "$good" ]; then
   printf '%s\n' "$good" > "$app.digest.tmp" && mv "$app.digest.tmp" "$app.digest"
   restart || say "x402-$app@$env didn't start on $good" >&2

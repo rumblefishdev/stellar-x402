@@ -2,9 +2,9 @@
 id: "0132"
 title: "M2 evidence package for SCF's Tranche 2 verification"
 type: DOCS
-status: active
+status: completed
 milestone: 2
-owner: akot
+owner: okarcz
 related_adr: []
 related_tasks: ["0128", "0120", "0034", "0102", "0121", "0135", "0136", "0137"]
 tags: [scf, evidence, docs, priority-high, effort-medium, payments]
@@ -35,6 +35,20 @@ history:
     note: >
       Started. D1, D2, D4 and D5 are finished and deployed (production at 56c3b77a since
       2026-12-02); D3's #3781 is approved upstream and not merged; D6 has no record in the repo yet.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      Handoff from akot: okarcz applies the review of PR #307 (Stan's video hash, okarcz's points
+      except the optional filter self-test), moves the tranche-2-evidence tag, rebuilds the PDF and
+      submits.
+  - date: "2026-12-07"
+    status: completed
+    who: okarcz
+    note: >
+      PR #307 merged to develop (merge commit 54e6b05c) with the review applied; tag
+      tranche-2-evidence moved once, to e30dde9b; PDF rebuilt (7 pages, 41 of 41 links answer 200)
+      and uploaded; develop released to main (#323, c478605b); SCF's Tranche #2 form submitted.
 ---
 
 # M2 evidence package for SCF's Tranche 2 verification
@@ -102,12 +116,44 @@ last days of the milestone go to checking it, not to writing it.
 
 ## Acceptance Criteria
 
-- [ ] Given the first week of M2, when it ends, then `docs/scf/milestone-2-evidence.md` exists with
-      a section and a done signal for each of D1–D6
-- [ ] The Panel Review response is in `docs/scf/`, or the task records why it stays out
-- [ ] Given a finished line item, when its section is read, then every claim links to evidence in
+- [x] Given the first week of M2, when it ends, then `docs/scf/milestone-2-evidence.md` exists with
+      a section and a done signal for each of D1–D6 (the document has both, but it was written in
+      the milestone's last week, 2026-12-03, not its first)
+- [x] The Panel Review response is in `docs/scf/`, or the task records why it stays out (it
+      stays out: it holds the budget's amounts, the rate and the developers' names, which no
+      public document of M1 carries. As in M1, the evidence quotes the tranche's line items word
+      for word. The full text is in the team's private repository of grant documents)
+- [x] Given a finished line item, when its section is read, then every claim links to evidence in
       the repo or on chain, and no `<TODO:>` marker is left
-- [ ] The dependency licence audit at the Tranche #2 boundary is committed with its commands
-- [ ] The nDCG@10 result of 0135 is in the document, with the query set's commit
-- [ ] The video scenario, the form answers and the PDF build exist as in M1, and a tag fixes the
+- [x] The dependency licence audit at the Tranche #2 boundary is committed with its commands
+- [x] The nDCG@10 result of 0135 is in the document, with the query set's commit
+- [x] The video scenario, the form answers and the PDF build exist as in M1, and a tag fixes the
       document's links
+
+## Implementation Notes
+
+- PR #307 (akot, finished by okarcz): `docs/scf/milestone-2-{evidence,form-answers,video-scenario,license-audit}.md`,
+  the PDF build defaulting to milestone 2, and five corrected lines in documents the evidence
+  cites. Five line items done, D6 reported as not complete.
+- Release to `main` (#323) so the default branch shows M2; 0174 made the deploy tests pass on
+  `main`'s workflow stubs.
+
+## Design Decisions
+
+### Emerged
+
+1. **The diagram stays as the video shows it**: `architecture.png` is not rendered again, and
+   `architecture.mmd` keeps the label it was drawn from; section 3.2 names all four MCP tools.
+2. **#307 merged with a merge commit**, not a rebase, so the tag's commit is in `develop`'s and
+   then `main`'s history.
+3. **The licence audit's commands were run at `2f1bba31`** and reproduce every count (365/180,
+   239/159); the pgvector command reads `/usr/share/doc/pgvector/LICENSE`.
+
+## Issues Encountered
+
+- **The package was written in the milestone's last week**, not grown from week 1 (first
+  criterion).
+- **The release to `main` failed CI** on its workflow stubs; fixed by 0174 (#325).
+- **Karol was asked to confirm D1, D2 and D6** and had not answered before the merge and the
+  submission.
+

@@ -6,8 +6,8 @@
 # deploy, and migrates production's Postgres with it, as a deploy does.
 #
 # The secrets get the owners the units' x402-creds lines name, mode 0400. The database role gets
-# the runbook's own GRANT lines. Then: the deploy's probe answers within its 60 s, Docker's
-# healthcheck turns healthy, the container runs as the compose file limits it, a call to the
+# the runbook's own GRANT lines. Then: Docker's healthcheck, which the deploy waits for, turns
+# healthy within its 60 s, the container runs as the compose file limits it, a call to the
 # hub's contract with no bearer is refused with 401 invalid_token, the role issues, shows and
 # revokes a key, reads the account's plan and use and reads no other table, all from inside the
 # container, and a stop ends the process with 0.
@@ -62,11 +62,6 @@ postgres_owner=$(sed -n 's/^ExecStartPre=.*x402-creds .*postgres-password\.testn
 # The runbook's grants, so the role here is the one an admin makes.
 grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
 [ "$(printf '%s\n' "$grants" | grep -c .)" -ge 4 ] || fail "no GRANT lines for x402_portal in docs/runbook.md"
-# The deploy's probe, with the port its unit passes.
-port=$(sed -n 's/^ExecStart=.*x402-app-deploy portal \([0-9]*\) %i$/\1/p' ../systemd/x402-portal-deploy@.service)
-[ -n "$port" ] || fail "no port in systemd/x402-portal-deploy@.service"
-probe=$(sed -n 's/^probe="\(.*\)"$/\1/p' ../libexec/x402-app-deploy | sed "s/\\\$port/$port/")
-[ -n "$probe" ] || fail "no probe in libexec/x402-app-deploy"
 
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
@@ -182,16 +177,7 @@ fi
 pc up --detach --no-deps --pull never portal
 id=$(pc ps --quiet portal)
 
-# The deploy's own wait: its probe, for up to its 60 s.
-deadline=$(($(date +%s) + 60))
-until pc exec -T portal node -e "$probe" 2> /dev/null; do
-  if [ "$(date +%s)" -ge "$deadline" ]; then
-    pc exec -T portal node -e "$probe" >&2 || true
-    fail "/health didn't answer within 60 s"
-  fi
-  sleep 2
-done
-echo "the deploy's probe answers"
+# The deploy's own wait: Docker's health status, for up to its 60 s.
 timeout 60 sh -c "until [ \"\$(docker inspect --format '{{.State.Health.Status}}' $id)\" = healthy ]; do sleep 2; done" < /dev/null ||
   fail "Docker's healthcheck isn't healthy after 60 s"
 echo "Docker's healthcheck: healthy"

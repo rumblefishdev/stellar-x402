@@ -46,9 +46,9 @@ portal's backend, below).
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
-| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-portal.sh`)     |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh portal`) |
 | `x402-router@production`            | the router, the public address of every network           |
-| `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-router.sh`)     |
+| `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
 | `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
@@ -1685,7 +1685,7 @@ doesn't start.
    ```
 
 2. **The playbook**, from the commit that has the portal's files (The playbook). It installs the
-   compose file, the units, `deploy-portal.sh`, the portal's deploy key and its sudo rule, enables
+   compose file, the units, `deploy-app.sh`, the portal's deploy key and its sudo rule, enables
    `x402-portal@production`, which its condition skips until the first deploy, and restarts the
    CloudWatch agent, whose config gained two files. Nothing else restarts.
 3. **The database role.** The backend reads and writes the registry's two tables, and reads two
@@ -1843,7 +1843,7 @@ doesn't start.
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
    "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
    and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
-   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-portal.sh`. A new
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh portal`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
    in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
@@ -1892,8 +1892,8 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 
 A push to `deploy/production` that changes what the image is built from (`apps/portal`,
 `packages/api-keys`, the root `package.json`, the lockfile, `pnpm-workspace.yaml`,
-`tsconfig.base.json`, `.dockerignore` or the workflow itself, Markdown aside) starts **Deploy
-portal production**, which builds the image and waits for the `production-portal` environment's
+`tsconfig.base.json`, `.dockerignore`, the workflow itself or the shared deploy job
+`deploy-app.yml`, Markdown aside) starts **Deploy portal production**, which builds the image and waits for the `production-portal` environment's
 approval. A push that changes only the portal's app, its page (`apps/portal-web`) or its workflow
 starts no facilitator deploy; one that changes `packages/api-keys` starts both. By hand: **Run
 workflow** on `deploy/production` (once `main` has its stub, step 9 above), or on the server,
@@ -1901,13 +1901,15 @@ through the same lock:
 
 ```sh
 DIGEST=   # the image to deploy: sha256: and 64 hex digits
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-portal.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh portal
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-portal.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
-`x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
-database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
+`deploy-app.sh` refuses anything but a digest; the key's line names the app, and the deploy user's
+sudo rules start only the listed units. The deploy unit pulls the image, restarts
+`x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
+healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
+is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
 moment fails, so its member tries again.
 
@@ -2289,8 +2291,8 @@ It is `x402-router@production`, one container in a Compose project of its own,
 `x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on `edge`; the
 router reaches each facilitator on the network `x402-router`, which the playbook makes, by its
 alias there (`facilitator-testnet`, later `facilitator-pubnet`). It has its own image, deploy
-key, workflow and digest files, and the portal's deploy scripts (`x402-app-deploy router 4021`),
-so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
+key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
+`x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
 
 ```sh
 systemctl status x402-router@production
@@ -2308,8 +2310,8 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
 ### Before its first deploy
 
 1. **The playbook**, from the commit that has the router's files (The playbook). It makes the
-   network `x402-router`, installs the compose file, the units, `deploy-router.sh`, its sudo rule
-   and its deploy key once committed, enables `x402-router@production`, which its condition skips
+   network `x402-router`, installs the compose file and the units, adds its sudo rule and its
+   deploy key once committed, held to `deploy-app.sh router`, enables `x402-router@production`, which its condition skips
    until the first deploy, and restarts the CloudWatch agent, whose config gained two files.
 2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the network
    `x402-router` as `facilitator-testnet`. Until then the router can't reach it: its deploy still
@@ -2328,8 +2330,9 @@ deploy-router-production`, the public half in
 
 The promotion that brings the router starts **Deploy router production**. Its image job pushes
 the first image; make the GHCR package `x402-router` public, then approve the `deploy` job. The
-deploy waits up to 60 s for the router to answer `/health` at all, 200 or 503: a 503 is the
-default network's facilitator not ready, which a router deploy neither causes nor fixes, and the
+deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
+which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
+ready, which a router deploy neither causes nor fixes, and the
 check below shows. If it fails there is no good image to go back to: the router stays down, and
 nothing sends it traffic yet.
 
@@ -2357,7 +2360,7 @@ A `networks` key in the `/health` body says the router answered. **Back** is the
 
 ### Deploy and rollback
 
-As the portal's (The portal's backend, Deploy and rollback), with `deploy-router.sh`,
+As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh router`,
 `router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
 push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
 push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
