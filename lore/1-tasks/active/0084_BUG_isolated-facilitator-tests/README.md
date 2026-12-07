@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 1
 related_adr: ["0011"]
-related_tasks: ["0074", "0167", "0174", "0025", "0019", "0009"]
+related_tasks: ["0074", "0167", "0175", "0025", "0019", "0009"]
 tags: [facilitator, tests, ci, priority-medium, effort-small, dev-tools]
 links: []
 history:
@@ -89,7 +89,7 @@ has, so no test can read a record another test wrote.
 | 2 | The nonce comes from a counter set in `beforeEach`, as in `settle-pool.test.ts`, not a random one: a failure replays with the same keys. A repeat inside one test keeps its test's nonce | review, 2026-12-07 | sharpens it | — | `settle`, `refusals`, `postgres` tests |
 | 3 | Each file gets its own edit; no shared payment builder in `test/payment.ts`: the edits did not need one | implementation, 2026-12-07 | matches | — | — |
 | 4 | The run of 50 loads the test PostgreSQL to 2 CPUs (`docker update --cpus 2`) with a busy loop on every core, not 0.1 CPU. Below 2 CPUs `develop` fails in schema setup before any test runs, so such a run says nothing about leaks ([R-load-measured](notes/R-load-measured.md)) | owner, measured 2026-12-07 | changes the criterion | — | — |
-| 5 | The run of 50 is judged by leaks, not by a clean suite: it passes when no test that writes a record under a payment's key fails in it. A failure elsewhere is recorded and goes to 0174; `rate-limit` and `api-key-route` failed under this load (runs 13, 14, 27) | owner, 2026-12-07 | changes the criterion | — | — |
+| 5 | The run of 50 is judged by leaks, not by a clean suite: it passes when no test that writes a record under a payment's key fails in it. A failure elsewhere is recorded and goes to 0175; `rate-limit` and `api-key-route` failed under this load (runs 13, 14, 27) | owner, 2026-12-07 | changes the criterion | — | — |
 
 ## Not yet decided
 
@@ -114,7 +114,7 @@ has, so no test can read a record another test wrote.
 - [x] In 50 runs of the facilitator suite with PostgreSQL at 2 CPUs and a busy loop on every core
       (decision 4), no test that writes a record under a payment's key fails (decision 5).
       Until 2026-12-07 this read "passes 50 runs in a row with PostgreSQL limited to 0.1 CPU".
-      Failures in other files are listed in the note and go to 0174. 50 of 50 runs: no such
+      Failures in other files are listed in the note and go to 0175. 50 of 50 runs: no such
       failure; 47 clean, and runs 13, 14 and 27 failed one test each in `rate-limit` and
       `api-key-route`. Result: [R-load-measured](notes/R-load-measured.md)
 - [x] "gives the lease up at once past a stalled client" passes on macOS: 5 of 5 runs on macOS
@@ -178,7 +178,7 @@ Test files only, three commits on `lore-0084-isolated-facilitator-tests`:
 7. **The run of 50 at 2 CPUs and a busy loop** (decision 4), instead of the criterion's 0.1 CPU.
 8. **The run of 50 judged by leaks, not by a clean suite** (decision 5): under this load
    `rate-limit` and `api-key-route` fail now and then, files this task does not touch and that
-   write no record under a payment's key. "50 in a row" would hold 0084 on them; they go to 0174.
+   write no record under a payment's key. "50 in a row" would hold 0084 on them; they go to 0175.
 
 ## Out of scope
 
