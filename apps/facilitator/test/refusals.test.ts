@@ -17,6 +17,7 @@ import { StoreUnavailableError, verifyWithRefusals } from "../src/settlement/ref
 import { SETTLE_REASONS } from "../src/settlement/reasons.js";
 import { REFUSAL_HORIZON_LEDGERS } from "../src/settlement/settle.js";
 import type { Verify } from "../src/settlement/verify.js";
+import type { SettlementKey } from "../src/ports/settlement-store.js";
 import { testDatabase } from "./database.js";
 
 const network = STELLAR_NETWORKS.testnet;
@@ -36,12 +37,25 @@ const requirements: PaymentRequirements = {
   extra: {},
 };
 
-function payload(nonce = "7"): PaymentPayload {
+/** From 1000, so a nonce counted here never meets a small one a test might pass itself. */
+let nonces = 1_000;
+/**
+ * This test's payment's nonce and its record's key, new for every test: a call an earlier test left
+ * running writes onto its own record, never onto this test's (0084).
+ */
+let nonce: string;
+let key: SettlementKey;
+beforeEach(() => {
+  nonce = String(++nonces);
+  key = `${network}:${payer}:${nonce}`;
+});
+
+function payload(withNonce = nonce): PaymentPayload {
   const auth = new xdr.SorobanAuthorizationEntry({
     credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
       new xdr.SorobanAddressCredentials({
         address: new Address(payer).toScAddress(),
-        nonce: xdr.Int64.fromString(nonce),
+        nonce: xdr.Int64.fromString(withNonce),
         signatureExpirationLedger: EXPIRATION,
         signature: xdr.ScVal.scvVoid(),
       }),
@@ -82,7 +96,6 @@ function payload(nonce = "7"): PaymentPayload {
   };
 }
 
-const key = `${network}:${payer}:7` as const;
 const advice =
   `this payment will not settle here, but its auth entry may still land in ledger ` +
   `${EXPIRATION}: sign a new payment once that ledger has closed`;
@@ -149,7 +162,7 @@ describe("verifyWithRefusals (0086)", () => {
     const { inner, verify } = setup();
     await verify(payload(), requirements);
     inner.mockResolvedValue({ isValid: true, payer });
-    expect(await verify(payload("8"), requirements)).toEqual({ isValid: true, payer });
+    expect(await verify(payload(String(++nonces)), requirements)).toEqual({ isValid: true, payer });
   });
 
   it("leaves a valid answer and a payload without a key as they are, recording nothing", async () => {
@@ -170,7 +183,7 @@ describe("verifyWithRefusals (0086)", () => {
     expect(await verify(payload(), pubnet)).toEqual(feeRefusal);
     expect(inner).toHaveBeenCalledTimes(2);
     expect(await store.get(key)).toBeUndefined();
-    expect(await store.get(`${STELLAR_NETWORKS.pubnet}:${payer}:7`)).toBeUndefined();
+    expect(await store.get(`${STELLAR_NETWORKS.pubnet}:${payer}:${nonce}`)).toBeUndefined();
   });
 
   it("answers a refusal as before when another record answers for the key", async () => {
@@ -179,7 +192,7 @@ describe("verifyWithRefusals (0086)", () => {
       key,
       network,
       payer,
-      nonce: "7",
+      nonce,
       fingerprint: "fp-other",
       paymentPayload: payload(),
       paymentRequirements: requirements,
@@ -198,7 +211,7 @@ describe("verifyWithRefusals (0086)", () => {
       key,
       network,
       payer,
-      nonce: "7",
+      nonce,
       fingerprint: fingerprintOf(p, requirements),
       paymentPayload: p,
       paymentRequirements: requirements,
@@ -271,7 +284,7 @@ describe("verifyWithRefusals (0086)", () => {
       key,
       network,
       payer,
-      nonce: "7",
+      nonce,
       fingerprint: fingerprintOf(p, requirements),
       paymentPayload: p,
       paymentRequirements: requirements,
@@ -295,7 +308,7 @@ describe("verifyWithRefusals (0086)", () => {
       key,
       network,
       payer,
-      nonce: "7",
+      nonce,
       fingerprint: fingerprintOf(p, requirements),
       paymentPayload: p,
       paymentRequirements: requirements,
