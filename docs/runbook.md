@@ -1655,7 +1655,7 @@ testnet's, where no request reads a key: the keys it issues today are for testin
 
 ```sh
 systemctl status x402-portal@production
-sudo /usr/local/libexec/x402/x402-portal-compose production exec -T portal \
+sudo /usr/local/libexec/x402/x402-app-compose production exec -T portal \
   node -e "fetch('http://127.0.0.1:4022/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-portal.sorobanscan.com/health   # {"ready":true}
 sudo tail -F /var/log/x402/production/portal.log

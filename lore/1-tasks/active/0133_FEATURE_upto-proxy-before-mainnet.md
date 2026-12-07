@@ -2,7 +2,8 @@
 id: "0133"
 title: "Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit"
 type: FEATURE
-status: backlog
+status: active
+owner: okarcz
 milestone: 3
 related_adr: ["0010"]
 related_tasks: ["0003", "0034", "0035", "0015", "0109", "0121"]
@@ -25,6 +26,10 @@ history:
       Moved to milestone 3 in the Payments-lane cleanup: mainnet launches in M3, and this must be
       done before UptoProxy deploys there. The audit is now the SCF Audit Bank's (0121), so the
       audit scope item may shrink to a hand-over.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: "okarcz starts it: settle UptoProxy's open points before it deploys on mainnet."
 ---
 
 # Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit
