@@ -427,9 +427,10 @@
 
     # fetch-config validates the file and fails the run on a bad one; without -s it neither starts
     # nor restarts the agent, so its handler does (force_handlers runs it after a later failed task
-    # too, not after Ctrl-C or a lost host). Compared with the agent's copy rather than run as a handler, so a re-run after a run
-    # that failed between the copy and here still writes it. Off AWS it wants a region before it reads the
-    # file; the agent itself takes the region from the file.
+    # too, not after Ctrl-C or a lost host). Compared with the agent's copy rather than run as a
+    # handler, so a re-run after a run that failed between the copy and here still writes it. Off
+    # AWS it wants a region before it reads the file; the agent itself takes the region from the
+    # file.
     - name: The agent's config, applied
       ansible.builtin.shell: >-
         cmp -s /etc/x402/cloudwatch-agent.json {{ cwagent_etc }}/amazon-cloudwatch-agent.d/file_cloudwatch-agent.json
