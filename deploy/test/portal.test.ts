@@ -1,6 +1,6 @@
 // The portal backend's deploy path (task 0106 decision 5): its compose file, units, scripts,
 // playbook entries and workflow against each other, and the real x402-app-deploy and
-// deploy-portal.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
+// deploy-app.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
 // the path promises: the portal's key and deploy never reach the facilitator, a start that
 // doesn't answer /health ends on the last good image, and a first deploy that fails leaves
 // nothing a reboot would start.
@@ -114,13 +114,7 @@ describe("the portal's units", () => {
   });
 
   test("neither unit starts, stops or waits for the facilitator, or touches its digests", () => {
-    for (const text of [
-      UNIT,
-      DEPLOY_UNIT,
-      SCRIPT,
-      WRAPPER,
-      read(`${SERVER_DIR}/deploy-portal.sh`),
-    ]) {
+    for (const text of [UNIT, DEPLOY_UNIT, SCRIPT, WRAPPER, read(`${SERVER_DIR}/deploy-app.sh`)]) {
       const code = text.replace(/^\s*#.*$/gm, "");
       expect(code).not.toMatch(/x402@|x402-deploy@|x402-compose\b/);
       // The facilitator's are `digest`, `digest.good` and `digest.next`, without the prefix.
@@ -147,15 +141,15 @@ describe("the playbook, for the portal", () => {
     expect(playbook).toContain(
       `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
-    expect(read(`${SERVER_DIR}/deploy-portal.sh`)).toContain(
+    expect(read(`${SERVER_DIR}/deploy-app.sh`)).toContain(
       'sudo systemctl start "x402-portal-deploy@$env"',
     );
     expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
   });
 
-  test("holds the portal's key to deploy-portal.sh, once the key is committed", () => {
+  test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${SERVER_DIR}/deploy-portal.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
@@ -169,7 +163,7 @@ describe("the playbook, for the portal", () => {
 
   test("copies the compose file and the forced command, and enables the unit", () => {
     expect(playbook).toContain('- { name: portal.compose.yaml, mode: "0644" }');
-    expect(playbook).toContain('- { name: deploy-portal.sh, mode: "0755" }');
+    expect(playbook).toContain('- { name: deploy-app.sh, mode: "0755" }');
     expect(playbook).toContain(`name: "x402-portal@${SERVER_DIR}.service"\n        enabled: true`);
   });
 });
@@ -400,10 +394,10 @@ esac`,
     });
   });
 
-  describe("deploy-portal.sh", () => {
+  describe("deploy-app.sh", () => {
     const forced = (command: string | undefined) => {
-      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-portal.sh"), join(srv, "deploy-portal.sh"));
-      return spawnSync("sh", [join(srv, "deploy-portal.sh")], {
+      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
+      return spawnSync("sh", [join(srv, "deploy-app.sh")], {
         encoding: "utf8",
         env: {
           PATH: `${fakes}:${process.env["PATH"]}`,
