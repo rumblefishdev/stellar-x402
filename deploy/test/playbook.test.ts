@@ -217,7 +217,7 @@ describe("the playbook's order", () => {
   };
   /** Reads and can fail; writes nothing on the server. */
   const readOnly = (t: string) =>
-    /^ {6}ansible\.builtin\.(assert|stat|slurp):/m.test(t) ||
+    /^ {6}ansible\.builtin\.(assert|stat|slurp|fail|getent|uri|wait_for):/m.test(t) ||
     (/^ {6}ansible\.builtin\.(command|shell):/m.test(t) && /^ {6}changed_when: false$/m.test(t));
   /** Writes before the checks: empty, additive, and what the checks read from (the creds
    * directories the key checks decrypt in, and the users that own them). */
@@ -237,6 +237,9 @@ describe("the playbook's order", () => {
       .filter((t) => !readOnly(t.text))
       .map((t) => t.name);
     expect(notReadOnly).toEqual([]);
+    // Ansible flushes handlers right after pre_tasks: a notify here would restart an agent before
+    // any write.
+    expect(pre.filter((t) => /^ {6}notify:/m.test(t.text)).map((t) => t.name)).toEqual([]);
     expect(
       pre.some((t) => /^ {8}argv: \[visudo,/m.test(t.text)),
       "the sudo rules' check",

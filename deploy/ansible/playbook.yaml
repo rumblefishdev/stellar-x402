@@ -24,7 +24,9 @@
   hosts: x402
   become: true
   # A task that fails after a change still lets the handlers that change notified run: the
-  # agents' restarts and systemd's reload, which a re-run would no longer notify.
+  # agents' restarts and systemd's reload, which a re-run would no longer notify. Only a failed
+  # task: a run stopped by Ctrl-C or a lost host runs none, and its agents keep their old config
+  # until they restart.
   force_handlers: true
   vars:
     x402_environment: production
@@ -297,7 +299,7 @@
     - name: The deploy key, read
       ansible.builtin.assert:
         that:
-          - deploy_key is match('^ssh-')
+          - deploy_key is match('^(ssh-|ecdsa-|sk-)')
         fail_msg: "deploy/ansible/files/deploy-{{ x402_environment }}.pub is not an SSH public key"
         quiet: true
 
@@ -424,8 +426,8 @@
         mode: "0644"
 
     # fetch-config validates the file and fails the run on a bad one; without -s it neither starts
-    # nor restarts the agent, so its handler does (force_handlers runs it after a later failure
-    # too). Compared with the agent's copy rather than run as a handler, so a re-run after a run
+    # nor restarts the agent, so its handler does (force_handlers runs it after a later failed task
+    # too, not after Ctrl-C or a lost host). Compared with the agent's copy rather than run as a handler, so a re-run after a run
     # that failed between the copy and here still writes it. Off AWS it wants a region before it reads the
     # file; the agent itself takes the region from the file.
     - name: The agent's config, applied
