@@ -150,7 +150,8 @@ services:
     user: "5432:5432"
     # WAL leaves through the WAL folder as testnet's does (ADR 0011): Postgres copies each finished
     # segment into /pgbackrest-wal. Until task 0171 adds pgBackRest and its push, nothing sends
-    # the segments on, and nothing starts this database: the folder stays empty. The
+    # the segments on: a run before then (a Deploy pubnet starts this database too) leaves them in
+    # the folder, to be emptied before 0171. The
     # copy refuses to overwrite a different file and succeeds on an identical one (a retry after a
     # crash; the folder is synced again, since the rename may not have been), is synced before and
     # after its rename so a power cut can't lose a segment Postgres

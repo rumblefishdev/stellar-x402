@@ -220,6 +220,9 @@ describe("the Alarms template", () => {
     expect(next).not.toBe("");
     expect(next).toContain("x402-router@");
     expect(next).toContain("router.log");
+    // Testnet's own instance and logs since it moved to its own directory (0126).
+    expect(next).toContain("x402@testnet");
+    expect(next).not.toContain("x402@production");
   });
 
   test("alarms on the sellers probe after 3 failing or missing runs, in its own group (0042)", () => {
