@@ -85,16 +85,20 @@ path only.
 - **Deploy and roll back per network.** Each network has its own image digest, its own
   `digest.good` and its own run markers; a deploy of one network neither removes the other's
   images nor rolls it back. One image serves both.
-- **Mainnet is ready and switched off when task 0126 ends.** Its database, OpenBao socket,
-  alarms, facilitator and deploy exist; its backup units exist but stay off until 0171 creates its
-  stanza; the code still refuses `stellar:pubnet` at start. The router serves testnet's live
-  traffic from 0126 on and sends every request to testnet until 0171 switches mainnet on.
-- **Mainnet's unit is rehearsed on testnet first.** Before 0126 ends, mainnet's directory,
-  database, OpenBao socket, AppRole and deploy run once with `NETWORK=stellar:testnet`, a
-  throwaway key and a fee account and channels of its own (never live testnet's: each process
-  holds its lease in its own database, so two could send from one channel), and each network is
-  stopped once to show the other keeps settling. 0171 then recreates mainnet's database and
-  stanza, adds the mainnet key's policy, and sets its network, key, fee account and channels.
+- **Mainnet is ready and switched off when task 0126 ends.** Its directory, compose file, units,
+  OpenBao socket, key, AppRole and deploy exist on the server; its database archives WAL into a
+  folder of its own, but pgBackRest, its push and its backup units come with 0171, which creates
+  its stanza; its signals and alarms come with 0171 too. The code still refuses `stellar:pubnet`
+  at start, and no unit of mainnet's is enabled. The router serves testnet's live traffic from
+  0126 on and knows testnet alone until 0171 switches mainnet on: a mainnet request gets its own
+  `invalid_network`.
+- **Mainnet's unit is rehearsed off the server.** `deploy/scripts/check-pubnet-unit.sh` runs
+  mainnet's unit from the repo's own files beside testnet's on any machine with Docker, mainnet's
+  on testnet's values with a key, fee account and channels of its own (never live testnet's: each
+  process holds its lease in its own database, so two could send from one channel), behind the
+  router, and stops each network once to show the other keeps settling. Run again in 0171 before
+  mainnet starts. The server's units, playbook and deploy are covered by their tests with fakes,
+  not by the rehearsal.
 - **Every service has a name of its own on every shared Docker network.** Compose names a
   container after its service on each network it joins, so two services called `facilitator`
   would answer one name: the router and the metrics agent dial `facilitator-testnet` and
