@@ -21,7 +21,7 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     missing: "breaching",
     description: {
       what: `The facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
-      next: `Open the URL, then on the server check x402@${c.envName} (systemctl status, then /var/log/x402/${c.envName}/facilitator.log and facilitator.err.log) and the tunnel's cloudflared.log; the probe's own log names what it read.`,
+      next: `Open the URL: its body names each network's state. The tunnel sends it to the router (ADR 0016), so on the server check x402-router@${c.envName} (systemctl status, then /var/log/x402/${c.envName}/router.log), then x402@${c.envName} (/var/log/x402/${c.envName}/facilitator.log and facilitator.err.log) and the tunnel's cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",
     },
