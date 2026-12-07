@@ -2298,8 +2298,8 @@ sudo tail -F /var/log/x402/production/router.log
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
 holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
-each network's answer under `networks`. Mainnet's reads `ready: false` with `fetch failed` until
-0171 starts it. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
+holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
 answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
 
 ### Before its first deploy
