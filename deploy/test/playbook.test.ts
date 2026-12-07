@@ -245,7 +245,7 @@ describe("the playbook's order", () => {
       "the sudo rules' check",
     ).toBe(true);
     expect(
-      pre.some((t) => /deploy_key is match\('\^ssh-'\)/.test(t.text)),
+      pre.some((t) => /deploy_key is match\('\^\(ssh-\|ecdsa-\|sk-\)'\)/.test(t.text)),
       "the deploy key's lookup, checked",
     ).toBe(true);
   });
