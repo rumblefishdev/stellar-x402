@@ -1,6 +1,6 @@
 %%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 340}}}%%
 flowchart TB
-  agent["Agent in Claude Desktop<br/>MCP server: list, search,<br/>inspect, pay<br/>(TypeScript SDK)"]
+  agent["Agent in Claude Desktop<br/>MCP server: list, search, pay<br/>(TypeScript SDK)"]
   seller["Sellers: Prices API, SorobanScan<br/>(Rust seller crate)"]
 
   agent -- "402 → signed auth entry" --> seller
