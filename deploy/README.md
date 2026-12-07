@@ -35,7 +35,7 @@ the compose file, the deploy script and the workflow.
 
 The portal's backend (`apps/portal`, task 0106) runs on the same server with a deploy of its own,
 so neither restarts for the other: `production/portal.compose.yaml` (a Compose project of its
-own on the facilitator's two networks), `production/deploy-portal.sh` (its deploy key's forced
+own on the facilitator's two networks), `production/deploy-app.sh` (its deploy key's forced
 command), `libexec/x402-app-compose` and `x402-app-deploy`, the units `x402-portal@` and
 `x402-portal-deploy@`, and the workflow **Deploy portal production**
 ([runbook](../docs/runbook.md#the-portals-backend)).

@@ -37,7 +37,7 @@ portal's backend, below).
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@production`            | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
-| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-portal.sh`)     |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh`)        |
 | `x402-watchdog@production.timer`    | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
@@ -1667,7 +1667,7 @@ doesn't start.
    ```
 
 2. **The playbook**, from the commit that has the portal's files (The playbook). It installs the
-   compose file, the units, `deploy-portal.sh`, the portal's deploy key and its sudo rule, enables
+   compose file, the units, `deploy-app.sh`, the portal's deploy key and its sudo rule, enables
    `x402-portal@production`, which its condition skips until the first deploy, and restarts the
    CloudWatch agent, whose config gained two files. Nothing else restarts.
 3. **The database role.** The backend reads and writes the registry's two tables, and reads two
@@ -1825,7 +1825,7 @@ doesn't start.
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
    "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
    and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
-   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-portal.sh`. A new
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
    in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
@@ -1883,11 +1883,11 @@ through the same lock:
 
 ```sh
 DIGEST=   # the image to deploy: sha256: and 64 hex digits
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-portal.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-portal.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
+`deploy-app.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
 `x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
 database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that

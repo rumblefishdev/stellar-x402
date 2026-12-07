@@ -1,5 +1,5 @@
 # A deploy of the portal's backend (task 0106 decision 5): x402-portal-deploy@production, started
-# by deploy-portal.sh, the portal deploy key's forced command, through the deploy user's sudo
+# by deploy-app.sh, the portal deploy key's forced command, through the deploy user's sudo
 # rule for it. A unit, as the facilitator's deploy is, so a cancelled job can't cut it between
 # stopping the old backend and starting the new one.
 [Unit]
