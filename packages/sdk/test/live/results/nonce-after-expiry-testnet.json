@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-07T15:31:06.722Z",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "maxTimeoutSeconds": 60,
+  "payer": "GACFB3RLJUM2K5LUDJD4YWMINTEADGAKVKUHAWA5YS2SKLJ7Z53QRQRS",
+  "submitter": "GBQKSKIWPL6TCFW2JJHE3P3AJAYL6ZYATQL32P3GDGTSAQIZMWCFGKC5",
+  "payTo": "GCFFBLQRPYRPEKGVGJ6HR4IEF457JO3ATISANFEAZ3AIMVV2T4TNUXLH",
+  "a": {
+    "nonce": "5080661959196762128",
+    "signedAt": 6126738,
+    "expiration": 6126750,
+    "signedLedgers": 12,
+    "sent": {
+      "hash": "ee492199d9ac6c2e8a4f6d120b743bb1fa52a2673b7a3f60c545c8779119db49",
+      "status": "SUCCESS",
+      "ledger": 6126740
+    }
+  },
+  "b": {
+    "nonce": "244371479308350756",
+    "signedAt": 6126738,
+    "expiration": 6126750,
+    "signedLedgers": 12,
+    "sentAfterExpiry": {
+      "refused": "Error: HostError: Error(Auth, InvalidInput)"
+    }
+  },
+  "reads": [
+    {
+      "when": "after A landed",
+      "a": {
+        "latestLedger": 6126740,
+        "present": true,
+        "lastModifiedLedgerSeq": 6126740,
+        "liveUntilLedgerSeq": 6127459
+      },
+      "b": {
+        "latestLedger": 6126740,
+        "present": false,
+        "lastModifiedLedgerSeq": null,
+        "liveUntilLedgerSeq": null
+      }
+    },
+    {
+      "when": "at B's expiry ledger",
+      "a": {
+        "latestLedger": 6126750,
+        "present": true,
+        "lastModifiedLedgerSeq": 6126740,
+        "liveUntilLedgerSeq": 6127459
+      },
+      "b": {
+        "latestLedger": 6126750,
+        "present": false,
+        "lastModifiedLedgerSeq": null,
+        "liveUntilLedgerSeq": null
+      }
+    },
+    {
+      "when": "one ledger after",
+      "a": {
+        "latestLedger": 6126751,
+        "present": true,
+        "lastModifiedLedgerSeq": 6126740,
+        "liveUntilLedgerSeq": 6127459
+      },
+      "b": {
+        "latestLedger": 6126751,
+        "present": false,
+        "lastModifiedLedgerSeq": null,
+        "liveUntilLedgerSeq": null
+      }
+    },
+    {
+      "when": "after B was sent",
+      "a": {
+        "latestLedger": 6126751,
+        "present": true,
+        "lastModifiedLedgerSeq": 6126740,
+        "liveUntilLedgerSeq": 6127459
+      },
+      "b": {
+        "latestLedger": 6126751,
+        "present": false,
+        "lastModifiedLedgerSeq": null,
+        "liveUntilLedgerSeq": null
+      }
+    },
+    {
+      "when": "thirteen ledgers after",
+      "a": {
+        "latestLedger": 6126763,
+        "present": true,
+        "lastModifiedLedgerSeq": 6126740,
+        "liveUntilLedgerSeq": 6127459
+      },
+      "b": {
+        "latestLedger": 6126763,
+        "present": false,
+        "lastModifiedLedgerSeq": null,
+        "liveUntilLedgerSeq": null
+      }
+    }
+  ],
+  "lookupByNonce": {
+    "ledger": 6126740,
+    "transactionsInLedger": 16,
+    "matchesA": true,
+    "oldestLedger": 6005804,
+    "latestLedger": 6126763
+  },
+  "health": {
+    "status": "healthy",
+    "latestLedger": 6126763,
+    "latestLedgerCloseTime": "1796657464",
+    "oldestLedger": 6005804,
+    "oldestLedgerCloseTime": "1796052665",
+    "ledgerRetentionWindow": 120960
+  }
+}
