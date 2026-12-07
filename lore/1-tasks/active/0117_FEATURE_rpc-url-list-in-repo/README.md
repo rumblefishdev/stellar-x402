@@ -9,8 +9,8 @@ related_adr: ["0011", "0013"]
 related_tasks: ["0026", "0029", "0045", "0077"]
 tags: [facilitator, deploy, rpc, priority-medium, effort-medium, payments]
 links:
-  - ../../../docs/runbook.md
-  - ../../../docs/adr/0011-facilitator-hosting.md
+  - ../../../../docs/runbook.md
+  - ../../../../docs/adr/0011-facilitator-hosting.md
 history:
   - date: "2026-11-06"
     status: backlog
@@ -38,6 +38,12 @@ history:
     note: >
       Open question answered: four of five keyed mainnet providers checked take the key in the
       URL's path, so option 2 needs no header field; gateway.fm's key placement is not documented.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      Converted to a directory for notes; okarcz adds how sorobanscan keeps its RPC endpoints
+      (R-sorobanscan-rpc-endpoints), a precedent for option 2.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -146,6 +152,13 @@ What it means for option 2:
 - Its docs now give `https://rpc.mainnet.stellar.gateway.fm` for mainnet, where Stellar's page and
   our notes use `soroban-rpc.mainnet.stellar.gateway.fm`. Which one is current is checked before it
   goes into the mainnet list.
+
+**A precedent in our own projects (checked 2026-12-07).** sorobanscan, our Soroban explorer, keeps
+its RPC list in its repo, ordered per network, with free public endpoints only and no key. That is
+option 2 without a placeholder. Its mainnet list starts with sorobanrpc.com, gateway.fm, Ankr and
+OnFinality. A mainnet list of public endpoints would need no secret either; whether public
+endpoints carry the payment path is a separate question
+([R-sorobanscan-rpc-endpoints](notes/R-sorobanscan-rpc-endpoints.md)).
 
 ADR 0011 changes only after the team agrees (first acceptance criterion).
 
