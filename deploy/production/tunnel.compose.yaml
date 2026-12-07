@@ -18,8 +18,9 @@ services:
       - edge
 
 # Testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its subnet;
-# the tunnel reaches facilitator:4021 and portal:4022 on it. External: this project neither makes
-# nor removes it, and cloudflared starts only once it exists.
+# the tunnel reaches router:4021, facilitator:4021 until the switch to the router (runbook, The
+# router) and portal:4022 on it. External: this project neither makes nor removes it, and
+# cloudflared starts only once it exists.
 networks:
   edge:
     external: true

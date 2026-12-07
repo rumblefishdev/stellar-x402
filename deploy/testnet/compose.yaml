@@ -27,8 +27,9 @@ services:
     stop_grace_period: 180s
     environment:
       NETWORK: stellar:testnet
-      # cloudflare/x402.tf in soroban-infrastructure routes to facilitator:4021: change both or
-      # neither.
+      # The router dials facilitator-testnet:4021 (apps/router/src/main.ts), and
+      # cloudflare/x402.tf in soroban-infrastructure routed to facilitator:4021 until the switch to
+      # the router: change them with it.
       PORT: "4021"
       # /metrics for the metrics agent, which reaches it over the `metrics` network; no port is
       # published (deploy/metrics; 0139). deploy/metrics/prometheus.yml scrapes facilitator:9464,
@@ -64,10 +65,14 @@ services:
       # Testnet's listener socket only; mainnet's is its own volume (ADR 0013).
       - openbao-testnet:/run/openbao/testnet
     networks:
-      - edge
-      - db
-      - metrics
-      - search
+      edge:
+      db:
+      metrics:
+      search:
+      # The router's (deploy/production/router.compose.yaml), by a name unique across networks:
+      # mainnet's facilitator joins it as facilitator-pubnet (ADR 0016).
+      router:
+        aliases: [facilitator-testnet]
     # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
     healthcheck:
       test:
@@ -233,7 +238,8 @@ services:
 # daemon.json) is taken whole by another project's network. These sit outside it and outside
 # docker0's 172.17.0.0/16; each /28 leaves 13 addresses for containers after Docker's gateway
 # (.1, .17), room for mainnet's services. A network added here needs one too, or it fails the
-# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.64/28.
+# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.80/28
+# (172.31.200.64/28 is the router's, which the playbook makes).
 networks:
   edge:
     name: x402-production-edge
@@ -259,6 +265,11 @@ networks:
   metrics:
     external: true
     name: x402-metrics
+  # The router's network, which the playbook makes, so that the router reaches each network's
+  # facilitator without joining its project's networks. No route out.
+  router:
+    external: true
+    name: x402-router
 
 volumes:
   # Made by the playbook and never by Compose, so `compose down -v` can't remove the only copy.

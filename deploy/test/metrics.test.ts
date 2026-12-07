@@ -44,7 +44,7 @@ describe("the facilitator's /metrics", () => {
       ),
     );
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
-    expect(facilitator).toMatch(/^ {4}networks:\n(?: {6}- .*\n)* {6}- metrics\n/m);
+    expect(facilitator).toMatch(/^ {4}networks:\n(?: {6}.*\n)* {6}metrics:\n/m);
     expect(PRODUCTION).toMatch(/^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics\n/m);
     expect(COMPOSE).toMatch(/^ {2}metrics:\n {4}name: x402-metrics\n/m);
   });

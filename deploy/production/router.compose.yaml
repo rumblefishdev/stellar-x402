@@ -1,0 +1,48 @@
+# The router (ADR 0016): the one public address in front of every network's facilitator, in a
+# Compose project of its own, so that a deploy of it restarts no facilitator and no deploy of a
+# facilitator restarts it. The tunnel reaches router:4021 on `edge`; the router reaches each
+# facilitator on `router`, by its alias there (`src/main.ts`). It holds no key and no database.
+# Its unit is x402-router@production (`deploy/systemd`), so it has no restart policy, and it
+# publishes no port. On the server this is /srv/x402/production/router.compose.yaml.
+#
+#   APP_IMAGE  the router's image; `x402-app-compose router` sets it from `router.digest`
+name: x402-router-production
+
+services:
+  router:
+    image: ${APP_IMAGE:?set from router.digest by x402-app-compose}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # The portal's limits: the router reads one JSON body per request and forwards it.
+    mem_limit: 256m
+    cpus: 0.5
+    # Above the 85 s the router waits for a facilitator's answer (`src/router.ts`), so a stop lets
+    # a settle in flight get its answer back to the seller.
+    stop_grace_period: 100s
+    networks:
+      - edge
+      - router
+    # 200 while the default network's facilitator is ready (`/health`); the deploy waits with the
+    # same one-liner, so a router that can't reach it goes back to the last good image.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+# External: this project neither makes nor removes them, and the router starts only once both
+# exist. `edge` is testnet's facilitator project's (deploy/testnet/compose.yaml), as the tunnel's
+# and the portal's; `router` the playbook makes, so no network's project has to run first.
+networks:
+  edge:
+    external: true
+    name: x402-production-edge
+  router:
+    external: true
+    name: x402-router
