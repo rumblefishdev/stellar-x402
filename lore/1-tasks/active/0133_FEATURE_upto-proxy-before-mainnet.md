@@ -30,6 +30,12 @@ history:
     status: active
     who: okarcz
     note: "okarcz starts it: settle UptoProxy's open points before it deploys on mainnet."
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      okarcz decides two points: mainnet ships without `cancel` (ADR 0010), and the stolen-key risk
+      for `upto` is accepted, with a threshold change bound to re-consider a separate key (ADR 0015).
 ---
 
 # Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit
@@ -128,15 +134,23 @@ and point 5 can be answered on the facilitator's side. This task becomes decisio
 and documents, not a contract change. The 2026-12-01 rule also has to reach the facilitator, in
 0015, which wires `upto` into `/settle`.
 
+## Decisions
+
+| # | What is decided | From | Recorded in |
+| --- | --- | --- | --- |
+| 1 | Mainnet ships without `cancel(from, nonce)`: the approved spec has none, windows last at most a day, and adding it brings back contract storage, reopens the spec's review and needs a new WASM, measurement and audit | okarcz, 2026-12-07 | ADR 0010, Alternatives |
+| 2 | The stolen-key risk for facilitator-delegated `upto` is accepted: the fee account stays the receiver authorizer, with no separate key and no window cap. A theft overcharges payers only in favour of the signed `payTo`, within windows of at most a day. A facilitator-side window cap was weighed and not taken, since it stops long jobs from settling in delegated mode | okarcz, 2026-12-07 | ADR 0015, Decision |
+| 3 | A change to the fee account's thresholds takes `upto` into account and re-considers a separate receiver authorizer key, because a medium threshold above the hot key's weight stops delegated `upto` | okarcz, 2026-12-07 | ADR 0015, Decision |
+
 ## Acceptance Criteria
 
-- [ ] ADR 0010 records the decision on `cancel` for mainnet with its reason; if it is added, the
+- [x] ADR 0010 records the decision on `cancel` for mainnet with its reason (Decisions, 1); if it is added, the
       contract, its tests and the spec draft carry it
 - [ ] Given mainnet's rent rate, when a settlement extends the proxy's TTL together with a token's
       instance, then its measured fee is under the `upto` fee ceiling, and the numbers are recorded
 - [x] The protocol version the contract needs is checked against mainnet's and recorded (Findings,
       Protocol version)
 - [ ] The audit scope for `UptoProxy` is written and handed to 0121
-- [ ] ADR 0015's `upto` trigger is answered before mainnet: how a stolen facilitator key's power
+- [x] ADR 0015's `upto` trigger is answered before mainnet (Decisions, 2 and 3): how a stolen facilitator key's power
       over open facilitator-delegated authorizations is limited (for example a separate receiver
       authorizer key, or short windows), recorded in ADR 0015 or a new ADR

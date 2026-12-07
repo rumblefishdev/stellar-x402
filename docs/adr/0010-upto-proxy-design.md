@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-10-08, amended 2026-10-09 (task 0035: D10, self-extension; D11, expiry cap) and
   2026-11-12 (task 0034, after the review of upstream PR #3781: D6, no contract nonce storage;
-  D12, the receiver authorizer)
+  D12, the receiver authorizer) and 2026-12-07 (task 0133: no `cancel` on mainnet either, the
+  protocol version checked)
 
 ## Context
 
@@ -132,6 +133,12 @@ written.
 - **A `cancel(from, nonce)` entry point.** Rejected for v1 by okarcz: authorizations expire within
   `maxTimeoutSeconds`, cancelling would cost the client a transaction, and neither upstream spec
   has one. It would have to be added before the mainnet deployment.
+  Re-checked before mainnet by okarcz on 2026-12-07 (task 0133): mainnet ships without it too.
+  The upstream spec, approved on 2026-12-01, fixes the interface without `cancel`; windows last at
+  most a day (D11); and adding it would bring back contract storage (D6), change the approved
+  spec and reopen its review, and need a new WASM, fee measurement and audit. A client that wants
+  out before `deadline` can move its balance away. Setting its allowance to the proxy to `0` is not
+  enough: the signed entry's nested `approve` sets it again at settlement.
 - **A batch entry point.** Rejected for v1: a contract-call transaction holds one operation,
   batching saves at most 1.5–2× in resources, and one bad entry reverts the batch. See
   0003's S-batching-and-throughput and 0006.
@@ -155,7 +162,8 @@ written.
   stroops, over the default ceiling (testnet report); task 0015 raises the `upto` ceiling and keeps
   the accepted tokens' instances alive. The cap's margin under the fee ceiling depends on the rent
   rate and on rent the token charges in the same settlement, and must be checked again before mainnet, as must the
-  protocol version (`extend_ttl_with_limits` needs protocol 26 or later).
+  protocol version (`extend_ttl_with_limits` needs protocol 26 or later). Mainnet ran protocol 30
+  on 2026-12-07 (task 0133).
 - **Windows of at most a day.** D11 limits `maxTimeoutSeconds` for `upto` on this deployment to
   about a day (17,280 ledgers at 5 s). A longer window needs a new deployment.
 - **A fix means a new address.** `scheme_upto_stellar.md` must say how the canonical address is
