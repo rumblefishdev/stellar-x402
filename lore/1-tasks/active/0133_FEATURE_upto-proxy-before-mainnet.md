@@ -63,13 +63,79 @@ the contract we will deploy.
 - Write the audit scope for the contract: entry points, storage, trust assumptions, the threat
   model's `upto` section, the testnet report, known limits.
 
+## Findings
+
+### Protocol version (checked 2026-12-07)
+
+Mainnet runs protocol 30, and `extend_ttl_with_limits` needs 26 or later, so the contract can run
+there as it is. `getNetwork`, `getVersionInfo` and `getLatestLedger` on three public mainnet RPCs
+(gateway.fm, sorobanrpc.com, Lightsail) at 09:50 UTC, ledger 65,869,969, all gave the same:
+
+| Field | Value |
+| --- | --- |
+| `protocolVersion` | 30 |
+| Passphrase | `Public Global Stellar Network ; September 2015` |
+| RPC | `30.0.1-6b6ec60c` |
+| stellar-core | `30.0.0` |
+
+- 0111 measured protocol 29 on mainnet on 2026-11-04, so mainnet moved to 30 since then.
+- The contract builds with `soroban-sdk` 28.0.0 (`contracts/Cargo.toml`). A contract built with an
+  older SDK runs on a newer protocol, so this doesn't block mainnet; the audit scope names the
+  SDK version.
+- `contracts/upto-proxy/README.md` (Availability) still says "testnet runs 29"; 0111 measured 30
+  on testnet. It is corrected with this task's other contract changes.
+
+### What the upstream spec settles (read 2026-12-07)
+
+The upstream spec `scheme_upto_stellar.md` (x402-foundation/x402#3781, tip `a38160af`) was approved
+on 2026-12-01 at `a3ac96fe`. Two commits after that approval apply the reviewer's own suggestion:
+facilitator-delegated mode settles only at the request of the `payTo`'s resource server. It isn't
+merged: `reviewDecision` is still `REVIEW_REQUIRED`. Its text is close to final, and any change to
+the contract now changes an approved spec and reopens its review.
+
+- **`cancel`: the spec leaves it out.** The Appendix fixes the interface (`settle_upto` with ten
+  arguments, no `cancel`), and Security Considerations 1 calls the contract immutable, "no admin,
+  no upgrade". The spec bounds an open authorization instead: its window is at most about a day
+  (`maxTimeoutSeconds` up to 86,400 s, and the contract refuses more than 17,280 ledgers), and a
+  client can move its balance away (item 6, as the server's credit risk). Setting the allowance to
+  `0` (item 4) is not a cancel: the client's signed entry holds a nested `approve(max)`, which sets
+  it again at settlement. Proposed: ADR 0010 records that mainnet ships without `cancel`, for these
+  reasons, with the reopened upstream review as the cost of adding it.
+- **TTL constants: they are in the spec.** The Appendix (Availability) names
+  `extend_ttl_with_limits(518_400, 120, 720)`, so the mainnet measurement has to fit those
+  constants; if the fee goes over, the facilitator's fee ceiling changes, not the contract. The
+  spec quotes the rent rate "on testnet" (198.8 stroops per ledger); mainnet's is what this task
+  measures. It also says a deployment with fewer than about one settlement an hour runs down and
+  its operator extends it: an operations step on mainnet, next to 0109.
+- **Protocol version: the spec names none,** so the check above stands.
+- **Audit scope: the spec is its core.** It is the normative description: the order of execution,
+  errors, event and TTL constants in the Appendix, and the assumptions in Security Considerations
+  1–12. The scope can point at it, with the README, the threat model and the testnet report. The
+  spec's deployment table has `stellar:pubnet` as TBD, so our mainnet address goes upstream in a
+  separate pull request after the deployment; where the contract's source lives long-term is left
+  to the maintainers.
+- **Stolen key (ADR 0015): the spec allows an answer without a contract change.** A facilitator
+  publishes any key as `extra.receiverAuthorizer` in `/supported`, not necessarily the fee account,
+  so a separate receiver authorizer key fits the spec. The spec also says a facilitator keeps
+  treating a retired key as its own until every authorization bound to it has expired (at most
+  `maxTimeoutSeconds`). The 2026-12-01 rule (settle only for the `payTo`'s resource server) stops
+  others who saw a payload, not a thief who holds the key and signs alone. Short windows are the
+  resource server's choice through `maxTimeoutSeconds`, capped only at a day; whether a
+  facilitator may refuse longer windows isn't in the spec and is checked if that option is chosen.
+
+So the spec settles two points toward an unchanged contract (no `cancel`, the TTL constants stay),
+and point 5 can be answered on the facilitator's side. This task becomes decisions, a measurement
+and documents, not a contract change. The 2026-12-01 rule also has to reach the facilitator, in
+0015, which wires `upto` into `/settle`.
+
 ## Acceptance Criteria
 
 - [ ] ADR 0010 records the decision on `cancel` for mainnet with its reason; if it is added, the
       contract, its tests and the spec draft carry it
 - [ ] Given mainnet's rent rate, when a settlement extends the proxy's TTL together with a token's
       instance, then its measured fee is under the `upto` fee ceiling, and the numbers are recorded
-- [ ] The protocol version the contract needs is checked against mainnet's and recorded
+- [x] The protocol version the contract needs is checked against mainnet's and recorded (Findings,
+      Protocol version)
 - [ ] The audit scope for `UptoProxy` is written and handed to 0121
 - [ ] ADR 0015's `upto` trigger is answered before mainnet: how a stolen facilitator key's power
       over open facilitator-delegated authorizations is limited (for example a separate receiver
