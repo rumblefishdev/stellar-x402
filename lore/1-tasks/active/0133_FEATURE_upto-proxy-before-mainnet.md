@@ -91,6 +91,56 @@ there as it is. `getNetwork`, `getVersionInfo` and `getLatestLedger` on three pu
 - `contracts/upto-proxy/README.md` (Availability) still says "testnet runs 29"; 0111 measured 30
   on testnet. It is corrected with this task's other contract changes.
 
+### TTL extension and fee at mainnet's rent rate (calculated 2026-12-07)
+
+Calculated, not measured on a deployment: there is no mainnet deployment, and deploying before the
+audit would fix an address the auditor hasn't seen. Everything below comes from reads
+(`getLedgerEntries` on the config settings) and simulations (`simulateTransaction` of
+`ExtendFootprintTTL`, never submitted).
+
+How:
+
+1. Testnet's rent for our contract today: `ExtendFootprintTTL` on `UptoProxy`'s code and instance
+   (`CDPHI4…`), simulated for 720 and 1,440 extra ledgers; the difference is the rent for 720.
+2. Mainnet against testnet: the same simulation on an entry of the same size on both, the USDC SAC
+   instance (464 bytes): 0.436 stroops per ledger on mainnet, 0.949 on testnet, a ratio of 0.459.
+3. A code entry's rent counts the WASM's module memory cost, and the memory cost parameters are
+   the same on both networks (95 of 95), so the ratio holds for the code too. Every fee setting
+   outside rent (instructions, writes, transaction size) is also the same, so testnet's base
+   settlement carries over.
+
+| Entry | Testnet today (simulated) | Mainnet (×0.459) |
+| --- | ---: | ---: |
+| `UptoProxy` code (3,727-byte WASM) | 60.4 stroops per ledger | 27.7 stroops per ledger |
+| `UptoProxy` instance (96 bytes) | 0.21 | 0.10 |
+| A SAC instance (464 bytes) | 0.949 | 0.436 (simulated on mainnet) |
+
+| Settlement on mainnet | Made of | Estimate | Of 250,000 |
+| --- | --- | ---: | ---: |
+| Normal | base ~41,000, temporary entries' rent ~3,400 | ~44,000 | 18% |
+| Extends the proxy by 720 ledgers | + ~5,800 per extension, ~20,000 code, ~70 instance | ~70,000 | 28% |
+| Everything stacked, as testnet's 330,032 on 2026-10-09 | + the SAC instance by 54,689 ledgers, ~23,800 | ~94,000 | 38% |
+| Worst case: the SAC instance by 7 days (120,960 ledgers) | ~52,800 in place of the above | ~123,000 | 49% |
+
+- At today's mainnet rate even the worst case fits the default 250,000-stroop ceiling, about 2×
+  under it, so mainnet's rent alone doesn't call for a higher `upto` ceiling in 0015. Of the
+  worst case, ~76,000 is rent and ~47,000 is the rest: rent would have to grow about 2.7× to take
+  it over.
+- Rent grows with the network's state: mainnet holds about 1.9 GB of a 3 GB target, and past the
+  target the rate rises much faster (growth factor 5,000). The weekly review is the place to
+  watch it.
+- Testnet's rate in the testnet report (198.8 stroops per ledger) is out of date: testnet changed
+  `ContractLedgerCostV0` at ledger 5,385,212, after the report's measurement at 5,105,712. Our code
+  costs 60.4 stroops per ledger on testnet today.
+- Mainnet's minimum TTLs are longer: 17,280 ledgers for a temporary entry (720 on testnet) and
+  2,073,600 (120 days) for a persistent one (120,960 on testnet). Every mainnet settlement pays
+  rent on the nonce and allowance entries for at least a day, even with a 5-minute window. The
+  base above includes it, and a shorter window can't lower it on mainnet.
+- Limits: the estimate assumes a settlement splits into the same parts as in the testnet report.
+  Computing the rate straight from `soroban-env-host`'s formula didn't match the simulations
+  (about 6× low on mainnet), so this relies on simulations and the ratio of identical entries,
+  not on the formula. The exact fee is measured when the contract deploys on mainnet.
+
 ### What the upstream spec settles (read 2026-12-07)
 
 The upstream spec `scheme_upto_stellar.md` (x402-foundation/x402#3781, tip `a38160af`) was approved
