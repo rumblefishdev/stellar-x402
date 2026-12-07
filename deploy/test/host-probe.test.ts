@@ -6,8 +6,11 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -30,7 +33,10 @@ const PROBE_NAMES = CATALOG.filter(
 const dir = mkdtempSync(join(tmpdir(), "x402-probe-"));
 const fakes = join(dir, "bin");
 const stamps = join(dir, "last-ok");
+const walDir = join(dir, "wal");
 const cert = join(dir, "agent.crt");
+// The metrics agent's, with another end date, so each labelled sample is checked against its file.
+const metricsCert = join(dir, "metrics-agent.crt");
 const credentials = join(dir, "credentials");
 // A unix socket path holds at most 108 bytes; relative to the cwd keeps it short anywhere.
 const socket = relative(process.cwd(), join(dir, "bao.sock"));
@@ -55,6 +61,7 @@ const listen = (path: string) =>
 beforeAll(async () => {
   mkdirSync(fakes);
   mkdirSync(stamps);
+  mkdirSync(walDir);
   mkdirSync(join(dir, "docker/volumes/x402-openbao-testnet/_data"), { recursive: true });
   script(
     "docker",
@@ -92,6 +99,27 @@ exec ${realDate} "$@"`,
     ],
     { stdio: "ignore" },
   );
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:P-256",
+      "-nodes",
+      "-keyout",
+      "/dev/null",
+      "-days",
+      "200",
+      "-subj",
+      "/CN=x402-metrics-agent-test",
+      "-out",
+      metricsCert,
+    ],
+    { stdio: "ignore" },
+  );
   const end = execFileSync("openssl", ["x509", "-noout", "-enddate", "-in", cert]).toString();
   certEnd = Math.floor(Date.parse(end.replace("notAfter=", "")) / 1000);
   writeFileSync(credentials, "[AmazonCloudWatchAgent]\naws_access_key_id = x\n");
@@ -105,6 +133,8 @@ afterAll(async () => {
 
 interface Run {
   values: Record<string, number>;
+  /** node_exporter's textfiles after the run, by file name. */
+  textfiles: Record<string, string>;
   lines: string[];
   objects: Record<string, unknown>[];
   stdout: string;
@@ -112,7 +142,11 @@ interface Run {
   status: number | null;
 }
 // Async: the fake OpenBao answers on this process's event loop, which spawnSync would block.
-async function probe(env: Record<string, string> = {}, args: string[] = []): Promise<Run> {
+async function probe(
+  env: Record<string, string> = {},
+  args: string[] = [],
+  textfileDir = mkdtempSync(join(dir, "textfile-")),
+): Promise<Run> {
   const out = join(dir, `emf-${Math.random().toString(36).slice(2)}.log`);
   writeFileSync(out, "");
   const child = spawn("sh", [PROBE, ...args], {
@@ -121,10 +155,13 @@ async function probe(env: Record<string, string> = {}, args: string[] = []): Pro
       X402_HOST_EMF: out,
       X402_OPENBAO_SOCKET: socket,
       X402_STAMPS: stamps,
+      X402_WAL_DIR: walDir,
       X402_CERT: cert,
       X402_CREDENTIALS: credentials,
+      X402_TEXTFILE: textfileDir,
+      X402_METRICS_CERT: metricsCert,
       FAKE_PG_ID: "pg",
-      FAKE_PSQL: "0 42",
+      FAKE_PSQL: "0",
       ...env,
     },
   });
@@ -140,7 +177,15 @@ async function probe(env: Record<string, string> = {}, args: string[] = []): Pro
     const name = metricOf(o).Name;
     values[name] = o[name] as number;
   }
-  return { values, lines, objects, stdout, stderr, status };
+  let textfiles: Record<string, string> = {};
+  try {
+    textfiles = Object.fromEntries(
+      readdirSync(textfileDir).map((f) => [f, readFileSync(join(textfileDir, f), "utf8")]),
+    );
+  } catch {
+    /* a run whose directory doesn't exist */
+  }
+  return { values, textfiles, lines, objects, stdout, stderr, status };
 }
 type Aws = {
   Timestamp: number;
@@ -229,17 +274,71 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(r.stderr).toMatch(/docker info/);
     });
 
+    /** A WAL folder holding `n` segments and the given other files, made fresh for one run. */
+    const walFolder = (n: number, others: string[] = []) => {
+      const d = mkdtempSync(join(dir, "wal-"));
+      for (let i = 1; i <= n; i++) writeFileSync(join(d, String(i).padStart(24, "0")), "");
+      for (const f of others) writeFileSync(join(d, f), "");
+      return d;
+    };
     test.each([
-      ["archiving", { FAKE_PSQL: "0 42" }, 0, 42],
-      ["never archived (the SQL's answer)", { FAKE_PSQL: `1 ${NO_AGE}` }, 1, NO_AGE],
-      ["archive failing", { FAKE_PSQL: "1 900" }, 1, 900],
-      ["no Postgres running", { FAKE_PG_ID: "" }, 1, NO_AGE],
-      ["psql failing", { FAKE_PSQL: "", FAKE_PSQL_EXIT: "2" }, 1, NO_AGE],
-      ["an answer it can't read", { FAKE_PSQL: "f\t" }, 1, NO_AGE],
-    ])("wal when %s", async (_, env, failing, age) => {
-      const { values } = await probe(env);
-      expect(values["wal_failing"]).toBe(failing);
-      expect(values["wal_last_archived_age_seconds"]).toBe(age);
+      ["empty", 0, [], 0],
+      ["at the limit", 10, [], 0],
+      ["over the limit", 11, [], 1],
+      ["with copies in progress, which don't count", 10, [".000000010000000000000011", ".x"], 0],
+    ])("wal_failing when the folder is %s", async (_, n, others, failing) => {
+      const r = await probe({ X402_WAL_DIR: walFolder(n, others as string[]) });
+      expect(r.values["wal_failing"]).toBe(failing);
+      if (failing) expect(r.stderr).toMatch(/wal: 11 segments wait in .*, over 10/);
+    });
+    test("wal_failing when the folder is missing or not a folder: never read as empty", async () => {
+      for (const path of [join(dir, "no-wal"), credentials]) {
+        const r = await probe({ X402_WAL_DIR: path });
+        expect(r.values["wal_failing"]).toBe(1);
+        expect(r.stderr).toMatch(/wal: can't list/);
+      }
+    });
+    test("wal_failing counts files only, not a folder inside", async () => {
+      const d = walFolder(10);
+      mkdirSync(join(d, "000000010000000000000099"));
+      expect((await probe({ X402_WAL_DIR: d })).values["wal_failing"]).toBe(0);
+    });
+    test("wal_failing follows a symlinked folder", async () => {
+      const link = join(dir, `wal-link-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(walFolder(11), link);
+      expect((await probe({ X402_WAL_DIR: link })).values["wal_failing"]).toBe(1);
+    });
+    // Root lists any folder: the probe runs as root on the server, so this is about a later change.
+    test.skipIf(process.getuid?.() === 0)("wal_failing when the folder can't be read", async () => {
+      const d = walFolder(1);
+      chmodSync(d, 0o000);
+      try {
+        const r = await probe({ X402_WAL_DIR: d });
+        expect(r.values["wal_failing"]).toBe(1);
+        expect(r.stderr).toMatch(/wal: can't list/);
+      } finally {
+        chmodSync(d, 0o700);
+      }
+    });
+
+    test("wal_push_age_seconds from the push's stamp", async () => {
+      const now = 2_000_000_000;
+      writeFileSync(join(stamps, "wal-push"), "");
+      touched(join(stamps, "wal-push"), now - 120);
+      expect((await probe(at(now))).values["wal_push_age_seconds"]).toBe(120);
+      const r = await probe({ ...at(now), X402_STAMPS: join(dir, "none") });
+      expect(r.values["wal_push_age_seconds"]).toBe(NO_AGE);
+      expect(r.stderr).toMatch(/wal-push: no stamp/);
+    });
+
+    test.each([
+      ["copying", { FAKE_PSQL: "0" }, 0],
+      ["never copied or copy failing (the SQL's answer)", { FAKE_PSQL: "1" }, 1],
+      ["no Postgres running", { FAKE_PG_ID: "" }, 1],
+      ["psql failing", { FAKE_PSQL: "", FAKE_PSQL_EXIT: "2" }, 1],
+      ["an answer it can't read", { FAKE_PSQL: "0 42" }, 1],
+    ])("wal_copy_failing when %s", async (_, env, failing) => {
+      expect((await probe(env)).values["wal_copy_failing"]).toBe(failing);
     });
 
     test("backup and snapshot ages from their stamps", async () => {
@@ -318,6 +417,79 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
     test("refuses to run outside systemd", async () => {
       const r = await probe({}, ["stopped"]);
       expect([r.status, r.lines]).toEqual([2, []]);
+    });
+  });
+
+  describe("node_exporter's textfiles", () => {
+    /** A textfile's samples, keyed by `name{labels}`. */
+    const samples = (text: string) =>
+      Object.fromEntries(
+        text
+          .split("\n")
+          .filter((l) => l && !l.startsWith("#"))
+          .map((l) => [l.slice(0, l.lastIndexOf(" ")), Number(l.slice(l.lastIndexOf(" ") + 1))]),
+      );
+
+    test("a run writes its gauges with the EMF values, each certificate by name", async () => {
+      const r = await probe();
+      expect(Object.keys(r.textfiles).sort()).toEqual([
+        "facilitator_failures_total.prom",
+        "host-probe.prom",
+        "watchdog_restarts_total.prom",
+      ]);
+      const s = samples(r.textfiles["host-probe.prom"]!);
+      for (const name of PROBE_NAMES.filter((n) => n !== "certificate_days_left"))
+        expect(s[name], name).toBe(r.values[name]);
+      const days = r.values["certificate_days_left"];
+      expect(s['certificate_days_left{certificate="cloudwatch-agent"}']).toBe(days);
+      // 365 against 200 days, made a moment apart: each sample read its own file.
+      const gap = days! - s['certificate_days_left{certificate="metrics-agent"}']!;
+      expect(gap === 164 || gap === 165, `gap ${gap}`).toBe(true);
+      expect(s["certificate_days_left"]).toBeUndefined();
+    });
+
+    test("each counter starts at 0 and keeps its total across runs", async () => {
+      const t = mkdtempSync(join(dir, "textfile-"));
+      const total = (r: Run, name: string) => samples(r.textfiles[`${name}.prom`]!)[name];
+      let r = await probe({}, [], t);
+      expect([total(r, "watchdog_restarts_total"), total(r, "facilitator_failures_total")]).toEqual(
+        [0, 0],
+      );
+      expect(r.textfiles["watchdog_restarts_total.prom"]).toMatch(
+        /^# TYPE watchdog_restarts_total counter\n/,
+      );
+      await probe({}, ["count", "watchdog_restarts_total"], t);
+      await probe({}, ["count", "watchdog_restarts_total"], t);
+      await probe({ SERVICE_RESULT: "exit-code" }, ["stopped"], t);
+      r = await probe({}, [], t);
+      expect([total(r, "watchdog_restarts_total"), total(r, "facilitator_failures_total")]).toEqual(
+        [2, 1],
+      );
+      // A clean stop counts nothing.
+      r = await probe({ SERVICE_RESULT: "success" }, ["stopped"], t);
+      expect(total(r, "facilitator_failures_total")).toBe(1);
+      expect(Object.keys(r.textfiles).every((f) => f.endsWith(".prom"))).toBe(true);
+    });
+
+    test("rewrites every counter file on each run, keeping its total", async () => {
+      // ADR 0011's age rule reads every textfile: an event-only file would go stale.
+      const t = mkdtempSync(join(dir, "textfile-"));
+      await probe({}, [], t);
+      await probe({}, ["count", "watchdog_restarts_total"], t);
+      const file = join(t, "watchdog_restarts_total.prom");
+      utimesSync(file, 1_000, 1_000);
+      const r = await probe({}, [], t);
+      expect(statSync(file).mtimeMs).toBeGreaterThan(1_000_000);
+      expect(samples(r.textfiles["watchdog_restarts_total.prom"]!)["watchdog_restarts_total"]).toBe(
+        1,
+      );
+    });
+
+    test("a directory it can't write fails the run, and the EMF lines still go out", async () => {
+      const r = await probe({}, [], join(dir, "no-such-dir"));
+      expect(r.status).toBe(1);
+      expect(r.lines).toHaveLength(PROBE_NAMES.length);
+      expect(r.stderr).toMatch(/can't write host-probe\.prom/);
     });
   });
 

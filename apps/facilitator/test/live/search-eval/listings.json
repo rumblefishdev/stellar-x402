@@ -1,0 +1,1288 @@
+[
+  {
+    "id": "r01",
+    "method": "GET",
+    "resource": {
+      "resource": "https://dexprice.example/v1/price",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Stellar DEX Price",
+      "tags": ["price", "stellar", "dex"],
+      "description": "Current spot price for a Stellar trading pair, taken from the SDEX order book and liquidity pools.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "pair": {
+                        "type": "string",
+                        "description": "asset pair, e.g. `XLM-USDC`"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r02",
+    "method": "GET",
+    "resource": {
+      "resource": "https://candles.example/v1/candles",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Crypto Candles",
+      "tags": ["market-data", "crypto", "history"],
+      "description": "Historical OHLCV candles for major crypto assets from centralized exchanges.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "symbol": {
+                        "type": "string",
+                        "description": "e.g. `BTCUSDT`"
+                      },
+                      "interval": {
+                        "type": "string",
+                        "description": "`1m`, `1h`, `1d`"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "ISO dates"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "ISO dates"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r03",
+    "method": "GET",
+    "resource": {
+      "resource": "https://tokenscan.example/v1/token-risk",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Token Risk Scan",
+      "tags": ["security", "defi", "tokens"],
+      "description": "Checks a token contract for honeypot patterns, unlimited mint authority and unlocked liquidity before you buy.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "contract": {
+                        "type": "string",
+                        "description": "token contract address"
+                      },
+                      "chain": {
+                        "type": "string",
+                        "description": "e.g. `stellar`, `ethereum`"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r04",
+    "method": "GET",
+    "resource": {
+      "resource": "https://ledgerlens.example/v1/account",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Stellar Account Summary",
+      "tags": ["stellar", "account", "explorer"],
+      "description": "Balances, trustlines and the last 20 payments of a Stellar account.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "string",
+                        "description": "a `G...` account ID"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r05",
+    "method": "GET",
+    "resource": {
+      "resource": "https://registry.example/v1/company",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Company Registry Lookup",
+      "tags": ["business", "kyb", "registry"],
+      "description": "Legal name, registration number, status and directors of a company from public registries in the UK and the EU.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "company name"
+                      },
+                      "country": {
+                        "type": "string",
+                        "description": "ISO country code"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r06",
+    "method": "GET",
+    "resource": {
+      "resource": "https://sitecheck.example/v1/check",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Site Check",
+      "tags": ["monitoring", "web", "tls"],
+      "description": "Checks whether a website is up, how fast it answers and when its TLS certificate expires.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "description": "page to check"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r07",
+    "method": "GET",
+    "resource": {
+      "resource": "https://domaininfo.example/v1/domain",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Domain Info",
+      "tags": ["domain", "dns", "whois"],
+      "description": "WHOIS registrar and creation date, plus the A, MX and TXT DNS records of a domain.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "domain name"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r08",
+    "method": "GET",
+    "resource": {
+      "resource": "https://forecast.example/v1/forecast",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Weather Forecast",
+      "tags": ["weather", "forecast"],
+      "description": "Hourly weather forecast for the next 7 days: temperature, rain and wind.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "string",
+                        "description": "coordinates"
+                      },
+                      "lon": {
+                        "type": "string",
+                        "description": "coordinates"
+                      },
+                      "days": {
+                        "type": "string",
+                        "description": "1 to 7"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r09",
+    "method": "GET",
+    "resource": {
+      "resource": "https://airwatch.example/v1/air",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Air Quality",
+      "tags": ["environment", "air-quality"],
+      "description": "Current air quality index, PM2.5, PM10 and ozone for a city.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string",
+                        "description": "city name"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r10",
+    "method": "GET",
+    "resource": {
+      "resource": "https://jobboard.example/v1/jobs",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Tech Jobs Search",
+      "tags": ["jobs", "hiring"],
+      "description": "Search open software and data jobs aggregated from company career pages, remote or on site.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "type": "string",
+                        "description": "role or skill"
+                      },
+                      "location": {
+                        "type": "string",
+                        "description": "city or `remote`"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r11",
+    "method": "POST",
+    "resource": {
+      "resource": "https://rentcalc.example/v1/rent-estimate",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Rent Estimate",
+      "tags": ["real-estate", "rent"],
+      "description": "Estimates the monthly rent of a flat from its address and size, with comparable listings nearby.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "POST"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "bedrooms": {
+                        "type": "string"
+                      },
+                      "area_m2": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r12",
+    "method": "GET",
+    "resource": {
+      "resource": "https://fares.example/v1/flights",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Flight Fares",
+      "tags": ["travel", "flights"],
+      "description": "Cheapest flight fares between two airports on a date, with airline and number of stops.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "description": "IATA airport codes"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "IATA airport codes"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "ISO date"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r13",
+    "method": "GET",
+    "resource": {
+      "resource": "https://gridprice.example/v1/power-price",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Power Spot Price",
+      "tags": ["energy", "electricity"],
+      "description": "Day-ahead electricity spot prices per hour for European bidding zones.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "zone": {
+                        "type": "string",
+                        "description": "bidding zone, e.g. `DE-LU`"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "ISO date"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r14",
+    "method": "POST",
+    "resource": {
+      "resource": "https://translate.example/v1/translate",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Text Translate",
+      "tags": ["language", "translation"],
+      "description": "Translates text between 40 languages.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "POST"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string",
+                        "description": "language code"
+                      },
+                      "source": {
+                        "type": "string",
+                        "description": "optional"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r15",
+    "method": "POST",
+    "resource": {
+      "resource": "https://invoicer.example/v1/invoice",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "serviceName": "Invoice PDF",
+      "tags": ["documents", "billing"],
+      "description": "Generates an invoice PDF from seller, buyer and line items, in any currency.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "POST"
+            }
+          },
+          "schema": {
+            "properties": {
+              "input": {
+                "properties": {
+                  "body": {
+                    "type": "object",
+                    "properties": {
+                      "seller": {
+                        "type": "string"
+                      },
+                      "buyer": {
+                        "type": "string"
+                      },
+                      "items": {
+                        "type": "string",
+                        "description": "name, quantity, price"
+                      },
+                      "currency": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r16",
+    "method": "get_swap_quote",
+    "resource": {
+      "resource": "https://mcp.stellarswap.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["stellar", "dex", "swap"],
+      "description": "Finds the best path payment route and quote for swapping one Stellar asset into another.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "get_swap_quote",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "sell_asset": {
+                    "type": "string",
+                    "description": "e.g. `USDC:G...`, `native`"
+                  },
+                  "buy_asset": {
+                    "type": "string",
+                    "description": "e.g. `USDC:G...`, `native`"
+                  },
+                  "amount": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r17",
+    "method": "x402_check_endpoint",
+    "resource": {
+      "resource": "https://mcp.x402tools.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["x402", "developer", "payments"],
+      "description": "Calls a URL and reports whether its 402 response is a valid x402 payment requirement, listing every problem found.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "x402_check_endpoint",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string",
+                    "description": "default `GET`"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r18",
+    "method": "summarize_url",
+    "resource": {
+      "resource": "https://mcp.reader.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["web", "summarization"],
+      "description": "Fetches a web page and returns a short summary of its main text.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "summarize_url",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "max_words": {
+                    "type": "string",
+                    "description": "default 120"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r19",
+    "method": "sec_filings_search",
+    "resource": {
+      "resource": "https://mcp.filings.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["finance", "filings", "stocks"],
+      "description": "Searches US SEC filings by ticker and form type and returns links and key figures.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "sec_filings_search",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "ticker": {
+                    "type": "string"
+                  },
+                  "form": {
+                    "type": "string",
+                    "description": "e.g. `10-K`, `8-K`"
+                  },
+                  "year": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r20",
+    "method": "trading_signal",
+    "resource": {
+      "resource": "https://mcp.signals.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["trading", "signals", "crypto"],
+      "description": "Buy, sell or hold signal for a crypto pair from Ichimoku, RSI and moving averages.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "trading_signal",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "pair": {
+                    "type": "string",
+                    "description": "e.g. `BTC-USDT`"
+                  },
+                  "timeframe": {
+                    "type": "string",
+                    "description": "`15m`, `1h`, `4h`, `1d`"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r21",
+    "method": "geocode_address",
+    "resource": {
+      "resource": "https://mcp.geo.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["maps", "geocoding"],
+      "description": "Turns a street address into latitude and longitude, with the normalized address.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "geocode_address",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string",
+                    "description": "optional"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r22",
+    "method": "sanctions_screen",
+    "resource": {
+      "resource": "https://mcp.screening.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["compliance", "aml", "sanctions"],
+      "description": "Screens a person, company or wallet address against the OFAC, EU and UN sanctions lists.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "sanctions_screen",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "name or address"
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "`person`, `company` or `wallet`"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r23",
+    "method": "image_caption",
+    "resource": {
+      "resource": "https://mcp.vision.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["vision", "images", "accessibility"],
+      "description": "Describes the content of an image from its URL, for alt text or search.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "image_caption",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "image_url": {
+                    "type": "string"
+                  },
+                  "style": {
+                    "type": "string",
+                    "description": "`short` or `detailed`"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r24",
+    "method": "defi_yield_rates",
+    "resource": {
+      "resource": "https://mcp.yields.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["defi", "yield", "stellar"],
+      "description": "Current supply and borrow interest rates of lending pools on Stellar, per asset.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "defi_yield_rates",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "string",
+                    "description": "e.g. `USDC`"
+                  },
+                  "side": {
+                    "type": "string",
+                    "description": "`supply` or `borrow`"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "r25",
+    "method": "email_verify",
+    "resource": {
+      "resource": "https://mcp.mailcheck.example/mcp",
+      "type": "mcp",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "amount": "10000",
+          "payTo": "GDQNY3PBOJOKYZSRMK2S7LHHGWZIUISD4QORETLMXEWXBI7KFZZMKTL3",
+          "maxTimeoutSeconds": 60,
+          "extra": {}
+        }
+      ],
+      "lastUpdated": "2026-11-23T00:00:00.000Z",
+      "tags": ["email", "validation"],
+      "description": "Checks whether an email address can receive mail: syntax, MX records and disposable domains.",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "mcp",
+              "toolName": "email_verify",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+]

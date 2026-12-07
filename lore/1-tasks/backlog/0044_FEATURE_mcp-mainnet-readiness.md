@@ -5,8 +5,8 @@ type: FEATURE
 status: backlog
 milestone: 2
 related_adr: []
-related_tasks: ["0037", "0043"]
-tags: [mcp, payments, mainnet, security, priority-medium, effort-large]
+related_tasks: ["0037", "0042", "0043", "0068", "0092", "0102", "0126"]
+tags: [mcp, dev-tools, mainnet, security, priority-medium, effort-large]
 links: []
 history:
   - date: "2026-10-14"
@@ -20,6 +20,25 @@ history:
     who: karolkow
     note: >
       An architecture review narrowed a rewrite of the paid round trip to this first step.
+  - date: "2026-11-25"
+    status: backlog
+    who: akot
+    note: >
+      0102 proposes to do the first step itself, in the SDK the paid round trip moves to; noted
+      under "First step". Waiting for karolkow's word in PR #246.
+  - date: "2026-11-27"
+    status: backlog
+    who: bstruzyk
+    note: >
+      Noted from 0068 under "Payee allowlist": the listing check holds a seller to its listing,
+      not to a payee anyone vouched for, so the allowlist is still needed.
+  - date: "2026-12-02"
+    status: backlog
+    who: karolkow
+    note: >
+      Starts after 0126: the mainnet catalog exists only once the facilitator serves mainnet, and
+      the paid call on mainnet, from Claude Desktop as 0042 ran it on testnet, finds its seller
+      there. Two claims below corrected against develop.
 ---
 
 # Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage
@@ -35,24 +54,30 @@ is decided with the owner (options and a recommendation) before it is built.
 - **Several assets.** The CLI hard-codes testnet USDC (`apps/mcp-local/src/config.ts`); mainnet
   USDC has another contract, and sellers accept others (EURC, XLM).
 - **Networks.** Only `stellar:testnet` is registered and the signer is bound to it; mainnet needs a
-  configured network and passphrase.
-- **RPC URL.** `@x402/stellar` 2.28 requires an RPC URL for mainnet (`getRpcUrl` throws without
+  configured network and passphrase. `list_resources` lists the network it pays on unless the agent names
+  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too.
+- **RPC URL.** `@x402/stellar` 2.31 requires an RPC URL for mainnet (`getRpcUrl` throws without
   one; testnet has a default). The CLI has no setting for it.
 - **Choosing how to pay (W349 A).** Today the library pays the first offer our filter leaves. Add
   an optional `call_paid_http(…, pay_with: {network, asset})` the agent picks from `get_resource`;
   without it, pay the cheapest allowed offer. Limits apply either way.
 - **Limits across assets.** Limits are per asset in atomic units; with several assets there is no
   single "at most 10 USD a day". Decide: per-asset limits, or one limit in a reference currency.
-- **Tool descriptions** say "on Stellar testnet".
+- **Tool descriptions:** `call_paid_http` says "on Stellar testnet"; the other two name the network
+  the server pays on.
 
 ## Must hold before real money
 
 - **Payee allowlist.** Today the agent may pay any `payTo` a catalog or a prompt brings
   (x402-bridge has `MCP_BRIDGE_ALLOWED_PAYTO`). Optional allowlist of payees and/or hosts.
+  Since 0068, `call_paid_http` refuses a live `payTo` other than the listing's the agent passed
+  (`payto_changed`). That holds a seller to what it listed, not to a payee anyone vouched for: a
+  listing can still name any account (ADR 0008), and a call without a listing is held to nothing.
 - **Key storage.** The secret key sits in plain text in the MCP client's config file. Options: the
   OS keychain, an external signer, a hardware wallet.
-- **Catalog guard.** The catalog request has a time limit but no address guard or size cap (0037,
-  "the catalog is trusted as the operator's choice"); a public catalog needs both.
+- **Catalog guard.** The catalog request has a time limit but no address guard (0037, "the catalog
+  is trusted as the operator's choice"); a public catalog needs one. Its size is capped: upstream's
+  discovery client reads at most 4 MiB (0145).
 - **Entries the client can't call (from 0053).** Our catalog now lists `http://`, loopback, private
   and `mcp://tool/<name>` resource URLs as sellers send them. `list_resources` shows them and
   `checkUrl` then refuses them as `unsafe_url`. With `STELLAR_X402_ALLOW_INSECURE_LOCAL=1`, an
@@ -86,14 +111,18 @@ is decided with the owner (options and a recommendation) before it is built.
 `pay.ts` detects paying by sniffing a header and failures by matching upstream's error prefixes, both
 because `wrapFetchWithPayment` runs the round trip. Run the public `x402HTTPClient` calls in order
 instead (upstream's `examples/typescript/clients/custom/index.ts:46-82`, a17c668), ~3 h, `[refactor]`,
-on the money path. The 36 `pay.test.ts` tests go through a fake seller and never mock the wrapper.
+on the money path. The `pay.test.ts` tests go through a fake seller and never mock the wrapper.
 
 - Goes: `paymentSent`, the header sniff, the prefix regex. Of three ordering fixes, it would have
   prevented one (be5d836). No ordering fix since 2026-10-15, so nothing here is breaking today.
 - Stays: `x402Client`'s hooks and `refusal`, `paid`, `signingError`, because
   `selectPaymentRequirements` is private. `preview.ts` stays stricter by design.
+- **Done in 0102's PR 2** (akot, 2026-11-25): `packages/sdk/src/buyer/fetch.ts` runs these calls,
+  MCP pays through it, and `pay.test.ts` passes unchanged. The 402 bodies are read within
+  upstream's `readLimitedText` bound, and `@x402/fetch` is no longer a dependency.
 - Lost from the wrapper, none in use: the `onPaymentRequired` hook, the recovery retry and the
-  "Payment already attempted" guard. Keep the `Access-Control-Expose-Headers` request line.
+  "Payment already attempted" guard (the SDK refuses a caller's payment header before counting
+  anything, from #248's review). The `Access-Control-Expose-Headers` request line stays.
 
 ## Acceptance Criteria
 

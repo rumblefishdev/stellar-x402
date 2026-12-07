@@ -1,0 +1,15 @@
+# Testnet Postgres's full backup once a day (ADR 0011), before OpenBao's snapshot at 03:15.
+# Persistent: a run missed while the server was down runs at the next boot. Enabled by the
+# playbook; the service's condition skips each run until the runbook's admin step has made the
+# repository.
+[Unit]
+Description=x402 testnet full backup, daily (%i)
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

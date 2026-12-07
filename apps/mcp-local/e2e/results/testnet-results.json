@@ -1,7 +1,7 @@
 {
-  "ranAt": "2026-11-05T08:58:44.780Z",
-  "commit": "ad62a461dc449ee928c09f8d6300b460f926ef20",
-  "rows": 121,
+  "ranAt": "2026-11-27T12:22:39.379Z",
+  "commit": "d5825563b6957bd27122fa539154bf38c2ac9bd6",
+  "rows": 140,
   "failed": 0,
   "results": [
     {
@@ -10,16 +10,16 @@
       "expected": [
         {
           "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "5000"
         }
       ],
       "got": [
         {
           "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "5000"
         }
       ],
@@ -57,12 +57,29 @@
       "id": "E-14",
       "check": "both calls (the second is not over_budget: the amount came back)",
       "expected": [
-        "insufficient_funds",
-        "insufficient_funds"
+        "payer_trustline_missing",
+        "payer_trustline_missing"
       ],
       "got": [
-        "insufficient_funds",
-        "insufficient_funds"
+        "payer_trustline_missing",
+        "payer_trustline_missing"
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14",
+      "check": "the tool text names the payer's account and the asset, in both calls",
+      "expected": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "got": [
+        true,
+        true,
+        true,
+        true
       ],
       "pass": true
     },
@@ -96,6 +113,92 @@
       ],
       "got": [
         "insufficient_funds",
+        true,
+        false
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14d",
+      "check": "refused, nothing sent, the amount given back",
+      "expected": [
+        "payto_trustline_missing",
+        0,
+        "0"
+      ],
+      "got": [
+        "payto_trustline_missing",
+        0,
+        "0"
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14d",
+      "check": "the tool text names the seller's account and the asset, and not the payer's",
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "got": [
+        true,
+        true,
+        false
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14d",
+      "check": "cause in the log, not in the tool text",
+      "expected": [
+        true,
+        false
+      ],
+      "got": [
+        true,
+        false
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14e",
+      "check": "refused, nothing sent, the amount given back",
+      "expected": [
+        "payto_trustline_missing",
+        0,
+        "0"
+      ],
+      "got": [
+        "payto_trustline_missing",
+        0,
+        "0"
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14e",
+      "check": "the tool text names the seller's account and the asset, and not the payer's",
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "got": [
+        true,
+        true,
+        false
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-14e",
+      "check": "cause in the log, not in the tool text",
+      "expected": [
+        true,
+        false
+      ],
+      "got": [
         true,
         false
       ],
@@ -658,14 +761,16 @@
       "expected": [
         [
           "get_resource",
-          "list_resources"
+          "list_resources",
+          "search_resources"
         ],
         true
       ],
       "got": [
         [
           "get_resource",
-          "list_resources"
+          "list_resources",
+          "search_resources"
         ],
         true
       ],
@@ -695,7 +800,8 @@
         [
           "call_paid_http",
           "get_resource",
-          "list_resources"
+          "list_resources",
+          "search_resources"
         ],
         true
       ],
@@ -703,7 +809,8 @@
         [
           "call_paid_http",
           "get_resource",
-          "list_resources"
+          "list_resources",
+          "search_resources"
         ],
         true
       ],
@@ -730,11 +837,10 @@
         [
           "https://h1.example.com/",
           "https://h2.example.com/",
-          "https://h3.example.com/",
           "https://m1.example.com/mcp",
           "https://m2.example.com/mcp"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -742,11 +848,10 @@
         [
           "https://h1.example.com/",
           "https://h2.example.com/",
-          "https://h3.example.com/",
           "https://m1.example.com/mcp",
           "https://m2.example.com/mcp"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -758,20 +863,18 @@
       "expected": [
         [
           "https://h1.example.com/",
-          "https://h2.example.com/",
-          "https://h3.example.com/"
+          "https://h2.example.com/"
         ],
-        3,
+        2,
         true,
         1
       ],
       "got": [
         [
           "https://h1.example.com/",
-          "https://h2.example.com/",
-          "https://h3.example.com/"
+          "https://h2.example.com/"
         ],
-        3,
+        2,
         true,
         1
       ],
@@ -850,7 +953,7 @@
           "https://h1.example.com/",
           "https://h2.example.com/"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -859,7 +962,7 @@
           "https://h1.example.com/",
           "https://h2.example.com/"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -867,12 +970,12 @@
     },
     {
       "id": "E-04",
-      "check": "{\"limit\":2,\"offset\":4}: entries, total, filters passed, one request",
+      "check": "{\"limit\":2,\"offset\":3}: entries, total, filters passed, one request",
       "expected": [
         [
           "https://m2.example.com/mcp"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -880,7 +983,7 @@
         [
           "https://m2.example.com/mcp"
         ],
-        5,
+        4,
         true,
         1
       ],
@@ -1002,7 +1105,7 @@
     },
     {
       "id": "E-06",
-      "check": "call_paid_http {\"url\":\"http://127.0.0.1:58912/ok\",\"method\":\"HEAD\"}: -32602",
+      "check": "call_paid_http {\"url\":\"http://127.0.0.1:52577/ok\",\"method\":\"HEAD\"}: -32602",
       "expected": [
         true,
         true
@@ -1053,8 +1156,8 @@
     {
       "id": "E-07",
       "check": "buyer balance unchanged",
-      "expected": "196729972",
-      "got": "196729972",
+      "expected": "199880000",
+      "got": "199880000",
       "pass": true
     },
     {
@@ -1244,7 +1347,7 @@
     },
     {
       "id": "E-09g",
-      "check": "get_resource http://127.0.0.1.nip.io:58928/free",
+      "check": "get_resource http://127.0.0.1.nip.io:52592/free",
       "expected": "unsafe_url",
       "got": "unsafe_url",
       "pass": true
@@ -1388,6 +1491,49 @@
       "pass": true
     },
     {
+      "id": "E-26a",
+      "check": "call_paid_http /paid with a live price above the listing's",
+      "expected": "price_raised",
+      "got": "price_raised",
+      "pass": true
+    },
+    {
+      "id": "E-26b",
+      "check": "call_paid_http /paid with a live payTo other than the listing's",
+      "expected": "payto_changed",
+      "got": "payto_changed",
+      "pass": true
+    },
+    {
+      "id": "E-26c",
+      "check": "call_paid_http /paid with an asset the listing does not offer",
+      "expected": "terms_changed",
+      "got": "terms_changed",
+      "pass": true
+    },
+    {
+      "id": "E-26d",
+      "check": "call_paid_http /paid with a listing for another URL",
+      "expected": "invalid_input",
+      "got": "invalid_input",
+      "pass": true
+    },
+    {
+      "id": "E-26",
+      "check": "signed payments the seller received",
+      "expected": 0,
+      "got": 0,
+      "pass": true
+    },
+    {
+      "id": "E-21",
+      "check": "listingCheck: passed with the listing the agent chose, none without one",
+      "expected": "none",
+      "got": "none",
+      "pass": true,
+      "transaction": "41ec2d8349ad17ad486dcde3da1927e2924616a1cf59601ce6b23bbee99526f1"
+    },
+    {
       "id": "E-21",
       "check": "paid result: the weather, on testnet, 10000 in USDC, a hash",
       "expected": [
@@ -1409,7 +1555,7 @@
         true
       ],
       "pass": true,
-      "transaction": "c913a30bc2b3f1d0469298e8d6031858828650e50f25bac54579585af99c75e5"
+      "transaction": "41ec2d8349ad17ad486dcde3da1927e2924616a1cf59601ce6b23bbee99526f1"
     },
     {
       "id": "E-21",
@@ -1417,21 +1563,21 @@
       "expected": [
         true,
         {
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "0.0010000"
         }
       ],
       "got": [
         true,
         {
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "0.0010000"
         }
       ],
       "pass": true,
-      "transaction": "c913a30bc2b3f1d0469298e8d6031858828650e50f25bac54579585af99c75e5"
+      "transaction": "41ec2d8349ad17ad486dcde3da1927e2924616a1cf59601ce6b23bbee99526f1"
     },
     {
       "id": "E-21",
@@ -1447,7 +1593,15 @@
         "0"
       ],
       "pass": true,
-      "transaction": "c913a30bc2b3f1d0469298e8d6031858828650e50f25bac54579585af99c75e5"
+      "transaction": "41ec2d8349ad17ad486dcde3da1927e2924616a1cf59601ce6b23bbee99526f1"
+    },
+    {
+      "id": "E-22a",
+      "check": "listingCheck: passed with the listing the agent chose, none without one",
+      "expected": "none",
+      "got": "none",
+      "pass": true,
+      "transaction": "86c0fc1148cb5e02390b85ad19a7c24422cf83f1040f8de65edbf44d840ed1b6"
     },
     {
       "id": "E-22a",
@@ -1471,7 +1625,7 @@
         true
       ],
       "pass": true,
-      "transaction": "42ff9d9894a9b80ee083885e3a8b25ca9b9f9772295aa9f84011a59e5834be7e"
+      "transaction": "86c0fc1148cb5e02390b85ad19a7c24422cf83f1040f8de65edbf44d840ed1b6"
     },
     {
       "id": "E-22a",
@@ -1479,21 +1633,21 @@
       "expected": [
         true,
         {
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "0.0010000"
         }
       ],
       "got": [
         true,
         {
-          "from": "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-          "to": "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF",
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
           "amount": "0.0010000"
         }
       ],
       "pass": true,
-      "transaction": "42ff9d9894a9b80ee083885e3a8b25ca9b9f9772295aa9f84011a59e5834be7e"
+      "transaction": "86c0fc1148cb5e02390b85ad19a7c24422cf83f1040f8de65edbf44d840ed1b6"
     },
     {
       "id": "E-22a",
@@ -1509,7 +1663,7 @@
         "0"
       ],
       "pass": true,
-      "transaction": "42ff9d9894a9b80ee083885e3a8b25ca9b9f9772295aa9f84011a59e5834be7e"
+      "transaction": "86c0fc1148cb5e02390b85ad19a7c24422cf83f1040f8de65edbf44d840ed1b6"
     },
     {
       "id": "E-22b",
@@ -1529,46 +1683,139 @@
       "id": "E-22",
       "check": "buyer balance unchanged after b and after c",
       "expected": [
-        "196709972",
-        "196709972"
+        "199860000",
+        "199860000"
       ],
       "got": [
-        "196709972",
-        "196709972"
+        "199860000",
+        "199860000"
       ],
       "pass": true
     },
     {
+      "id": "E-25",
+      "check": "search finds the example seller on testnet, in the route's order, partialResults as the route",
+      "expected": [
+        "ok",
+        true,
+        "stellar:testnet",
+        [
+          "http://127.0.0.1:52451/weather"
+        ],
+        false
+      ],
+      "got": [
+        "ok",
+        true,
+        "stellar:testnet",
+        [
+          "http://127.0.0.1:52451/weather"
+        ],
+        false
+      ],
+      "pass": true
+    },
+    {
+      "id": "E-25",
+      "check": "listingCheck: passed with the listing the agent chose, none without one",
+      "expected": "passed",
+      "got": "passed",
+      "pass": true,
+      "transaction": "13a16533b9cf9f76e1f3edaa1d4cf5bd7afbf4606ab987d88ca1266f36f25b5a"
+    },
+    {
+      "id": "E-25",
+      "check": "paid result: the weather, on testnet, 10000 in USDC, a hash",
+      "expected": [
+        "ok",
+        200,
+        true,
+        "stellar:testnet",
+        "10000",
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        true
+      ],
+      "got": [
+        "ok",
+        200,
+        true,
+        "stellar:testnet",
+        "10000",
+        "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        true
+      ],
+      "pass": true,
+      "transaction": "13a16533b9cf9f76e1f3edaa1d4cf5bd7afbf4606ab987d88ca1266f36f25b5a"
+    },
+    {
+      "id": "E-25",
+      "check": "the transaction succeeded and moved 0.001 USDC from the buyer to the seller",
+      "expected": [
+        true,
+        {
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
+          "amount": "0.0010000"
+        }
+      ],
+      "got": [
+        true,
+        {
+          "from": "GAR7V5FFFBZCONTFJM6DM4ERFJ2YPQAGODBAGN2N5HBJKRJQ6ZQOSACM",
+          "to": "GDZ5HHWORH5MRTC4CC6UY63OQMXVSM4Y7MXJ4WGGTZV2HDGMOJQP632X",
+          "amount": "0.0010000"
+        }
+      ],
+      "pass": true,
+      "transaction": "13a16533b9cf9f76e1f3edaa1d4cf5bd7afbf4606ab987d88ca1266f36f25b5a"
+    },
+    {
+      "id": "E-25",
+      "check": "buyer −10000, seller +10000, buyer XLM unchanged (the facilitator pays fees)",
+      "expected": [
+        "-10000",
+        "10000",
+        "0"
+      ],
+      "got": [
+        "-10000",
+        "10000",
+        "0"
+      ],
+      "pass": true,
+      "transaction": "13a16533b9cf9f76e1f3edaa1d4cf5bd7afbf4606ab987d88ca1266f36f25b5a"
+    },
+    {
       "id": "E-23",
-      "check": "no buyer secret in 267 captures from 54 processes",
+      "check": "no buyer secret in 289 captures from 59 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no buyer without its S secret in 267 captures from 54 processes",
+      "check": "no buyer without its S secret in 289 captures from 59 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no unfunded secret in 267 captures from 54 processes",
+      "check": "no unfunded secret in 289 captures from 59 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no drained (E-14b) secret in 267 captures from 54 processes",
+      "check": "no drained (E-14b) secret in 289 captures from 59 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no malformed key of E-01l secret in 267 captures from 54 processes",
+      "check": "no malformed key of E-01l secret in 289 captures from 59 processes",
       "expected": false,
       "got": false,
       "pass": true

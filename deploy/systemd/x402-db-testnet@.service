@@ -15,7 +15,12 @@ StandardOutput=append:/var/log/x402/%i/postgres-testnet.log
 StandardError=inherit
 # Compose reads the whole file; this unit never starts the facilitator.
 Environment=FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused
-ExecStartPre=/usr/local/libexec/x402/x402-creds %i postgres-password.testnet:999
+Environment=OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused
+# Postgres runs as 5432 (ADR 0011): the data volume becomes 5432's at the first start that finds it
+# otherwise, the existing volume's at its planned restart and a new one's at its first, before
+# Postgres reads it.
+ExecStartPre=/usr/local/libexec/x402/x402-pg-owner %i testnet
+ExecStartPre=/usr/local/libexec/x402/x402-creds %i postgres-password.testnet:5432
 ExecStart=/usr/bin/docker compose up --no-log-prefix --no-color --no-deps --exit-code-from postgres-testnet postgres-testnet
 # Started means accepting connections, so the units after this one find it up. Quiet: an Exec
 # line that prints into a full disk fails the start.

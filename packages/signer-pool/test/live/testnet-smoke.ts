@@ -7,7 +7,7 @@
 //      [FEE_MAX] turns fee escalation on with this ceiling in stroops,
 //      [SELLERS] how many sellers to pay (default all; 1 = the one-seller scenario),
 //      [CHANNELS_FILE] JSON list of channel addresses reused across runs; missing channels are
-//      created and appended
+//      created and appended; one run per file, since each run rewrites it whole
 // Usage: tsx test/live/testnet-smoke.ts <channels> <payments>
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -119,10 +119,21 @@ async function settleCall(client: Keypair, to: string, expLedger: number) {
     nativeToScVal(deadline, { type: "u64" }),
     nativeToScVal(expLedger, { type: "u32" }),
   ];
-  const facAuth = new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+  // The facilitator is the receiver authorizer (facilitator-delegated mode). It signs its own
+  // address-credential entry: the pool refuses source-account entries, which would authorize as
+  // the channel. Its signature expires no later than the client's allowance.
+  const receiverEntry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+      new xdr.SorobanAddressCredentials({
+        address: Address.fromString(facilitator.publicKey()).toScAddress(),
+        nonce: xdr.Int64.fromString(randomBytes(8).readBigInt64BE().toString()),
+        signatureExpirationLedger: 0,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
     rootInvocation: invocation(PROXY, "settle_upto", args),
   });
+  const receiverAuth = await authorizeEntry(receiverEntry, facilitator, expLedger, passphrase);
   return {
     func: xdr.HostFunction.hostFunctionTypeInvokeContract(
       new xdr.InvokeContractArgs({
@@ -131,7 +142,7 @@ async function settleCall(client: Keypair, to: string, expLedger: number) {
         args,
       }),
     ),
-    auth: [clientAuth, facAuth],
+    auth: [clientAuth, receiverAuth],
   };
 }
 
@@ -155,9 +166,15 @@ for (let i = 0; i < fresh.length; i += MAX_CHANNELS_PER_TX) {
   const sent = await raw.sendTransaction(setupTx);
   const created = await raw.pollTransaction(sent.hash, { attempts: 30 });
   console.log(`setup ${sent.hash} ${created.status}`);
+  // NOT_FOUND after the last poll may still land: its channels then exist but are not recorded.
+  if (created.status !== "SUCCESS") throw new Error(`setup ${sent.hash} ended ${created.status}`);
+  // Record only channels that exist on chain, batch by batch, so a later failure keeps them.
+  if (channelsFile)
+    writeFileSync(
+      channelsFile,
+      JSON.stringify([...known, ...fresh.slice(0, i + batch.length).map((k) => k.publicKey())]),
+    );
 }
-if (channelsFile && fresh.length > 0)
-  writeFileSync(channelsFile, JSON.stringify([...known, ...fresh.map((k) => k.publicKey())]));
 const channels = [...known, ...fresh.map((k) => k.publicKey())].slice(0, nChannels);
 for (const c of channels) {
   const problem = await checkChannel(server, c, facilitator.publicKey());

@@ -9,12 +9,16 @@ set -eu
 # Its output goes to /var/log/x402/<env>/deploy.log (0027 decision 1). Under set -e a failed write,
 # a full disk, would end the script before a rollback, so every message goes through this.
 say() { printf '%s\n' "$*" || :; }
+# Overridable for the test, which runs this with fakes for docker and systemctl.
+: "${X402_SRV:=/srv/x402}"
+: "${X402_RUN:=/run/x402}"
+: "${X402_LIBEXEC:=/usr/local/libexec/x402}"
 env=$1
 repo=ghcr.io/rumblefishdev/x402-facilitator
-run=/run/x402/$env
+run=$X402_RUN/$env
 # Named, so a stop can reach it: the container lives in dockerd's cgroup, not the unit's.
 migrate=x402-$env-migrate-testnet
-cd "/srv/x402/$env"
+cd "$X402_SRV/$env"
 
 # StartLimitBurst counts every start, these included, so a deploy, a rollback and a crash or two
 # within 300 s would leave x402@ refused; the count is for crash loops, not for these.
@@ -42,7 +46,7 @@ if [ "${2:-}" = stopped ]; then
 fi
 
 # x402@ keeps `digest` as it is while this is here; ExecStopPost removes it, and a reboot clears it.
-/usr/local/libexec/x402/x402-creds "$env" database-url.testnet:1000
+"$X402_LIBEXEC/x402-creds" "$env" database-url.testnet:1000
 touch "$run/deploying"
 
 new=$(cat digest.next)
@@ -64,7 +68,7 @@ probe="fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).
 started() {
   restart || return 1
   deadline=$(($(date +%s) + 120))
-  until /usr/local/libexec/x402/x402-compose "$env" exec -T facilitator node -e "$probe"; do
+  until "$X402_LIBEXEC/x402-compose" "$env" exec -T facilitator node -e "$probe"; do
     [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 2
   done

@@ -5,7 +5,6 @@ export {
   isRejectReason,
   type BazaarRejectReason,
 } from "./limits.js";
-export { isSchemaWithinLimits } from "./schema.js";
 export { PaymentPayloadV2Schema, PaymentRequiredV2Schema } from "./service-metadata.js";
 export { canonicalizeUrl, sanitizeIconUrl, type CatalogKey, type ResourceType } from "./url.js";
 export {
@@ -25,3 +24,4 @@ export {
   toolCall,
   type SellerListing,
 } from "./seller.js";
+export { searchFields, type SearchFields } from "./search-fields.js";

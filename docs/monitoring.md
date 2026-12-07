@@ -1,15 +1,20 @@
 # Monitoring
 
-The facilitator's metrics and alarms live in CloudWatch, in `eu-central-1` on the team's shared
-AWS account (ADR 0011, task 0027). Alarms go through SNS and Amazon Q Developer to the Slack
-channel `#stellar-x402-bot`. Every alarm's description ends with `Runbook: docs/monitoring.md,
+The facilitator's metrics are Prometheus series on the monitoring VM `monitoring-hel1-01`, and
+its rules send through Alertmanager; CloudWatch, in `eu-central-1` on the team's shared AWS
+account, keeps the logs, the alarms that must work without the VM, and the heartbeat that says
+when the VM goes quiet (ADR 0011, tasks 0027 and 0139). Both reach the Slack channel
+`#stellar-x402-bot`, CloudWatch's through SNS and Amazon Q Developer. Every alarm's description ends with `Runbook: docs/monitoring.md,
 <alarm>`, which points at a section below.
 
 - The metrics, with their names, units and dimensions: [`@stellar-x402/metrics-catalog`](../packages/metrics-catalog/src/index.ts),
-  explained in task 0027's [G-metrics](../lore/1-tasks/active/0027_FEATURE_alerts-and-metrics/notes/G-metrics.md).
+  explained in task 0027's [G-metrics](../lore/1-tasks/archive/0027_FEATURE_alerts-and-metrics/notes/G-metrics.md).
 - Every alarm, with its shape and missing-data rule:
-  [the alarm list](../lore/1-tasks/active/0027_FEATURE_alerts-and-metrics/notes/G-alarm-list.md).
+  [the alarm list](../lore/1-tasks/archive/0027_FEATURE_alerts-and-metrics/notes/G-alarm-list.md).
 - The stacks and the alarm groups: [infra/README.md](../infra/README.md).
+- The dashboard: https://monitoring.sorobanscan.com, folder x402, for every @rumblefish.pl
+  address (Cloudflare Access, a one-time PIN), from
+  [`deploy/metrics/dashboards/`](../deploy/metrics/dashboards/); edited there, never in Grafana.
 
 This page has every alarm: a section for each one that is on, and the [alarms that are off](#the-alarms-that-are-off)
 with the task that turns each on. [Every metric](#every-metric) lists the catalog's metrics and
@@ -17,52 +22,62 @@ the alarms that read them. The [uptime figure](#the-uptime-figure) is under Upti
 
 ## The alarms that are on
 
-| Alarm                     | Group         | On since             | Fired on purpose                                                                                                                        |
-| ------------------------- | ------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `emf-validation`          | `telemetry`   | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC |
-| `emf-parsing`             | `telemetry`   | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                   |
-| `uptime`                  | `uptime`      | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC                                                        |
-| `uptime-flapping`         | `uptime`      | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                        |
-| `balance-low`             | `watch`       | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                       |
-| `balance-critical`        | `watch`       | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                    |
-| `watch-errors`            | `watch`       | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                 |
-| `watch-no-invocations`    | `watch`       | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                        |
-| `protocol-changed`        | `protocol`    | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                          |
-| `protocol-upgrade-coming` | `protocol`    | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                        |
-| `facilitator-silent`      | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:42:49, OK 13:47:49 UTC                                                        |
-| `gauges-silent`           | `facilitator` | 2026-11-09 12:19 UTC | Not fired: it needs gauges missing while sweeps run ([Drills](#drills))                                                                 |
-| `http-500`                | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:00, OK 14:09:00 UTC                                                           |
-| `rpc-stalled`             | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:33:26, OK 13:47:26 UTC                                         |
-| `rpc-on-fallback`         | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:43:00, OK 13:48:00 UTC                                         |
-| `balance-stale`           | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:29:38, OK 13:47:38 UTC                                         |
-| `pending`                 | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:12, OK 13:47:12 UTC                                         |
-| `sweeps-stopped`          | `facilitator` | 2026-11-09 12:19 UTC | Not fired: it needs sweeps that run but list nothing ([Drills](#drills))                                                                |
-| `settlement-expired`      | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:29, OK 14:09:29 UTC                                                           |
-| `landed-after-expired`    | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:15, OK 14:09:15 UTC                                                           |
-| `history-gone`            | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:33, OK 14:09:33 UTC                                                           |
-| `submit-failed`           | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:43, OK 14:09:43 UTC                                                           |
-| `refused-after-verify`    | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:58, OK 14:09:58 UTC                                                           |
-| `failure-ours`            | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:42, OK 14:09:42 UTC                                                           |
-| `signer-failures`         | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:34, OK 14:09:34 UTC                                                           |
-| `store-outage`            | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:05, OK 14:04:05 UTC                                                           |
-| `hook-failures`           | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:37, OK 14:09:37 UTC                                                           |
-| `queue-waiting`           | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:42, OK 13:47:42 UTC                                         |
-| `channel-quarantined`     | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:29:22, OK 13:47:22 UTC                                         |
-| `pool-health`             | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:30, OK 14:14:30 UTC                                                           |
-| `breaker-opened`          | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point for each kind ([Drills](#drills)): ALARM 13:49:05–13:49:17, OK 14:09:05–14:09:17 UTC                           |
-| `budget-nearing`          | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:31, OK 14:19:31 UTC                                                           |
-| `commit-unmatched`        | `facilitator` | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:50, OK 14:09:50 UTC                                                           |
-| `openbao-down`            | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:24, OK 13:46:24 UTC                                         |
-| `disk`                    | `disk`        | 2026-11-09 15:11 UTC | 2026-11-09, fake points at 85% ([Drills](#drills)): ALARM 15:26:16, OK 15:36:16 UTC; `audit-disk` (90%) stayed OK                       |
-| `audit-disk`              | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:39:32, OK 13:49:32 UTC                                         |
-| `facilitator-failed`      | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, for real: the stop window's own stop (exit 130, fixed by #163), ALARM 13:46:53; then a fake point; OK 14:09:53 UTC          |
-| `watchdog-restart`        | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, a fake point ([Drills](#drills)): ALARM 13:49:09, OK 14:09:09 UTC                                                           |
-| `probe-silent`            | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:42:31, OK 13:46:31 UTC                                                        |
-| `telemetry-silent`        | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:40:23, OK 13:48:23 UTC                                                        |
-| `credentials-stale`       | `host`        | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:13, OK 13:46:13 UTC                                         |
-| `certificate`             | `host`        | 2026-11-09 12:19 UTC | Not fired: every hour holds the real days left ([Drills](#drills))                                                                      |
-| `log-volume`              | `logVolume`   | 2026-11-09 12:19 UTC | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                   |
-| `memory`                  | `memory`      | 2026-11-09 15:11 UTC | Not fired: a `Minimum` alarm can't be faked while the agent writes real samples ([Drills](#drills))                                     |
+Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on the monitoring VM, and CloudWatch keeps the alarms below.
+
+### In CloudWatch
+
+| Alarm                     | Group       | On since             | Fired on purpose                                                                                                                                                                          |
+| ------------------------- | ----------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen) |
+| `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                     |
+| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC               |
+| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                          |
+| `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                         |
+| `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                      |
+| `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                   |
+| `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                          |
+| `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                            |
+| `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                          |
+| `upstream-changed`        | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:14:57, OK 09:16:10 UTC, both seen in Slack                                                             |
+| `upstream-silent`         | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:18:02, OK 09:39:03 UTC, both seen in Slack                                                             |
+| `audit-disk`              | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:39:32, OK 13:49:32 UTC                                                                                           |
+| `telemetry-silent`        | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:40:23, OK 13:48:23 UTC                                                                                                          |
+| `credentials-stale`       | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:13, OK 13:46:13 UTC                                                                                           |
+| `certificate`             | `host`      | 2026-11-09 12:19 UTC | Not fired: every hour holds the real days left ([Drills](#drills))                                                                                                                        |
+| `log-volume`              | `logVolume` | 2026-11-09 12:19 UTC | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                     |
+| `monitoring-heartbeat`    | `heartbeat` | 2026-11-24 12:48 UTC | 2026-11-25, Alertmanager stopped ([Drills](#2026-11-25-the-heartbeat-again)): ALARM 14:20:33, OK 14:22:33 UTC, both seen in Slack. 2026-11-24 fired but never reached Slack               |
+
+### As Prometheus rules
+
+On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). Their CloudWatch alarms, drilled on 2026-11-09, were deleted at 13:45 UTC.
+
+| Rule                              | Group               | Fired on purpose                                                                                                                         |
+| --------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `x402-event`                      | `facilitator, host` | 2026-11-25, the drill textfile ([Drills](#2026-11-25-the-switchs-drill)): all 19 checks, 14:22:00 to 14:41:15 UTC, seen in Slack         |
+| `x402-rpc-stalled`                | `facilitator`       | 2026-11-25, the drill textfile: 14:25:15 to 14:42:00 UTC                                                                                 |
+| `x402-balance-stale`              | `facilitator`       | 2026-11-25, the drill textfile: 14:21:15 to 14:42:00 UTC                                                                                 |
+| `x402-pending`                    | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
+| `x402-queue-waiting`              | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
+| `x402-channel-quarantined`        | `facilitator`       | 2026-11-25, the drill textfile: 14:21:15 to 14:42:00 UTC                                                                                 |
+| `x402-rpc-on-fallback`            | `facilitator`       | 2026-11-25, the drill textfile: 14:35:15 to 14:42:00 UTC                                                                                 |
+| `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                               |
+| `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
+| `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                              |
+| `x402-wal-failing`                | `backups`           | 2026-12-03, the push stopped ([Drills](#2026-12-03-the-backups-alarms)): firing 10:20, resolved 10:25 UTC, seen in Slack                 |
+| `x402-wal-stale`                  | `backups`           | 2026-12-03, the push stopped: firing 10:20, resolved 10:25 UTC, seen in Slack                                                            |
+| `x402-backup-age`                 | `backups`           | 2026-12-03, the stamp set 27 h back ([Drills](#2026-12-03-the-backups-alarms)): firing 10:12, resolved 10:17 UTC, seen in Slack          |
+| `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop)                                                        |
+| `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                          |
+| `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC                                                                |
+| `x402-textfile-stale`             | `server`            | 2026-11-25, the probe timer stopped: 14:33:45 to 14:39:45 UTC, each of its 3 files                                                       |
+| `x402-server-silent`              | `server`            | 2026-11-25, the agent stopped: 15:24:00 to 15:24:30 UTC                                                                                  |
+| `x402-agent-behind`               | `server`            | Not fired live: its series reach the VM through the sends they measure; `agent-behind.test.yml`                                          |
+| `x402-disk-root`                  | `disk`              | Not fired: no scenario or live fill of the root disk yet; CloudWatch's `disk` on the same node_exporter-side reading fired on 2026-11-09 |
+| `x402-memory`                     | `memory`            | Not fired live: a fake point can't hold a minimum over 5 minutes against the real ones                                                   |
+| `x402-agent-certificate`          | `server`            | Not fired: every probe run writes the real days left                                                                                     |
+| `Watchdog`, `NotificationsFailed` | the VM's own        | 2026-11-24: the heartbeat ([Drills](#2026-11-25-the-heartbeat-again)) and a broken credential (soroban-infrastructure#19)                |
+
+`search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
 
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
@@ -80,14 +95,10 @@ once, by the task that turns it on.
 | -------------------- | --------------- | -------------------------------------------------------------------------------------- |
 | `account-effects`    | `watchSecurity` | 0127, the theft section                                                                |
 | `account-state`      | `watchSecurity` | 0127, the theft section                                                                |
-| `backup-age`         | `backups`       | 0026, once the first pgBackRest backup is made                                         |
 | `backup-secret-read` | `watchSecurity` | 0127, the secret-read section, once 0026 creates the backup secret                     |
 | `channel-held`       | `channelHeld`   | 0089 builds `channel_longest_hold_seconds`; 0027 owns the alarm (alarm list, Deferred) |
-| `snapshot-age`       | `snapshots`     | 0026, once OpenBao's daily snapshot has run                                            |
-| `upstream-changed`   | `upstream`      | 0029, `make check-series GROUP=upstream` in the 3 hours after a 08:00 UTC run          |
-| `upstream-silent`    | `upstream`      | 0029, as above                                                                         |
-| `wal-failing`        | `backups`       | 0026, once pgBackRest archives WAL (its decision-71 criterion)                         |
-| `wal-stale`          | `backups`       | 0026, as above                                                                         |
+| `hub-uptime`         | `hubUptime`     | 0106, once the hub's backend is in the explorer's distribution and its probe reads 1   |
+| `portal-uptime`      | `portalUptime`  | 0106, `make check-series GROUP=portalUptime` once its probe has published              |
 
 **The logs.** The facilitator, the tunnel, Postgres, OpenBao and the deploy write their output to
 files under `/var/log/x402/` on the server, and the CloudWatch agent ships them ([runbook, The CloudWatch agent](runbook.md#the-cloudwatch-agent)):
@@ -101,8 +112,8 @@ To find an event in Logs Insights, on `/x402/production/app`:
 fields @timestamp, @message | filter event = "rpc_failover" | sort @timestamp desc | limit 50
 ```
 
-On the server, the same lines, the rotated files included (10 of 100 MB, compressed after the
-first): `sudo zgrep -h '"event":"rpc_failover"' /var/log/x402/production/facilitator.log*`. The
+On the server, the same lines, the rotated files included (10, each a day or up to 100 MB, none
+past 30 days, compressed after the first): `sudo zgrep -h '"event":"rpc_failover"' /var/log/x402/production/facilitator.log*`. The
 file also holds the metric lines, which the agent ships apart; leave them out of a `tail` with
 `sudo grep -v '^{"_aws":' /var/log/x402/production/facilitator.log | tail -n 50`.
 
@@ -139,6 +150,55 @@ The uptime probe, a Lambda in the Uptime stack, reads
 `https://x402-facilitator.sorobanscan.com/health` through Cloudflare every minute and publishes
 `ready` (1 or 0) to `x402-watch`. Its log is `/aws/lambda/x402-production-uptime-probe`, and each
 line says what it read (`reason`).
+
+The same code runs twice more, a function and a schedule each, so that one probe failing can't
+silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
+target answers when it can serve:
+
+| Function                              | Reads                                                                                         | Ready when               | Metric         | Alarm, group                          |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ | -------------- | ------------------------------------- |
+| `x402-production-uptime-probe`        | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true`          | `ready`        | `uptime`, `uptime-flapping`           |
+| `x402-production-portal-uptime-probe` | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`          | `portal_ready` | `portal-uptime`, `portalUptime` (off) |
+| `x402-production-hub-uptime-probe`    | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false` | `hub_ready`    | `hub-uptime`, `hubUptime` (off)       |
+
+The hub's probe reads the whole path a member's browser takes, the distribution included. A
+status proves nothing there: the distribution answers a path it doesn't route with a redirect
+(`/api/hub/me` gives a `302` to `/api/` until the hub's backend is routed, so the probe reads 0
+today), or with the explorer's page as a 200 or a 403. Without a session the hub's `/me` answers
+`{"authenticated": false}`, which nothing else on the distribution does. Each function's log is
+`/aws/lambda/<function>`, and each line names the URL, the metric and the `reason`. The hub's own
+alarms, on its Lambda's `Throttles` and `Url5xxCount`, are being added in its repo
+(`rumblefishdev/sorobanscan-api-portal`), publishing to this repo's `x402-production-alarms`
+topic, so they reach the same channel.
+
+### The sellers probe
+
+A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+(`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
+([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
+two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
+depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`, in this order:
+
+1. **seller:** an unpaid `GET` of one of its routes answers 402 with a `PAYMENT-REQUIRED` header
+   that offers `exact` in testnet USDC to the seller's `payTo`;
+2. **catalog:** `/discovery/resources`, filtered by that `payTo`, lists the route (a `:` segment of
+   a listed template takes any value, as in the CLI) with the same `payTo`, at a price the 402
+   does not exceed: the CLI refuses a 402 above its listing;
+3. **horizon:** the `payTo` account exists and holds an authorized USDC trustline. A testnet reset
+   removes it while the 402 and the listing stay as they were;
+4. **contract:** RPC's `getLedgerEntries` finds the instance of USDC's contract (`asset.contract`).
+   A reset removes it too, and restoring the issuer and the trustlines doesn't bring it back.
+
+It publishes `sellers_ready` to `x402-watch`: 1 only when every seller passes all four, else 0.
+Nothing is paid, so it does not prove a settlement: the facilitator's own alarms cover that. Its
+log is `/aws/lambda/x402-production-sellers-probe`, one `sellers_probe` line per seller and run,
+with `ok` and a `reason` that starts with the step that failed. A run by hand:
+
+```sh
+aws lambda invoke --function-name x402-production-sellers-probe --payload '{}' \
+  --cli-binary-format raw-in-base64-out --profile stellar --region eu-central-1 /dev/stdout
+aws logs tail /aws/lambda/x402-production-sellers-probe --since 30m --profile stellar --region eu-central-1
+```
 
 ### The uptime figure
 
@@ -181,6 +241,81 @@ probe now and then, a lease that moves, or a tunnel that drops.
    lines in `/var/log/x402/host/metrics.log`; the [watchdog](runbook.md#the-watchdog) section
    says where the reason is logged.
 2. Then `/var/log/x402/production/cloudflared.log`.
+
+### portal-uptime
+
+The portal's backend (`apps/portal`, [runbook, The portal's backend](runbook.md#the-portals-backend))
+was not ready for 7 minutes in a row. The hub's x402 tab can't show, issue or revoke a key
+meanwhile; the facilitator doesn't need the backend, and pubnet's `/verify` and `/settle` read the
+registry, not the backend. Missing points count as down.
+
+1. Open `https://x402-portal.sorobanscan.com/health`. `{"ready":false}` with a 503 is the
+   backend's own answer: its database didn't answer. A 502 or a Cloudflare error page is the
+   tunnel or Cloudflare, and the backend never saw the request.
+2. On the server: `systemctl status x402-portal@production`, then the end of
+   `/var/log/x402/production/portal.log` (`startup_failed`, `not_ready`, `pool_error`) and
+   `/var/log/x402/production/cloudflared.log`.
+3. If the backend answers ready and the probe still reads 0, read the probe's log,
+   `/aws/lambda/x402-production-portal-uptime-probe`.
+
+### hub-uptime
+
+The API hub's backend did not answer `https://sorobanscan.com/api/hub/me` with a 200 and
+`{"authenticated": false}` for 7 minutes in a row, read through the explorer's CloudFront: no
+member can sign in, and neither the x402 tab nor the Prices API tab works. Missing points count as
+down.
+
+1. Open the URL. A redirect or the explorer's HTML is the distribution: its route for
+   `/api/hub/*` (`soroban-block-explorer`, `infra/`). A JSON error or a 5xx from the hub is its
+   backend, a Lambda in `rumblefishdev/sorobanscan-api-portal`, whose own alarms (`Throttles`,
+   `Url5xxCount`, being added there) post to this channel too.
+2. If the hub answers and the probe still reads 0, read the probe's log,
+   `/aws/lambda/x402-production-hub-uptime-probe`.
+
+### sellers
+
+The sellers probe read 0, or published nothing, for 15 minutes (3 runs): an agent set up from the
+MCP CLI's README could not have paid one of the testnet catalog's sellers. Neither seller runs on
+our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
+`soroban-block-explorer`'s. Read the probe's log
+([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
+
+1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
+   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+   accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
+   `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked it, and only
+   the issuer can authorize it again; tell the service's owners.
+2. `horizon: status …` (5xx, or a 4xx such as 429), `TypeError: fetch failed`, `SyntaxError …` or
+   a timeout: Horizon (`uptime.sellers.horizonUrl`) is failing, the sellers may be fine. It
+   usually passes by itself; payments don't use Horizon. The same for `contract: status …`,
+   `error …`, `no entries in the answer`, `TypeError: fetch failed`, `SyntaxError …` or a timeout
+   and RPC (`uptime.sellers.rpcUrl`), which payments do use: the facilitator's
+   [rpc-stalled](#rpc-stalled) says whether its own RPC is failing too.
+3. `seller: status …` other than 402, `TypeError: fetch failed` or a timeout: the seller's API is
+   down or no longer asks for a payment on that route. Its 402 is broken when the reason goes on
+   `a 402 with no PAYMENT-REQUIRED header`, `PAYMENT-REQUIRED does not decode` or
+   `the 402's amount is …, not atomic units`. Open the URL from the log line, then tell the
+   service's owners; nothing here fixes it.
+4. `seller: the 402 names payTo …` or `has no exact offer in USDC`: the seller changed its account
+   or its terms. If that was meant, the old listing is now wrong: put the new `payTo` in
+   `uptime.sellers`, deploy the Uptime stack, and pay the route once so the catalog lists it
+   again (5).
+5. `catalog: not listed for payTo …` or `lists no exact offer in USDC to …`: the catalog dropped
+   the listing, never had it, or keeps it on other terms. A listing is written when a payment
+   settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
+   with `examples/pay-per-request` (task 0041), and read
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
+   refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
+   the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
+7. `catalog: status …`, `TypeError: fetch failed`, `SyntaxError …`, `no items in the answer` or a
+   timeout: the facilitator's catalog route is failing or answers in another shape;
+   [uptime](#uptime) and [http-500](#http-500) say more.
+8. No lines at all: the probe isn't running. Check its schedule (`aws scheduler get-schedule
+--name x402-production-sellers-probe`: `ENABLED`, `cron(0/5 * * * ? *)`) and the function's
+   errors; a bad `SELLERS` setting fails every run at start, with the field's name. Lines that
+   say `"ok":true` while the alarm fires: the run read the sellers and then failed to publish; the
+   function's error after the lines names why (for example `AccessDenied` on `PutMetricData`).
 
 ## The off-server check
 
@@ -292,43 +427,41 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 
 ## The facilitator
 
-The facilitator writes its metrics as EMF lines (#112) in the stream `facilitator` of
-`/x402/production/metrics`, every minute for its gauges and sweeps, and at once for each event.
-A stopped process writes nothing: Level alarms then keep their last state and Event alarms read
-OK, so [facilitator-silent](#facilitator-silent) is the one that says so. The events named below
-are the `event` field of its log lines (The logs, above). The pool's own events
-(`channel-quarantined`, `sequence-resync`, `send-retry`, `fee-raised`) are counted in
-`pool_events_total`, not logged, so the log doesn't name their channel yet (task 0125). Only
-`sequence-resync` has a `type` dimension in `x402-facilitator`; the others go into the network's
-total alone. Each count is in the `type` field of its EMF line, so Logs Insights on
-`/x402/production/metrics` finds them:
+Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
+own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics` network only, and the agent on
+the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
+([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
+gauge is read at each scrape. A stopped process is scraped as down, so
+[facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
+`event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
+`sequence-resync`, `send-retry`, `fee-raised`) are counted in `pool_events_total`, not logged, so
+the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
+Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 
 ```
-filter type = "fee-raised" | stats sum(pool_events_total) by bin(5m)
+sum by (type) (increase(pool_events_total{project="x402"}[1h]))
 ```
 
 ### facilitator-silent
 
-No sweep line from the facilitator for 15 minutes, though it writes one every minute: the process
-is down, its start hangs or fails (a crash loop included), or its lines don't reach CloudWatch. It
+The rule `x402-facilitator-silent`: the facilitator's liveness series,
+`facilitator_started_timestamp_seconds`, has been missing for 10 minutes. The process writes it
+once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
+included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
 fires beside [uptime](#uptime) when the process is down.
 
 1. If `uptime` fires too, follow it: the process is down.
-2. If not, the facilitator runs but its lines don't arrive: on the server,
-   `systemctl status x402@production`, then check [telemetry-silent](#telemetry-silent) and the
-   agent.
+2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
+   names a scrape that fails (on the server, `systemctl status x402@production`, and the
+   facilitator on the `x402-metrics` network); `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
-One of the facilitator's gauges sent no point for 15 minutes while the sweeps did: its read keeps
-throwing, and that gauge's own alarm keeps its last state. The gauges are
-`settlement_oldest_open_seconds`, `pool_queued`, `pool_quarantined`, `rpc_on_fallback`,
-`rpc_stalled_seconds` and `balance_reading_age_seconds`, and `channel_longest_hold_seconds` once
-the `channelHeld` group is on.
-
-1. In the CloudWatch metrics console, namespace `x402-facilitator`, find the gauge with no recent
-   point.
-2. Find the error in the app logs around the time it stopped; its event names the read.
+The CloudWatch alarm on a gauge with no point while the sweeps arrived, until 0139's switch. Since
+then a gauge whose read keeps throwing is [gauge-stale](#gauge-stale), which reads each gauge's
+last successful read: the gauges are `settlement_oldest_open_seconds`, `pool_queued`,
+`pool_quarantined`, `rpc_on_fallback`, `rpc_stalled_seconds` and `balance_reading_age_seconds`, and
+`channel_longest_hold_seconds` once the `channelHeld` group is on.
 
 ### http-500
 
@@ -353,6 +486,78 @@ are refused. A burst sends one message.
    (`horizon.stellar.org` or `horizon-testnet.stellar.org`). Upstream's verify reads it on every
    payment, with no timeout of its own, so a hung Horizon times out every RPC URL.
 3. Otherwise fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+
+### search-words-only
+
+`/discovery/search` answered by words alone ([ADR 0014](adr/0014-bazaar-search.md)): the search
+model did not give the query's vector within 2 s, answered an error, or is down. Such an answer
+ranks worse, misses typos and lets a seller's repeated words rank first, and its
+`partialResults` is `true`. Every fallback fires it. One quiet minute ends it, so an outage sends
+one message and the next outage, a minute or more later, sends another.
+
+A model container that restarts answers nothing until it has loaded the model, a few seconds. A
+search in those seconds falls back and fires this once, as a deploy that restarts the container
+can. That is expected; a fallback outside a restart is not.
+
+1. On the server, the model container's state and its own log lines: `x402@`'s log file holds the
+   facilitator's lines only.
+
+   ```sh
+   sudo /usr/local/libexec/x402/x402-compose production ps search-model
+   sudo /usr/local/libexec/x402/x402-compose production logs --since 30m search-model
+   ```
+
+2. In Logs Insights on `/x402/production/app`, the `search_words_only` lines around that time:
+   their `error` is the cause, a timeout or the model's answer.
+3. A container that exits, out of memory too, comes back by itself (`restart: unless-stopped`).
+   One that runs but doesn't answer, `unhealthy` in `ps`, stays so: nothing restarts it, since
+   a restart of an overloaded model would drop its queue. Many long searches at once slow it as
+   well; fallbacks that end with the burst were load, not a hang. A hung one: restart the model
+   alone, which leaves the facilitator and `/settle` up.
+
+   ```sh
+   sudo /usr/local/libexec/x402/x402-compose production restart search-model
+   ```
+
+### search-model-down
+
+The search model has not answered the facilitator's health check for 5 minutes. The facilitator
+checks it every 30 s whether anyone searches or not ([ADR 0014](adr/0014-bazaar-search.md)), so
+this fires with no traffic, when `search-words-only` and `search-vector-failed` can't. Search runs
+on words alone meanwhile, and no listing gets a vector.
+
+1. The model container's state: `sudo /usr/local/libexec/x402/x402-compose production ps
+search-model`, then `logs search-model`: a restart loop, out of memory, or an image without the
+   model.
+2. Once it answers again, the next search ranks by meaning, and within 30 s the vectors' loop
+   embeds the listings still without a vector.
+
+### search-slow
+
+A search by meaning took over 1 s in the database. The facilitator compares the query's vector
+with every listing's ([ADR 0014](adr/0014-bazaar-search.md)), so the time grows with the catalog;
+at the discovery pool's 2 s statement timeout searches fail with a 500 and `http-500` fires.
+Searches still answer while this fires.
+
+1. In Logs Insights on `/x402/production/app`, the `search_slow` lines: the time and the number
+   of matches.
+2. Measure the scan on the server, then add the index ADR 0014 keeps for this: HNSW, or a cap on
+   the nearest vectors.
+
+### search-vector-failed
+
+The search model, while it answered its health check, gave no vector for a listing, or the
+vectors' loop could not read the cards ([ADR 0014](adr/0014-bazaar-search.md)). Search by meaning
+leaves such a listing out until it has a vector, and answers `partialResults: true` meanwhile. A
+model that is down fires `search-model-down` instead: the loop resumes within 30 s of its return.
+A listing that failed is not tried again until its text changes or the facilitator restarts. One
+quiet minute ends it.
+
+1. In Logs Insights on `/x402/production/app`, the `search_vector_failed` and
+   `search_vectors_read_failed` lines: the listing and the cause.
+2. The model container's state, as for `search-words-only`.
+3. A listing that failed on its own text: once the cause is fixed, a restart of `x402@production`
+   tries it again; it drains, so plan it like a deploy.
 
 ### rpc-stalled
 
@@ -411,10 +616,11 @@ mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
 2. The `fee-raised` and `send-retry` counts around that time (counts only, task 0125), and the
-   RPC ([rpc-stalled](#rpc-stalled)). In Logs Insights on `/x402/production/metrics`:
+   RPC ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+   (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
-   filter type in ["fee-raised", "send-retry"] | stats sum(pool_events_total) by type, bin(5m)
+   sum by (type) (increase(pool_events_total{project="x402",type=~"fee-raised|send-retry"}[5m]))
    ```
 
 ### landed-after-expired
@@ -468,8 +674,11 @@ check after start counts each retry, and this sends one message for them.
 
 ### store-outage
 
-A write to Postgres failed: a settlement record, or the spend store. Settle answers may be missing
-from the records, and the spend policy may be blind.
+A read or write to Postgres failed: a settlement record, or the spend store. Settle answers may be
+missing from the records, and the spend policy may be blind. The spend store's reads are a
+breaker's and, on pubnet, an account's plan (`op` `plan`, 0107), in the same database through the
+registry's pool; a failed one refuses that settlement with
+`settle_exact_stellar_spend_store_unavailable`.
 
 1. On the server, the alarm's network's database: `systemctl status x402-db-testnet@production`
    and `/var/log/x402/production/postgres-testnet.log` for testnet.
@@ -478,15 +687,17 @@ from the records, and the spend policy may be blind.
 ### hook-failures
 
 A settlement hook threw: the spend policy's fee count, failure count or breaker may have missed a
-final settlement, so budgets and breakers count low.
+final settlement. Breakers then count low and budgets high: a reservation it didn't commit or
+release stays counted at the fee ceiling, for 24 h in the fee budgets and, on pubnet, until the
+month ends in its account's payments (0107).
 
 1. The `settlement_hook_failed` event names the hook and the error.
 2. If the store is the cause, `spend_store_failed` too ([store-outage](#store-outage)).
 
 ### queue-waiting
 
-Settle has waited for a free channel for 3 minutes, every sample: every channel is busy or out of
-the pool.
+Settle has waited for a free channel for 3 minutes, every sample: every channel is busy, out of
+the pool, or held back after a deploy (0090).
 
 1. Check [channel-quarantined](#channel-quarantined) and the traffic.
 2. If load holds them rather than faults, add channels ([runbook, OpenBao](runbook.md#openbao)).
@@ -499,15 +710,21 @@ channels.
 1. The pool takes a channel out only when the RPC still answers, at the end of the read's
    timeout, that the channel's account doesn't exist; a read that fails or times out keeps the
    channel. So the usual cause is a channel account that is gone, such as after a testnet reset,
-   or an RPC behind on a new account. `pool_quarantined` in `x402-facilitator` says how many are
-   out.
+   or an RPC behind on a new account. `pool_quarantined` in Prometheus on the VM says how many
+   are out.
 2. The `settlement_submit_failed` event names the channel: its error reads
    `Account not found: <channel>`, and [submit-failed](#submit-failed) fires beside this alarm.
    In Logs Insights on `/x402/production/app`:
    `filter event = "settlement_submit_failed" and @message like /Account not found/`.
 3. Look the channel up on Horizon (`/accounts/<channel>`). If it is gone, make new channels with
    `create-channels.ts` ([runbook, OpenBao](runbook.md#openbao), step 6) and put their addresses
-   in `CHANNELS_TESTNET` ([runbook, Before the first deploy](runbook.md#before-the-first-deploy)).
+   in `CHANNELS_TESTNET`, changing only that line of the server's `.env`, so the key's name and
+   version stay as they are:
+
+   ```sh
+   ssh SERVER 'sudo sed -i "s|^CHANNELS_TESTNET=.*|CHANNELS_TESTNET=NEW_CHANNELS|" /srv/x402/production/.env'
+   ```
+
 4. A restart puts the channels back, once the reason is fixed.
 
 ### pool-health
@@ -532,11 +749,14 @@ payments are refused for the cool-down.
 
 ### budget-nearing
 
-A fee budget (asset, other or global) passed its nearing level: at its limit, settlement for that
-scope stops until the window rolls (0024).
+A fee budget (asset, other, free or global) passed its nearing level: at its limit, settlement for
+that scope stops until the window rolls (0024). `free` is every account on the free plan together,
+on pubnet (0107): full, it refuses each of them, while accounts on a raised plan keep settling. An
+account's own budgets raise nothing: a full one refuses only its holder.
 
 1. The `spend_budget_nearing` event names the scope, with the used and maximum stroops.
-2. Raise the budget only if the traffic is real.
+2. Raise the budget only if the traffic is real. For `free`, the runbook's "Account plans" has a
+   query for the accounts behind it, and `SPEND_FREE_STROOPS` stays within `global`.
 
 ### commit-unmatched
 
@@ -548,14 +768,23 @@ so the fee budgets count low.
 
 ## The server
 
-The host probe (`x402-host-probe.timer`, every minute) writes the server's checks to
-`/var/log/x402/host/metrics.log`, shipped as the stream `host` of `/x402/production/metrics`; the
-agent adds memory and disk. A failed check, or a job that never ran, writes a value past its
-threshold, so a broken check alarms rather than reading as healthy. With the probe stopped, its
-alarms (`openbao-down`, `certificate`, `credentials-stale`, and the backups' and snapshot's)
-keep their state, and [probe-silent](#probe-silent) fires. `audit-disk` comes from the agent,
-covered by [telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart`
-are written by the units themselves.
+The host probe (`x402-host-probe.timer`, every minute) writes each check twice: as textfiles in
+`/var/lib/x402/textfile`, which node_exporter serves to the metrics agent and so to the Prometheus
+rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`, shipped as the
+stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
+disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
+failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
+rather than reading as healthy.
+
+With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
+(`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
+read those last values and keep their state, rather than resolving, and
+[textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
+aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
+`credentials-stale`) get no line and keep their state too: `probe-silent` became that rule at the
+switch. `audit-disk` comes from the CloudWatch agent, covered by
+[telemetry-silent](#telemetry-silent); `facilitator-failed` and `watchdog-restart` are written by
+the units themselves.
 
 ### openbao-down
 
@@ -565,6 +794,62 @@ facilitator can't sign, so settlement stops. A signature that fails while OpenBa
 
 1. `systemctl status x402-openbao` and `/var/log/x402/openbao/openbao.log`.
 2. Unseal or restart it as the [runbook's OpenBao section](runbook.md#openbao) says.
+
+### wal-failing
+
+More than 10 WAL segments wait in `/var/lib/x402/wal/testnet` for 3 minutes, or the probe can't
+list the folder: the push to the Storage Box is stuck or slower than Postgres. The probe's
+`wal_failing` reads the folder. A segment that isn't pushed has no copy off the server, and the
+folder grows by 16 MiB a minute on a disk ClickHouse shares ([disk](#disk) at 80%).
+
+1. `systemctl status x402-wal-testnet@production.path` (inactive, or at its start limit, starts
+   no push) and that the stanza marker `/var/lib/x402/pgbackrest-stanza.testnet` exists.
+2. `journalctl -u x402-wal-testnet@production -n 50 --no-pager`, `sudo ls /var/lib/x402/wal/testnet`,
+   and pgBackRest's `info` ([runbook, pgBackRest](runbook.md#pgbackrest)) for the box.
+3. Once the cause is fixed, the path unit pushes what waits, oldest first; after a start limit,
+   `sudo systemctl reset-failed x402-wal-testnet@production` first.
+
+### wal-stale
+
+No push has finished for 10 minutes: the stamp `/var/lib/x402/last-ok/wal-push`, the probe's
+`wal_push_age_seconds`, is older or missing. Postgres closes a segment each minute while the
+facilitator runs (the lease), so a push should end every minute or two. Either the push or
+Postgres's copy into the folder is stuck, a backlog is still draining ([wal-failing](#wal-failing)
+fires too), or the facilitator has been stopped that long and nothing was written.
+
+1. [wal-failing](#wal-failing)'s steps, if it fires too.
+2. Otherwise Postgres's copy: `wal_copy_failing` (from `pg_stat_archiver`) and
+   `/var/log/x402/production/postgres-testnet.log` for `archive_command` errors.
+3. A stopped facilitator: start it ([runbook, Deploy](runbook.md#deploy)); the alert resolves
+   with the next push.
+
+### backup-age
+
+The last full pgBackRest backup is over 26 hours old, or there is none: the stamp
+`/var/lib/x402/last-ok/pgbackrest-backup`, the probe's `backup_age_seconds`. The timer runs it at
+02:30 UTC and the unit retries a failure twice, 20 minutes apart, so the rule fires about 2 hours
+after the first night with no backup. The WAL still reaches the box, so recovery to the last
+segment stays possible from the older backup, over more WAL.
+
+1. `systemctl list-timers x402-backup-testnet@production.timer` and
+   `journalctl -u x402-backup-testnet@production -n 50 --no-pager`; the stanza marker
+   `/var/lib/x402/pgbackrest-stanza.testnet` must exist, or the unit skips.
+2. Fix the cause, then `sudo systemctl reset-failed x402-backup-testnet@production` and
+   `sudo systemctl start x402-backup-testnet@production`, which waits for the backup; `info`
+   ([runbook, pgBackRest](runbook.md#pgbackrest)) lists it.
+
+### snapshot-age
+
+OpenBao's last good snapshot is over 26 hours old, or there is none: the night's run at 03:15 UTC
+and its two retries failed, or the timer didn't start. The rule reads the probe's
+`snapshot_age_seconds`, the age of `/var/lib/x402/last-ok/openbao-snapshot`, so it fires about 2
+hours after the first night that failed. The older archives stay in the Borg repository; what
+changed in OpenBao since the last one has no copy.
+
+1. `journalctl -u x402-openbao-snapshot -n 50 --no-pager` and
+   `systemctl list-timers x402-openbao-snapshot.timer`.
+2. Fix the cause, then run it by hand as the
+   [runbook's OpenBao snapshots](runbook.md#openbao-snapshots) says (`reset-failed` first).
 
 ### disk
 
@@ -657,6 +942,48 @@ fails. When it expires, no log or metric line reaches CloudWatch.
    a new key and CSR on the server, signed by the ClickHouse project's CA holder, committed by pull
    request to `deploy/production`.
 
+## The monitoring VM
+
+### monitoring-heartbeat
+
+Alertmanager's always-firing `Watchdog` stopped reaching the topic
+`x402-production-monitoring-heartbeat`, which it publishes to every minute (ADR 0011,
+"Heartbeat"): Prometheus, Alertmanager or the VM `monitoring-hel1-01` is down, or the VM's AWS
+credential is broken. It fires about 20 minutes after the Watchdog stops (drill, 2026-11-24): the
+Prometheus rules have paged no one since then. Its own stack, `X402-production-Heartbeat`.
+
+1. Did the Watchdog reach SNS? Two hours, one-minute periods:
+
+   ```sh
+   S=$(date -u -d '-2 hour' +%FT%TZ 2>/dev/null || date -u -v-2H +%FT%TZ); E=$(date -u +%FT%TZ); aws cloudwatch get-metric-statistics --profile stellar --region eu-central-1 --namespace AWS/SNS --metric-name NumberOfMessagesPublished --dimensions Name=TopicName,Value=x402-production-monitoring-heartbeat --statistics Sum --period 60 --start-time $S --end-time $E --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Sum]' --output text
+   ```
+
+   No points since it fired: nothing reached the topic, go to 2. Points every minute and the
+   alarm still in ALARM: the alarm's own settings (`aws cloudwatch describe-alarms --profile stellar --region eu-central-1 --alarm-names x402-production-monitoring-heartbeat`).
+
+2. Is the VM up, and does Alertmanager send?
+
+   ```sh
+   ssh monitoring 'uptime; sudo docker ps --format "{{.Names}} {{.Status}}"'
+   ssh monitoring 'sudo docker logs --since 30m monitoring-alertmanager-1 2>&1 | grep -i -E "sns|error" | tail'
+   ```
+
+   No SSH: the VM or Hetzner, in the Hetzner Cloud console. No `Watchdog` firing in Alertmanager:
+   Prometheus doesn't evaluate or doesn't reach Alertmanager. `Watchdog` firing: Alertmanager
+   doesn't publish; its log names an SNS or credential error (the VM's certificate, its signing
+   helper, or the role's IP condition after the VM's IP changed). A new IP takes the parameter
+   and a deploy of the stack: CloudFormation reads the parameter only at deploy, so until then the
+   role keeps the old IP and denies every publish, the heartbeat's and the alarm topic's.
+
+   ```sh
+   aws ssm put-parameter --profile stellar --region eu-central-1 --type String --overwrite --name /x402/production/monitoring-vm-ip --value <IPv4>
+   cd infra && make deploy-production-heartbeat
+   ```
+
+3. Meanwhile, the server's agent keeps a few hours of samples in its write-ahead log, so the
+   metrics come back with the VM. Until then no rule runs: the logs still reach CloudWatch, and
+   the alarms that stay there (below) still fire, but nothing reads the facilitator's metrics.
+
 ## Log volume
 
 ### log-volume
@@ -668,7 +995,8 @@ fails. When it expires, no log or metric line reaches CloudWatch.
    `stats count() by @logStream, event | sort count() desc | limit 10` (only the facilitator's
    lines have an `event`; the other streams are its own Postgres, tunnel, OpenBao and deploy). The
    metrics group, whose lines have no `event`: `stats count() by @logStream`.
-2. Then its cause. `x402-logrotate.timer` keeps the files on the server to 10 × 100 MB each.
+2. Then its cause. `x402-logrotate.timer` keeps the files on the server to 10 rotations of a day
+   or 100 MB each.
 
 ## Protocol
 
@@ -679,8 +1007,9 @@ alarms compare them with two numbers per network in `watch.protocol` in
 `infra/envs/production.json`: `expected`, the protocol we have checked the facilitator against,
 and `supported`, the highest Core version we have checked the SDK and the RPC against.
 `supported` is never below `expected`. On 2026-11-09 testnet was 30/30 and mainnet 29/30: mainnet
-runs 29, its Core supports 30, and testnet has run 30 since 2026-11-03, when an older SDK stopped
-reading its ledgers, which no alarm saw (task 0111 moved the SDK to 16.4.1).
+ran 29, its Core supported 30, and testnet has run 30 since 2026-11-03, when an older SDK stopped
+reading its ledgers, which no alarm saw (task 0111 moved the SDK to 16.4.1). Mainnet moved to 30
+on 2026-11-23, `protocol-changed-pubnet` fired at 17:11 UTC, and since #242 both are 30/30.
 
 ### protocol-changed
 
@@ -708,84 +1037,179 @@ of them run it. Mainnet was in this state on 2026-11-06 (29, Core supporting 30)
 3. Raise `supported` for that network to the new version in a PR and deploy the alarms: this one
    goes back to OK. `protocol-changed` fires on the upgrade itself, with its own `expected`.
 
+## The Prometheus rules
+
+From 0139's switch, the alarms on the server's metrics run as Prometheus rules on the monitoring
+VM (ADR 0011, "Monitoring stack"). The rule file is
+[`deploy/metrics/rules/x402-production.yml`](../deploy/metrics/rules/x402-production.yml),
+written by `make rules` in `infra/` from the same rows as the alarms
+(`infra/src/lib/rules.ts`), so each rule keeps its alarm's name with an `x402-` prefix, its
+threshold and this page's section. CloudWatch keeps only the rows that stay (below), and the
+Alarms stack builds those alone, so no check is both a rule and an alarm (`route` in `rules.ts`).
+
+- `network` is a label, not part of the name: pubnet adds alert instances, not rules.
+- Every Event alarm is one branch of the single rule `x402-event`; its `check` label is the
+  alarm's name. A branch fires on any increase in its window, or for a threshold above 1, on that
+  many in one period at any 15-second step. A branch with a threshold of 1 on one of the
+  facilitator's own counters also fires on a count above 0 in a process started within the
+  window: the process reports again at its start what the last one counted, as `history-gone`
+  does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
+  doesn't take this, nor do `facilitator-failed` and `watchdog-restart`, the host probe's
+  counters, which keep their totals across restarts.
+  `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
+  and stays quiet, in `promtool`.
+- Every alert has `severity`: `critical` for what would page on mainnet (`pending`, the
+  `breaker-opened-*` alarms, `budget-nearing`, `sweeps-stopped`, `landed-after-expired`,
+  `commit-unmatched`, `facilitator-silent`, `gauge-stale`), `warning` for the rest (lore 0139,
+  decision 1). Until the phone route exists, both go to Slack.
+- Without data a rule doesn't keep its state as a CloudWatch alarm does: it resolves once its
+  series goes stale, so a resolved message can mean the series stopped. The silence rules say
+  which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
+  `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
+- What stays in CloudWatch, 18 alarms in production: the off-server check's (`balance-low`,
+  `balance-critical`, `watch-errors`, `watch-no-invocations`, and `protocol-changed` and
+  `protocol-upgrade-coming`, one of each for testnet and one for mainnet) and the uptime probe's (`uptime`, `uptime-flapping`), the log path's
+  (`telemetry-silent`, `log-volume-app`, `log-volume-metrics`, `emf-validation`, `emf-parsing`, for
+  the host probe's EMF lines), and `audit-disk`, `certificate` and `credentials-stale`, which must
+  page when the VM can't. Besides them, `monitoring-heartbeat`, its own stack.
+- `facilitator-silent`, `gauges-silent` and `probe-silent` read a series' arrival, which
+  Prometheus reads another way: `x402-facilitator-silent` (the liveness series),
+  `x402-gauge-stale` and `x402-textfile-stale` below.
+
+### gauge-stale
+
+A facilitator gauge has had no successful read for 15 minutes, or none for a network since the
+start, while the process runs: its `_last_read_timestamp_seconds` is over 10 minutes old, or
+missing, for the rule's 5. The `gauge` label names it; find its read error in the app logs
+(`metric_issue`, `read-failed`).
+
+### textfile-stale
+
+A host probe textfile in `/var/lib/x402/textfile` is over 5 minutes old, missing, or unreadable
+(`node_textfile_scrape_error`). Check the `x402-host-probe` timer and its journal.
+
+### server-silent
+
+No sample from ch-prod-01's metrics agent for 5 minutes. Check `x402-metrics` and
+`/var/log/x402/metrics/agent.log` ([runbook](runbook.md#the-metrics-agent)), then the agent's
+certificate.
+
+### target-down
+
+The agent has failed to scrape one of its targets (`job`) for 5 minutes.
+
+### agent-behind
+
+The metrics agent on ch-prod-01 is over 2 minutes behind in sending to the VM
+(`prometheus_remote_storage_queue_highest_timestamp_seconds` against
+`..._queue_highest_sent_timestamp_seconds`), or the VM refused samples the agent then dropped
+(`prometheus_remote_storage_samples_failed_total`), for 5 minutes. The agent still looks up, so
+`server-silent` stays quiet while the rules read old or missing data. These series reach the VM
+through the queue they measure, so a sample saying "L seconds behind" arrives L seconds late:
+past 5 minutes behind, the VM's lookback no longer reads them, and a lag that long shows as
+`server-silent` instead. One refused batch fires this about 5 minutes later, and it holds for
+about 10 more, until the batch leaves the 15-minute window. On the server,
+`/var/log/x402/metrics/agent.log` names the `remote_write` error: a 4xx refused samples, a 5xx or a
+timeout the VM or the way to it; then Caddy's log on the VM.
+
+### agent-certificate
+
+The metrics agent's client certificate has under 30 days left. Renew it as the
+[runbook](runbook.md#the-metrics-agent) says.
+
 ## Every metric
 
 Every metric in [`@stellar-x402/metrics-catalog`](../packages/metrics-catalog/src/index.ts), then
 the AWS metrics the alarms read. What each one measures and where it comes from is in
-[G-metrics](../lore/1-tasks/active/0027_FEATURE_alerts-and-metrics/notes/G-metrics.md). A dimension
-set marked "only" is written for those values alone; "none" is a series with no dimension. A metric with no alarm is read in Logs Insights or in
-the weekly review. `infra/test/alarms.test.ts` fails when the catalog gains a metric this table
-lacks.
+[G-metrics](../lore/1-tasks/archive/0027_FEATURE_alerts-and-metrics/notes/G-metrics.md). A dimension
+set marked "only" is written for those values alone; "none" is a series with no dimension. A metric with no alarm is read in Prometheus on the VM or in the weekly review. `infra/test/alarms.test.ts` fails when the catalog gains a metric this table
+lacks. Since 0139's switch the `x402-facilitator` metrics are Prometheus series on the VM, where the
+Dimensions column's names are labels, and each field the catalog closes in `fieldValues` is one
+too, such as `settlement_outcomes_total`'s `replay`; the `x402-host` ones also still reach
+CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are CloudWatch's alone.
 
-| Metric                                  | Namespace          | Kind, unit     | Dimensions                                               | Alarms                                                                                                        |
-| --------------------------------------- | ------------------ | -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `settlement_outcomes_total`             | `x402-facilitator` | counter, Count | `network`, `result`                                      | none                                                                                                          |
-| `settlement_refused_after_verify_total` | `x402-facilitator` | counter, Count | `network`, `stage` (stage pool only)                     | [refused-after-verify](#refused-after-verify)                                                                 |
-| `settlement_record_failures_total`      | `x402-facilitator` | counter, Count | `network`                                                | [store-outage](#store-outage)                                                                                 |
-| `settlement_history_gone_total`         | `x402-facilitator` | counter, Count | `network`                                                | [history-gone](#history-gone)                                                                                 |
-| `settlement_landed_after_expired_total` | `x402-facilitator` | counter, Count | `network`                                                | [landed-after-expired](#landed-after-expired)                                                                 |
-| `settlement_rewrapped_total`            | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `signer_failures_total`                 | `x402-facilitator` | counter, Count | `network`                                                | [signer-failures](#signer-failures)                                                                           |
-| `pool_events_total`                     | `x402-facilitator` | counter, Count | `network`; `network`, `type` (type sequence-resync only) | [pool-health](#pool-health)                                                                                   |
-| `settlement_uncertain_total`            | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `settlement_submit_failures_total`      | `x402-facilitator` | counter, Count | `network`                                                | [submit-failed](#submit-failed)                                                                               |
-| `settlement_budget_exhausted_total`     | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `settlement_reconciled_total`           | `x402-facilitator` | counter, Count | `network`; `network`, `state` (state expired only)       | [settlement-expired](#settlement-expired)                                                                     |
-| `settlement_reopened_total`             | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `settlement_lease_fenced_total`         | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `settlement_hook_failures_total`        | `x402-facilitator` | counter, Count | `network`                                                | [hook-failures](#hook-failures)                                                                               |
-| `settlement_already_settled_total`      | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `settlement_nonce_reuse_total`          | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `lease_changes_total`                   | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `store_prune_failures_total`            | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `catalog_internal_errors_total`         | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `catalog_attempts_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `catalog_upsert_failures_total`         | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `catalog_attempt_write_failures_total`  | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `catalog_route_template_ignored_total`  | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `discovery_unknown_params_total`        | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
-| `spend_breaker_opened_total`            | `x402-facilitator` | counter, Count | `network`, `breaker`                                     | [breaker-opened](#breaker-opened)                                                                             |
-| `spend_budget_nearing_total`            | `x402-facilitator` | counter, Count | `network` (budget asset/other/global only)               | [budget-nearing](#budget-nearing)                                                                             |
-| `spend_failure_attributed_total`        | `x402-facilitator` | counter, Count | `network`, `fault` (fault ours only)                     | [failure-ours](#failure-ours)                                                                                 |
-| `spend_commit_unmatched_total`          | `x402-facilitator` | counter, Count | `network`                                                | [commit-unmatched](#commit-unmatched)                                                                         |
-| `spend_store_failures_total`            | `x402-facilitator` | counter, Count | `network`                                                | [store-outage](#store-outage)                                                                                 |
-| `spend_refused_total`                   | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `balance_read_failures_total`           | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `http_requests_total`                   | `x402-facilitator` | counter, Count | `route`; `status` (status 500 only)                      | [http-500](#http-500)                                                                                         |
-| `settlement_sweeps_total`               | `x402-facilitator` | counter, Count | `network`, `outcome`                                     | [facilitator-silent](#facilitator-silent), [gauges-silent](#gauges-silent), [sweeps-stopped](#sweeps-stopped) |
-| `settlement_oldest_open_seconds`        | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [pending](#pending)                                                          |
-| `pool_queued`                           | `x402-facilitator` | gauge, Count   | `network`                                                | [gauges-silent](#gauges-silent), [queue-waiting](#queue-waiting)                                              |
-| `pool_quarantined`                      | `x402-facilitator` | gauge, Count   | `network`                                                | [channel-quarantined](#channel-quarantined), [gauges-silent](#gauges-silent)                                  |
-| `rpc_on_fallback`                       | `x402-facilitator` | gauge, None    | `network`                                                | [gauges-silent](#gauges-silent), [rpc-on-fallback](#rpc-on-fallback)                                          |
-| `rpc_stalled_seconds`                   | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [rpc-stalled](#rpc-stalled)                                                  |
-| `balance_reading_age_seconds`           | `x402-facilitator` | gauge, Seconds | `network`                                                | [balance-stale](#balance-stale), [gauges-silent](#gauges-silent)                                              |
-| `fee_charged_stroops`                   | `x402-facilitator` | counter, None  | `network`                                                | none                                                                                                          |
-| `channel_longest_hold_seconds`          | `x402-facilitator` | gauge, Seconds | `network`                                                | `channel-held` (off), [gauges-silent](#gauges-silent)                                                         |
-| `openbao_up`                            | `x402-host`        | gauge, None    | none                                                     | [openbao-down](#openbao-down)                                                                                 |
-| `wal_failing`                           | `x402-host`        | gauge, None    | none                                                     | `wal-failing` (off)                                                                                           |
-| `wal_last_archived_age_seconds`         | `x402-host`        | gauge, Seconds | none                                                     | `wal-stale` (off)                                                                                             |
-| `backup_age_seconds`                    | `x402-host`        | gauge, Seconds | none                                                     | `backup-age` (off)                                                                                            |
-| `snapshot_age_seconds`                  | `x402-host`        | gauge, Seconds | none                                                     | `snapshot-age` (off)                                                                                          |
-| `certificate_days_left`                 | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
-| `host_probe_heartbeat`                  | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
-| `credentials_age_seconds`               | `x402-host`        | gauge, Seconds | none                                                     | [credentials-stale](#credentials-stale)                                                                       |
-| `watchdog_restarts_total`               | `x402-host`        | counter, Count | none                                                     | [watchdog-restart](#watchdog-restart)                                                                         |
-| `facilitator_failures_total`            | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |
-| `mem_used_percent`                      | `x402-host`        | gauge, Percent | none                                                     | [memory](#memory), [telemetry-silent](#telemetry-silent)                                                      |
-| `disk_used_percent`                     | `x402-host`        | gauge, Percent | `path`                                                   | [audit-disk](#audit-disk), [disk](#disk), [telemetry-silent](#telemetry-silent)                               |
-| `ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
-| `spendable_stroops`                     | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
-| `protocol_version`                      | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
-| `protocol_supported_version`            | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
-| `upstream_files_changed`                | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent) (off)                              |
-| `account_state_mismatches`              | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
-| `account_effects_unexpected`            | `x402-watch`       | counter, Count | `network`                                                | `account-effects` (off)                                                                                       |
-| `backup_secret_reads`                   | `x402-watch`       | counter, Count | none                                                     | `backup-secret-read` (off)                                                                                    |
-| `Errors`                                | `AWS/Lambda`       | AWS's own      | `FunctionName` `x402-production-watch`                   | [watch-errors](#watch-errors)                                                                                 |
-| `Invocations`                           | `AWS/Lambda`       | AWS's own      | `FunctionName` `x402-production-watch`                   | [watch-no-invocations](#watch-no-invocations)                                                                 |
-| `EMFParsingErrors`                      | `AWS/Logs`         | AWS's own      | `LogGroupName` `/x402/production/metrics`                | [emf-parsing](#emf-parsing)                                                                                   |
-| `EMFValidationErrors`                   | `AWS/Logs`         | AWS's own      | `LogGroupName` `/x402/production/metrics`                | [emf-validation](#emf-validation)                                                                             |
-| `IncomingBytes`                         | `AWS/Logs`         | AWS's own      | `LogGroupName`, each of our log groups                   | [log-volume](#log-volume)                                                                                     |
+| Metric                                      | Namespace          | Kind, unit     | Dimensions                                               | Alarms                                                                                                        |
+| ------------------------------------------- | ------------------ | -------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `settlement_outcomes_total`                 | `x402-facilitator` | counter, Count | `network`, `result`                                      | none                                                                                                          |
+| `settlement_refused_after_verify_total`     | `x402-facilitator` | counter, Count | `network`, `stage` (stage pool only)                     | [refused-after-verify](#refused-after-verify)                                                                 |
+| `settlement_record_failures_total`          | `x402-facilitator` | counter, Count | `network`                                                | [store-outage](#store-outage)                                                                                 |
+| `settlement_history_gone_total`             | `x402-facilitator` | counter, Count | `network`                                                | [history-gone](#history-gone)                                                                                 |
+| `settlement_landed_after_expired_total`     | `x402-facilitator` | counter, Count | `network`                                                | [landed-after-expired](#landed-after-expired)                                                                 |
+| `settlement_rewrapped_total`                | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_nonce_consumed_elsewhere_total` | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `signer_failures_total`                     | `x402-facilitator` | counter, Count | `network`                                                | [signer-failures](#signer-failures)                                                                           |
+| `pool_events_total`                         | `x402-facilitator` | counter, Count | `network`; `network`, `type` (type sequence-resync only) | [pool-health](#pool-health)                                                                                   |
+| `settlement_uncertain_total`                | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_submit_failures_total`          | `x402-facilitator` | counter, Count | `network`                                                | [submit-failed](#submit-failed)                                                                               |
+| `settlement_budget_exhausted_total`         | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_reconciled_total`               | `x402-facilitator` | counter, Count | `network`; `network`, `state` (state expired only)       | [settlement-expired](#settlement-expired)                                                                     |
+| `settlement_reopened_total`                 | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_lease_fenced_total`             | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_hook_failures_total`            | `x402-facilitator` | counter, Count | `network`                                                | [hook-failures](#hook-failures)                                                                               |
+| `settlement_already_settled_total`          | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `settlement_nonce_reuse_total`              | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `lease_changes_total`                       | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `store_prune_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `search_card_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `search_vector_failures_total`              | `x402-facilitator` | counter, Count | none                                                     | [search-vector-failed](#search-vector-failed)                                                                 |
+| `search_model_up`                           | `x402-facilitator` | gauge, None    | none                                                     | [search-model-down](#search-model-down)                                                                       |
+| `search_words_only_total`                   | `x402-facilitator` | counter, Count | none                                                     | [search-words-only](#search-words-only)                                                                       |
+| `search_slow_total`                         | `x402-facilitator` | counter, Count | none                                                     | [search-slow](#search-slow)                                                                                   |
+| `catalog_internal_errors_total`             | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `catalog_attempts_total`                    | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `catalog_upsert_failures_total`             | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `catalog_attempt_write_failures_total`      | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `catalog_route_template_ignored_total`      | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `discovery_unknown_params_total`            | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `spend_breaker_opened_total`                | `x402-facilitator` | counter, Count | `network`, `breaker`                                     | [breaker-opened](#breaker-opened)                                                                             |
+| `spend_budget_nearing_total`                | `x402-facilitator` | counter, Count | `network` (budget asset/other/free/global only)          | [budget-nearing](#budget-nearing)                                                                             |
+| `spend_failure_attributed_total`            | `x402-facilitator` | counter, Count | `network`, `fault` (fault ours only)                     | [failure-ours](#failure-ours)                                                                                 |
+| `spend_commit_unmatched_total`              | `x402-facilitator` | counter, Count | `network`                                                | [commit-unmatched](#commit-unmatched)                                                                         |
+| `spend_store_failures_total`                | `x402-facilitator` | counter, Count | `network`                                                | [store-outage](#store-outage)                                                                                 |
+| `spend_refused_total`                       | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `balance_read_failures_total`               | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
+| `http_requests_total`                       | `x402-facilitator` | counter, Count | `route`; `status` (status 500 only)                      | [http-500](#http-500)                                                                                         |
+| `settlement_sweeps_total`                   | `x402-facilitator` | counter, Count | `network`, `outcome`                                     | [facilitator-silent](#facilitator-silent), [gauges-silent](#gauges-silent), [sweeps-stopped](#sweeps-stopped) |
+| `settlement_oldest_open_seconds`            | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [pending](#pending)                                                          |
+| `pool_queued`                               | `x402-facilitator` | gauge, Count   | `network`                                                | [gauges-silent](#gauges-silent), [queue-waiting](#queue-waiting)                                              |
+| `pool_quarantined`                          | `x402-facilitator` | gauge, Count   | `network`                                                | [channel-quarantined](#channel-quarantined), [gauges-silent](#gauges-silent)                                  |
+| `pool_channels`                             | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
+| `pool_busy`                                 | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
+| `rpc_on_fallback`                           | `x402-facilitator` | gauge, None    | `network`                                                | [gauges-silent](#gauges-silent), [rpc-on-fallback](#rpc-on-fallback)                                          |
+| `rpc_stalled_seconds`                       | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [rpc-stalled](#rpc-stalled)                                                  |
+| `balance_reading_age_seconds`               | `x402-facilitator` | gauge, Seconds | `network`                                                | [balance-stale](#balance-stale), [gauges-silent](#gauges-silent)                                              |
+| `fee_charged_stroops`                       | `x402-facilitator` | counter, None  | `network`                                                | none                                                                                                          |
+| `channel_longest_hold_seconds`              | `x402-facilitator` | gauge, Seconds | `network`                                                | `channel-held` (off), [gauges-silent](#gauges-silent)                                                         |
+| `openbao_up`                                | `x402-host`        | gauge, None    | none                                                     | [openbao-down](#openbao-down)                                                                                 |
+| `wal_failing`                               | `x402-host`        | gauge, None    | none                                                     | [wal-failing](#wal-failing)                                                                                   |
+| `wal_push_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [wal-stale](#wal-stale)                                                                                       |
+| `wal_copy_failing`                          | `x402-host`        | gauge, None    | none                                                     | none                                                                                                          |
+| `backup_age_seconds`                        | `x402-host`        | gauge, Seconds | none                                                     | [backup-age](#backup-age)                                                                                     |
+| `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [snapshot-age](#snapshot-age)                                                                                 |
+| `certificate_days_left`                     | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
+| `host_probe_heartbeat`                      | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
+| `credentials_age_seconds`                   | `x402-host`        | gauge, Seconds | none                                                     | [credentials-stale](#credentials-stale)                                                                       |
+| `watchdog_restarts_total`                   | `x402-host`        | counter, Count | none                                                     | [watchdog-restart](#watchdog-restart)                                                                         |
+| `facilitator_failures_total`                | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |
+| `mem_used_percent`                          | `x402-host`        | gauge, Percent | none                                                     | [memory](#memory), [telemetry-silent](#telemetry-silent)                                                      |
+| `disk_used_percent`                         | `x402-host`        | gauge, Percent | `path`                                                   | [audit-disk](#audit-disk), [disk](#disk), [telemetry-silent](#telemetry-silent)                               |
+| `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
+| `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
+| `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
+| `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
+| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
+| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
+| `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
+| `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent)                                    |
+| `account_state_mismatches`                  | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
+| `account_effects_unexpected`                | `x402-watch`       | counter, Count | `network`                                                | `account-effects` (off)                                                                                       |
+| `backup_secret_reads`                       | `x402-watch`       | counter, Count | none                                                     | `backup-secret-read` (off)                                                                                    |
+| `Errors`                                    | `AWS/Lambda`       | AWS's own      | `FunctionName` `x402-production-watch`                   | [watch-errors](#watch-errors)                                                                                 |
+| `Invocations`                               | `AWS/Lambda`       | AWS's own      | `FunctionName` `x402-production-watch`                   | [watch-no-invocations](#watch-no-invocations)                                                                 |
+| `NumberOfMessagesPublished`                 | `AWS/SNS`          | AWS's own      | `TopicName` `x402-production-monitoring-heartbeat`       | [monitoring-heartbeat](#monitoring-heartbeat)                                                                 |
+| `EMFParsingErrors`                          | `AWS/Logs`         | AWS's own      | `LogGroupName` `/x402/production/metrics`                | [emf-parsing](#emf-parsing)                                                                                   |
+| `EMFValidationErrors`                       | `AWS/Logs`         | AWS's own      | `LogGroupName` `/x402/production/metrics`                | [emf-validation](#emf-validation)                                                                             |
+| `IncomingBytes`                             | `AWS/Logs`         | AWS's own      | `LogGroupName`, each of our log groups                   | [log-volume](#log-volume)                                                                                     |
 
 ## Drills
 
@@ -888,3 +1312,127 @@ reset-failed x402@production`, the agent, the credentials timer and the probe ti
   (about 3%) every minute, so a fake point can't move it without stopping the agent again.
 - **In the metrics' history:** `disk_used_percent` for `/` reads 85% from 15:15 to 15:30 on
   2026-11-09: the drill's, not a real reading.
+
+### 2026-11-24: the heartbeat
+
+- **After the deploy** that turned `heartbeat` on (12:48:08 UTC, with Alertmanager's `Watchdog`
+  publishing every minute since 11:55 through soroban-infrastructure#19): the alarm read OK at
+  12:49:12 on 5 messages a period; `make fire-test ALARM=x402-production-monitoring-heartbeat`
+  at 12:49:29, both actions to `x402-production-alarms` executed.
+- **How:** `ssh monitoring 'sudo docker stop monitoring-alertmanager-1'` at 12:50:54, and
+  `docker start` once the alarm fired. Nothing else on the VM alerts on x402 before the switch,
+  so the gap lost no alert.
+- **What happened:** ALARM at 13:11:33, 20 minutes 39 seconds after the stop, not the 10 to 15
+  that two empty 5-minute periods suggest: CloudWatch waits for late data before it reads a
+  period as missing. Alertmanager started at 13:11:50; OK at 13:13:33.
+- **Not seen in Slack.** SNS delivered the ALARM once to its one subscription, Amazon Q
+  (`NumberOfNotificationsDelivered` 1, `NumberOfNotificationsFailed` 0 at 13:11), and the OK once
+  at 13:13:33. Amazon Q's Slack token had been inactive since 2026-11-20 or before, so Slack
+  refused both (`account_inactive` in `/aws/chatbot/x402-production-alarms`, us-east-1), as it
+  did the fire-test at 12:49:29. Nothing in AWS showed it. Found on 2026-11-25 and the drill run
+  again ([2026-11-25: the heartbeat, again](#2026-11-25-the-heartbeat-again)).
+- **Why stopping Alertmanager covers the VM and Prometheus:** the alarm reads only the heartbeat
+  topic's `NumberOfMessagesPublished`. Prometheus evaluates the `Watchdog` and Alertmanager
+  publishes it, so a stopped Prometheus (no alert to send), a stopped Alertmanager (nobody to
+  send it) and a stopped VM (neither) all end the same way: no publish. The drill stopped the
+  last link in that chain.
+- **What it shows:** the topic's count, the alarm's missing-data rule and its path to Slack. A
+  broken credential, the other cause, was seen for real at 11:43–11:46 before the helper's
+  `HOME` fix: `NotificationsFailed` posted it to Slack (soroban-infrastructure#19).
+
+### 2026-11-25: the heartbeat, again
+
+- **Why again:** the 2026-11-24 drill never reached Slack. Amazon Q's Slack token was inactive
+  (`account_inactive` since 2026-11-20 or before, in `/aws/chatbot/<configuration>` in
+  `us-east-1`), so no CloudWatch alarm of x402, prices-api or the explorer reached Slack in that
+  time, while SNS reported every delivery. Fixed at 13:53 UTC by authorizing the Amazon Q app in
+  Slack again, then inviting its bot to each channel; the fire-test at 13:56:05 was seen.
+- **How:** `ssh monitoring 'sudo docker stop monitoring-alertmanager-1'` at 14:00:08 UTC, started
+  again at 14:20:40.
+- **What happened:** ALARM at 14:20:33, 20 minutes 25 seconds after the stop, and OK at 14:22:33,
+  each delivered once by SNS and each seen once in `#stellar-x402-bot` (the OK as a reply in the
+  ALARM's thread). No error in Amazon Q's log.
+
+### 2026-11-25: the switch's drill
+
+Every rule fired once the same day as the switch (0139, G-switch-plan), in Slack through
+Alertmanager, with its `check`, `severity` and description, and resolved. The times are the
+VM's `ALERTS{alertstate="firing"}`, UTC.
+
+- **The drill textfile,** `/var/lib/x402/textfile/drill.prom` on ch-prod-01, rewritten every
+  minute from 14:20:53 to 14:41, then removed. Every series carried `drill="1"` and, where a rule
+  aggregates by network, `network="drill"`: the gauges past their thresholds, `openbao_up 0`, a
+  flat `settlement_sweeps_total`, and each Event counter at 0, then 1 from 14:21:39
+  (`pool_events_total{type="sequence-resync"}` 5). The Event rule sent 19 messages, one per
+  check; `http-500`, `verify-rpc-unavailable`, `facilitator-failed` and `watchdog-restart` sum
+  across networks, so they carry none. `store-outage`'s next step names
+  `x402-db-drill@production`, the drill network's name.
+- **`gauge-stale`:** a stamp 1000 s old (`settlement_oldest_open_seconds_last_read_timestamp_seconds`,
+  `network="drill"`) in the drill textfile from 14:42 to 14:49, while the process ran. The rule
+  is gated on the liveness series, so a stopped process never fires it (that is
+  `facilitator-silent`'s); G-switch-plan had expected the stop window to.
+- **The stop window,** 14:28:50 to 14:39:31, announced in the team's channel: `x402@production`
+  and `x402-host-probe.timer` stopped, then started. `target-down` (`job` facilitator),
+  `textfile-stale` for each of the probe's 3 files, `facilitator-silent` 10 minutes after the
+  stop, and CloudWatch's `uptime` (14:36:48, seen) fired. `/health` read `ready` at 14:40.
+- **The agent,** `x402-metrics` stopped 15:18:44 to 15:24:08: `server-silent` fired at 15:24:00.
+  `facilitator-silent` went pending at 15:23:40 and resolved with the agent.
+- **Found:**
+  - Stopping the agent's node-exporter alone can't fire `target-down` for `job` node:
+    `x402-metrics.service` runs Compose with `--abort-on-container-exit` and `Restart=on-failure`,
+    so the whole agent came back in 5 seconds (14:49:29 to 14:49:34). `target-down` fired for the
+    facilitator's target instead.
+  - Removing a textfile fires `textfile-stale` once for it (`drill.prom`, 14:54:30): its last
+    mtime is read for 5 more minutes and grows past 300 s. One message, resolved at once.
+  - `breaker-opened-asset`'s text read "A asset spend breaker"; it reads "The … spend breaker" now.
+- **Not fired live:** `agent-behind` (`agent-behind.test.yml`), `disk-root`, `memory` and
+  `agent-certificate` (the on-table says why).
+- **In the metrics' history:** every series with `drill="1"` between 14:20 and 14:55 on
+  2026-11-25 is the drill's, and the facilitator's and the agent's gaps are the windows above.
+
+### 2026-11-27: the upstream alarms
+
+- **Before:** `make check-series GROUP=upstream` passed at 08:13 and again at 09:05, after the
+  08:00 run's first point (`upstream_files_changed` 0, one sample). With 0, `upstream-changed`
+  can't fire on its first evaluation, and with a point today `upstream-silent` can't either.
+  The Alarms stack deployed both at 09:08:49 (`soroban-admin` SSO profile); `upstream-changed`
+  read OK at 09:09:18 and `upstream-silent` at 09:15:52.
+- **How:** `make fire-test ALARM=x402-production-upstream-changed`, then
+  `ALARM=x402-production-upstream-silent`: set-alarm-state, not a fake point. A fake point can't
+  fire `upstream-silent`, since a point is what keeps it OK, and a fake 1 for `upstream-changed`
+  would stay in its one-day window and keep it in ALARM until the window passes.
+- **What happened:** `upstream-changed` ALARM at 09:14:57 and OK at 09:16:10; `upstream-silent`
+  ALARM at 09:18:02 and OK at 09:39:03, 21 minutes later: CloudWatch evaluates the two-day alarm
+  less often, so wait for it. Each change was delivered by SNS and seen in `#stellar-x402-bot`.
+- **What it shows:** both alarms' path to Slack and their return to OK on the real point. The
+  OK message names the period as 09:00 to 09:00 UTC, not midnight, so the 08:00 run's point
+  falls in the period that ends at 09:00 the same day.
+- **In the metric's history:** nothing: no point was written by hand.
+
+### 2026-12-03: the backups alarms
+
+- **Before:** the rules from #301 reached the monitoring VM at about 13:53 UTC on 2026-12-02
+  (pinned at `048a6779`, soroban-infrastructure#29); all three were inactive, and at 13:54
+  `wal_failing` read 0, `wal_push_age_seconds` 39 and `backup_age_seconds` 2560. That is
+  `make check-series GROUP=backups` for this group: it checks nothing in CloudWatch since 0139's
+  switch and points to the rules' selectors on the VM. The timer's backup `20261203-023001F`
+  ended at 02:31:25, so the backup stamp was fresh before the drill.
+- **How:** `x402-wal-testnet@production.path` stopped at 10:06:25 (the last push's stamp
+  10:05:50), so no push ran while Postgres went on copying a segment a minute into the WAL
+  folder; it was started again at 10:22:14. The backup stamp
+  `/var/lib/x402/last-ok/pgbackrest-backup` had its mtime set 27 hours back with
+  `touch -c -d` at about 10:07:30 (from 02:31:25.761158596 to 2026-12-01 23:31:25.761158596;
+  the probe read `backup_age_seconds` 124625 at 10:08:39) and the original mtime put back at
+  10:12:49. No backup, segment or repository was touched.
+- **What happened:** `x402-backup-age` firing at 10:12 and resolved at 10:17;
+  `x402-wal-stale` and `x402-wal-failing` both firing at 10:20 and resolved at 10:25. 16
+  segments waited at the restart; the push sent them all, the folder was empty by 10:23, and the
+  wal-push stamp read 10:22:51. All six messages were seen in Slack.
+- **What it shows:** each rule's path to Slack and its return to OK on the real values. Stop
+  the push for at least 16 minutes: `wal-stale` needs the stamp 10 minutes old and
+  `wal-failing` more than 10 waiting segments, each with the rule's `for: 2m` and its 1-minute
+  window, so both fired 14 minutes after the stop, and Slack needs time to show them before the
+  restart. A resolved message comes 2 to 5 minutes after
+  the value is back, in Alertmanager's next round.
+- **In the metric's history:** `backup_age_seconds` near 124600 from 10:08 to about 10:13,
+  `wal_push_age_seconds` up to about 1000 and `wal_failing` 1 until 10:23.

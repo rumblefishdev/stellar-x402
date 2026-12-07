@@ -4,7 +4,8 @@ The facilitator's `production` environment on the company Hetzner server
 ([ADR 0011](adr/0011-facilitator-hosting.md)): one facilitator, today serving testnet, behind
 Cloudflare Tunnel at `https://x402-facilitator.sorobanscan.com`. Commands on the server run as an
 admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
-`infra-hetzner/ansible`).
+`infra-hetzner/ansible`). The portal's backend runs beside it, with a deploy of its own (The
+portal's backend, below).
 
 ## What is where
 
@@ -13,7 +14,8 @@ admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
 | `/srv/x402/production/compose.yaml` | the Compose project `x402-production`                                                               |
 | `/srv/x402/production/deploy.sh`    | the deploy key's forced command                                                                     |
 | `/srv/x402/production/digest`       | the image `x402@production` runs; `digest.good` the last ready one                                  |
-| `/srv/x402/production/digest.next`  | the digest a deploy is installing, the deploy user's only file                                      |
+| `/srv/x402/production/digest.next`  | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files          |
+| `/srv/x402/production/portal.*`     | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's  |
 | `/srv/x402/production/creds/*.cred` | the credentials, encrypted with the host key                                                        |
 | `/run/x402/production/`             | the credentials decrypted for the containers (tmpfs)                                                |
 | `/srv/x402/openbao/`                | OpenBao's Compose project `x402-openbao`, its config and seal key                                   |
@@ -21,7 +23,8 @@ admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
 | `/usr/local/libexec/x402/`          | the units' scripts (`deploy/libexec`)                                                               |
 | `/etc/systemd/system/x402*`         | the units (`deploy/systemd`)                                                                        |
 | `/etc/x402/`                        | the CloudWatch agent's config, the rotation's, the helper's ARNs, the Storage Box's pinned host key |
-| `/srv/x402/backup/creds/*.cred`     | the backup jobs' credentials (OpenBao snapshots)                                                    |
+| `/srv/x402/backup/creds/*.cred`     | the backup jobs' credentials, decrypted by the snapshot script on the host, not for a container     |
+| `/run/x402/backup/`                 | the snapshot job's decrypted files (tmpfs), removed when it ends, or by the next run after a kill   |
 | `/var/lib/x402/borg/`               | Borg's cache and the repository's last-seen state                                                   |
 | `/var/log/x402/`                    | the files the CloudWatch agent ships (The CloudWatch agent)                                         |
 | `/var/lib/x402/last-ok/`            | the stamps a backup or snapshot job touches after it succeeds                                       |
@@ -33,6 +36,8 @@ admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
 | `x402-tunnel@production`            | `cloudflared`                                             |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@production`            | a deploy (a oneshot, started by `deploy.sh`)              |
+| `x402-portal@production`            | the portal's backend                                      |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-portal.sh`)     |
 | `x402-watchdog@production.timer`    | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
@@ -73,7 +78,8 @@ deploy.
 **A change under `deploy/`** reaches the server in this order:
 
 1. The pull request to `deploy/production` merges. Its image job starts at once, since the
-   workflow ignores only `lore/**`, `docs/**` and `**/*.md`; its `deploy` job then waits for the
+   workflow ignores only `lore/**`, `docs/**`, `**/*.md` and the portal's own app, page and
+   workflow (The portal's backend); its `deploy` job then waits for the
    production environment's approval. Approved before step 2, it runs with the files already on
    the server, so a change under `deploy/` must still work with the old ones until step 3. When
    it can't, for example a new credential the new image reads, split it into two pull requests:
@@ -84,6 +90,11 @@ deploy.
    which waits for the production environment: run step 3 too, and approve only once both have
    ended, so the deploy starts the new image on the new files (2026-11-04). Or once that deploy
    has ended. Run during the deploy, it would replace `deploy.sh` and the compose file under it.
+   When the new image's migration needs what only step 3's restart brings, run steps 2 and 3
+   before approving: on 2026-12-02 the migration's `CREATE EXTENSION vector` needed Postgres on
+   the pgvector image, which a deploy never restarts (the tenth deploy, 0026). The approval is
+   someone else's than whoever merged the promotion (Prevent self-review: the merge starts the
+   run), so one of the other reviewers approves.
    After the deploy, wait for the workflow run, not the unit: `x402-deploy@production` starts
    only after the image job and the SSH step, so right after the merge it is still inactive and
    looks ended. The run can take as long as a migration:
@@ -110,13 +121,16 @@ deploy.
    ```
 
    `x402@production` starts `digest.good`, so the new image isn't running yet. If step 2 ran
-   before the approval, approve the waiting `deploy` job now. If step 1's deploy failed,
+   before the approval, approve the waiting `deploy` job now. When the new compose file runs a
+   service only the new image holds, as the search model does (ADR 0014), that service fails on
+   `digest.good` while the facilitator runs: search ranks by words alone until the deploy starts
+   the new image. If step 1's deploy failed,
    **Run workflow** on `deploy/production` again now.
 
 Then check that each container kept what its compose file drops (task 0091):
 
 ```sh
-for p in x402-production x402-openbao; do  # one each: repeated label filters must all match
+for p in x402-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
   sudo docker ps -q --filter label=com.docker.compose.project=$p
 done | xargs -r sudo docker inspect --format \
   '{{.Name}} user={{.Config.User}} drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}'
@@ -125,7 +139,7 @@ sudo /usr/local/libexec/x402/x402-compose production --profile migrate config mi
 ```
 
 Each running container shows `drop=[ALL]`, `add=[]` and `[no-new-privileges:true]`, and Postgres
-`user=999:999`. `migrate-testnet` runs only during a deploy,
+`user=5432:5432`. `migrate-testnet` runs only during a deploy,
 so the second command reads its settings from the compose file instead: `ALL` and
 `no-new-privileges:true`.
 
@@ -133,33 +147,52 @@ so the second command reads its settings from the compose file instead: `ALL` an
 
 Encrypted systemd credentials in `/srv/x402/production/creds/` (OpenBao's in
 `/srv/x402/openbao/creds/`), one per file, each decrypted by the unit whose container reads it
-([ADR 0011](adr/0011-facilitator-hosting.md)):
+([ADR 0011](adr/0011-facilitator-hosting.md)). The backup jobs' are in `/srv/x402/backup/creds/`
+and go to no container: the snapshot script decrypts its own on the host, into
+`/run/x402/backup/`, and removes them when it ends (OpenBao snapshots):
 
-| Credential                  | Read by                        | Decrypted by        |
-| --------------------------- | ------------------------------ | ------------------- |
-| `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy |
-| `rpc-urls.testnet`          | facilitator                    | `x402@`             |
-| `approle-role-id.testnet`   | facilitator                    | `x402@`             |
-| `approle-secret-id.testnet` | facilitator                    | `x402@`             |
-| `postgres-password.testnet` | `postgres-testnet`             | `x402-db-testnet@`  |
-| `tunnel-token`              | `cloudflared`                  | `x402-tunnel@`      |
-| `seal-key`                  | `openbao`                      | `x402-openbao`      |
-| `storage-box-ssh-key`       | Borg (the write sub-account)   | the snapshot job    |
-| `borg-passphrase`           | Borg                           | the snapshot job    |
-| `snapshot-role-id`          | the snapshot job's login       | the snapshot job    |
-| `snapshot-secret-id`        | the snapshot job's login       | the snapshot job    |
+| Credential                  | Read by                        | Decrypted by         |
+| --------------------------- | ------------------------------ | -------------------- |
+| `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy  |
+| `rpc-urls.testnet`          | facilitator                    | `x402@`              |
+| `approle-role-id.testnet`   | facilitator                    | `x402@`              |
+| `approle-secret-id.testnet` | facilitator                    | `x402@`              |
+| `postgres-password.testnet` | `postgres-testnet` (5432)      | `x402-db-testnet@`   |
+| `tunnel-token`              | `cloudflared`                  | `x402-tunnel@`       |
+| `portal-*` (three)          | the portal's backend           | `x402-portal@`       |
+| `seal-key`                  | `openbao`                      | `x402-openbao`       |
+| `storage-box-ssh-key`       | Borg (in `backup/creds/`)      | the snapshot job     |
+| `borg-passphrase`           | Borg                           | the snapshot job     |
+| `snapshot-role-id`          | the snapshot job's login       | the snapshot job     |
+| `snapshot-secret-id`        | the snapshot job's login       | the snapshot job     |
+| `storage-box-ssh-key`       | pgBackRest (its own account's) | the push, the backup |
+| `pgbackrest-cipher.conf`    | pgBackRest (the passphrase)    | the push, the backup |
+
+The two `storage-box-ssh-key` credentials are different keys of different sub-accounts
+(pgBackRest, First run): neither reaches the other's repository.
 
 Write one without the value reaching the disk, the shell history or the screen:
 
 ```sh
 read -rs value   # paste, Enter
-printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/production/creds/NAME.cred
+(umask 077; printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/production/creds/NAME.cred)
 unset value
 ```
 
 `systemd-creds` warns that `/var/lib/systemd/credential.secret` "is not located on encrypted media,
 using anyway". That is `host` mode: the key it encrypts with sits on the server's disk. A TPM is
 ADR 0013's first upgrade (Not here yet).
+
+`systemd-creds` writes the file with the umask it runs under, and `sudo` runs it under the union
+of the caller's umask and its own 022: after `umask 077` (in a subshell, as above) the file is
+0600, without it 0644 (`pgbackrest-cipher.conf.cred` came out 0644 on 2026-12-02). The `creds`
+directories are root's 0700, so a 0644 file inside one is still unread by others, but every
+credential should be 0600: over `ssh`, put `umask 077;` before the `sudo`, and for the blocks
+below that don't yet, set it first. Credentials written before then:
+
+```sh
+sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
+```
 
 - **The database password**, once, before `x402-db-testnet@production` first starts: Postgres
   takes it only when it creates the database.
@@ -213,14 +246,34 @@ ADR 0013's first upgrade (Not here yet).
 - Outbound 7844 over UDP and TCP allowed on the server (`cloudflared`).
 - Cloudflare: Browser Integrity Check off for the hostname, Bot Fight Mode off (0026).
 - The signer (0036), and the key's account and channels (OpenBao, step 6).
-- `/srv/x402/production/.env` with the key's address and its channels, from OpenBao's steps 4
-  and 6: public values, so a plain file, owned by `x402`, mode 0644, which the playbook leaves
-  alone. `compose.yaml` requires both: without them `x402@`, the deploy's `migrate-testnet` and
-  the `docker compose` commands here stop at interpolation.
+- `/srv/x402/production/.env` with the Transit key's name and version, its address and its
+  channels, from OpenBao's steps 4 and 6: public values, so a plain file, owned by `x402`,
+  mode 0644, which the playbook leaves alone. They change together, so they live together, and a
+  new key needs no pull request (ADR 0015). `compose.yaml` requires all four: without them `x402@`,
+  the deploy's `migrate-testnet` and the `docker compose` commands here stop at interpolation.
 
   ```sh
-  printf 'FACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' ADDRESS CHANNELS |
+  printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
+    KEY_NAME KEY_VERSION ADDRESS CHANNELS |
     ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/production/.env'
+  ```
+
+  `KEY_NAME` and `KEY_VERSION` are the Transit key's, from OpenBao's step 4: `stellar-testnet`
+  and `1` on a first setup, and something else after a "lost access" rebuild. This writes the
+  whole file, so use it only for a new `.env`; to change one value, edit only its line, as
+  [channel-quarantined](monitoring.md#channel-quarantined) does for `CHANNELS_TESTNET`.
+
+  A server set up before the key's name and version moved here (2026-11-24, task 0048) has only
+  the last two lines: add the first two before the playbook run that copies this `compose.yaml`.
+  From that copy on, any start of `x402@` stops at interpolation without them, so the playbook
+  refuses to copy the compose files while an existing `.env` lacks any of the four names. The
+  command adds the lines once, after a newline if the file doesn't end with one:
+
+  ```sh
+  ssh SERVER 'sudo sh -euc '\''f=/srv/x402/production/.env
+    grep -q "^OPENBAO_KEY_TESTNET=" "$f" && exit 0
+    [ -z "$(tail -c1 "$f")" ] || echo >> "$f"
+    printf "OPENBAO_KEY_TESTNET=stellar-testnet\nOPENBAO_KEY_VERSION_TESTNET=1\n" >> "$f"'\'''
   ```
 
 - After the first image is pushed: the GHCR package `x402-facilitator` made public, so the server
@@ -379,7 +432,7 @@ api=https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/cfd_tunnel
 tunnel=$(curl -s -H "Authorization: Bearer $CF_API_TOKEN" "$api?name=x402&is_deleted=false" |
   jq -r '.result[0].id')
 curl -s -H "Authorization: Bearer $CF_API_TOKEN" "$api/$tunnel/token" | jq -j .result |
-  ssh SERVER 'sudo systemd-creds encrypt --with-key=host --name=tunnel-token - /srv/x402/production/creds/tunnel-token.cred'
+  ssh SERVER 'umask 077; sudo systemd-creds encrypt --with-key=host --name=tunnel-token - /srv/x402/production/creds/tunnel-token.cred'
 ssh SERVER sudo systemctl restart x402-tunnel@production
 ```
 
@@ -638,10 +691,32 @@ the AppRole `x402-snapshot`, whose policy allows only `sys/storage/raft/snapshot
 archives and touches `/var/lib/x402/last-ok/openbao-snapshot` when every step passed. 0027's
 `snapshot-age` alarm reads that stamp. Its output is in `journalctl -u x402-openbao-snapshot`.
 
-| Storage Box (BX21 `ch-prod-01-backup`, port 23) | Home         | Use                                   |
-| ----------------------------------------------- | ------------ | ------------------------------------- |
-| `u595862-sub2`, reachable only from the server  | `/x402`      | writes: the snapshots, `data/openbao` |
-| `u595862-sub3`, reachable from outside          | `/x402/data` | reads only: a restore, its key in AWS |
+A failed run is tried again twice, 20 minutes apart, then the unit stays failed until the next
+night's timer. To run it by hand after fixing what failed, clear the limit first, or the start
+is refused for up to 3 hours after the night's first try:
+
+```sh
+sudo systemctl reset-failed x402-openbao-snapshot.service
+sudo systemctl start x402-openbao-snapshot.service
+```
+
+The 3 hours count from the first of the three starts, a start by hand included. One that fails
+again in the 3 hours before 03:15 uses up the limit for the timer's run as well, and that night
+has no snapshot: clear the limit again after the last failed try.
+
+| Storage Box (BX21 `ch-prod-01-backup`, port 23)   | Home                    | Use                                   |
+| ------------------------------------------------- | ----------------------- | ------------------------------------- |
+| `u595862-sub2`, reachable only from Hetzner's net | `/x402`                 | writes: the snapshots, `data/openbao` |
+| `u595862-sub3`, reachable from outside            | `/x402/data`            | reads only: a restore, its key in AWS |
+| `u595862-sub4`, reachable only from Hetzner's net | `/x402/data/pgbackrest` | writes: Postgres's backups            |
+
+Hetzner has no IP allowlist for a sub-account: with External reachability off, any machine in
+Hetzner's network reaches the account, not only ch-prod-01, and a login from outside it answers a
+plain "Permission denied", even with the right password. The key is what keeps others out.
+A sub-account always has a password as well (Hetzner can't turn it off); the box's main account
+set a random one and kept it nowhere. Over SFTP `u595862-sub4` sees its home as `/home`, and `/`
+can't be read (checked from ch-prod-01 on 2026-12-02): use paths relative to the home, as Borg and
+the restore drill do, or under `/home` where a tool needs an absolute one.
 
 The box's host key is pinned in `deploy/ansible/files/storage-box.known_hosts`
 (`SHA256:XqONwb1S0zuj5A1CDxpOSuD2hnAArV1A3wKY7Z3sdgM`). The box takes its own daily snapshots too,
@@ -726,7 +801,12 @@ a run the timer starts after a reboot is skipped).
    export AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1
    id=x402/production/openbao-backup
    cred=/srv/x402/backup/creds/borg-passphrase.cred
-   ssh SERVER "sudo test ! -e $cred" || { echo "a passphrase is already stored: this step is done"; exit 1; }
+   stored=$(ssh SERVER "sudo sh -c 'test -e $cred && echo stored || echo none'") || stored=
+   case $stored in
+     none) ;;
+     stored) echo "a passphrase is already stored: this step is done"; exit 1 ;;
+     *) echo "ssh failed: nothing was checked or written"; exit 1 ;;
+   esac
    pass=$(openssl rand -base64 32 | tr -d '\n')
    printf %s "$pass" | ssh SERVER "sudo systemd-creds encrypt --with-key=host --name=borg-passphrase - $cred"
    ssh SERVER 'sudo /usr/local/libexec/x402/x402-openbao-snapshot borg init -e repokey-blake2' ||
@@ -742,7 +822,8 @@ a run the timer starts after a reboot is skipped).
    )
    ```
 
-   The step refuses to run twice: a stored passphrase stops it before anything is written, and a
+   The step refuses to run twice: a stored passphrase stops it before anything is written (an SSH
+   or sudo failure stops it too, and says "ssh failed", not that one is stored), and a
    `borg init` that finds a repository already on the box removes the passphrase it just stored,
    so the job is never left with one that opens nothing. A rebuilt server with the repository
    still on the box takes the secret's `borg_passphrase` instead; that path comes with the restore
@@ -782,21 +863,33 @@ a run the timer starts after a reboot is skipped).
    systemctl list-timers x402-openbao-snapshot.timer
    ```
 
+   A first run that fails is tried twice more by itself, and a start by hand counts too: after
+   three starts in 3 hours the next one is refused. Fix the cause, then
+   `sudo systemctl reset-failed x402-openbao-snapshot.service` before starting it again.
+
    Then the `snapshots` alarm group goes on (`infra/README.md`), so a run that fails every night
-   alerts instead of showing only in the journal. From `infra/`:
+   alerts instead of showing only in the journal. Since 0139's switch its alarm is the Prometheus
+   rule `x402-snapshot-age` on the monitoring VM, not a CloudWatch alarm
+   ([monitoring, The Prometheus rules](monitoring.md#the-prometheus-rules)), so no AWS deploy.
+   From `infra/`:
 
    ```sh
-   make check-series GROUP=snapshots   # until it passes: the stamp's age has reached CloudWatch
-   # then "snapshots": true in infra/envs/production.json, by pull request
-   make deploy-production-alarms
-   make fire-test
+   # "snapshots": true in infra/envs/production.json, by pull request, with:
+   make rules   # adds x402-snapshot-age to deploy/metrics/rules/x402-production.yml
    ```
+
+   After the merge the rule file goes on the VM, where
+   `snapshot_age_seconds{project="x402"} < 93600` must return a value (the series is there even
+   with no stamp, at the probe's 1e9), and the rule is fired once on purpose and recorded in
+   [monitoring.md](monitoring.md#as-prometheus-rules).
 
 ### Changing Borg's passphrase
 
 The export is encrypted with the passphrase, so both fields of the backup secret change together.
 The new passphrase is stored on the server before the repository changes, so a step that fails
-never leaves the repository under a passphrase nobody has, and the timer is stopped meanwhile.
+never leaves the repository under a passphrase nobody has. The timer and the job are stopped
+meanwhile; stopping the service also cancels a retry that is waiting to start, and ends a
+snapshot that is running at that moment. The last line's start makes a fresh one.
 
 ```sh
 (
@@ -804,7 +897,7 @@ set -eu
 export AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1
 id=x402/production/openbao-backup
 c=/srv/x402/backup/creds
-ssh SERVER 'sudo systemctl stop x402-openbao-snapshot.timer'
+ssh SERVER 'sudo systemctl stop x402-openbao-snapshot.timer x402-openbao-snapshot.service'
 pass=$(openssl rand -base64 32 | tr -d '\n')
 printf %s "$pass" | ssh SERVER "sudo systemd-creds encrypt --with-key=host --name=borg-passphrase - $c/borg-passphrase.next.cred"
 printf %s "$pass" | ssh SERVER 'sudo sh -c "BORG_NEW_PASSPHRASE=\$(cat) /usr/local/libexec/x402/x402-openbao-snapshot borg key change-passphrase ::"'
@@ -818,17 +911,22 @@ strip='del(.borg_passphrase, .borg_key_export, .updated)'
 printf %s "$new" | aws secretsmanager put-secret-value --secret-id $id --secret-string file:///dev/stdin --query VersionId --output text
 [ "$(aws secretsmanager get-secret-value --secret-id $id --query SecretString --output text)" = "$new" ] && echo "secret: read back the same"
 ssh SERVER 'sudo /usr/local/libexec/x402/x402-openbao-snapshot borg list --last 1'   # the new passphrase opens the repository
-ssh SERVER "sudo rm $c/borg-passphrase.old.cred && sudo systemctl start x402-openbao-snapshot.service x402-openbao-snapshot.timer"
+ssh SERVER "sudo rm $c/borg-passphrase.old.cred"
+# The unit may be at its retry limit from the night's failed tries; "not loaded" means it isn't.
+ssh SERVER 'sudo systemctl reset-failed x402-openbao-snapshot.service || :'
+ssh SERVER 'sudo systemctl start x402-openbao-snapshot.service x402-openbao-snapshot.timer'
 )
 ```
 
 Then `journalctl -u x402-openbao-snapshot -n 30 --no-pager` shows the run, and the restore drill
 follows when it is next due.
 
-**If it stopped partway,** the timer stays stopped and the alarm fires a day later:
+**If it stopped partway,** the timer and the service stay stopped, with no retry waiting, and
+the alarm fires a day later:
 
 - Before `change-passphrase`: the repository is unchanged. Delete `borg-passphrase.next.cred`
-  and start the timer.
+  and start the timer. If the stop ended that night's run or cancelled its retry, start the
+  service too, after `reset-failed` (OpenBao snapshots, above).
 - After it, before the swap: the new passphrase is in `borg-passphrase.next.cred`. Run the swap
   line and the rest by hand, reading the passphrase back with
   `sudo systemd-creds decrypt --name=borg-passphrase $c/borg-passphrase.next.cred -`.
@@ -837,6 +935,193 @@ follows when it is next due.
   the lines from `export_=` on, with `pass` read from the credential as above.
 - To go back to the old passphrase on the repository: `borg key import` the secret's
   `borg_key_export` (it is locked by `borg_passphrase`), and move `borg-passphrase.old.cred` back.
+
+### The restore drill
+
+It proves the backup, using only the backup secret and the Storage Box (ADR 0013): the read-only
+account copies the Borg repository, the secret's export replaces the copy's key, the newest
+snapshot goes into a fresh OpenBao with the secret's seal key, a root token comes from the
+secret's recovery key, an AppRole logs in, and the Transit key's address is the one on chain.
+Before mainnet (first on testnet), then every quarter, and after any seal key rotation, Borg
+passphrase change or OpenBao upgrade.
+
+This drill is OpenBao's. Postgres's backups get their own before mainnet (ADR 0011: a restore
+with `pgbackrest check` and `verify`), which decrypts pgBackRest's repository with the same
+secret's `pgbackrest_cipher_pass` (pgBackRest, A restore); its steps aren't written yet.
+
+It runs in Docker on the admin's machine, which stands in for ADR 0013's throwaway machine: the
+restored OpenBao has no network (its own `network_mode: none`), Borg runs in a container with no
+network on the copy, and the only connection out is the copy from the box's read-only account. It
+writes nothing on the server, the box or AWS; reading the secret is one CloudTrail event, which
+step 9 lists. Everything secret lives in a directory in `/dev/shm`, a tmpfs, which step 10
+removes; if you stop before it, run step 10. One shell from step 1 to step 10, at the root of
+this repo, Docker and `jq` installed, and `aws sso login --profile soroban-admin` done.
+
+1. **The workspace and the secret.** Each field goes to its own file, the seal key and the
+   recovery key with no newline, as OpenBao and step 6 need them:
+
+   ```sh
+   umask 077
+   d=$(mktemp -d /dev/shm/x402-drill.XXXXXX)
+   AWS_PROFILE=soroban-admin aws secretsmanager get-secret-value --region eu-central-1 \
+     --secret-id x402/production/openbao-backup --query '{v:VersionId,s:SecretString}' --output json > "$d/secret.json"
+   s() { jq -er ".s | fromjson | .$1" "$d/secret.json"; }
+   jq -r .v "$d/secret.json"   # the version the drill reads, for the record
+   s storage_box_ro_ssh_key > "$d/ro-key"
+   s borg_key_export > "$d/borg-key"
+   printf %s "$(s borg_passphrase)" > "$d/borg-passphrase"
+   printf %s "$(s seal_key_hex)" > "$d/seal-key"
+   printf %s "$(s recovery_key)" > "$d/recovery-key"
+   [ "$(s seal_key_id)" = x402-openbao-1 ] && echo "seal key ID ok"
+   [ "$(shasum -a 256 < "$d/seal-key" | cut -d' ' -f1)" = "$(s seal_key_sha256)" ] && echo "seal key hash ok"
+   [ -z "$(s previous_seal_key_id)" ] && echo "no previous seal key"
+   ```
+
+   Three `ok` lines. After a seal key rotation the previous pair is set: add it to step 4's
+   `seal "static"` as `previous_key_id` and `previous_key`, as on the server.
+
+2. **The copy of the repository,** through the read-only account `u595862-sub3`, whose home is
+   the repositories' directory. The box's host key is the one pinned for the write account:
+
+   ```sh
+   sed -n 's/^\[u595862-sub2\./[u595862-sub3./p' deploy/ansible/files/storage-box.known_hosts > "$d/known_hosts"
+   rsync -a -e "ssh -p 23 -i $d/ro-key -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+     -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$d/known_hosts" \
+     u595862-sub3@u595862-sub3.your-storagebox.de:openbao/ "$d/repo/"
+   du -sh "$d/repo"
+   ```
+
+3. **Borg, and the secret's key in the copy.** Borg 1.2 from Ubuntu 24.04, the server's package,
+   in a container. The copy's own key is removed first, so the export is what opens it:
+
+   ```sh
+   docker build -q -t x402-drill-borg - <<'EOF'
+   FROM ubuntu:24.04
+   RUN apt-get update && apt-get install -y --no-install-recommends borgbackup && rm -rf /var/lib/apt/lists/*
+   EOF
+   borg() { docker run --rm -i --network none --user "$(id -u):$(id -g)" -v "$d:/d" -e BORG_REPO=/d/repo \
+     -e BORG_BASE_DIR=/d/borg -e BORG_PASSCOMMAND='cat /d/borg-passphrase' --entrypoint "${E:-borg}" x402-drill-borg "$@"; }
+   borg --version   # borg 1.2.x
+   E=python3 borg -c 'import configparser as c; p = c.ConfigParser(interpolation=None); p.read("/d/repo/config"); p.remove_option("repository", "key"); p.write(open("/d/repo/config", "w"))'
+   borg list || echo "no key in the copy: expected"
+   borg key import /d/repo /d/borg-key
+   borg list
+   ```
+
+   `borg list` fails once, then lists the archives: the export and the passphrase open the
+   repository.
+
+4. **A fresh OpenBao** from `deploy/openbao`, under its own project and volume names, with the
+   secret's seal key. The seal stanza and the version must be the secret's:
+
+   ```sh
+   cp -r deploy/openbao "$d/openbao"
+   sed -i -e 's/^name: x402-openbao$/name: x402-openbao-drill/' \
+     -e 's/name: x402-openbao-\(data\|audit\|testnet\)$/name: x402-drill-openbao-\1/' "$d/openbao/compose.yaml"
+   grep -n 'name:' "$d/openbao/compose.yaml"
+   [ "$(sed -n '/^seal "static"/,/^}/p' "$d/openbao/config.hcl")" = "$(s seal_config)" ] && echo "seal stanza ok"
+   grep -q "openbao/openbao:$(s openbao_version)@" "$d/openbao/compose.yaml" && echo "version ok"
+   chmod 0444 "$d/seal-key" "$d/openbao/config.hcl"   # read inside by uid 100 (step 1's umask made them 0600); the directory stays 0700
+   docker volume create x402-drill-openbao-data && docker volume create x402-drill-openbao-audit
+   dc() { SECRETS_DIR=$d docker compose -f "$d/openbao/compose.yaml" "$@"; }
+   bao() { dc exec -T -e BAO_TOKEN openbao bao "$@"; }
+   dc up -d
+   sleep 5; bao status   # Initialized false
+   init=$(bao operator init -recovery-shares=1 -recovery-threshold=1 -format=json </dev/null)
+   export BAO_TOKEN=$(printf %s "$init" | jq -r .root_token); unset init
+   ```
+
+   The names are `x402-openbao-drill` and `x402-drill-openbao-…`, never the server's. Init's root
+   token only serves the restore, which replaces it.
+
+5. **The newest snapshot, restored:**
+
+   ```sh
+   a=$(borg list --last 1 --format '{archive}')
+   echo "$a"
+   borg extract --stdout "::$a" openbao.snap > "$d/openbao.snap"
+   gzip -t "$d/openbao.snap" && ls -l "$d/openbao.snap"
+   dc exec -T openbao sh -c 'cat > /tmp/raft.snap' < "$d/openbao.snap"
+   bao operator raft snapshot restore /tmp/raft.snap
+   ```
+
+   With the right seal key under the same ID it is accepted as it is. If it answers `could not
+verify hash file`, run it again with `-force` and record that it needed it; `-force` can't get
+   round a wrong seal key, which leaves OpenBao sealed. The restore finishes in the background:
+
+   ```sh
+   unset BAO_TOKEN
+   for i in $(seq 30); do bao status -format=json 2>/dev/null | jq -e '.sealed == false' > /dev/null && break; sleep 2; done
+   bao status   # Sealed false
+   ```
+
+6. **A root token from the recovery key,** through the legacy API, as on the server (OpenBao, A
+   new root token), with the key from the file:
+
+   ```sh
+   key=$(cat "$d/recovery-key")
+   [ ${#key} -eq 44 ] && echo ok || echo 'bad key: stop here'
+   n=$(bao read -field=otp_length sys/generate-root/attempt)
+   otp=$(openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c "$n")
+   nonce=$(printf %s "$otp" | bao write -field=nonce sys/generate-root/attempt otp=-)
+   encoded=$(printf %s "$key" | bao write -field=encoded_token sys/generate-root/update key=- nonce="$nonce")
+   export BAO_TOKEN=$(encoded=$encoded otp=$otp python3 -c 'import base64, os; e, o = os.environ["encoded"], os.environ["otp"]; print(bytes(a ^ b for a, b in zip(base64.b64decode(e + "=" * (-len(e) % 4)), o.encode())).decode())')
+   unset key otp nonce encoded
+   bao token lookup -format=json | jq -c .data.policies   # ["root"]
+   ```
+
+7. **An AppRole login,** testnet's, with a new secret ID issued in this copy only:
+
+   ```sh
+   rid=$(bao read -field=role_id auth/approle/role/x402-testnet/role-id </dev/null)
+   sid=$(bao write -f -field=secret_id auth/approle/role/x402-testnet/secret-id </dev/null)
+   printf '{"role_id":"%s","secret_id":"%s"}' "$rid" "$sid" |
+     BAO_TOKEN= bao write -format=json auth/approle/login - | jq -c .auth.policies   # ["x402-testnet"]
+   unset rid sid
+   ```
+
+8. **The Transit key against the chain.** The address of the restored key must be testnet's
+   facilitator address (`FACILITATOR_ADDRESS_TESTNET`, the fee account), and that account's
+   signer on chain:
+
+   ```sh
+   pub=$(bao read -format=json transit/keys/stellar-testnet | jq -r '.data.keys[(.data.latest_version | tostring)].public_key')
+   addr=$(cd packages/signer-pool && node -e 'console.log(require("@stellar/stellar-sdk").StrKey.encodeEd25519PublicKey(Buffer.from(process.argv[1], "base64")))' "$pub")
+   echo "$addr"
+   curl -s "https://horizon-testnet.stellar.org/accounts/$addr" | jq -c '[.signers[] | {key, weight}]'
+   ```
+
+   The address is `GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP`, and Horizon lists
+   it as a signer of its own account.
+
+9. **Reads of the secret that weren't drills,** in CloudTrail's 90 days (the read-only profile is
+   enough; it pages slowly, a few minutes):
+
+   ```sh
+   AWS_PROFILE=soroban-readonly aws cloudtrail lookup-events --region eu-central-1 \
+     --lookup-attributes AttributeKey=EventName,AttributeValue=GetSecretValue \
+     --start-time "$(date -u -d '-90 days' +%FT%TZ)" --output json |
+     jq -r '.Events[] | (.CloudTrailEvent | fromjson) as $e
+       | select(($e.requestParameters.secretId // "") | contains("openbao-backup"))
+       | "\(.EventTime) \($e.userIdentity.arn | sub(".*/"; "")) \($e.sourceIPAddress) \($e.errorCode // "ok")"'
+   ```
+
+   Each line must be one we know: a setup or rotation step in this runbook, or a drill. One that
+   isn't is the suspected key theft of ADR 0013.
+
+10. **Removal,** also after a drill that stopped partway:
+
+    ```sh
+    unset BAO_TOKEN pub addr a
+    dc down
+    docker volume rm x402-drill-openbao-data x402-drill-openbao-audit x402-drill-openbao-testnet
+    shred -fu "$d"/ro-key "$d"/borg-key "$d"/borg-passphrase "$d"/seal-key "$d"/recovery-key "$d"/secret.json
+    rm -rf "$d"; unset d
+    docker image rm x402-drill-borg
+    ```
+
+Record the result in the task that ran it: the date, the secret's version, the archive, whether
+the restore needed `-force`, the address, the login, and the CloudTrail lines.
 
 ### Testing locally
 
@@ -847,6 +1132,184 @@ place), `X402_OPENBAO_DIR` (a copy of `deploy/openbao` with its own volume names
 implementation notes have the run of 2026-11-05: a snapshot, the restore of it into a second
 OpenBao through a copy of the repository with its key imported from the export, and the same
 Transit key after it.
+
+## Lost access to the facilitator's accounts
+
+The key keeps its full power on the fee account and the channels
+([ADR 0015](adr/0015-hot-key-full-power.md)), so a thief can add a signer, remove ours and take
+the float. This section moves the facilitator to a new key, a new fee account and new channels,
+and abandons the old ones with their XLM (about 130 XLM at launch). Shown for testnet; mainnet's
+names come with 0038.
+
+**When:**
+
+- The facilitator refuses to start with `extra-signer` from `checkChannel`, or a channel or the fee
+  account has a signer, threshold or weight nobody on the team set.
+- XLM left the fee account that no settlement or top-up explains (`balance-critical`, the theft
+  alarm once 0127 turns it on).
+- OpenBao's data is lost and a restore from a snapshot failed.
+
+Not for a planned rotation while our key still works: that one keeps the accounts (ADR 0013, 0099;
+not here yet).
+
+1. **Stop the facilitator** and note the time:
+
+   ```sh
+   sudo systemctl stop x402@production
+   ```
+
+2. **Decide whether this server stays.** A new key in an OpenBao that someone else can read is
+   stolen the same way.
+
+   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+   | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step 3's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step 3's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@production` again: step 1 stopped it, and it reads a new secret ID only at a start. |
+   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy" and OpenBao's steps 1–6 with the two changes below, and every secret the server held rotated ([Credentials](#credentials)). Then steps 6 and 7 below.                                                                                                                                                                                                                                                                                                      |
+   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step 3.                                                                                                                                                                                        |
+
+   The backup secret lives in AWS, so it outlives any server: in the last two rows it already
+   exists, and two of OpenBao's steps change:
+
+   - **Step 3 updates the backup secret, it doesn't create it.** `create-secret` fails on the
+     existing `x402/production/openbao-backup`. Never delete it and create it again: its Borg
+     passphrase and key export are the only copy of them off the server, and the backups need
+     them. Write the new seal key,
+     recovery key and seal config into it and keep its Borg and Storage Box fields, with the
+     variables of step 3:
+
+     ```sh
+     id=x402/production/openbao-backup
+     cur=$(aws secretsmanager get-secret-value --region eu-central-1 --secret-id $id --query SecretString --output text)
+     new=$(printf %s "$cur" | seal_key=$seal_key recovery_key=$(printf %s "$init" | jq -r '.recovery_keys_b64[0]') \
+       sha=$(printf %s "$seal_key" | shasum -a 256 | cut -d' ' -f1) \
+       seal_config=$(sed -n '/^seal "static"/,/^}/p' deploy/openbao/config.hcl) \
+       jq -c '.seal_key_hex = env.seal_key | .seal_key_sha256 = env.sha | .recovery_key = env.recovery_key
+         | .seal_config = env.seal_config | .updated = (now | todate)')
+     printf %s "$new" | aws secretsmanager put-secret-value --region eu-central-1 --secret-id $id \
+       --secret-string file:///dev/stdin --query VersionId --output text
+     ```
+
+   - **Then the snapshots' AppRole again:** "OpenBao snapshots → Setting it up", step 4. The old
+     one went with the old storage, so every nightly snapshot fails until it runs.
+
+3. **A new version of the key, and new credentials.** In a root shell with a root token ([A new
+   root token](#openbao)), one command per paste, each with its indented continuation lines, as
+   in OpenBao's step 4. The key keeps its name, so
+   the AppRole's policy (`transit/sign/stellar-testnet`) still fits and nothing in the repo
+   changes. `min_encryption_version` stops anyone signing with an older version; then every token
+   the AppRole issued is revoked and every secret ID destroyed, and a new secret ID goes into the
+   facilitator's credential.
+
+   ```sh
+   sudo -i
+   cd /srv/x402/openbao
+   read -rs BAO_TOKEN && export BAO_TOKEN   # paste the root token, Enter
+   bao() { docker compose exec -T -e BAO_TOKEN openbao bao "$@"; }
+   n=testnet
+   bao write -f transit/keys/stellar-$n/rotate </dev/null >/dev/null
+   v=$(bao read -field=latest_version transit/keys/stellar-$n </dev/null) && echo "version $v"
+   bao write transit/keys/stellar-$n/config min_encryption_version=$v </dev/null >/dev/null
+   bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
+   ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
+     python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
+   for a in $ids; do
+     bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
+   done
+   s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
+     printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
+       /srv/x402/production/creds/approle-secret-id.$n.cred
+   [ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
+     /srv/x402/production/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+   unset s
+   bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
+   bao token revoke -self; unset BAO_TOKEN
+   ```
+
+   Paste the `s=` line and its two continuation lines as one: they take the secret ID and write
+   the credential in one command, and `[ -n "$s" ]` stops an empty one. The check after it
+   compares the credential with `$s`, so it must print `credential ok`; a byte count alone would
+   pass on the old file, whose destroyed secret ID is 36 bytes too. Run each line once: in the
+   2026-11-26 drill an encrypt line most likely ran a second time after `unset s`, the
+   credential held nothing, and `x402@` failed at its start (step 6). A line that wraps in the
+   terminal can also reach the shell cut, which is why the loop above is on several lines.
+
+   The address comes from that public key with OpenBao's step 4 `node -e` line. Note `v`: it goes
+   into `.env` in step 5.
+
+4. **A new fee account and new channels** for that address: OpenBao's step 6. On testnet Friendbot
+   funds the fee account with 10,000 XLM; mainnet's float comes from the company's exchange account
+   ([Topping up the fee account](#topping-up-the-fee-account)).
+
+5. **The four values in `.env`**, written whole, with the version from step 3. They go to
+   `.env.new` first, are read back, and only then replace `.env`: a write straight to `.env` that
+   stops half way (a placeholder the shell refuses, Ctrl-C) leaves it empty, and every start of
+   `x402@` then stops at interpolation. It writes the four values only: add back by hand any
+   comment line the old file had. Each block is its own paste:
+
+   ```sh
+   printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
+     stellar-testnet VERSION ADDRESS CHANNELS |
+     ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/production/.env.new'
+   ssh SERVER 'sudo cat -A /srv/x402/production/.env.new'
+   ```
+
+   `cat -A` ends every line in `$` and shows nothing else. Only then, the move, which keeps the
+   old file as `.env.old` and refuses a `.env.new` without its channels; the Compose check shows
+   the four values as Compose reads them:
+
+   ```sh
+   ssh SERVER 'cd /srv/x402/production && sudo grep -q "^CHANNELS_TESTNET=G" .env.new && sudo cp -p .env .env.old && sudo mv .env.new .env && sudo /usr/local/libexec/x402/x402-compose production config facilitator | grep -E "OPENBAO_KEY|FACILITATOR_ADDRESS|CHANNELS" | cut -c1-90'
+   ```
+
+6. **Start it, and check the signer.** A well-formed version, or an address the channels accept,
+   doesn't stop the start, even when it's wrong: the
+   facilitator runs, `/health` says `signer: failed`, the log has `signer_failed` with its reason
+   (`address_mismatch` for a wrong address, `error` for a version below `min_encryption_version`,
+   which OpenBao answers with a 500, `denied` for a credential), and every settle fails until it
+   is fixed.
+
+   ```sh
+   sudo systemctl start x402@production
+   sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
+     node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+   curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
+   ```
+
+   `ready`, `listed` and `signer: "ok"`, and one paid request settles.
+
+   Three mistakes stop the start instead, before `/health` exists, so the check above has nothing
+   to talk to: a malformed version (`VERSION`, `v2`, `0`) fails the config check, an address
+   that isn't the channels' signer fails `checkChannels` with `facilitator-not-signer`, and an
+   empty secret ID credential (step 3) fails with `OPENBAO_SECRET_ID_FILE is empty`. `x402@`
+   restarts until systemd gives up (5 starts in 5 minutes). The journal has only systemd's
+   `status=1/FAILURE`; the reason (`startup_failed`, `facilitator-not-signer`) is in the
+   facilitator's own log, as in [The watchdog](#the-watchdog):
+   `sudo tail -n 20 /var/log/x402/production/facilitator.log`. Fix `.env`, then
+   `sudo systemctl reset-failed x402@production` and start it again. An empty credential needs
+   no change to `.env`: a new root token, step 3's `ids=` and `for` lines (they destroy the
+   secret ID that step made), its `s=` line and the check after it, then `reset-failed` and the
+   start. In the drill that took 4 minutes.
+
+7. **The alarms on the new fee account:** a pull request that changes `feeAccounts` in
+   `infra/envs/production.json`, then in `infra/` both stacks that hold the address:
+   `make diff-production-watch` and `make deploy-production-watch` (what Watch reads), then
+   `make diff-production-alarms` and `make deploy-production-alarms` (the text of `balance-low`
+   and `balance-critical`, "Top up <account>"). Until both run, those alarms read the old account
+   and fire as it drains, and their text tells whoever is on call to top up the abandoned account
+   the thief holds: don't. The facilitator doesn't wait for this.
+
+**After it:**
+
+- An OpenBao snapshot now, so the new key version is off the server before the nightly run:
+  `sudo systemctl start x402-openbao-snapshot.service`, checked as in
+  [OpenBao snapshots](#openbao-snapshots). It replaces that day's earlier archive, since
+  `prune --keep-daily 14` keeps the last of each day.
+- The old addresses stay under the old key for good. Nothing may trust them: no contract may take a
+  channel address as an authority, and `upto`'s receiver authorizer is always the current key
+  (ADR 0015).
+- Open `upto` authorizations bound to the old address can't be revoked; they expire within their
+  window (threat model, "A stolen key charges open `upto` authorizations").
+- Record the time, the abandoned addresses and the XLM left behind in the weekly review.
 
 ## Topping up the fee account
 
@@ -886,6 +1349,154 @@ testnet's reset, Friendbot creates it again (OpenBao, step 6).
 
 **Mainnet.** A withdrawal from the company's exchange account to the fee account. Who makes it,
 and a backup person, are named before mainnet (ADR 0013, 0026).
+
+## After a testnet reset
+
+SDF resets testnet a few times a year, announced at least two weeks ahead
+(<https://developers.stellar.org/docs/networks>): every account, trustline and contract is gone, our database and the catalog's listings are not. Two
+things then stop a payment, in this order.
+
+**The facilitator's own accounts.** The fee account and its channels are gone:
+[watch-errors](monitoring.md#watch-errors) fires with `Account not found`. Friendbot creates the
+fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), step 6, with the
+same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs. The
+whole drill, as one tested procedure, is still to be written (Not here yet, below).
+
+**The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
+catalog, the Prices API and SorobanScan (task 0042). Their 402s and their listings survive a
+reset, their `payTo` accounts and USDC trustlines do not, so every payment fails
+(`payto_trustline_missing` in the CLI) and [sellers](monitoring.md#sellers) fires within 15
+minutes, its log saying `the payTo account does not exist`. Each account's key is in AWS Secrets
+Manager; the account comes back under the same address, so nothing is redeployed or listed again.
+
+1. Wait until USDC's issuer is back on testnet (Circle recreates it; the script says so when it
+   isn't) and the facilitator's fee account and channels are back (above); not until it settles,
+   which needs this step. Then USDC's contract,
+   `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`uptime.sellers.asset.contract`):
+   the reset removes it too, and the issuer's return doesn't bring it back. While it is missing,
+   every payment fails, whatever the accounts hold; the probe stops at the first step that fails,
+   so it logs `contract: USDC's contract … does not exist` only once step 2 brought the accounts
+   back. If Circle hasn't deployed it again, anyone can: the address follows from the asset, not
+   from who deploys it. It takes stellar-cli (25.2+, as for contract builds) and a funded testnet
+   identity. Use one of its own, not `deploy-contract.sh`'s `x402-testnet-deployer`: our
+   contracts' IDs depend on that key, and making it here on a machine without it would later
+   deploy them under other IDs. The first line makes the identity, the second funds it again
+   after a reset (Friendbot refuses an account that exists, which is harmless).
+
+   ```sh
+   stellar keys address x402-sac-deployer || stellar keys generate x402-sac-deployer --network testnet
+   stellar keys fund x402-sac-deployer --network testnet
+   stellar contract asset deploy --asset USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 \
+     --source x402-sac-deployer --network testnet
+   ```
+
+   It prints the address above; a contract that already exists fails the call and changes nothing.
+
+2. For each seller, pipe its key from Secrets Manager into the script, naming the `payTo` it must
+   be. The key is never an argument and never lands on disk; another account's key is refused
+   before any request. Run from the repo's root after `pnpm install`:
+
+   ```sh
+   restore() (  # <secret id> <payTo>; a subshell, so pipefail ends with it
+     set -o pipefail
+     aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text \
+       --profile stellar --region eu-central-1 | node deploy/scripts/restore-pay-to.mjs "$2"
+   )
+   restore prices/production/x402/testnet-pay-to GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN
+   restore soroban/testnet/x402/pay-to GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC
+   ```
+
+   Each prints what it did and ends with `ready`: Friendbot when the account was gone,
+   `changeTrust` when the trustline was. A rerun does nothing. `nothing came on stdin` means
+   `aws` failed (an expired sign-in, another profile): its own error is the line above. A trustline the issuer deauthorized
+   is not a reset: the script says so and exits 1, and only the issuer can fix it. The addresses are
+   `uptime.sellers.targets` in `infra/envs/production.json`.
+
+3. Check: the probe's next run logs `"ok":true` for both
+   ([The sellers probe](monitoring.md#the-sellers-probe), with a run by hand), and the alarm
+   returns to OK. Then pay one route for real, as a reader would: the MCP CLI's
+   `call_paid_http` on `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, with a
+   buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
+
+The script was last run on 2026-12-01 against a fresh testnet account
+(`deploy/test/live/restore-pay-to.ts`), not yet against a real reset. If a seller's key is lost,
+its owners pick a new account and change the service's `payTo`: then the listing and
+`uptime.sellers` change too ([sellers](monitoring.md#sellers), step 4).
+
+## Account plans
+
+On pubnet each API key holder's account has a plan: payments a calendar month and a fee budget
+per 24 h (task 0107). An account without a plan is on `free`, and every free account shares
+`free`'s budget. The plans, the limits and what each refusal means are in the
+[facilitator README](../apps/facilitator/README.md), "Accounts and plans". A seller who needs
+more writes to us; until charging past the quota exists (0108), the operator raises its plan by
+hand.
+
+**Granting a plan.**
+
+1. **Check that `global` holds it.** `SPEND_GLOBAL_STROOPS` must be at least `SPEND_FREE_STROOPS`
+   plus the fee budget of every account on a raised plan, this one included: then no account,
+   attacked or with a leaked key, takes more than its own day's budget from the others, and
+   `global` never fills. `keys plans` (below) lists the raised accounts. At the defaults `global`
+   (500,000,000) less `free` (250,000,000) leaves 250,000,000: ten `basic` accounts at 25,000,000,
+   or two `pro` at 100,000,000 and two `basic`. The facilitator checks only that `free` is at most
+   `global`; this sum is yours.
+2. **No room: raise `global`, and the float first.** `global` stays at most the float less its
+   25 XLM alarm (0024's rule, ADR 0007), so one window can't take the fee account to the alarm: a
+   `global` of 60 XLM needs a float of at least 85 XLM. Top up (Topping up the fee account), then
+   set `SPEND_GLOBAL_STROOPS` and restart the facilitator, which drains, so plan it like a deploy.
+   No compose file passes the variable yet: see "Changing the plans themselves" below.
+3. **Set the plan**, with why, in the facilitator's container of the account's network, so the
+   command reads that service's database and its own `ACCOUNT_PLANS`, and refuses a plan the
+   service doesn't have. Pass your login: `$USER` is unset under `docker exec`, and the row would
+   record `operator:unknown` as who set it.
+
+   ```sh
+   sudo /usr/local/libexec/x402/x402-compose production exec -T -e USER="$USER" facilitator \
+     node dist/keys.js plan discord:412345678901234567 basic asked on Discord
+   sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator node dist/keys.js plans
+   ```
+
+   It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
+   account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
+   plan is the same command. Until pubnet has its database and services (0126) the only container
+   is testnet's, where no settlement carries a key: a plan set there shows only in the hub's tab,
+   which reads testnet's database until then.
+
+**Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
+portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
+the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
+`portal.compose.yaml` passes it, nor `SPEND_FREE_STROOPS` or `SPEND_GLOBAL_STROOPS`: each lists
+its variables by name, so both services run on the defaults built into their images, which are
+the same. Until 0126 a change is a pull request that adds the variable to both files with the
+same value, deployed together. 0126 takes the three from the server's `.env` through `${…}`, as
+`FACILITATOR_ADDRESS` is today, so both services get one value and a change needs no pull
+request. Before removing a plan, move its accounts to another one: a row naming a plan the config
+lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
+nothing for such a row and shows the hub the `free` quota.
+
+**Which accounts reach a limit.** Each refusal by a budget logs `spend_limit_reached` with the
+budget's `scope`, an account's as `account:<owner>`, and `limit`: `count` for its monthly quota,
+`stroops` for a fee budget. In Logs Insights on `/x402/production/app`:
+
+```
+filter event = "spend_limit_reached"
+| stats count() as refusals by scope, `limit`
+| sort refusals desc
+| limit 50
+```
+
+An account refused with `stroops` many times a day is paying more than usual per settlement,
+which a buyer's wallet can cause (threat model, "A buyer uses up a seller's quota"). `free` among
+the scopes, beside many free accounts each at its own fee budget, looks like the free tier used up
+by many accounts (threat model, "Shared budget exhaustion by Sybil self-payments"); the
+`budget-nearing` alarm fires for `free` before that.
+
+**The float on pubnet** is not decided yet: ADR 0013's 100 XLM, its alarm at 25 XLM and `global`
+at 50 XLM are the starting figures. A typical pubnet settlement is charged 12,203 stroops, so
+100 XLM is about 82,000 of them. Under a sustained attack on `free`, which costs up to 25 XLM a
+day, the float falls to its alarm in about 3 days; every raised plan's budget that `global` must
+hold raises the float with it (step 2).
 
 ## The CloudWatch agent
 
@@ -939,18 +1550,23 @@ outlives the server (0027 decision 1); `journalctl -u` keeps only a unit's own s
 lines. The watchdog, the host probe, the helper and the agent itself stay in the journal (the
 agent's own log is `/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`).
 
-| `/var/log/x402/`                  | Written by                                    | Stream, group                                      |
-| --------------------------------- | --------------------------------------------- | -------------------------------------------------- |
-| `production/facilitator.log`      | `x402@production`, stdout                     | `facilitator` in `app`; its EMF lines in `metrics` |
-| `production/facilitator.err.log`  | `x402@production`, stderr                     | `facilitator-stderr` in `app`                      |
-| `production/postgres-testnet.log` | `x402-db-testnet@production`                  | `postgres-testnet` in `app`                        |
-| `production/cloudflared.log`      | `x402-tunnel@production`                      | `cloudflared` in `app`                             |
-| `production/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`                                  |
-| `openbao/openbao.log`             | `x402-openbao`                                | `openbao` in `app`                                 |
-| `host/metrics.log`                | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`                                |
+| `/var/log/x402/`                  | Written by                                    | Stream, group                 |
+| --------------------------------- | --------------------------------------------- | ----------------------------- |
+| `production/facilitator.log`      | `x402@production`, stdout                     | `facilitator` in `app`        |
+| `production/facilitator.err.log`  | `x402@production`, stderr                     | `facilitator-stderr` in `app` |
+| `production/postgres-testnet.log` | `x402-db-testnet@production`                  | `postgres-testnet` in `app`   |
+| `production/cloudflared.log`      | `x402-tunnel@production`                      | `cloudflared` in `app`        |
+| `production/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`             |
+| `production/portal.log`           | `x402-portal@production`                      | `portal` in `app`             |
+| `production/portal-deploy.log`    | the portal's deploys                          | `portal-deploy` in `app`      |
+| `openbao/openbao.log`             | `x402-openbao`                                | `openbao` in `app`            |
+| `host/metrics.log`                | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`           |
+| `metrics/agent.log`               | `x402-metrics`                                | `metrics-agent` in `app`      |
 
-`x402-logrotate.timer` rotates a file past 100 MB every 10 minutes and keeps 10: `*.log.1` as it
-was, the older ones compressed. A rotation during an AWS outage loses the app lines the agent
+`x402-logrotate.timer` runs every 10 minutes and rotates each file once a day, empty or not, or
+sooner once past 100 MB; it keeps 10, `*.log.1` as it was and the older ones compressed, and
+deletes any older than 30 days. So no line stays on the server past the 30 days the hub's privacy
+policy states, the facilitator's (whose lines name a pubnet caller) and the portal's alike (0106). A rotation during an AWS outage loses the app lines the agent
 hadn't sent yet from CloudWatch, never from the server: they are in `*.log.1` (ADR 0011).
 
 **The units' first move to files** (0027), after the admin step, in the window of The playbook's
@@ -1005,10 +1621,983 @@ AWS doesn't sign the helper's Linux build: its SHA-256 is the one the Roles Anyw
 credential helper page lists, which shows only the current version, so read it on the day of the
 pin.
 
+## The portal's backend
+
+The backend of x402's API keys (`apps/portal`, task 0106): it issues, shows and revokes a seller's
+pubnet key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
+`https://sorobanscan.com/api`) signs members in with Discord and shows them an x402 tab. Its
+backend calls this one server to server, at `https://x402-portal.sorobanscan.com/api/hub/v1/`,
+with a token on each call that lives 60 seconds and names one account and one act (`read`,
+`reveal`, `revoke` or `issue`), signed with a secret both hold. No browser calls it, and it has no
+sign-in, session or CORS. The four calls, their answers and the settings are in its
+[README](../apps/portal/README.md).
+
+It is `x402-portal@production`, one container in a Compose project of its own,
+`x402-portal-production` (`portal.compose.yaml`), on the facilitator's two networks and reached
+through its tunnel. It has its own image, deploy key, workflow and digest files, so nothing below
+restarts the facilitator, and a facilitator deploy never restarts it.
+
+It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
+it issues so that the hub can show the key again. Until pubnet has a database (0126) both are
+testnet's, where no request reads a key: the keys it issues today are for testing the hub's tab.
+
+```sh
+systemctl status x402-portal@production
+sudo /usr/local/libexec/x402/x402-app-compose production exec -T portal \
+  node -e "fetch('http://127.0.0.1:4022/health').then((r) => r.text()).then(console.log)"
+curl -s https://x402-portal.sorobanscan.com/health   # {"ready":true}
+sudo tail -F /var/log/x402/production/portal.log
+```
+
+### Before its first deploy
+
+In this order. Until the first deploy the unit is skipped at boot: it runs only once a deploy has
+written `portal.digest`. It decrypts three credentials at each start, `portal-database-url` (step
+3), `portal-key-encryption-key` (step 4) and `portal-hub-token-secret` (step 5); without one it
+doesn't start.
+
+1. **A facilitator deploy with the migration `0014_api_key_copies`** (Deploy, above). The backend
+   runs no migration: on a database without `api_keys` or `api_key_copies` it logs
+   `startup_failed`, naming the table, and exits. The table is there when this prints its name:
+
+   ```sh
+   cd /srv/x402/production
+   sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
+     psql -U postgres -d x402 -tAc "SELECT to_regclass('api_key_copies')"   # api_key_copies
+   ```
+
+2. **The playbook**, from the commit that has the portal's files (The playbook). It installs the
+   compose file, the units, `deploy-portal.sh`, the portal's deploy key and its sudo rule, enables
+   `x402-portal@production`, which its condition skips until the first deploy, and restarts the
+   CloudWatch agent, whose config gained two files. Nothing else restarts.
+3. **The database role.** The backend reads and writes the registry's two tables, and reads two
+   things for the usage the hub shows (0107): `account_plans`, every account's plan row with the
+   operator's note, and the view `account_usage`, the time of every account's payment the store
+   still keeps, with its owner but no amount, fee or address. A leaked `portal-database-url`
+   gives those too. Nothing else in the database: it can't read a settlement or the spend tables
+   themselves, change a key's owner or hash, or delete a key's row. The two `SET`s keep the
+   statements, with the password, out of Postgres's log if one fails. The rest is one
+   transaction, and the credential is written only once it has committed: a failed run (a `GRANT`
+   before `0014`, say) changes nothing, and the backend's password stays the role's.
+
+   ```sh
+   (
+     cd /srv/x402/production || exit 1
+     pw=$(openssl rand -hex 24) || { echo "stopped: openssl failed; nothing was changed" >&2; exit 1; }
+     if sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
+       psql -U postgres -d x402 -v ON_ERROR_STOP=1 <<SQL
+   SET log_statement = 'none';
+   SET log_min_error_statement = 'panic';
+   BEGIN;
+   SELECT 'CREATE ROLE x402_portal'
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'x402_portal') \gexec
+   ALTER ROLE x402_portal LOGIN PASSWORD '$pw';
+   GRANT SELECT, INSERT ON api_keys TO x402_portal;
+   GRANT UPDATE (state, revoked_at) ON api_keys TO x402_portal;
+   GRANT SELECT, INSERT, DELETE ON api_key_copies TO x402_portal;
+   GRANT SELECT ON account_plans, account_usage TO x402_portal;
+   COMMIT;
+   SQL
+     then
+       printf 'postgres://x402_portal:%s@postgres-testnet:5432/x402' "$pw" |
+         sudo systemd-creds encrypt --with-key=host --name=portal-database-url - \
+           /srv/x402/production/creds/portal-database-url.cred ||
+         { echo "stopped: the role's new password is not in the credential; run this step again" >&2; exit 1; }
+     else
+       echo "stopped: the role was not made or changed; the credential is unchanged" >&2
+       exit 1
+     fi
+   )
+   ```
+
+   On success psql prints `SET`, `SET`, `BEGIN`, `CREATE ROLE` (the first time only),
+   `ALTER ROLE`, four `GRANT`s and `COMMIT`, and the step nothing more. A failed statement prints
+   psql's `ERROR:`, then `stopped: the role was not made or changed; the credential is unchanged`,
+   and the subshell exits 1. The subshell keeps `pw` and the `cd` out of your shell. Run again, it
+   converges: the role keeps its grants and takes a new password, and the credential follows;
+   that is also how the password changes later. Every run sets a new password, so restart
+   `x402-portal@production` after it whenever the backend runs: it reads the credential when it
+   starts, and its new connections fail until it has read the new one. The last `GRANT` (0107) is
+   for the account's use the backend shows the hub: run this step again on the existing role once
+   the facilitator has applied `0018_account_plans`, or `account` answers `usage: null` (logged as
+   `hub_usage_unavailable`). `deploy/scripts/check-production-portal.sh` makes its role from these
+   `GRANT` lines. A migration that replaces one of the four objects (the view `account_usage`
+   included, by `DROP VIEW` and `CREATE VIEW`) must grant again: the grants are the object's, not
+   the name's. The grants don't keep anyone else from the copies: the facilitator connects as the
+   database's owner, so only the encryption does (0106 decision 18).
+
+4. **The key encryption key**, on the server. It seals the copies and is kept nowhere else; a
+   second one would leave every copy sealed under the first unable to open (Its other secrets,
+   below), so this makes none when the credential exists:
+
+   ```sh
+   c=/srv/x402/production/creds/portal-key-encryption-key.cred
+   if sudo test -e "$c"; then echo "$c exists: kept"; else
+     openssl rand -base64 32 | tr -d '\n' |
+       sudo systemd-creds encrypt --with-key=host --name=portal-key-encryption-key - "$c"
+   fi
+   ```
+
+5. **The hub's token secret**, in AWS Secrets Manager, and its copy on the server (0106 decision
+   23). The secret is `sorobanscan-hub/production/x402-token` in `eu-central-1`, in the account of
+   the `stellar` profile, as JSON:
+
+   ```json
+   { "current": "<base64 of 32 bytes>", "previous": "<base64 of 32 bytes>" }
+   ```
+
+   `current` is required and `previous` optional, each exactly what `openssl rand -base64 32`
+   prints. The hub's backend reads it through AWS, signs with `current` only, and reads it again
+   after 5 minutes. This backend reads a copy, the credential `portal-hub-token-secret`, once,
+   when it starts, and accepts a token under `current` or `previous`; it refuses to start without
+   one, or with anything else (0106 decision 26). Its container holds no AWS credentials. Whoever
+   can read the secret can sign a token for any Discord account, `issue` included.
+
+   It is made once, by akot, with a value no one sees. Every command here, this one included,
+   runs in bash on a machine with the `stellar` profile (after `aws sso login --profile stellar`,
+   if it is an SSO one), and passes a key over a pipe or in one command's environment, never in
+   its arguments, which `ps` shows to every user of the machine. First these, set once per shell.
+   They hold no key, and a step run without them stops:
+
+   ```bash
+   SECRET_ID=sorobanscan-hub/production/x402-token
+   SERVER=   # the server as you reach it with ssh: its address, or your ~/.ssh/config alias
+   # true only for {"current": K} or {"current": K, "previous": K}, K being standard padded
+   # base64 of 32 bytes: the rule the backend starts by (apps/portal/src/config.ts). The type
+   # comes first, so a value of another shape is refused before jq could quote it in an error.
+   KEYS_OK='def ok: type == "string" and test("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$");
+     type == "object" and (keys - ["current", "previous"] == []) and (.current | ok)
+     and (if has("previous") then .previous | ok else true end)'
+   ```
+
+   Then the secret, checked with `KEYS_OK` before it is made, as every later put is:
+
+   ```bash
+   (
+     set -euo pipefail
+     NEW=$(openssl rand -base64 32) || { echo "stopped: openssl failed; nothing was made" >&2; exit 1; }
+     JSON=$(NEW="$NEW" jq -nc '{current: env.NEW}' \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the new secret is not as it must be; nothing was made" >&2; exit 1; }
+     printf %s "$JSON" | aws secretsmanager create-secret --profile stellar --region eu-central-1 \
+       --name "$SECRET_ID" --secret-string file:///dev/stdin
+   )
+   ```
+
+   It prints the secret's `ARN`, `Name` and `VersionId`. The copy, and each step of Changing the
+   token's secret below, also needs SSH to the server.
+
+   The copy reads the secret as stored, checks it with `KEYS_OK`, and writes it into the server's
+   credential through a pipe, never a file or the screen. Then it compares a SHA-256 of what is
+   stored with one of the server's copy, each computed on its own side, and prints the copy's
+   field names. A stored secret that fails `KEYS_OK` is not written. Nothing here prints a key or
+   any part of one; a copy that stops says why, in its own words (`stopped: …`) or in those of the
+   tool that failed (`aws`, `ssh`, `systemd-creds`):
+
+   ```bash
+   (
+     set -euo pipefail
+     : "${SERVER:?set SERVER first}"
+     JSON=$(aws secretsmanager get-secret-value --profile stellar --region eu-central-1 \
+         --secret-id "$SECRET_ID" --query SecretString --output text \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret was not read, or not as it must be" >&2; exit 1; }
+     printf %s "$JSON" | ssh "$SERVER" 'sudo systemd-creds encrypt --with-key=host --name=portal-hub-token-secret - /srv/x402/production/creds/portal-hub-token-secret.cred' ||
+       { echo "stopped: writing the server's copy failed" >&2; exit 1; }
+     here=$(printf %s "$JSON" | shasum -a 256 | cut -d' ' -f1)
+     there=$(ssh "$SERVER" 'sudo systemd-creds decrypt --name=portal-hub-token-secret /srv/x402/production/creds/portal-hub-token-secret.cred - | sha256sum' | cut -d' ' -f1) ||
+       { echo "stopped: the server's copy was not read back" >&2; exit 1; }
+     [ "$here" = "$there" ] || { echo "stopped: the server's copy is not the stored secret" >&2; exit 1; }
+     printf %s "$JSON" | jq -c keys   # ["current"]: what the server holds, never the values
+   )
+   ```
+
+   It ends on `["current"]`. Before the first deploy that is all: the deploy starts the backend on
+   it.
+
+6. **Cloudflare:** Browser Integrity Check off for `x402-portal.sorobanscan.com` (Cloudflare,
+   below). With it on, Cloudflare answers the hub's calls with error 1010 at its edge.
+7. **The deploy key and its environment**, apart from the facilitator's, so this key starts the
+   portal's deploy and no other. Made on 2026-11-17: the pair with
+   `ssh-keygen -t ed25519 -N '' -C x402-deploy-portal-production -f deploy-portal-production`, its
+   public half in `deploy/ansible/files/deploy-portal-production.pub`, the private half in the
+   `production-portal` environment's secret `DEPLOY_SSH_KEY`, then
+   `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
+   "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
+   and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-portal.sh`. A new
+   key later is the facilitator's procedure (The deploy key and the host key) with these names.
+8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
+   in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
+   until the first deploy.
+9. **A stub of `deploy-portal-production.yml` on `main`,** as the facilitator's (#126; Rollback,
+   above), or **Run workflow** and `gh workflow run` don't find the workflow. `main` has none on
+   2026-11-18.
+
+### The first deploy, and the checks after a deploy
+
+The promotion that brings the portal starts **Deploy portal production** beside the facilitator's
+deploy (Deploy and rollback, below). Its image job pushes the first image, and its `deploy` job
+then waits for the `production-portal` environment's approval. Approve it once steps 1 to 6 are
+done, after making the GHCR package `x402-portal` public, so the server pulls without a login. If
+this deploy fails there is no good image to go back to: the backend stays down, and
+`portal.digest` is removed so the unit stays skipped.
+
+After it, and after every deploy, from anywhere:
+
+```sh
+curl -s -w ' %{http_code}\n' https://x402-portal.sorobanscan.com/health
+# {"ready":true} 200
+curl -s -A '' -w ' %{http_code}\n' https://x402-portal.sorobanscan.com/api/hub/v1/account
+# {"code":"invalid_token","message":"The token is missing or not valid."} 401
+curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
+  https://x402-portal.sorobanscan.com/api/hub/v1/account
+# {"code":"invalid_token","message":"The token is missing or not valid."} 401
+```
+
+- **The two `401 invalid_token` are the backend's own answers.** It is up, and since it doesn't
+  start without a well-formed secret, it holds one. The first is refused before a token is read
+  and logged at `debug` only; the second has its token read and refused, and logs one
+  `hub_call_refused` with `invalid_token`, which is expected. Neither says the secret is the
+  hub's: only a call from the hub's x402 tab shows that.
+- **`-A ''` sends no `User-Agent`,** as a server's call may not. Browser Integrity Check answers
+  such a request with 1010 (0026), so these probes also show the check is off.
+- **A `502`, or an error page with 1010, is not the backend's answer.** It comes from Cloudflare
+  or the tunnel, and the backend never saw the request. 1010 is Browser Integrity Check
+  (Cloudflare, below). A 502 is the tunnel not reaching `portal:4022`: the backend is down or not
+  on the `edge` network, and `systemctl status x402-portal@production` and the end of
+  `portal.log` say why.
+- **`{"ready":false} 503`** from `/health`: the backend runs and its database didn't answer its
+  last probe, at most 2 s old (`not_ready` in `portal.log`, once in 2 s at most).
+
+### Deploy and rollback
+
+A push to `deploy/production` that changes what the image is built from (`apps/portal`,
+`packages/api-keys`, the root `package.json`, the lockfile, `pnpm-workspace.yaml`,
+`tsconfig.base.json`, `.dockerignore` or the workflow itself, Markdown aside) starts **Deploy
+portal production**, which builds the image and waits for the `production-portal` environment's
+approval. A push that changes only the portal's app, its page (`apps/portal-web`) or its workflow
+starts no facilitator deploy; one that changes `packages/api-keys` starts both. By hand: **Run
+workflow** on `deploy/production` (once `main` has its stub, step 9 above), or on the server,
+through the same lock:
+
+```sh
+DIGEST=   # the image to deploy: sha256: and 64 hex digits
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-portal.sh
+sudo tail -F /var/log/x402/production/portal-deploy.log
+```
+
+`deploy-portal.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
+`x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
+database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
+The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
+moment fails, so its member tries again.
+
+- **With a facilitator deploy in the same promotion:** each waits for its own approval. When the
+  promotion carries a migration the backend needs, approve the facilitator's first and the
+  portal's once that has ended: the backend runs no migration.
+- **Rollback by hand:** an earlier digest, from the portal's own deployments:
+
+  ```sh
+  gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production-portal&per_page=10' \
+    --jq '.[] | "\(.id) \(.sha[:7]) \(.created_at)"'
+  ID=   # the id of the deployment to go back to, from the list
+  gh api "repos/rumblefishdev/stellar-x402/deployments/${ID:?}/statuses" --jq '.[].description' |
+    grep sha256
+  DIGEST=   # the digest that printed
+  gh workflow run deploy-portal-production.yml --ref deploy/production -f digest="${DIGEST:?}"
+  ```
+
+  Without the stub on `main`, deploy that digest on the server instead (above). The older image
+  runs on the newer schema: every migration is expand/contract (Rollback, above).
+
+- **A change to `portal.compose.yaml` or its units:** the playbook, then
+  `sudo systemctl restart x402-portal@production`. The facilitator's units read none of them, but
+  they are under `deploy/`, so their promotion starts a facilitator deploy too (The playbook).
+
+### Changing the token's secret
+
+This backend keeps the value it read until it restarts; the hub picks up a new `current` within 5
+minutes. So a new key must be in the server's copy, and the backend restarted on it, **before**
+the hub can sign with it. Four steps, with the variables of step 5 above set. Each is safe to
+stop after, but not part-way through step 2: if step 2 fails or is cut off, run it again before
+going on. Steps 2 and 4 restart the backend, and for those few seconds the hub's calls fail and
+its tab shows x402 as unavailable; at no other moment is a good token refused.
+
+Each step builds the new JSON from the secret as stored, never from shell variables, so a step
+can be run in a new shell, and checks it with `KEYS_OK` before the put. No step prints a key or
+any part of one. A step that stops says why, in its own words (`stopped: …`) or in those of the
+tool that failed (`aws`, `ssh`, `systemd-creds`), and one that stops before its put changes
+nothing in AWS. A step run out of turn stops and says what to run instead: step 1 while a change
+is under way (the stored secret has a `previous`), step 2 between steps 3 and 4 (step 4), step 3
+before the backend has started on the stored secret (step 2), and step 3 once it has run (step
+4). Anywhere else step 2 can be run again; it is how the server catches up with AWS.
+
+1. **Add the new key as `previous`.** The hub keeps signing with the old one. The step stops
+   when the stored secret already has a `previous`: a change is under way, and a second new key
+   would replace the one step 2 may have given the backend.
+
+   ```bash
+   (
+     set -euo pipefail
+     STORED=$(aws secretsmanager get-secret-value --profile stellar --region eu-central-1 \
+         --secret-id "$SECRET_ID" --query SecretString --output text \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret was not read, or not as it must be" >&2; exit 1; }
+     printf %s "$STORED" | jq -e 'has("previous") | not' > /dev/null || {
+       echo "stopped: a change is under way (the stored secret has a previous key); finish it from step 2, or drop it with step 4" >&2
+       exit 1
+     }
+     NEW=$(openssl rand -base64 32) || { echo "stopped: openssl failed; nothing was put" >&2; exit 1; }
+     JSON=$(printf %s "$STORED" | NEW="$NEW" jq -ce '{current} + {previous: env.NEW}' 2>/dev/null \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the new secret is not as it must be; nothing was put" >&2; exit 1; }
+     printf %s "$JSON" | aws secretsmanager put-secret-value --profile stellar --region eu-central-1 \
+       --secret-id "$SECRET_ID" --secret-string file:///dev/stdin --query VersionId --output text
+   )
+   ```
+
+2. **Copy it to the server and restart the backend,** so it accepts both keys: the copy of step 5
+   above, then the restart. It stops first, changing nothing, between steps 3 and 4, when the
+   backend's copy is the stored secret with its two keys exchanged: a copy then would make step 3
+   look not yet run, and a second step 3 would swap the keys back.
+
+   ```bash
+   (
+     set -euo pipefail
+     : "${SERVER:?set SERVER first}"
+     JSON=$(aws secretsmanager get-secret-value --profile stellar --region eu-central-1 \
+         --secret-id "$SECRET_ID" --query SecretString --output text \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret was not read, or not as it must be" >&2; exit 1; }
+     # After step 3 the copy the backend started on is the stored secret with its keys exchanged,
+     # in the bytes step 3 compares; empty with no previous.
+     SWAP=$(printf %s "$JSON" | jq -ce '{current: .previous, previous: .current}' 2>/dev/null \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) || SWAP=
+     running=$(ssh "$SERVER" 'sudo sha256sum /run/x402/production/portal-hub-token-secret' 2>/dev/null \
+       | cut -d' ' -f1) || running=
+     [ -z "$SWAP" ] || [ "$(printf %s "$SWAP" | shasum -a 256 | cut -d' ' -f1)" != "$running" ] ||
+       { echo "stopped: step 3 has run; go on to step 4, then run this step" >&2; exit 1; }
+     printf %s "$JSON" | ssh "$SERVER" 'sudo systemd-creds encrypt --with-key=host --name=portal-hub-token-secret - /srv/x402/production/creds/portal-hub-token-secret.cred' ||
+       { echo "stopped: writing the server's copy failed; run this step again" >&2; exit 1; }
+     here=$(printf %s "$JSON" | shasum -a 256 | cut -d' ' -f1)
+     there=$(ssh "$SERVER" 'sudo systemd-creds decrypt --name=portal-hub-token-secret /srv/x402/production/creds/portal-hub-token-secret.cred - | sha256sum' | cut -d' ' -f1) ||
+       { echo "stopped: the server's copy was not read back; run this step again" >&2; exit 1; }
+     [ "$here" = "$there" ] ||
+       { echo "stopped: the server's copy is not the stored secret; run this step again" >&2; exit 1; }
+     printf %s "$JSON" | jq -c keys   # ["current","previous"]: what the server holds
+     ssh "$SERVER" 'sudo systemctl restart x402-portal@production' ||
+       { echo "stopped: the backend was not restarted; run this step again" >&2; exit 1; }
+     # The restart stopped the old process before the new one read the copy, so a 401 now is the
+     # new one's. Every 2 s for up to 60 s, as a deploy waits.
+     for _ in $(seq 30); do
+       code=$(curl -s -o /dev/null -A '' -w '%{http_code}' -H 'Authorization: Bearer v1.probe.probe' \
+         https://x402-portal.sorobanscan.com/api/hub/v1/account) || code=000
+       if [ "$code" = 401 ]; then echo "restarted on it: the backend answers 401"; exit 0; fi
+       sleep 2
+     done
+     echo "stopped: the backend doesn't answer since its restart ($code); portal.log says why" >&2
+     exit 1
+   )
+   ```
+
+   The subshell prints the copy's field names, never their values, restarts the backend only once
+   the server's copy is the stored secret, and then calls it with a made-up token until it answers.
+   A `401` says only that a backend is up; that it restarted on the copy is the subshell ending
+   without `stopped:`, on `restarted on it: the backend answers 401`. A backend that doesn't come
+   back leaves `startup_failed` in `portal.log` with the reason. After any `stopped:`, run the step
+   again. A deploy or a reboot between the steps reads the same credential again.
+
+3. **Swap them: the new key becomes `current`.** Within 5 minutes the hub signs with it, and the
+   backend accepts it as `previous` since step 2. With no `previous` in the stored secret the step
+   stops: there is nothing to swap. Before the swap it compares a SHA-256 of the stored secret
+   with one of the copy the running backend started on,
+   `/run/x402/production/portal-hub-token-secret`, which `x402-creds` decrypts from the
+   credential at each start, so a step 2 cut off before its restart doesn't pass. It puts nothing
+   unless the two are the same: the backend would not accept the key the hub is about to sign
+   with. When they differ it says which step to run: step 4 when the backend's copy is the stored
+   secret with its two keys exchanged, as this step leaves them, and step 2 otherwise. Nothing
+   changes on the server.
+
+   ```bash
+   (
+     set -euo pipefail
+     : "${SERVER:?set SERVER first}"
+     STORED=$(aws secretsmanager get-secret-value --profile stellar --region eu-central-1 \
+         --secret-id "$SECRET_ID" --query SecretString --output text \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret was not read, or not as it must be" >&2; exit 1; }
+     # The swap, checked as every put is, in the bytes step 2 copies.
+     JSON=$(printf %s "$STORED" \
+       | jq -ce '{current: .previous, previous: .current}' 2>/dev/null \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret has no previous to swap in" >&2; exit 1; }
+     here=$(printf %s "$STORED" | shasum -a 256 | cut -d' ' -f1)
+     swapped=$(printf %s "$JSON" | shasum -a 256 | cut -d' ' -f1)
+     there=$(ssh "$SERVER" 'sudo sha256sum /run/x402/production/portal-hub-token-secret' | cut -d' ' -f1) ||
+       { echo "stopped: the backend's copy was not read; is x402-portal@production running?" >&2; exit 1; }
+     if [ "$here" != "$there" ]; then
+       if [ "$swapped" = "$there" ]; then
+         echo "stopped: step 3 has already run; go on to step 4" >&2
+       else
+         echo "stopped: the server doesn't hold the stored secret; run step 2, then step 3" >&2
+       fi
+       exit 1
+     fi
+     printf %s "$JSON" | aws secretsmanager put-secret-value --profile stellar --region eu-central-1 \
+       --secret-id "$SECRET_ID" --secret-string file:///dev/stdin --query VersionId --output text
+   )
+   ```
+
+4. **After at least 10 minutes, drop the old key,** then run step 2's commands again, so the
+   backend no longer accepts it; its check then prints `["current"]`. The hub's cache is 5
+   minutes, and a read that started just before step 3 can land after it, so 5 leaves no margin.
+   While the hub still signs with the old key, dropping it here refuses every hub call. Run before
+   step 3, it drops the new key instead, which abandons the change; run step 2's commands after it
+   all the same.
+
+   ```bash
+   (
+     set -euo pipefail
+     JSON=$(aws secretsmanager get-secret-value --profile stellar --region eu-central-1 \
+         --secret-id "$SECRET_ID" --query SecretString --output text \
+       | jq -ce '{current}' 2>/dev/null \
+       | jq -ce "if ($KEYS_OK) then . else error(\"refused\") end" 2>/dev/null) ||
+       { echo "stopped: the stored secret was not read, or not as it must be" >&2; exit 1; }
+     printf %s "$JSON" | aws secretsmanager put-secret-value --profile stellar --region eu-central-1 \
+       --secret-id "$SECRET_ID" --secret-string file:///dev/stdin --query VersionId --output text
+   )
+   ```
+
+`put-secret-value` replaces the whole JSON, and each put prints the new version's id. Never
+`echo` a key. If a step goes wrong, this backend refuses the hub's tokens. The hub's x402 tab
+shows each refusal as a `502` (the hub turns a `401` or `403` from a product into one), and
+`portal.log` has a `hub_call_refused` with `invalid_token` for each call. The hub's calls come
+from a few addresses, and a token that doesn't verify counts against its address: past 30 such
+calls in a minute from one, the backend answers `429 rate_limited` instead, with one
+`hub_strangers_limited` a window and no `hub_call_refused` (`apps/portal/src/app.ts`), and the
+tab says "Too many requests for your account". So a burst of 429s on the tab, with
+`hub_call_refused` lines just before them, right after a change of the secret is the same fault.
+Put back the previous version, then run step 2's commands so the server holds it too:
+
+```bash
+aws secretsmanager list-secret-version-ids --profile stellar --region eu-central-1 \
+    --secret-id "$SECRET_ID" \
+    --query 'Versions[].[VersionId, join(`,`, VersionStages), CreatedDate]' \
+    --output text
+PREV_ID=   # the version on the line with AWSPREVIOUS, the good one
+BAD_ID=    # the version on the line with AWSCURRENT, the bad one
+aws secretsmanager update-secret-version-stage --profile stellar --region eu-central-1 \
+    --secret-id "$SECRET_ID" --version-stage AWSCURRENT \
+    --move-to-version-id "${PREV_ID:?}" --remove-from-version-id "${BAD_ID:?}"
+```
+
+**Skipping steps 1 and 2** (writing `{current: NEW, previous: OLD}` and copying it afterwards)
+leaves a window, from the hub's next read to the restart, in which the backend refuses every hub
+call.
+
+### Its other secrets
+
+- **The key encryption key** opens the sealed copies in `api_key_copies`, which let the hub show
+  an account its key again. It has no backup and no rotation yet. Lost or replaced, every key
+  still works, but none can be shown: `account` answers `showable: false`, so the tab offers no
+  Show, `reveal` answers `409 key_not_viewable`, and the backend logs `hub_key_copy_unreadable`.
+  A seller who has lost the key revokes it and waits for the next calendar month (UTC) for a new
+  one (0106 decision 24). With a database dump it gives every active key the portal issued; a
+  dump alone gives none. If both leaked, stop the backend, revoke every key the portal issued and
+  delete the copies, as `postgres`; each of those accounts then waits for the next calendar month
+  for a new key:
+
+  ```sh
+  sudo systemctl stop x402-portal@production
+  cd /srv/x402/production
+  sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
+    psql -U postgres -d x402 -v ON_ERROR_STOP=1 <<'SQL'
+  BEGIN;
+  UPDATE api_keys SET state = 'revoked', revoked_at = (extract(epoch FROM now()) * 1000)::bigint
+    WHERE owner LIKE 'discord:%' AND state = 'active';
+  DELETE FROM api_key_copies;
+  COMMIT;
+  SQL
+  ```
+
+  Then replace the key, a new credential over the old one, and start the backend again:
+
+  ```sh
+  openssl rand -base64 32 | tr -d '\n' |
+    sudo systemd-creds encrypt --with-key=host --name=portal-key-encryption-key - \
+      /srv/x402/production/creds/portal-key-encryption-key.cred
+  sudo systemctl start x402-portal@production
+  ```
+
+- **The database password:** with the role (step 3 above).
+
+### Logs
+
+One JSON object per line in `/var/log/x402/production/portal.log`, shipped as `portal` in
+`/x402/production/app`. A call is named by its token's `jti` and `act`, a key by its `key_id`,
+the first 12 hex digits of its SHA-256; never a key, a token, a secret or a Discord id. No alarm
+reads them yet: what watches the backend is the uptime probe on its `/health` (Monitoring, below).
+
+| Event                                                           | Level | Means, and what to do                                                                                                                                                                          |
+| --------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `startup_failed`                                                | error | the process exits: `problems` names each bad setting, never its value, or `error` says the database is out of reach or lacks a table. **Act**                                                  |
+| `hub_call_failed`, `pool_error`, `not_ready`                    | error | the database failed (`502 key_unavailable`, or `issue`'s `outcome: failed`), or something else in a call (`500 internal`). **Act** on a run of them                                            |
+| `hub_usage_unavailable`                                         | error | the plan or the count couldn't be read, and `account` answers `usage: null` (the key is still answered): the role lacks the 0107 grant (**run the role's step again**), or the database failed |
+| `hub_key_copy_unreadable`                                       | error | a copy exists and doesn't open: the wrong `KEY_ENCRYPTION_KEY`, or a damaged row. **Act**                                                                                                      |
+| `shutdown_failed`                                               | error | a stop didn't end cleanly, and the process exited 1                                                                                                                                            |
+| `hub_call_refused` with `invalid_token`                         | warn  | **expected from strangers**. Only a run of them while the hub's x402 tab fails means the two sides disagree: the secret changed on one side only, or the two clocks more than 5 s apart        |
+| `hub_call_refused` with `action_not_allowed`                    | warn  | the hub doesn't send one: a hub bug, or a captured token replayed. Look                                                                                                                        |
+| `hub_strangers_limited`                                         | warn  | one address (an IPv6 /56) is over 30 calls a minute with tokens that don't verify; once per window. Right after a change of the secret, the hub's own calls (Changing the token's secret)      |
+| `hub_key_issued`, `hub_key_revealed`, `hub_key_revoked`         | info  | the key events, with `jti`, `act` and `key_id`                                                                                                                                                 |
+| `hub_issue_refused`, `hub_reveal_refused`, `hub_revoke_refused` | info  | what a call came to, its `outcome` (`has_key`, `capped`, `too_young`, `no_key`, …): the account's state, not a fault                                                                           |
+| `hub_account_answered`                                          | info  | the `state` `account` gave                                                                                                                                                                     |
+| `listening`                                                     | info  | started, with its port                                                                                                                                                                         |
+
+A call with no bearer at all is logged at `debug` only, which the backend doesn't write (its
+`LOG_LEVEL` is `info`). `startup_failed` repeats: the unit restarts the process after 5 s, up to 5
+starts in 300 s, then stays `failed`. Everything but the strangers' refusals:
+
+```sh
+sudo grep -E '"level":"(error|warn)"' /var/log/x402/production/portal.log |
+  grep -v '"reason":"invalid_token"' | tail -n 20
+```
+
+### Cloudflare
+
+The hub's backend calls `https://x402-portal.sorobanscan.com` through Cloudflare, and so does a
+developer's local hub tried on production's backend. HTTPS ends at Cloudflare (ADR 0011), so it
+sees each answer, `reveal`'s key included. Rules on this hostname must let those calls through:
+
+- **Browser Integrity Check off** for the hostname, as for the facilitator's: it answers a
+  request whose headers don't look like a browser's with error 1010, and only a server calls this
+  one (0106 decision 32). A rule beside `x402_facilitator_no_bic` in `soroban-infrastructure`'s
+  `cloudflare/x402.tf`, by pull request there, not by hand, so Terraform's state keeps agreeing.
+  That file's comment says the portal's clients are browsers: no longer so. Not applied on
+  2026-11-18.
+- **No challenge, and Bot Fight Mode off** (it is off on the zone, 0026): the hub's backend can't
+  answer one, and a challenge page isn't the contract's JSON.
+- **No rate limit by address that counts the hub as one caller.** Every member's call comes from
+  the hub's few addresses. The backend limits 60 calls a minute by account, and 30 by address for
+  calls whose token doesn't verify, reading the address from `CF-Connecting-IP`
+  (`CLIENT_IP=cloudflare`) and counting an IPv6 one by its /56: the container publishes no port,
+  so only the tunnel reaches it. A rate rule on this hostname must exempt `/api/hub/*` or sit
+  above the hub's peak.
+- **The `Authorization` header reaches the backend unchanged:** it carries the token.
+
+### A key, end to end
+
+A member presses "Get API Key" in the hub's x402 tab:
+
+1. The hub sends the browser through Discord again and checks the account: a member of Stellar
+   Developers who has cleared Membership Screening, and old enough. Then its backend signs a token
+   for `issue`, `sub` `discord:<id>`, `aud` `x402`, and calls
+   `POST https://x402-portal.sorobanscan.com/api/hub/v1/key/issue`.
+2. This backend checks the token's MAC under `current` or `previous` and its claims and time, its
+   `act` against the route, and the account's limit. Then the account's age, from its Discord id
+   (`MIN_ACCOUNT_AGE_MINUTES`, 5), and its keys: an active one is `has_key`, a revoke this month
+   `capped`. Otherwise it makes a key, its SHA-256 and the sealed copy, writes both in one
+   transaction, logs `hub_key_issued` with the `jti` and `key_id`, and answers
+   `{"outcome":"issued"}`.
+3. The hub logs the same `jti` with `discord:<id>`, and the browser lands on
+   `/api/dashboard/x402?issue=issued`.
+
+Show is a call with a `reveal` token: the copy is opened and the key answered (`hub_key_revealed`).
+Regenerate is one with a `revoke` token: the key is marked revoked and its copy deleted in one
+transaction (`hub_key_revoked`), and on pubnet the facilitator refuses it from its next request
+(0105); no new key until the next calendar month (UTC). The `jti` ties one call across both logs:
+the hub's names the account, this one the key. The account of a `key_id`:
+
+```sh
+KEY_ID=   # the 12 hex digits from the log line
+cd /srv/x402/production
+sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet psql -U postgres -d x402 \
+  -c "SELECT owner, state, revoked_at FROM api_keys WHERE key_hash LIKE '${KEY_ID:?}%'"
+```
+
+Trying it touches real keys: a revoke holds back a new key until the next calendar month, so try
+revoke last, or with a second Discord account.
+
+### Monitoring
+
+An uptime probe in AWS, `x402-production-portal-uptime-probe`, reads
+`https://x402-portal.sorobanscan.com/health` through Cloudflare every minute and publishes
+`portal_ready` (1 for a 200 with `{"ready":true}`) to `x402-watch`; its alarm is `portal-uptime`
+(7 minutes in a row, a missing point counted as down), in the group `portalUptime`. A second probe,
+`x402-production-hub-uptime-probe`, reads the hub's `https://sorobanscan.com/api/hub/me` through
+the explorer's CloudFront, the whole path a member's browser takes, and publishes `hub_ready` (1
+for a 200 with `{"authenticated":false}`); its alarm is `hub-uptime`, in `hubUptime`. Both come
+with the Uptime stack (`infra/`, 0106 decision 21); what each alarm means and what to do is in
+[monitoring, Uptime](monitoring.md#uptime).
+
+Both groups are off when the probes are first deployed, since an alarm made before its probe has
+data pages at once:
+
+- **`portalUptime`**, once the portal's probe has published for a few minutes: from `infra/`,
+  `make deploy-production-uptime`, then `make check-series GROUP=portalUptime` until it passes,
+  then `"portalUptime": true` in `infra/envs/production.json`, `make deploy-production-alarms` and
+  `make fire-test` (infra/README.md, Alarm groups).
+- **`hubUptime`**, once the hub's backend is routed in the explorer's distribution (the hub's
+  runbook, step 4) and the probe reads 1: until then the distribution answers `/api/hub/me` with
+  a `302` to `/api/`, which the probe reads as down. The same steps, with `GROUP=hubUptime`; first
+  check the probe's last lines say `"ready":1` (`/aws/lambda/x402-production-hub-uptime-probe`).
+
+The hub's own alarms, on its Lambda's `Throttles` and `Url5xxCount`, are being added in its repo
+(`rumblefishdev/sorobanscan-api-portal`), publishing to this repo's `x402-production-alarms` topic,
+so they reach `#stellar-x402-bot` beside these. Later, not built: a watchdog for this backend,
+metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`,
+`hub_key_copy_unreadable`), and an alarm on the hub's Lambda nearing its concurrency
+(`ConcurrentExecutions`), which `Throttles` sees only once it is reached.
+
+### What this backend lacks
+
+- A watchdog: Docker marks a hung backend `unhealthy` and nothing restarts it; the probe above
+  sees it, and a person restarts it. Its logs ship (`portal` in `app`), and no metric filter or
+  alarm reads them yet.
+- The page's own publish, `aws s3 sync` to the explorer's bucket, and the page's Basic Auth
+  (0106 decisions 1 and 6): both are the explorer's distribution's.
+- A gate on the backend's hostname: there is none, on purpose. Every route but `/health` needs
+  the hub's token (0106 decisions 22 and 33).
+
+## The metrics agent
+
+`x402-metrics.service` runs `/srv/x402/metrics`: Prometheus in agent mode and node_exporter (ADR
+0011, "Metrics"). The agent scrapes node_exporter and itself every 15 s and sends the samples to
+the monitoring VM, `https://metrics.sorobanscan.com/api/v1/write`, with a client certificate from
+the ClickHouse project's CA. Its write-ahead log, the volume `x402-metrics-wal`, holds the samples
+while the VM can't be reached. node_exporter's textfile collector reads the host probe's files in
+`/var/lib/x402/textfile`: `host-probe.prom`, the gauges of its last run, replaced whole each
+minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
+`facilitator_failures_total.prom`), the total since the file was made, written when the event
+happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
+facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
+`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
+serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
+127.0.0.1 inside `app-clickhouse-1` (the explorer's
+`crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
+`docker exec` or a scraper in that container's network namespace can. The VM lets only the CNs in
+`metrics_writer_cns` write (soroban-infrastructure, `monitoring/`).
+
+**The certificate,** as the CloudWatch agent's: the key was made on the server on 2026-11-18 as
+`/srv/x402/metrics/creds/metrics-agent-key.2026-11-18.cred` (`metrics-agent-key.cred` links to
+it), with `--name=metrics-agent-key`, and its CSR (`CN=x402-metrics-agent-production`,
+`CA:FALSE`, `digitalSignature`, `clientAuth`) was signed by the CA for 365 days. The certificate
+is `deploy/ansible/files/metrics-agent-production.crt`; the playbook checks it and that it is the
+key's before it copies it. Issued by `soroban-internal-ca-2026`, serial
+`03869E42EE8A16EB9F0060AABC2C0811`, valid until 2027-11-18 14:24:12 UTC. Renewal follows the
+CloudWatch agent's, with these names, except its last step: the playbook restarts the agent when
+it copies the new certificate, so there is no `systemctl start` to run.
+
+**The admin step,** as `deploy` with sudo, after the playbook run from that merge:
+
+```sh
+sudo systemctl start x402-metrics
+tail -n 20 /var/log/x402/metrics/agent.log   # no "remote_write" errors
+cd /srv/x402/metrics && sudo docker compose exec -T agent \
+  wget -qO- localhost:9090/metrics | grep prometheus_remote_storage_samples_total
+```
+
+On the VM, in Prometheus (`ssh -L 9090:localhost:9090 monitoring`), each of these answers for
+`ch-prod-01`: `up{job="node"} == 1`, `up{job="facilitator"} == 1`,
+`node_textfile_scrape_error == 0`, and `time() - node_textfile_mtime_seconds < 120` for all three
+of the probe's files.
+
+**The facilitator needs the agent's network.** `x402-metrics` is the agent's project's network,
+external to production's, so the facilitator can't start where the agent's project never ran, or
+after a `docker compose down` of it (`systemctl stop` is `compose stop`, which keeps the network).
+`x402@production` then fails at once with `network x402-metrics declared as external, but could
+not be found` in `/var/log/x402/production/facilitator.err.log`, five times, and stays `failed`
+(`StartLimitBurst`): starting the agent later doesn't bring it back. The fix:
+
+```sh
+sudo systemctl start x402-metrics
+sudo docker network inspect x402-metrics --format '{{.Name}}'   # x402-metrics
+sudo systemctl reset-failed x402@production && sudo systemctl start x402@production
+```
+
+## pgBackRest
+
+Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
+amended 2026-11-30). Postgres copies each finished WAL segment (about one a minute) into
+`/var/lib/x402/wal/testnet`; `x402-wal-testnet@production.path` starts the push whenever a
+segment waits, which sends them oldest first to the repository on the Storage Box, deletes each
+after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@production.timer`
+takes a full backup at 02:30 UTC and touches `/var/lib/x402/last-ok/pgbackrest-backup`; 14 days of
+backups and their WAL are kept. Both run `pgbackrest-testnet`, a one-off container of the image
+below, as 5432, with `deploy/testnet/pgbackrest.conf`. Their output is in
+`journalctl -u x402-wal-testnet@production` and `-u x402-backup-testnet@production`.
+
+pgBackRest's own commands, with the units' credentials and settings (the units decrypt them;
+after a reboot, start one unit first or run the `x402-creds` line):
+
+```sh
+cd /srv/x402/production
+sudo /usr/local/libexec/x402/x402-creds production storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
+sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused \
+  OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused \
+  docker compose run --rm --no-deps pgbackrest-testnet --stanza=testnet info
+```
+
+A failed push is retried once a minute while segments wait; Postgres keeps every segment it
+couldn't copy in `pg_wal` and the folder keeps every one not yet pushed, so an outage costs disk,
+not data: 16 MiB a minute (the lease closes a segment each minute), about 23 GB a day, on a disk
+the ClickHouse project shares. The disk alarm fires at 80%; before the disk fills, fix the push.
+`ALTER SYSTEM` can't stop the copies: `archive_command` is set with `-c` on Postgres's command
+line, which overrides it until a restart. Never delete segments from the folder: one that was
+never pushed leaves a gap no point-in-time restore can cross.
+
+The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear it with
+`systemctl reset-failed` before a start by hand). After a long outage its last segment waits
+behind the backlog, and a few hundred waiting segments take longer than `archive-timeout`
+(5 minutes): that night's backup fails until the push has caught up, and a retry usually passes.
+
+To stop the push, stop `x402-wal-testnet@production.path` before removing the marker
+`/var/lib/x402/pgbackrest-stanza.testnet`: with the path unit running and the marker gone, each
+start is skipped at once and the path unit stops at its trigger limit.
+
+Postgres and pgBackRest run as 5432 (`x402-pg` on the host), not the images' 999, which is the
+server's `pcp`. `x402-db-testnet@`'s start gives the data volume to 5432 when it finds it
+otherwise (`x402-pg-owner`), so the first start after this change, and a new volume's first,
+need no step by hand.
+
+### First run
+
+Once, in this order. Postgres stops for its restart (step 3), and `/settle` fails while it is down.
+Run on 2026-12-02 with the tenth deploy (task 0026, history); the steps stay for a new server.
+There the `backups` group is already on, so expect `wal-failing` between steps 3 and 5 and
+`backup-age` until step 6.
+
+1. **The credentials.** pgBackRest has a Storage Box sub-account of its own, so its key reaches
+   neither OpenBao's snapshots (`data/openbao`) nor `data/.ssh`, which holds the read-only
+   account's keys (OpenBao snapshots, the table of sub-accounts). Whoever holds the box's main
+   account makes it: home `/x402/data/pgbackrest`, SSH on, External reachability off (Hetzner's
+   network only), the public half below in its `authorized_keys`. It is `u595862-sub4` (made
+   2026-12-02), named in `pgbackrest.conf`, with the box's host keys pinned under that name. The
+   repository is `repo` in its home, apart from the account's `.ssh`: `repo1-path=/home/repo`,
+   since pgBackRest takes only a path that starts with `/`; `u595862-sub3` reaches it by the
+   relative path `pgbackrest/repo`.
+
+   The key, in a root shell on the server, with the new account's name for `SUB`:
+
+   ```sh
+   umask 077; t=$(mktemp -d /run/x402-keygen.XXXXXX)
+   ssh-keygen -q -t ed25519 -N '' -C "x402-pgbackrest@ch-prod-01 (SUB)" -f "$t/key"
+   systemd-creds encrypt --with-key=host --name=storage-box-ssh-key "$t/key" /srv/x402/production/creds/storage-box-ssh-key.cred
+   cat "$t/key.pub"; shred -u "$t/key"; rm -rf "$t"
+   ```
+
+   The passphrase, from the admin's machine at the root of this repo: made in this subshell's
+   memory, then only in the credential (as the config file pgBackRest includes) and in the backup
+   secret's `pgbackrest_cipher_pass`, with nothing else in the secret changing. Without it no
+   backup can be read.
+
+   ```sh
+   (
+   set -eu
+   export AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1
+   id=x402/production/openbao-backup
+   pass=$(openssl rand -base64 48 | tr -d '\n')
+   cur=$(aws secretsmanager get-secret-value --secret-id $id --query SecretString --output text)
+   [ "$(printf %s "$cur" | jq -r '.pgbackrest_cipher_pass // empty')" = "" ] || { echo "already set"; exit 1; }
+   new=$(printf %s "$cur" | p=$pass jq -c '.pgbackrest_cipher_pass = env.p | .updated = (now | todate)')
+   strip='del(.pgbackrest_cipher_pass, .updated)'
+   [ "$(printf %s "$cur" | jq -S "$strip")" = "$(printf %s "$new" | jq -S "$strip")" ] || { echo "other fields changed"; exit 1; }
+   printf '[global]\nrepo1-cipher-pass=%s\n' "$pass" | ssh SERVER \
+     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+   printf %s "$new" | aws secretsmanager put-secret-value --secret-id $id --secret-string file:///dev/stdin --query VersionId --output text
+   )
+   ```
+
+   **On a new server** the secret already holds `pgbackrest_cipher_pass` and the block above
+   stops with "already set": the credential comes from the secret instead, again never on a disk:
+
+   ```sh
+   AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1 aws secretsmanager get-secret-value \
+     --secret-id x402/production/openbao-backup --query SecretString --output text |
+     jq -r '"[global]\nrepo1-cipher-pass=" + .pgbackrest_cipher_pass' | ssh SERVER \
+     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+   ```
+
+2. **The playbook** from the reviewed commit (Provisioning): the `x402-pg` user, the WAL folders,
+   `pgbackrest.conf`, the scripts and the units, the path unit and the timer enabled, not started.
+   Nothing restarts.
+
+3. **The restart,** which turns `archive_mode` on and gives the data to 5432. The chown of a
+   volume that holds data runs here for the first time (the tests fake it, and the CI check and
+   the rig start from new volumes), so rehearse it first on a copy, with `x402-pg-owner`'s own
+   `find` and `chown`, and start Postgres on the copy with the image `compose.yaml` pins. Run the
+   lines one at a time: a copy that fails would leave the start below on an empty volume, and a
+   line that fails needs the last one, the cleanup, before a new try. The socket gets a tmpfs of
+   5432's, as in production: the image's `/var/run/postgresql` is 999's, and Postgres as 5432
+   couldn't make its lock file there.
+
+   ```sh
+   v=x402-production-postgres-testnet
+   img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/production/compose.yaml); echo "$img"
+   sudo docker volume create $v-rehearsal
+   sudo docker run --rm --user 0 --entrypoint sh -v $v:/from:ro -v $v-rehearsal:/to $img \
+     -c 'cp -a /from/. /to/ && find /to -mindepth 1 -exec chown -h 5432:5432 {} + && chown 5432:5432 /to'
+   sudo docker run -d --name x402-pg-rehearsal --network none --user 5432:5432 \
+     --tmpfs /var/run/postgresql:uid=5432,gid=5432,mode=0700 -v $v-rehearsal:/var/lib/postgresql $img
+   until sudo docker exec x402-pg-rehearsal pg_isready -q -U postgres; do sleep 2; done; sudo docker logs x402-pg-rehearsal 2>&1 | tail -3
+   sudo docker exec x402-pg-rehearsal psql -U postgres -d x402 -Atc "select count(*) from pg_tables where schemaname = 'public'"   # 15 on 2026-12-02
+   sudo docker rm -f x402-pg-rehearsal && sudo docker volume rm $v-rehearsal
+   ```
+
+   The copy is of a running database, so Postgres recovers it first; what this looks for is a
+   start refused for permissions. Then the restart, the window of "A change under `deploy/`"
+   (step 3), each line once the one before has ended without an error; the tunnel restarts too,
+   since the playbook changed the compose file it runs from:
+
+   ```sh
+   sudo systemctl stop x402@production
+   sudo systemctl restart x402-db-testnet@production
+   sudo systemctl restart x402-tunnel@production
+   sudo systemctl start x402@production
+   sudo grep x402-pg-owner /var/log/x402/production/postgres-testnet.log   # … chowning it to 5432:5432
+   ```
+
+   Segments start to wait in `/var/lib/x402/wal/testnet`, about one a minute, until step 5.
+
+4. **The repository.** Check the account first: logged in with its key, `pwd` answers `/home`,
+   its home lists only `.ssh`, and `/` can't be read. Then, with the `info` command above in place
+   of `info`:
+
+   ```sh
+   … pgbackrest-testnet --stanza=testnet stanza-create
+   ```
+
+   `check` waits for a segment it switches to reach the repository, which only the push sends, so
+   it comes after step 5. A host key or path error stops `stanza-create`, and
+   so does a box without the SFTP extension `fsync@openssh.com`, which pgBackRest syncs each file
+   with (`FileSyncError`, code 52; Hetzner's docs don't say; our box takes it, 2026-12-02). On a
+   box without it, the segments only wait in the folder.
+
+5. **The push and the timer,** after the marker their conditions wait for:
+
+   ```sh
+   sudo touch /var/lib/x402/pgbackrest-stanza.testnet
+   sudo systemctl start x402-wal-testnet@production.path x402-backup-testnet@production.timer
+   systemctl is-active x402-wal-testnet@production   # wait for inactive: the first push ended
+   sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empty; touched
+   … pgbackrest-testnet --stanza=testnet check
+   ```
+
+   The first push sends every segment that waited since step 3 in one run (35 on 2026-12-02),
+   then one a minute. `check` switches to a new segment and passes once the push has sent it.
+
+6. **The first backup,** by hand, then `info` lists it and `verify` passes:
+
+   ```sh
+   sudo systemctl start x402-backup-testnet@production
+   … pgbackrest-testnet --stanza=testnet info
+   … pgbackrest-testnet --stanza=testnet verify
+   ```
+
+`verify` exits 0 even when it finds errors: read its output, which lists nothing between
+`verify command begin` and `verify command end` when the repository is whole (task 0169 will check
+it weekly; until then, read it by hand). Done when `check` and `verify` pass, the folder stays near
+empty, `wal-push` stays fresh, and the next night's timer adds a backup.
+
+### A restore
+
+The Postgres image has no pgBackRest, so the restored Postgres can't run pgBackRest's own
+`restore_command`: pgBackRest restores the files and fetches the WAL into a folder, and Postgres
+copies from there. `deploy/test/live/pgbackrest/run.sh` does exactly this on a machine of its own.
+
+Into testnet's own volume, which replaces the database: the facilitator and the portal are
+down from step 1 to step 6, and anything after the last pushed segment is lost.
+
+1. Stop them, Postgres, the push and the timer, and check that Postgres is down before step 2
+   empties its volume:
+
+   ```sh
+   sudo systemctl stop x402@production x402-portal@production x402-db-testnet@production \
+     x402-wal-testnet@production.path x402-backup-testnet@production.timer
+   systemctl is-active x402-db-testnet@production   # inactive
+   ```
+
+2. Keep the old data until the restore is checked, then empty the volume (any small image will
+   do; the pgBackRest one is on the server):
+
+   ```sh
+   v=x402-production-postgres-testnet
+   docker volume create $v-old
+   docker run --rm --user 0 --entrypoint sh -v $v:/from -v $v-old:/to IMAGE -c 'cp -a /from/. /to/ && rm -rf /from/*'
+   sudo /usr/local/libexec/x402/x402-pg-owner production testnet   # the empty volume to 5432
+   ```
+
+3. Pick the backup (`info`: its label and its `wal start`) and restore it, the volume mounted at
+   `/restore`:
+
+   ```sh
+   … run --rm --no-deps -v x402-production-postgres-testnet:/restore pgbackrest-testnet \
+     --stanza=testnet --set=LABEL --pg1-path=/restore/18/docker restore \
+     "--recovery-option=restore_command=cp /wal-restore/%f %p"
+   ```
+
+4. The WAL from the backup's `wal start` onward, not all 14 days of it (about 1,400 segments a
+   day, 16 MiB each), with `archive-get` into a volume the restored Postgres mounts at
+   `/wal-restore` (the loop is in `run.sh`; start it at that segment).
+5. Start Postgres on the volume with that folder mounted and wait: it replays the WAL until the
+   folder runs out, then opens. Stop it.
+6. Check the data, then start Postgres's unit, the facilitator, the portal, the push and the
+   timer. Remove `$v-old` once the restored database has served for a while.
+
+**Steps 4 and 5 are the rig's so far:** production's `pgbackrest-testnet` has no `/wal-restore`
+mount (its root filesystem is read-only), and production has no service like the rig's
+`postgres-restored`, so on the server both need a Compose override of their own. A restore on
+the server, or on a new one (which sub-account's key, which path), gets its steps in 0038.
+
+The restored database keeps the role password it had at the backup: the entrypoint skips its init
+on a volume that holds data. If `postgres-password.testnet` changed since, set it again
+(`ALTER ROLE postgres PASSWORD …` over the socket) before the facilitator starts.
+
+### A new cluster
+
+A new `initdb` (a lost or recreated volume) has a new system id, which the repository refuses:
+the push fails with `[103]`, the backup with `[051]`, `check` with `[028]`. A Stellar testnet
+reset doesn't cause one: it changes the network, not our database. Before Postgres first starts
+on the new volume:
+
+1. Stop the path unit and the timer, and empty the WAL folder: a segment of the old cluster left
+   there fails every push with `[044]`, and when the new cluster reaches the same name,
+   `archive_command`'s `cmp` refuses its segment and WAL piles up in `pg_wal`.
+2. Start Postgres, then `… pgbackrest-testnet --stanza=testnet stanza-upgrade`, which accepts a
+   new system id as well as a new major version.
+3. Start the path unit and the timer, and take a full backup by hand (First run, step 6).
+
+### Its image
+
+`deploy/pgbackrest/Dockerfile`: `debian:trixie-slim` and the PostgreSQL project's package, both
+pinned, running as `postgres` (5432:5432), the owner of Postgres's files once task 0026 moves
+them off 999, the server's `pcp` (ADR 0011). CI builds and checks it on
+every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the uid, a writable
+log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
+`ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that
+changes it, and by hand. It deploys nothing: its job summary prints the digest, and a reviewed
+change pins that digest in `deploy/testnet/compose.yaml`.
+
+- After the first push: the GHCR package `x402-pgbackrest` made public, so the server pulls
+  without a login.
+- A new pgBackRest: read its release notes (a change to the repository format or to
+  `archive-push` needs a restore drill after it), list the package versions with
+  `curl -fsSL https://apt.postgresql.org/pub/repos/apt/dists/trixie-pgdg/main/binary-amd64/Packages.gz | gunzip | grep -A1 '^Package: pgbackrest$'`,
+  set `PGBACKREST_VERSION`, merge, and pin the new digest. A rebuild with the old version fails
+  once PGDG drops it from the repository (it keeps about three versions): every pull request's
+  `pgbackrest-image` CI job then fails, whatever the pull request changes, and the bump is due.
+- PGDG's apt key is `deploy/pgbackrest/pgdg.asc`, kept in the repo. A new one: download it,
+  check its fingerprint (`gpg --show-keys`) against the PostgreSQL wiki's, and replace the file.
+- A new base image: Dependabot opens a pull request to `develop` each week Debian has republished
+  `debian:trixie-slim` (`.github/dependabot.yml`), which carries Debian's security fixes. Merge
+  it, then pin the digest the image workflow prints, as above. By hand:
+  `docker buildx imagetools inspect debian:trixie-slim` for the digest.
+
 ## Not here yet
 
-- OpenBao's restore drill, key rotation as an on-chain signer change, mainnet's
-  fee float top-ups (0036, 0047). After a restore on the same server, restart the facilitator: a token newer
+- Key rotation as an on-chain signer change, mainnet's fee float top-ups (0036, 0047). A restore
+  on the server itself has no steps yet (the drill above restores into a copy); after one,
+  restart the facilitator: a token newer
   than the snapshot answers 403 until its hour ends, and a 403 doesn't make the signer log in again.
 - The key theft transaction (ADR 0013): no tool signs it and it has never run (0099).
 - A leaked token or secret ID, OpenBao upgrades and what `/settle` does meanwhile, and the weekly
@@ -1022,5 +2611,6 @@ pin.
 - The agent's config under `cwagent`: the agent hands its `etc/` to `cwagent` at every start and
   its root wrapper translates it at the next one, so a compromised `cwagent` could make the agent
   root. A drop-in that restores a root-owned config first comes before mainnet (0038).
-- Restoring the service on another machine, RPC failover, testnet reset recovery, the incident
-  process; mainnet (0038).
+- Restoring the service on another machine, RPC failover, the incident process; mainnet (0038).
+- The facilitator's own recovery after a testnet reset as one tested drill (0026; the sellers'
+  part is in After a testnet reset).

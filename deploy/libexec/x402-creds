@@ -11,11 +11,14 @@ dst=/run/x402/$1
 shift
 umask 077
 install -d -m 0700 "$dst"
+# The temporary file is this run's own: units that read the same credential (the WAL push and the
+# backup) can start together.
 for credential; do
   name=${credential%:*}
   uid=${credential##*:}
-  systemd-creds decrypt --name="$name" "$src/$name.cred" "$dst/.$name"
-  chown "$uid:$uid" "$dst/.$name"
-  chmod 0400 "$dst/.$name"
-  mv -f "$dst/.$name" "$dst/$name"
+  tmp=$dst/.$name.$$
+  systemd-creds decrypt --name="$name" "$src/$name.cred" "$tmp"
+  chown "$uid:$uid" "$tmp"
+  chmod 0400 "$tmp"
+  mv -f "$tmp" "$dst/$name"
 done

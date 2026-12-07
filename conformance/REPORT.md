@@ -83,12 +83,14 @@ Stellar RPC, finds that it:
 
 - **A transaction:** open any link above; stellar.expert shows the transfer, the amount and the fee
   account.
-- **After the testnet reset of 2026-12-16** ([Stellar networks](https://developers.stellar.org/docs/networks)),
-  the links stop resolving: the reset removes every transaction. Each signed envelope stays in
-  `gate.json`, and a transaction's hash can be recomputed from it. An envelope shows what was
-  signed, not that the network applied it, in which ledger, or that it succeeded: after the reset
-  only a fresh run shows that, and the grant's final handover needs one.
+- **After a testnet reset** ([Stellar networks](https://developers.stellar.org/docs/networks)),
+  the links stop resolving: a reset removes every transaction. None is scheduled: the one listed
+  for 2026-12-16 was cancelled ([stellar-docs#3197](https://github.com/stellar/stellar-docs/pull/3197)), and as of 2026-12-02 no 2027 date is announced.
+  Each signed envelope stays in `gate.json`, and a transaction's hash can be recomputed from it.
+  An envelope shows what was signed, not that the network applied it, in which ledger, or that it
+  succeeded: after a reset only a fresh run shows that, and a reset before the grant's final
+  handover would need one.
 - **The run again:** [`README.md`](README.md), "Run", with `GATE_FACILITATOR_URL` set to the
   facilitator above. It needs two funded testnet accounts and takes about 15 minutes, 11 of them
-  the suite. Each run overwrites `results/testnet-hosted/`. Git keeps the runs of record
+  the suite. Each run against our deployed facilitator overwrites `results/testnet-hosted/`. Git keeps the runs of record
   (2026-11-06 and this one); trial runs made while the gate was being fixed, on 2026-11-05 and 2026-11-06, were not committed, and their settlements are on chain under the same fee payer (task 0029).

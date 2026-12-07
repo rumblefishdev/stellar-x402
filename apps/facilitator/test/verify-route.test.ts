@@ -8,11 +8,18 @@ import { supportedResponse } from "../src/http/supported.js";
 import { jsonLogger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { start, type Started } from "../src/start.js";
+import { StoreUnavailableError } from "../src/settlement/refusals.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
-import { UpstreamTimeoutError, type Verify } from "../src/settlement/verify.js";
+import {
+  PAY_TO_BALANCE_MISSING,
+  PAY_TO_BALANCE_MISSING_MESSAGE,
+  UpstreamTimeoutError,
+  type Verify,
+} from "../src/settlement/verify.js";
 import { testDatabase } from "./database.js";
 import { bazaarExtensions, depthOf } from "./payment.js";
 import { signerEnv } from "./fake-openbao.js";
+import { noSearchModel } from "./vectors.js";
 
 const requirements: PaymentRequirements = {
   scheme: "exact",
@@ -44,12 +51,14 @@ describe("POST /verify", () => {
       ...signerEnv(Keypair.random().publicKey()),
       DATABASE_URL: db.urlFor(db.schema),
       CLIENT_IP: "socket",
+      SEARCH_MODEL_URL: "http://127.0.0.1:9",
       CHANNELS: Keypair.random().publicKey(),
     };
     const config = { ...parseConfig(env), port: 0 };
     const logger = jsonLogger("debug", (line) => lines.push(line));
     app = await start({
       config,
+      embedder: noSearchModel,
       logger,
       metrics,
       stores: db.stores(),
@@ -152,6 +161,24 @@ describe("POST /verify", () => {
     await post(request);
     const verified = lines.map((line) => JSON.parse(line)).filter((l) => l.event === "verified");
     expect(verified.map((l) => l.message)).toEqual([invalidMessage, undefined]);
+  });
+
+  // 0107 decision 31: our refusal names no amount, so the fee upstream measured is kept in the log
+  // alone (0157, from Oskar's review of #236).
+  it("logs the fee of a payment creating payTo's balance, which its answer doesn't name", async () => {
+    const upstreamMessage = "simulation-derived fee 128027 stroops exceeds ceiling 100000 stroops";
+    verify.mockImplementationOnce(async (_payload, _requirements, trace) => {
+      trace!.upstreamMessage = upstreamMessage;
+      return {
+        isValid: false,
+        invalidReason: PAY_TO_BALANCE_MISSING,
+        invalidMessage: PAY_TO_BALANCE_MISSING_MESSAGE,
+      };
+    });
+    const response = await post(request);
+    expect(JSON.stringify(await response.json())).not.toContain("128027");
+    const verified = lines.map((line) => JSON.parse(line)).find((l) => l.event === "verified");
+    expect(verified).toMatchObject({ invalidReason: PAY_TO_BALANCE_MISSING, upstreamMessage });
   });
 
   it.each([
@@ -279,5 +306,17 @@ describe("POST /verify", () => {
     expect(lines.join("")).not.toContain("http_error");
     // Counted when the response closes, which can come just after the client read it.
     await vi.waitFor(() => expect(metrics.value("http_requests_total", counted)).toBe(before + 1));
+  });
+
+  it("answers 503 store_unavailable when a refusal couldn't be recorded (0086)", async () => {
+    verify.mockRejectedValueOnce(new StoreUnavailableError("settlement store refuse failed"));
+    const response = await post(request);
+    expect([response.status, response.headers.get("retry-after"), await response.json()]).toEqual([
+      503,
+      `${RPC_UNAVAILABLE_RETRY_AFTER_S}`,
+      { error: "store_unavailable" },
+    ]);
+    expect(lines.join("")).toContain("verify_store_unavailable");
+    expect(lines.join("")).not.toContain("http_error");
   });
 });

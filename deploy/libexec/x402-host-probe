@@ -1,8 +1,10 @@
 #!/bin/sh
 # Host signals as EMF lines in the file the CloudWatch agent ships to /x402/<env>/metrics (lore
-# 0027 decision 10; the server-side spine's AD-5 and AD-6). The only writer of the format: the
-# watchdog and x402@'s ExecStopPost call it too. Each check is independent; one that fails, or a
-# job that never ran, writes a value past its alarm's threshold. Nothing goes to stdout;
+# 0027 decision 10; the server-side spine's AD-5 and AD-6), and the same values as textfiles for
+# node_exporter, which the metrics agent sends to the monitoring VM (ADR 0011, "Host metrics";
+# 0139). The only writer of either: the watchdog and x402@'s ExecStopPost call it too. Each check
+# is independent; one that fails, or a job that never ran, writes a value past its alarm's
+# threshold. Nothing goes to stdout;
 # diagnostics go to stderr (the journal, or the calling unit's file).
 #   x402-host-probe              every check once (x402-host-probe.timer, root, every minute)
 #   x402-host-probe count NAME   one line with 1 for the counter NAME (the watchdog)
@@ -14,13 +16,19 @@ set -u
 : "${X402_OPENBAO_SOCKET:=}" # default: testnet's socket under Docker's data root
 : "${X402_PROJECT:=x402-production}"
 : "${X402_STAMPS:=/var/lib/x402/last-ok}"
+: "${X402_WAL_DIR:=/var/lib/x402/wal/testnet}"
 : "${X402_CERT:=/srv/x402/production/cloudwatch-agent.crt}"
 : "${X402_CREDENTIALS:=/run/x402-cloudwatch/credentials}"
+: "${X402_TEXTFILE:=/var/lib/x402/textfile}"
+: "${X402_METRICS_CERT:=/srv/x402/metrics/metrics-agent.crt}"
 
 NAMESPACE=x402-host
 NO_AGE=1000000000 # past every age threshold: the check failed or the job never ran
 NO_DAYS=-1        # under the certificate's threshold
 status=0
+# The run's gauges, as textfile lines, written whole at its end.
+prom=""
+COUNTERS="watchdog_restarts_total facilitator_failures_total"
 
 warn() { printf 'x402-host-probe: %s\n' "$*" >&2; }
 is_int() { case $1 in '' | - | *[!0-9-]* | ?*-*) return 1 ;; esac; }
@@ -30,8 +38,9 @@ word() { case $1 in *[!A-Za-z0-9_.-]*) ;; *) printf '%s' "$1" ;; esac; }
 # The catalog's unit for each name this script writes (packages/metrics-catalog; the test pins it).
 unit_of() {
   case $1 in
-    openbao_up | wal_failing | certificate_days_left | host_probe_heartbeat) echo None ;;
-    wal_last_archived_age_seconds | backup_age_seconds | snapshot_age_seconds) echo Seconds ;;
+    openbao_up | wal_failing | wal_copy_failing | certificate_days_left) echo None ;;
+    host_probe_heartbeat) echo None ;;
+    wal_push_age_seconds | backup_age_seconds | snapshot_age_seconds) echo Seconds ;;
     credentials_age_seconds) echo Seconds ;;
     watchdog_restarts_total | facilitator_failures_total) echo Count ;;
     *) return 1 ;;
@@ -46,6 +55,29 @@ emit() { # name value [timestamp-ms [log fields, each ,"key":"value"]]
   printf '{"_aws":{"Timestamp":%s,"CloudWatchMetrics":[{"Namespace":"%s","Dimensions":[[]],"Metrics":[{"Name":"%s","Unit":"%s"}]}]}%s,"%s":%s}\n' \
     "${3:-$(date +%s%3N)}" "$NAMESPACE" "$1" "$unit" "${4:-}" "$1" "$2" >> "$X402_HOST_EMF" ||
     { warn "can't append $1 to $X402_HOST_EMF"; status=1; }
+  [ "$unit" = Count ] || prom="$prom$1 $2
+"
+}
+
+# A textfile replaced whole, through a temporary file in the same directory, so node_exporter
+# never reads half of one. Its name ends in .prom, the only files the collector reads.
+textfile() { # name content
+  tmp="$X402_TEXTFILE/.$1.$$"
+  printf '%s' "$2" > "$tmp" && mv -f "$tmp" "$X402_TEXTFILE/$1.prom" ||
+    { warn "can't write $1.prom in $X402_TEXTFILE"; rm -f "$tmp"; status=1; }
+}
+
+# A counter's file: its total since the file was made, so a restart of node_exporter or the
+# server never resets it. Written when its event happens and again by every run with its total,
+# so the age rule ADR 0011 puts on every textfile holds for it too.
+# ponytail: no lock. Each file has two writers (its event and every run), so an event between a
+# run's read and its replace loses one count, and a scrape in that window reads a reset that
+# increase() counts as the whole total; flock(1) around this if that ever matters.
+count_file() { # counter by
+  v=$(sed -n "s/^$1 \([0-9][0-9]*\)$/\1/p" "$X402_TEXTFILE/$1.prom" 2> /dev/null)
+  textfile "$1" "# TYPE $1 counter
+$1 $((${v:-0} + $2))
+"
 }
 
 # 1 when testnet's listener, the one the facilitator signs through, answers unsealed. sys/health
@@ -64,14 +96,37 @@ openbao_up() {
   echo 0
 }
 
-# "<failing> <age>" from pg_stat_archiver: failing when nothing was archived (yet, or since a
-# crash reset the view) or the last failure is past the last success; the age since the last
-# success. The check failing gives "1 $NO_AGE". The timeout inside the container ends psql too:
-# killing `docker exec` doesn't.
-WAL_SQL="SELECT CASE WHEN last_archived_time IS NULL OR last_failed_time > last_archived_time
-  THEN 1 ELSE 0 END, COALESCE(floor(extract(epoch FROM now() - last_archived_time))::bigint, $NO_AGE)
-  FROM pg_stat_archiver"
-wal() {
+# Postgres copies each WAL segment into the WAL folder, and x402-pgbackrest-push sends what waits
+# there to the Storage Box (ADR 0011, task 0026). pg_stat_archiver sees only the copy, so the
+# alarms read the folder and the push's stamp instead.
+
+# 1 when more than WAL_WAITING_MAX segments wait in the folder, so the push is stuck or slower
+# than Postgres, or when the folder can't be listed: a listing that fails never reads as empty.
+# Files starting with a dot are archive_command's copies in progress, not waiting segments. -H
+# follows the folder itself when it is a symlink, which find would otherwise list as empty.
+WAL_WAITING_MAX=10
+wal_failing() {
+  if [ ! -d "$X402_WAL_DIR" ] || ! list=$(timeout 5 find -H "$X402_WAL_DIR" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
+    -printf . 2> /dev/null); then
+    warn "wal: can't list $X402_WAL_DIR"
+    echo 1
+    return
+  fi
+  if [ "${#list}" -gt "$WAL_WAITING_MAX" ]; then
+    warn "wal: ${#list} segments wait in $X402_WAL_DIR, over $WAL_WAITING_MAX"
+    echo 1
+  else
+    echo 0
+  fi
+}
+
+# 1 when Postgres's copy into the folder fails: nothing archived (yet, or since a crash reset the
+# view) or the last failure is past the last success. A metric only, with no alarm: a failing copy
+# leaves the push nothing new, and wal-stale fires. The check failing gives 1. The timeout inside
+# the container ends psql too: killing `docker exec` doesn't.
+WAL_COPY_SQL="SELECT CASE WHEN last_archived_time IS NULL OR last_failed_time > last_archived_time
+  THEN 1 ELSE 0 END FROM pg_stat_archiver"
+wal_copy_failing() {
   id=$(timeout 5 docker ps --quiet --filter status=running \
     --filter "label=com.docker.compose.project=$X402_PROJECT" \
     --filter label=com.docker.compose.service=postgres-testnet \
@@ -79,15 +134,13 @@ wal() {
   if [ -z "$id" ]; then
     warn "wal: no running postgres-testnet in $X402_PROJECT"
   elif out=$(timeout 10 docker exec -e PGCONNECT_TIMEOUT=4 -e PGOPTIONS='-c statement_timeout=4000' \
-    "$id" timeout 8 psql -XAtq -F ' ' -U postgres -d x402 -c "$WAL_SQL" < /dev/null); then
-    # Unquoted: the two columns become $1 and $2.
-    set -- $out
-    if [ $# -eq 2 ] && is_int "$1" && is_int "$2"; then echo "$1 $2" && return; fi
+    "$id" timeout 8 psql -XAtq -U postgres -d x402 -c "$WAL_COPY_SQL" < /dev/null); then
+    case $out in 0 | 1) echo "$out" && return ;; esac
     warn "wal: unexpected answer '$out'"
   else
     warn "wal: psql in $id failed"
   fi
-  echo "1 $NO_AGE"
+  echo 1
 }
 
 # Seconds since a file's mtime, or $NO_AGE when it's missing or empty.
@@ -118,11 +171,12 @@ stamp_age() {
   fi
 }
 
-# Whole days the Roles Anywhere certificate has left, rounded down, so negative once expired.
-certificate_days_left() {
-  end=$(timeout 5 openssl x509 -noout -enddate -in "$X402_CERT" 2> /dev/null) &&
+# Whole days a certificate has left, rounded down, so negative once expired.
+certificate_days_left() { # path, the Roles Anywhere certificate's by default
+  cert=${1:-$X402_CERT}
+  end=$(timeout 5 openssl x509 -noout -enddate -in "$cert" 2> /dev/null) &&
     end=$(date -u -d "${end#notAfter=}" +%s 2> /dev/null) && is_int "$end" || {
-    warn "certificate: can't read the end date of $X402_CERT"
+    warn "certificate: can't read the end date of $cert"
     echo "$NO_DAYS"
     return
   }
@@ -134,6 +188,7 @@ case ${1:-} in
   count)
     [ $# -eq 2 ] && [ "$(unit_of "$2")" = Count ] || { warn "usage: $0 count <counter>"; exit 2; }
     emit "$2" 1
+    count_file "$2" 1
     exit "$status"
     ;;
   stopped)
@@ -143,6 +198,7 @@ case ${1:-} in
     fields=$(printf ',"result":"%s","exit_code":"%s","exit_status":"%s"' \
       "$(word "$SERVICE_RESULT")" "$(word "${EXIT_CODE:-}")" "$(word "${EXIT_STATUS:-}")")
     emit facilitator_failures_total 1 "$(date +%s%3N)" "$fields"
+    count_file facilitator_failures_total 1
     exit "$status"
     ;;
   '') ;;
@@ -153,14 +209,23 @@ esac
 ts=$(date +%s%3N)
 now=${ts%???}
 emit openbao_up "$(openbao_up)" "$ts"
-# Unquoted: the two values become $1 and $2.
-set -- $(wal)
-emit wal_failing "$1" "$ts"
-emit wal_last_archived_age_seconds "$2" "$ts"
+emit wal_failing "$(wal_failing)" "$ts"
+emit wal_push_age_seconds "$(stamp_age wal-push)" "$ts"
+emit wal_copy_failing "$(wal_copy_failing)" "$ts"
 emit backup_age_seconds "$(stamp_age pgbackrest-backup)" "$ts"
 emit snapshot_age_seconds "$(stamp_age openbao-snapshot)" "$ts"
-emit certificate_days_left "$(certificate_days_left)" "$ts"
+cloudwatch=$(certificate_days_left)
+emit certificate_days_left "$cloudwatch" "$ts"
 emit credentials_age_seconds "$(age_of "$X402_CREDENTIALS" credentials)" "$ts"
 # Last: a run that hangs before here writes no heartbeat, and probe-silent fires.
 emit host_probe_heartbeat 1 "$ts"
+# The textfiles. Each certificate by name: in CloudWatch the Roles Anywhere one is the only one.
+prom=$(printf '%s' "$prom" | grep -v '^certificate_days_left ')
+textfile host-probe "$prom
+certificate_days_left{certificate=\"cloudwatch-agent\"} $cloudwatch
+certificate_days_left{certificate=\"metrics-agent\"} $(certificate_days_left "$X402_METRICS_CERT")
+"
+# Every counter's file on every run, at its total (0 the first time): a missing one reads as a
+# fault, and its age is the probe's like host-probe.prom's.
+for c in $COUNTERS; do count_file "$c" 0; done
 exit "$status"

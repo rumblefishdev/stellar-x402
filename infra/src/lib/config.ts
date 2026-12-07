@@ -4,7 +4,7 @@
 // Thresholds live here; names, namespaces and dimensions live in @stellar-x402/metrics-catalog.
 import { isStellarNetwork, type StellarNetwork } from "@stellar-x402/config";
 import { isDimValue } from "@stellar-x402/metrics-catalog";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Asset, Networks, StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { isHttpsUrl } from "./https-url.js";
 
@@ -18,6 +18,23 @@ export const ALARM_GROUPS = [
    * for a while: with missing data breaching, an alarm made before that pages at once (decision 37).
    */
   "uptime",
+  /**
+   * `portalUptime`: the portal backend's probe, `portal_ready` (0106 decision 21). Off until that
+   * probe has published for a while, as `uptime`.
+   */
+  "portalUptime",
+  /**
+   * `hubUptime`: the API hub's backend read through the explorer's CloudFront, `hub_ready` (0106
+   * decision 21). Off until the hub's backend is in the explorer's distribution (the hub's runbook,
+   * step 4) and its probe reads 1: until then the distribution answers `/api/hub/me` with a
+   * redirect, and the alarm would page at once.
+   */
+  "hubUptime",
+  /**
+   * `sellers`: the sellers probe's `sellers_ready` (task 0042). Off until that probe has published
+   * for a while, as `uptime`: a missing point counts as down.
+   */
+  "sellers",
   /** The EMF error alarms on the metrics log group. */
   "telemetry",
   /** Every `x402-facilitator` alarm but `channel-held`; their lines reach CloudWatch with #113. */
@@ -63,11 +80,19 @@ export const ALARM_GROUPS = [
    * once its 08:00 UTC run has published: until then `upstream-silent` sees no point and fires.
    */
   "upstream",
+  /**
+   * `monitoring-heartbeat`, on the monitoring VM's heartbeat topic (ADR 0011, "Heartbeat"; 0139),
+   * once Alertmanager's Watchdog publishes to it: missing data breaches, so it fires until then.
+   */
+  "heartbeat",
 ] as const;
 export type AlarmGroup = (typeof ALARM_GROUPS)[number];
 
 export interface Thresholds {
-  /** `uptime`: failing minutes in a row, above a deploy's worst downtime (ADR 0011). */
+  /**
+   * `uptime`: failing minutes in a row, above a deploy's worst downtime (ADR 0011). `portal-uptime`
+   * and `hub-uptime` take the same run.
+   */
   readonly uptimeFailingMinutes: number;
   /**
    * `uptime-flapping`: failing minutes in the window that fire it though none of them run for
@@ -114,9 +139,56 @@ export interface EnvironmentConfig {
     /** The longest session the profile and the role allow (#113's helper asks for 12). */
     readonly sessionHours: number;
   };
+  /**
+   * The monitoring VM's AWS identity (ADR 0011, "The VM's AWS identity"; 0139): a certificate
+   * from the same CA as `logging`, whose role may only publish to the heartbeat and alarm topics.
+   */
+  readonly monitoringVm: {
+    /** The CN its role's trust policy accepts, the VM's certificate's. */
+    readonly certificateCn: string;
+    /** SSM parameter holding the VM's public IPv4, resolved at deploy. */
+    readonly ipSsmParam: string;
+  };
   readonly uptime: {
-    /** The `/health` URL the probe reads, through Cloudflare. */
+    /** The facilitator's `/health` URL the probe reads, through Cloudflare. */
     readonly url: string;
+    /** The portal backend's `/health`, through Cloudflare (0106 decision 21). */
+    readonly portalUrl: string;
+    /**
+     * The API hub backend's `/api/hub/me`, through the explorer's CloudFront: the whole path a
+     * member's browser takes to it (0106 decision 21).
+     */
+    readonly hubUrl: string;
+    /**
+     * The sellers a reader of the MCP CLI's README is promised in the catalog (task 0042), and
+     * what the sellers probe reads for each: its unpaid 402, its listing and its `payTo` account.
+     */
+    readonly sellers: {
+      /** The network the CLI pays on. */
+      readonly network: StellarNetwork;
+      /** The catalog's base URL, the README's `STELLAR_X402_DISCOVERY_URL`. */
+      readonly catalogUrl: string;
+      /** That network's Horizon, for the `payTo` accounts' trustlines. */
+      readonly horizonUrl: string;
+      /** That network's RPC, for the asset's contract, which a testnet reset removes too. */
+      readonly rpcUrl: string;
+      /**
+       * The asset paid: the contract a 402 names, and the classic asset a `payTo` account holds a
+       * trustline to. Checked here to be one asset, so a typo in either can't pass as a seller's
+       * fault.
+       */
+      readonly asset: { readonly contract: string; readonly code: string; readonly issuer: string };
+      /**
+       * One GET route per seller, with the `payTo` its 402 and its listing must name. A route whose
+       * 402 comes before any lookup, so a testnet reset leaves the URL valid. `name` is the
+       * seller's name in the probe's log.
+       */
+      readonly targets: readonly {
+        readonly name: string;
+        readonly url: string;
+        readonly payTo: string;
+      }[];
+    };
   };
   /**
    * The fee account per network, `G...`: the balance alarms name it (ADR 0013). Public, since
@@ -170,6 +242,16 @@ const MAX_ALARM_MINUTES = 24 * 60;
 /** A Stellar account address (`G...`) whose checksum holds (SEP-23), as the facilitator checks. */
 export const isAccountAddress = (v: unknown): v is string =>
   typeof v === "string" && StrKey.isValidEd25519PublicKey(v);
+
+/** The passphrase a classic asset's contract address follows from. */
+const PASSPHRASE: Readonly<Record<StellarNetwork, string>> = {
+  "stellar:testnet": Networks.TESTNET,
+  "stellar:pubnet": Networks.PUBLIC,
+};
+
+const ACCOUNT = "must be a G... address";
+const account = z.custom<string>(isAccountAddress, ACCOUNT);
+const SELLER_NAME = "must be lower-case letters, digits and dashes, at most 32";
 
 const SSM = "must be an absolute SSM parameter name";
 const ssmName = z
@@ -242,8 +324,47 @@ const schema = z.object({
       .min(1, SESSION)
       .max(MAX_SESSION_HOURS, SESSION),
   }),
+  monitoringVm: z.object({
+    certificateCn: z.string({ message: LOWER }).regex(/^[a-z0-9][a-z0-9-]{0,63}$/, LOWER),
+    ipSsmParam: ssmName,
+  }),
   uptime: z.object({
     url: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+    portalUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+    hubUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+    sellers: z
+      .object({
+        network: z.custom<StellarNetwork>(isStellarNetwork, "is not one of STELLAR_NETWORKS"),
+        catalogUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        horizonUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        rpcUrl: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+        // The contract is checked against the code and the issuer in crossChecks.
+        asset: z
+          .object({
+            contract: z.string({ message: "must be a C... address" }),
+            // Fatal, as `issuer` is: crossChecks builds the asset from it.
+            code: z.custom<string>(
+              (v) => typeof v === "string" && /^[A-Za-z0-9]{1,12}$/.test(v),
+              "must be an asset code",
+            ),
+            issuer: account,
+          })
+          .strict(),
+        targets: z
+          .array(
+            z
+              .object({
+                name: z
+                  .string({ message: SELLER_NAME })
+                  .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, SELLER_NAME),
+                url: z.string({ message: HTTPS }).refine(isHttpsUrl, HTTPS),
+                payTo: account,
+              })
+              .strict(),
+          )
+          .min(1, "must name at least one seller"),
+      })
+      .strict(),
   }),
   // Each entry is checked against `networks` in crossChecks, where both are known.
   feeAccounts: z.record(z.string(), z.unknown(), { message: "must map networks to addresses" }),
@@ -289,6 +410,22 @@ function crossChecks(c: z.infer<typeof schema>, ctx: z.RefinementCtx): void {
       );
   for (const n of Object.keys(c.feeAccounts))
     if (!c.networks.includes(n as StellarNetwork)) fail(["feeAccounts", n], "is not in networks");
+  // One CA signs both, and each role trusts a CN: the same one would let the server's agent
+  // publish to SNS and the VM write our logs.
+  if (c.monitoringVm.certificateCn === c.logging.certificateCn)
+    fail(["monitoringVm", "certificateCn"], "must differ from logging.certificateCn");
+
+  const { asset, network, targets } = c.uptime.sellers;
+  // Runs only once the code, the issuer and the network passed their own checks above.
+  if (new Asset(asset.code, asset.issuer).contractId(PASSPHRASE[network]) !== asset.contract)
+    fail(
+      ["uptime", "sellers", "asset", "contract"],
+      `is not ${asset.code}:${asset.issuer}'s contract on ${network}`,
+    );
+  targets.forEach((t, i) => {
+    if (targets.findIndex((other) => other.name === t.name) !== i)
+      fail(["uptime", "sellers", "targets", String(i), "name"], "is used twice");
+  });
 
   for (const n of c.networks)
     if (!isHttpsUrl(c.watch.rpcUrls[n]))
