@@ -4,7 +4,7 @@ title: "M2 evidence package for SCF's Tranche 2 verification"
 type: DOCS
 status: active
 milestone: 2
-owner: akot
+owner: okarcz
 related_adr: []
 related_tasks: ["0128", "0120", "0034", "0102", "0121", "0135", "0136", "0137"]
 tags: [scf, evidence, docs, priority-high, effort-medium, payments]
@@ -35,6 +35,13 @@ history:
     note: >
       Started. D1, D2, D4 and D5 are finished and deployed (production at 56c3b77a since
       2026-12-02); D3's #3781 is approved upstream and not merged; D6 has no record in the repo yet.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      Handoff from akot: okarcz applies the review of PR #307 (Stan's video hash, okarcz's points
+      except the optional filter self-test), moves the tranche-2-evidence tag, rebuilds the PDF and
+      submits.
 ---
 
 # M2 evidence package for SCF's Tranche 2 verification
