@@ -844,12 +844,11 @@ describe("mainnet's deploy workflow", () => {
   const path = join(REPO, ".github/workflows/deploy-pubnet.yml");
   const workflow = existsSync(path) ? readFileSync(path, "utf8") : "";
 
-  test("refuses in its first step until task 0171 starts mainnet", () => {
-    const steps = workflow.slice(workflow.indexOf("    steps:"));
-    expect(steps).toMatch(
-      /^ {6}- name: Refuse until task 0171\n {8}run: \|\n(?: {10}.*\n)* {10}exit 1\n/m,
+  test("refuses in a first job until task 0171 starts mainnet, which the deploy waits for", () => {
+    expect(workflow).toMatch(
+      /^ {2}refuse:\n(?: {4}.*\n)* {6}- name: Refuse until task 0171\n {8}run: \|\n(?: {10}.*\n)* {10}exit 1\n/m,
     );
-    expect(steps.indexOf("Refuse until task 0171")).toBeLessThan(steps.indexOf("Deploy over SSH"));
+    expect(child(block(workflow, "jobs"), "deploy", 2)).toMatch(/^ {4}needs: refuse$/m);
   });
   const production = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
   const on = block(workflow, "on");
@@ -864,17 +863,23 @@ describe("mainnet's deploy workflow", () => {
   });
 
   test("deploys in the environment production-pubnet, in its own queue", () => {
-    expect(workflow).toMatch(/environment:(\n\s+name:)? production-pubnet$/m);
+    expect(workflow).toMatch(/^ {6}environment: production-pubnet$/m);
     expect(block(workflow, "concurrency")).toMatch(/^ {2}group: deploy-pubnet$/m);
   });
 
-  test("sends only the digest over SSH, with its environment's key and production's host key", () => {
-    expect(workflow).toContain("${{ secrets.DEPLOY_SSH_KEY }}");
+  // The shared unit's deploy job sends only the digest, over SSH, with the environment's key and
+  // production's pinned host key; mainnet's key runs its own deploy.sh.
+  test("sends the digest through the shared deploy job, above the deploy unit's 60 min cap", () => {
+    const deploy = child(block(workflow, "jobs"), "deploy", 2);
+    expect(deploy).toMatch(/^ {4}uses: \.\/\.github\/workflows\/deploy-app\.yml$/m);
+    expect(deploy).toMatch(/^ {6}digest: \$\{\{ inputs\.digest \}\}$/m);
+    expect(deploy).toMatch(/^ {6}timeout: 75$/m);
+    expect(deploy).toMatch(/^ {4}secrets: inherit$/m);
+    expect(workflow).not.toContain("HOST_KEY");
+    const shared = readFileSync(join(REPO, ".github/workflows/deploy-app.yml"), "utf8");
     const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
     expect(hostKey(production)).toBeDefined();
-    expect(hostKey(workflow)).toBe(hostKey(production));
-    expect(workflow).toMatch(/^\s+DIGEST: \$\{\{ inputs\.digest \}\}$/m);
-    expect(workflow).toMatch(/"x402-deploy@\$HOST" "\$DIGEST"$/m);
+    expect(hostKey(shared)).toBe(hostKey(production));
   });
 });
 
