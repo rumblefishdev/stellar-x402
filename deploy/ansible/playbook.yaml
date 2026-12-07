@@ -423,6 +423,18 @@
         - OPENBAO_KEY_VERSION_TESTNET
       when: x402_env_file.stat.exists
 
+    # The router's network to each network's facilitator (ADR 0016), made here and external in
+    # every compose file, so the router and each facilitator start in any order and none has to
+    # run first. Before the compose files that name it: a run that stops between the two must not
+    # leave testnet's facilitator a file whose network doesn't exist. Internal: no route out. Its
+    # subnet is outside Docker's pool, as testnet's are (deploy/testnet/compose.yaml).
+    - name: The router's network
+      ansible.builtin.shell: >-
+        docker network inspect x402-router > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.64/28 x402-router
+      register: router_network
+      changed_when: router_network.stdout != ""
+
     # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
       ansible.builtin.copy:
@@ -614,17 +626,6 @@
         - x402-openbao-audit
       register: volume
       changed_when: volume.stdout != ""
-
-    # The router's network to each network's facilitator (ADR 0016), made here and external in
-    # every compose file, so the router and each facilitator start in any order and none has to
-    # run first. Internal: no route out. Its subnet is outside Docker's pool, as testnet's are
-    # (deploy/testnet/compose.yaml).
-    - name: The router's network
-      ansible.builtin.shell: >-
-        docker network inspect x402-router > /dev/null 2>&1 ||
-        docker network create --internal --subnet 172.31.200.64/28 x402-router
-      register: router_network
-      changed_when: router_network.stdout != ""
 
     # Where the audit volume's files sit on the host, for logrotate below.
     - name: Docker's data root
