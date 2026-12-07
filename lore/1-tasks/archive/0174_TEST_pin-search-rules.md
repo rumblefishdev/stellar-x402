@@ -2,7 +2,7 @@
 id: "0174"
 title: "Pin each Bazaar search rule with a test that fails when the rule changes"
 type: TEST
-status: active
+status: completed
 milestone: 3
 related_adr: ["0014"]
 related_tasks: ["0120", "0154", "0070", "0032"]
@@ -15,6 +15,14 @@ history:
     note: >
       Seeded edits found search rules whose tests pass for any value: the tests import the
       constant they should pin, or no test exists. One PR of tests only.
+  - date: "2026-12-07"
+    status: completed
+    who: karolkow
+    note: >
+      PR #326 merged. 11 search rules each fail a test when changed: query, cursor and offset
+      caps, words weights in both rankings, success-only payer count, 6 h recheck, 100 KiB
+      stellar.toml cap, non-negative checked_at, shared-host and subdomain curation in both
+      rankings, the model id. Facilitator 1,593 → 1,603 tests (4 duplicate boundary tests merged).
 ---
 
 # Pin each Bazaar search rule with a test that fails when the rule changes
