@@ -1887,7 +1887,8 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/depl
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-app.sh` refuses anything but a digest, and any app but the one its key's line names. The deploy unit pulls the image, restarts
+`deploy-app.sh` refuses anything but a digest, and any app not in its list (the portal); the key's
+line fixes which app. The deploy unit pulls the image, restarts
 `x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
 database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
