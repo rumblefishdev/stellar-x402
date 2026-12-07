@@ -63,6 +63,9 @@ export const FILES: readonly FileRow[] = [
   // a short key_id, never the owner or a Discord id.
   { path: `${SERVER_DIR}/portal.log`, group: "app", stream: "portal", emf: false },
   { path: `${SERVER_DIR}/portal-deploy.log`, group: "app", stream: "portal-deploy", emf: false },
+  // The router and its deploy (ADR 0016): a forward's failure, with the error, never a body.
+  { path: `${SERVER_DIR}/router.log`, group: "app", stream: "router", emf: false },
+  { path: `${SERVER_DIR}/router-deploy.log`, group: "app", stream: "router-deploy", emf: false },
   { path: "openbao/openbao.log", group: "app", stream: "openbao", emf: false },
   { path: "metrics/agent.log", group: "app", stream: "metrics-agent", emf: false },
   { path: "host/metrics.log", group: "metrics", stream: "host", filter: "include-emf", emf: true },
