@@ -24,8 +24,8 @@ ExecStartPre=/usr/local/libexec/x402/x402-creds %i portal-database-url:1000 port
 # The last image that answered /health, unless a deploy is starting this one.
 ExecStartPre=/bin/sh -c '[ -e /run/x402/%i/portal.deploying ] || cp portal.digest.good portal.digest'
 # --exit-code-from: a plain `up` exits 0 whatever the container's code.
-ExecStart=/usr/local/libexec/x402/x402-portal-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal
-ExecStop=/usr/local/libexec/x402/x402-portal-compose %i stop portal
+ExecStart=/usr/local/libexec/x402/x402-app-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal
+ExecStop=/usr/local/libexec/x402/x402-app-compose %i stop portal
 # A planned stop: Compose answers the signal systemd sends the exiting `up` with 130 (x402@).
 SuccessExitStatus=130
 Restart=on-failure

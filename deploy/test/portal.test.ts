@@ -1,5 +1,5 @@
 // The portal backend's deploy path (task 0106 decision 5): its compose file, units, scripts,
-// playbook entries and workflow against each other, and the real x402-portal-deploy and
+// playbook entries and workflow against each other, and the real x402-app-deploy and
 // deploy-portal.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
 // the path promises: the portal's key and deploy never reach the facilitator, a start that
 // doesn't answer /health ends on the last good image, and a first deploy that fails leaves
@@ -30,8 +30,8 @@ const settings = (text: string, key: string) =>
 const COMPOSE = read(`${SERVER_DIR}/portal.compose.yaml`);
 const UNIT = read("systemd/x402-portal@.service");
 const DEPLOY_UNIT = read("systemd/x402-portal-deploy@.service");
-const SCRIPT = read("libexec/x402-portal-deploy");
-const WRAPPER = read("libexec/x402-portal-compose");
+const SCRIPT = read("libexec/x402-app-deploy");
+const WRAPPER = read("libexec/x402-app-compose");
 const PLAYBOOK = read("ansible/playbook.yaml");
 const WORKFLOW = readFileSync(join(REPO, ".github/workflows/deploy-portal-production.yml"), "utf8");
 const IMAGE = "ghcr.io/rumblefishdev/x402-portal";
@@ -97,7 +97,7 @@ describe("the portal's units", () => {
     expect(WRAPPER).toContain(`PORTAL_IMAGE="${IMAGE}@$(cat portal.digest)"`);
     expect(WRAPPER).toContain("docker compose -f portal.compose.yaml");
     expect(settings(UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-portal-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal",
+      "/usr/local/libexec/x402/x402-app-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal",
     ]);
     expect(settings(UNIT, "ExecStartPre")).toContain(
       "/bin/sh -c '[ -e /run/x402/%i/portal.deploying ] || cp portal.digest.good portal.digest'",
@@ -123,10 +123,10 @@ describe("the portal's units", () => {
   test("the deploy unit runs the script, and again after any end", () => {
     expect(settings(DEPLOY_UNIT, "Type")).toEqual(["oneshot"]);
     expect(settings(DEPLOY_UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-portal-deploy %i",
+      "/usr/local/libexec/x402/x402-app-deploy %i",
     ]);
     expect(settings(DEPLOY_UNIT, "ExecStopPost")).toEqual([
-      "/usr/local/libexec/x402/x402-portal-deploy %i stopped",
+      "/usr/local/libexec/x402/x402-app-deploy %i stopped",
     ]);
     expect(settings(DEPLOY_UNIT, "TimeoutStartSec")).toHaveLength(1);
   });
@@ -204,7 +204,7 @@ describe("the workflows", () => {
 });
 
 // The scripts themselves, on a directory standing in for /srv/x402 and /run/x402.
-describe("x402-portal-deploy", () => {
+describe("x402-app-deploy", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-portal-deploy-"));
   const fakes = join(dir, "bin");
   const srv = join(dir, "srv", SERVER_DIR);
@@ -221,7 +221,7 @@ describe("x402-portal-deploy", () => {
 
   beforeAll(() => {
     mkdirSync(fakes);
-    // `exec … portal node -e PROBE` answers for the image x402-portal-compose named: healthy
+    // `exec … portal node -e PROBE` answers for the image x402-app-compose named: healthy
     // when FAKE_HEALTHY lists its digest.
     fake(
       "docker",
@@ -252,7 +252,7 @@ esac`,
   const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const deploy = (env: Record<string, string> = {}, args: string[] = []) =>
-    spawnSync("sh", [join(DEPLOY, "libexec/x402-portal-deploy"), SERVER_DIR, ...args], {
+    spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), SERVER_DIR, ...args], {
       encoding: "utf8",
       env: {
         PATH: `${fakes}:${process.env["PATH"]}`,

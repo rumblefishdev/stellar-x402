@@ -335,7 +335,7 @@ describe("the units' output", () => {
   });
 
   // Under set -e, a failed echo into a full disk ended the deploy before its rollback.
-  test.each(["x402-deploy", "x402-portal-deploy"])(
+  test.each(["x402-deploy", "x402-app-deploy"])(
     "%s prints only through say, which ignores a failed write",
     (name) => {
       const script = read(`libexec/${name}`);
