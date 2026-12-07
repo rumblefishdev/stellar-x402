@@ -40,10 +40,10 @@ section of that response and "TA §" a section of the proposal's
 
 | #   | Tranche #2 line item                                                              | Status                                                                                                            | Differs from the plan   |
 | --- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| D1  | Bazaar search + ranking engine (relevance + quality score + curation)             | Done. nDCG@10 is 0.819, the threshold 0.75. Quality score and curation are built and tested, not yet seen live    | 8 points, [3.1](#31-d1) |
+| D1  | Bazaar search + ranking engine (relevance + quality score + curation)             | Done. nDCG@10 is 0.819, the threshold 0.75. Quality score and curation are built and tested, not yet seen live    | 9 points, [3.1](#31-d1) |
 | D2  | MCP discovery server (search + paid-call tools)                                   | Done                                                                                                              | 2 points, [3.2](#32-d2) |
 | D3  | `upto` scheme: `scheme_upto_stellar.md` finalized + submitted to TSC              | Done. Submitted 2026-10-12, approved by a reviewer from Stellar 2026-12-01, not yet by a code owner. No merge yet | 2 points, [3.3](#33-d3) |
-| D4  | SDK helpers: TypeScript                                                           | Done. Five helpers; three more items come in Tranche #3                                                           | 2 points, [3.4](#34-d4) |
+| D4  | SDK helpers: TypeScript                                                           | Done. Seven functions in five groups; three more items come in Tranche #3                                         | 2 points, [3.4](#34-d4) |
 | D5  | SDK helpers: Rust seller crate (net-new), part 1 of 2                             | Done                                                                                                              | 3 points, [3.5](#35-d5) |
 | D6  | Security audit engagement & dev-side prep only — routed to SCF Audit Bank, see §2 | Not complete. The engagement has not started; the preparation is written in part                                  | [3.6](#36-d6)           |
 
@@ -135,15 +135,17 @@ yet.
 - No listing is `curated`: neither our two services nor any other seller has published the proof.
   The evaluation run exercises neither factor, because its listings have no payments and no proof.
 
-**Differs from the plan.** All eight points are decided in
+**Differs from the plan.** All nine points are decided in
 [ADR 0014](../adr/0014-bazaar-search.md).
 
 1. **Datastore.** Plan (§4): ClickHouse, a TF-IDF score with n-gram filtering. Delivered:
    PostgreSQL full-text search and pgvector. All facilitator state is already in PostgreSQL
-   ([ADR 0012](../adr/0012-facilitator-state-store.md)).
+   ([ADR 0012](../adr/0012-facilitator-state-store.md)). There is no n-gram index: the model's
+   part handles typos, so when search falls back to full text alone it has no typo tolerance.
 2. **Model.** Plan (§4): a small self-hosted model, "e.g. `all-MiniLM-L6-v2`". Delivered:
    `granite-embedding-30m-english`, also small and self-hosted. On the ToolRet benchmark's 7,961
-   queries it scores nDCG@10 32.75 against 26.23.
+   queries it scores nDCG@10 32.75 against 26.23. It runs in a container of its own, with a peak
+   memory of 371 MB against the example model's 252 MB.
 3. **Fusion.** Plan (§4): Reciprocal Rank Fusion of the two rankings. Delivered: a listing matches
    only when its vector similarity to the query is 0.60 or more. Full-text search orders the
    matches and never adds one. The two orders are fused 4 : 1 for vector similarity, k = 20; with
@@ -170,6 +172,9 @@ yet.
    mode". Delivered: search by full text alone was on the testnet service from 2026-11-25. The
    evaluated ranking replaced it on 2026-12-02, after the run. Mainnet gets search only after a
    run that passes.
+9. **Searched fields.** Plan (§4): `serviceName`, `tags` and the `info` description. Delivered:
+   also the words of the URL path, an MCP listing's tool name, and the names and descriptions of
+   every listing's parameters (an HTTP listing's query and body fields, an MCP tool's arguments).
 
 ### 3.2 D2
 
@@ -195,7 +200,8 @@ resources.
   [`4375e25ee051e616…`](https://stellar.expert/explorer/testnet/tx/4375e25ee051e616c6080638da450f0e3d0311d8511b8dae5ae6cc8315ddb71d)
   (ledger 6006450). The fee was paid by the facilitator's account, the address under `signers` in
   `$FAC/supported`. On that day the live search still ranked by full text alone (3.1,
-  difference 8). The video repeats the run on the current search in Scene 4.
+  difference 8). The video repeats the run on the current search in Scene 4, on 2026-12-03:
+  [`d0507e1052142b23…`](https://stellar.expert/explorer/testnet/tx/d0507e1052142b23cc336b6e685a8782ff4c5d6f2fddb2f07493416df168f53f).
 
 **Differs from the plan.**
 
@@ -237,7 +243,9 @@ repository.
 1. **Nonce.** Plan (§5): the contract keeps its own nonce against replay. Delivered: the contract
    stores no nonce. Soroban's own nonce makes each signed authorization entry single-use, and the
    testnet run shows a replay refused. The change came from the first review round
-   ([ADR 0010](../adr/0010-upto-proxy-design.md)).
+   ([ADR 0010](../adr/0010-upto-proxy-design.md)). What changed for a payer: a payment ID signed
+   again under a new signature now settles as a new payment, which the 2026-11-12 run shows. The
+   x402 `nonce` stays in the signed arguments and the `upto_settled` event as a payment ID.
 2. **TSC.** Plan: "submitted to TSC". Delivered: a pull request to the repository the TSC
    oversees. We had no other contact with the TSC, and no TSC member has reviewed it.
 
@@ -245,7 +253,7 @@ repository.
 
 > SDK helpers: TypeScript
 
-**Claimed:** `@stellar-x402/sdk` with five helpers, for buyers, sellers and agents. Three more
+**Claimed:** `@stellar-x402/sdk` with seven functions in five groups, for buyers, sellers and agents. Three more
 items come in Tranche #3 (below).
 
 | Entry point                | Functions                                      | What they do                                                          |
@@ -267,7 +275,7 @@ items come in Tranche #3 (below).
 **Differs from the plan.**
 
 1. **More in Tranche #3.** Plan (§1): one TypeScript line item, in this tranche. Delivered: the
-   five helpers above. Three items come in Tranche #3: a check of a seller's listing before its
+   five groups above. Three items come in Tranche #3: a check of a seller's listing before its
    first sale, `upto` helpers (they need `upto` in `/settle`), and the npm release.
 2. **Seller middleware.** Plan (TA §7): "seller middleware, buyer/agent helpers". Delivered: no
    middleware of our own. A seller uses upstream's `@x402/express` with our config and readers.
