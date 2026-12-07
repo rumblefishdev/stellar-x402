@@ -1,6 +1,7 @@
 // The router's deploy on the server (0126, ADR 0016), as the portal's is (portal.test.ts): its
 // compose file, units, forced command, playbook entries, workflow and log files against each
-// other and against testnet's compose file, and the shared deploy-app.sh with the router's key line, run under sh with a fake sudo.
+// other and against testnet's compose file, and the shared deploy-app.sh with the router's key
+// line, run under sh with a fake sudo.
 // What the path promises: the router reaches testnet's facilitator by an alias on a network of
 // its own, no network's database or deploy holds the router up, and the router's key and deploy
 // never reach the facilitator.

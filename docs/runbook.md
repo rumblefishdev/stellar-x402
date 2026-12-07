@@ -2288,8 +2288,8 @@ It is `x402-router@production`, one container in a Compose project of its own,
 `x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on `edge`; the
 router reaches each facilitator on the network `x402-router`, which the playbook makes, by its
 alias there (`facilitator-testnet`, later `facilitator-pubnet`). It has its own image, deploy
-key, workflow and digest files, and the portal's deploy scripts (`x402-app-deploy router 4021`),
-so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
+key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
+`x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
 
 ```sh
 systemctl status x402-router@production
@@ -2307,8 +2307,8 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
 ### Before its first deploy
 
 1. **The playbook**, from the commit that has the router's files (The playbook). It makes the
-   network `x402-router`, installs the compose file, the units, `deploy-router.sh`, its sudo rule
-   and its deploy key once committed, enables `x402-router@production`, which its condition skips
+   network `x402-router`, installs the compose file and the units, adds its sudo rule and its
+   deploy key once committed, held to `deploy-app.sh router`, enables `x402-router@production`, which its condition skips
    until the first deploy, and restarts the CloudWatch agent, whose config gained two files.
 2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the network
    `x402-router` as `facilitator-testnet`. Until then the router can't reach it: its deploy still
@@ -2327,8 +2327,9 @@ deploy-router-production`, the public half in
 
 The promotion that brings the router starts **Deploy router production**. Its image job pushes
 the first image; make the GHCR package `x402-router` public, then approve the `deploy` job. The
-deploy waits up to 60 s for the router to answer `/health` at all, 200 or 503: a 503 is the
-default network's facilitator not ready, which a router deploy neither causes nor fixes, and the
+deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
+which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
+ready, which a router deploy neither causes nor fixes, and the
 check below shows. If it fails there is no good image to go back to: the router stays down, and
 nothing sends it traffic yet.
 
@@ -2356,7 +2357,7 @@ A `networks` key in the `/health` body says the router answered. **Back** is the
 
 ### Deploy and rollback
 
-As the portal's (The portal's backend, Deploy and rollback), with `deploy-router.sh`,
+As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh router`,
 `router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
 push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
 push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only

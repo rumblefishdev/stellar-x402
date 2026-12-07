@@ -608,7 +608,7 @@
           command="/srv/x402/{{ x402_environment }}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}
           {% endif %}
           {% if router_deploy_key_file is file %}
-          command="/srv/x402/{{ x402_environment }}/deploy-router.sh",restrict {{ lookup('ansible.builtin.file', router_deploy_key_file) }}
+          command="/srv/x402/{{ x402_environment }}/deploy-app.sh router",restrict {{ lookup('ansible.builtin.file', router_deploy_key_file) }}
           {% endif %}
         dest: /var/lib/x402-deploy/.ssh/authorized_keys
         owner: x402-deploy
