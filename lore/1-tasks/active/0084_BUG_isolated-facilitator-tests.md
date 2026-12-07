@@ -86,22 +86,36 @@ has, so no test can read a record another test wrote.
 | # | What is done | From | Vs the task | Code | Test |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Only a payment of its own per test; no clock work (0074 did it on real time). Options A, B and C of 2026-11-03 are dropped: each changes a fake clock that #287 removed | review against `develop`, 2026-12-07 | narrows it | — | — |
-| 2 | The nonce comes from a counter set in `beforeEach`, as in `settle-pool.test.ts`, not a random one: a failure replays with the same keys. A repeat inside one test keeps its test's nonce | review, 2026-12-07 | sharpens it | — | — |
+| 2 | The nonce comes from a counter set in `beforeEach`, as in `settle-pool.test.ts`, not a random one: a failure replays with the same keys. A repeat inside one test keeps its test's nonce | review, 2026-12-07 | sharpens it | — | `settle`, `refusals`, `postgres` tests |
+| 3 | Each file gets its own edit; no shared payment builder in `test/payment.ts`: the edits did not need one | implementation, 2026-12-07 | matches | — | — |
+| 4 | The run of 50 loads the test PostgreSQL to 2 CPUs (`docker update --cpus 2`) with a busy loop on every core, not 0.1 CPU. Below 2 CPUs `develop` fails in schema setup before any test runs, so such a run says nothing about leaks (measured below) | owner, measured 2026-12-07 | changes the criterion | — | — |
 
 ## Not yet decided
 
-- **One shared builder or an edit per file.** A builder in `test/payment.ts` used by both files
-  removes the copy, but is a refactor PR of its own before this change. Recommended: edit each file
-  now; the builder only if the edit shows the copies drifting.
-- **How to load the run of 50.** The criterion below asks for PostgreSQL limited to 0.1 CPU; 0074
-  measured with a busy loop on every core. At 0.1 CPU a 1 s budget may run out for reasons that
-  are not a leak. Recommended: 0074's method, so the result compares with its 49 of 50.
 - **Order with 0167.** Agree with karolkow who edits `settle.test.ts` first; the key change is
   mechanical, so rebasing it is cheap either way.
 
+## Load measured, 2026-12-07
+
+`develop` `82fd5c6a`, the whole facilitator suite (1,596 tests), macOS, 24 cores, the compose
+PostgreSQL in Docker Desktop:
+
+| Load | Runs clean | Per run |
+| --- | --- | --- |
+| none | 1 of 1 | 76 s |
+| PostgreSQL at 0.1, 0.5 or 1 CPU | 0: schema setup times out (`statement timeout`, `transaction timeout` in `migrate`), up to 1,065 tests skipped | — |
+| PostgreSQL at 1.5 CPUs | 1 of 2: the other failed in schema setup | 84 s |
+| PostgreSQL at 2 CPUs | 4 of 4 | 77–85 s |
+| PostgreSQL at 4 CPUs | 1 of 1 | 80 s |
+| a busy loop on each of 24 cores | 3 of 3 | 82 s |
+| PostgreSQL at 2 CPUs and the busy loop | 3 of 3 | 83–87 s |
+
+At 0.1 CPU only `settle`, `settle-pool` and `refusals` fail as well, in setup. On 24 cores the
+busy loop slows a run by about 8%, a weaker load than 0074's on 10 cores.
+
 ## Steps
 
-1. Settle the three open questions above and record them under Decisions.
+1. ~~Settle the open questions~~: decisions 3, 4; the order with 0167 is still open.
 2. `settle.test.ts`: a nonce per test from a counter in `beforeEach`; `transaction()`,
    `payerNonceKey` and `key` take it. Tests that build an auth entry with `"7"` themselves are
    read one by one: a deliberate second payer or nonce stays explicit.
@@ -117,10 +131,15 @@ has, so no test can read a record another test wrote.
 ## Acceptance Criteria
 
 - [x] An option is chosen and recorded here (decisions 1, 2)
-- [ ] No test reads a record another test wrote: each payment in the facilitator tests has its own
-      key
-- [ ] A test leaking into the next one fails before the change and passes after it
-- [ ] The facilitator suite passes 50 runs in a row under load (the load per "Not yet decided")
+- [x] No test reads a record another test wrote: each payment in the facilitator tests has its own
+      key. `settle`, `refusals` and the two-settlers block of `postgres` count a nonce per test;
+      the `"7"`s left are in `verify`, `build-verifier`, `nonce-used` (no database) and
+      `expectTransfer` (no store)
+- [x] A test leaking into the next one fails before the change and passes after it: "a call an
+      earlier test left running (0084)" in `settle.test.ts`. On nonce 7 the next test's record goes
+      from `claimed` to `rejected` (3 of 3 runs); on per-test nonces it stays (3 of 3)
+- [ ] The facilitator suite passes 50 runs in a row with PostgreSQL at 2 CPUs and a busy loop on
+      every core (decision 4)
 - [ ] "gives the lease up at once past a stalled client" passes on macOS
 
 ## Out of scope
