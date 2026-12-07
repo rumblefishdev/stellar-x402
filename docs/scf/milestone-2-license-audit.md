@@ -14,6 +14,9 @@ workspace package, crate and contract are Apache-2.0.
 pnpm install --frozen-lockfile
 pnpm licenses list --json -r          # every dependency, development ones included
 pnpm licenses list --json -r --prod   # what the services ship
+
+# The counts per license in the table: pipe either command into
+jq -r 'to_entries[] | "\(.value | length)\t\(.key)"' | sort -rn
 ```
 
 | License        | Every dependency | Production only |
@@ -48,8 +51,15 @@ above, and the two below.
 ## Rust (Cargo)
 
 ```bash
-cd contracts && cargo metadata --format-version 1          # the upto contracts
-cd packages/sdk/rust && cargo metadata --format-version 1  # the seller crate
+(cd contracts && cargo metadata --format-version 1)          # the upto contracts
+(cd packages/sdk/rust && cargo metadata --format-version 1)  # the seller crate
+
+# The counts per license in the table: pipe either command into the jq below. It leaves out the
+# workspace's own crates (no source) and merges spellings: "MIT/Apache-2.0" and "Apache-2.0 OR
+# MIT" count as one expression.
+jq -r '[.packages[] | select(.source != null) | .license | gsub(" */ *"; " OR ")
+        | if test("[()]| AND | WITH ") then . else (split(" OR ") | sort | join(" OR ")) end]
+       | group_by(.) | map("\(length)\t\(.[0])") | .[]' | sort -rn
 ```
 
 Every crate outside the two workspaces is under a permissive license or a choice that includes
@@ -87,6 +97,17 @@ one.
   `stellar-x402`) are Apache-2.0.
 
 ## The search model and the database extension
+
+Neither comes from a lockfile. The model's repository and revision are pinned in
+`packages/config/src/index.ts` (`SEARCH_MODEL_REPO`, `SEARCH_MODEL_REVISION`), and the image in
+`compose.yaml` and `deploy/production/compose.yaml`:
+
+```bash
+curl -s https://huggingface.co/api/models/ibm-granite/granite-embedding-30m-english/revision/9b5b096411652ec1189c68fcfb90d0a82c5b45af \
+  | jq -r '.cardData.license'                                   # the model's license
+docker run --rm pgvector/pgvector:0.8.7-pg18-trixie \
+  cat /usr/share/doc/pgvector/LICENSE                        # pgvector's license (PostgreSQL)
+```
 
 | Name                                        | Version             | License            | Where                                         |
 | ------------------------------------------- | ------------------- | ------------------ | --------------------------------------------- |
