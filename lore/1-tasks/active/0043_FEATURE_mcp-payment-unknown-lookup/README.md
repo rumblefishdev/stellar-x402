@@ -91,7 +91,8 @@ to check.
   (`apps/facilitator/src/settlement/nonce-used.ts:28`) builds the payer's temporary nonce key and
   calls `getLedgerEntries`: the read this task needs on the buyer's side.
 - **A hash can be found (0141, out of its scope).** The nonce entry's `lastModifiedLedgerSeq`, then
-  `getTransactions` for that ledger. How long an RPC keeps that history is not checked.
+  `getTransactions` for that ledger; it worked on testnet, where the RPC keeps 7 days
+  ([R-nonce-after-expiry](notes/R-nonce-after-expiry.md)).
 - **A payment can land in someone else's transaction (0141).** The money still reaches `payTo`, so
   the nonce says whether it was paid; the hash found is whichever transaction used it.
 - **`payment_unknown` can be made on demand.** The Prices API on testnet answers `403` after the
@@ -118,9 +119,12 @@ to check.
 - An absent nonce means nothing once the entry's TTL ran out (the later of the expiry and the
   minimum temporary TTL: 720 ledgers on testnet, 17,280 on mainnet): the answer needs the signing
   ledger to refuse a verdict past it.
-- Cheapest test, ~15 min on testnet: pay once and sign one entry that is never sent; read both
-  nonce keys at the expiry ledger, one after and thirteen after. Add: `getTransactions` for the
-  ledger of the paid one, now and later, to see how long the hash can be found.
+- **Done 2026-12-07 on testnet** ([R-nonce-after-expiry](notes/R-nonce-after-expiry.md)): a paid
+  nonce stays readable past the expiry, 720 ledgers from the ledger that wrote it; an unsent one
+  never appears, and is refused once its expiry ledger has closed (`Error(Auth, InvalidInput)`);
+  the entry's ledger and `getTransactions` find the transaction; the RPC keeps 7 days, so on
+  testnet the entry's 720 ledgers bound the check. Not covered: landing in the expiry ledger
+  itself, a read past the TTL, mainnet.
 
 ## Not yet decided
 
@@ -135,7 +139,7 @@ to check.
 
 ## Plan
 
-1. The nonce test on testnet (above).
+1. ~~The nonce test on testnet~~ (done 2026-12-07, above).
 2. The grilling round: the facts and open points above; then the acceptance criteria.
 3. SDK: hand out the payment's nonce, payer, network and expiry ledger with `payment_unknown`;
    check the signed ledgers before sending (decision 2).
