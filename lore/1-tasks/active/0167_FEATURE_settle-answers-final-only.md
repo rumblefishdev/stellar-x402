@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: karolkow
 related_adr: ["0011", "0006"]
-related_tasks: ["0073", "0074", "0148", "0131"]
+related_tasks: ["0073", "0074", "0148", "0131", "0124", "0153", "0086"]
 tags: [settlement, payments, money-path, effort-large, priority-medium]
 links:
   - https://github.com/rumblefishdev/stellar-x402/pull/175
@@ -22,6 +22,13 @@ history:
     note: >
       Premise review: pending may be the right first answer; the goal is open until the owner
       decides between the options below.
+  - date: "2026-12-07"
+    status: active
+    who: karolkow
+    note: >
+      The one place for the rule on which ended records reopen on the identical payload (okarcz's
+      backlog cleanup): 0124 superseded and folded in here, 0148 and 0153 wait for the rule and
+      build it.
 ---
 
 # Answer /settle with success or failure only, never settlement_pending
@@ -114,6 +121,35 @@ Options, deferred by the owner on 2026-12-01:
   Logged as an upstream improvement, not ours to build.
 - **D:** measure criterion 1 first and build nothing before it.
 
+## One rule for repeating an ended record
+
+This task decides, in one place, which ended settlement records reopen on the identical payload
+and what `/verify` and `/settle` answer then. 0148 and 0153 build what the rule says; 0124 is
+folded in here. The rule goes into ADR 0006.
+
+What the tasks said, and where they pull apart:
+
+- **0086 (merged, #205):** every refusal of the checks is a final `refused` record, in `/verify`
+  and `/settle`; a refused payment never settles through the facilitator. source
+- **0153:** a breaker's refusal in `/verify` records nothing (`main.ts`: `verifyWithBreakers`
+  wraps `verifyWithRefusals`), so the same payment can settle once the breaker closes. Goes the
+  way of 0086. source
+- **0148, decisions 1 and 2:** a record whose transaction spent no nonce (simulation refusal,
+  on-chain failure, submission refusal) reopens on the identical payload, 0141's codes excluded;
+  we never confirm a payment another transaction made. A case after our send, not a refusal of
+  the checks, so it doesn't contradict 0086. Item 2 above needs exactly this rule. source
+- **0124 (superseded), its decisions as they stood:**
+  1. a record that ended with nothing sent reopens by default, also for a reason nobody listed
+     (`UNSENT_REASONS` goes);
+  2. no refusal without a send ends a payment for good: budgets, breakers, fee, simulation, hook
+     errors, `unexpected_settle_error` included;
+  3. `extra.retryable` says per reason whether a repeat can succeed: `false` for a refusal the
+     same payload always gets and for a spend budget, whose 24 h window outlasts the auth entry.
+
+  Its decision 2 is the one clash: it reopens the fee, budget and breaker refusals that 0086 and
+  0153 keep final. Either rule alone is safe; mixed, a client told "sign a new payment" can see
+  the old one land too. derived
+
 ## Acceptance Criteria
 
 - [ ] Our facilitator's share of budget answers is measured (testnet and, once live, mainnet)
@@ -121,4 +157,9 @@ Options, deferred by the owner on 2026-12-01:
 - [ ] `/settle` never answers `settlement_pending`; a test on real PostgreSQL shows a transaction
       that would land after the deadline is refused by the network and answered as a failure
 - [ ] A failure answer says what the payer may do next without paying twice
+- [ ] One rule says which ended records reopen on the identical payload (no send, no nonce
+      spent, a refusal of the checks or a breaker) and what `/verify` and `/settle` answer, and
+      ADR 0006 records it; 0148 and 0153 are rewritten to it
+- [ ] From 0124: a record that ended with nothing sent, for a reason not defined today, is
+      either reopened or final by that rule, never by a missing list entry
 - [ ] ADR 0011 and the 0073 decisions it changes are amended

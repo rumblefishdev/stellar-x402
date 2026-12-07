@@ -5,15 +5,21 @@ type: BUG
 status: backlog
 milestone: 2
 related_adr: ["0006"]
-related_tasks: ["0086", "0024"]
+related_tasks: ["0086", "0024", "0167"]
 tags: [facilitator, settlement, payments, priority-low, effort-small]
 links:
-  - ../active/0086_BUG_fee-refusal-replay.md
+  - ../archive/0086_BUG_fee-refusal-replay.md
 history:
   - date: "2026-11-18"
     status: backlog
     who: okarcz
     note: "Spawned from 0086 future work: 0086 records the checks' refusals only."
+  - date: "2026-12-07"
+    status: backlog
+    who: karolkow
+    note: >
+      Waits for 0167's rule on which ended records reopen (okarcz's backlog cleanup): 0124 had a
+      breaker's refusal reopen, this task keeps it final.
 ---
 
 # Keep a payment a breaker refused in /verify from settling once the breaker closes
@@ -25,6 +31,10 @@ That refusal records nothing, so once the breaker closes, the same payment passe
 `/settle`. If its seller had the payer sign another meanwhile, both can land.
 
 ## Context
+
+Waits for 0167: whether a breaker's refusal is final or reopens is decided there (its "One rule
+for repeating an ended record").
+
 
 0086 records every refusal of the checks as a `refused` record, wrapped inside the breakers, so a
 breaker's refusal stays out. `/settle` already records its own breaker refusal: `beforeSubmit`
