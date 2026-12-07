@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0010"]
-related_tasks: ["0003", "0034", "0035", "0015", "0109", "0121"]
+related_tasks: ["0003", "0034", "0035", "0015", "0109", "0121", "0173"]
 tags: [upto, contracts, mainnet, audit, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/adr/0010-upto-proxy-design.md
@@ -36,6 +36,13 @@ history:
     note: >
       okarcz decides two points: mainnet ships without `cancel` (ADR 0010), and the stolen-key risk
       for `upto` is accepted, with a threshold change bound to re-consider a separate key (ADR 0015).
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      okarcz decides the fee criterion is met by the calculation, and spawns 0173 for the mainnet
+      deployment and its measured fee; the audit scope goes to `docs/security/` once the Audit
+      Bank says what format it wants.
 ---
 
 # Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit
@@ -192,13 +199,16 @@ and documents, not a contract change. The 2026-12-01 rule also has to reach the 
 | 1 | Mainnet ships without `cancel(from, nonce)`: the approved spec has none, windows last at most a day, and adding it brings back contract storage, reopens the spec's review and needs a new WASM, measurement and audit | okarcz, 2026-12-07 | ADR 0010, Alternatives |
 | 2 | The stolen-key risk for facilitator-delegated `upto` is accepted: the fee account stays the receiver authorizer, with no separate key and no window cap. A theft overcharges payers only in favour of the signed `payTo`, within windows of at most a day. A facilitator-side window cap was weighed and not taken, since it stops long jobs from settling in delegated mode | okarcz, 2026-12-07 | ADR 0015, Decision |
 | 3 | A change to the fee account's thresholds takes `upto` into account and re-considers a separate receiver authorizer key, because a medium threshold above the hot key's weight stops delegated `upto` | okarcz, 2026-12-07 | ADR 0015, Decision |
+| 4 | The fee criterion is met by the calculation at mainnet's rent rate; the measured fee moves to 0173, which deploys the contract after its audit | okarcz, 2026-12-07 | 0173 |
+| 5 | The audit scope goes to `docs/security/upto-proxy-audit-scope.md`, at the commit on `develop` after this task's decisions merge; its format waits on the Audit Bank | okarcz, 2026-12-07 | this task, 0121 |
 
 ## Acceptance Criteria
 
 - [x] ADR 0010 records the decision on `cancel` for mainnet with its reason (Decisions, 1); if it is added, the
       contract, its tests and the spec draft carry it
-- [ ] Given mainnet's rent rate, when a settlement extends the proxy's TTL together with a token's
+- [x] Given mainnet's rent rate, when a settlement extends the proxy's TTL together with a token's
       instance, then its measured fee is under the `upto` fee ceiling, and the numbers are recorded
+      (calculated, Findings; the measurement on the mainnet deployment moved to 0173)
 - [x] The protocol version the contract needs is checked against mainnet's and recorded (Findings,
       Protocol version)
 - [ ] The audit scope for `UptoProxy` is written and handed to 0121
