@@ -1,8 +1,9 @@
 # Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
-# over SSH to mainnet's deploy key's forced command (deploy/pubnet/deploy.sh), which waits for the
-# server's deploy unit. One image serves both networks. Refused until task 0171 (its first step),
-# which also adds a deploy on every promotion: the code refuses stellar:pubnet at start until then.
-# The rehearsal runs off the server (deploy/scripts/check-pubnet-unit.sh).
+# by the shared deploy job (deploy-app.yml) over SSH to mainnet's deploy key's forced command
+# (deploy/pubnet/deploy.sh), which waits for the server's deploy unit. One image serves both
+# networks. Refused until task 0171 (its first job), which also adds a deploy on every promotion:
+# the code refuses stellar:pubnet at start until then. The rehearsal runs off the server
+# (deploy/scripts/check-pubnet-unit.sh).
 #
 # The `production-pubnet` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
@@ -28,55 +29,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Task 0171 removes this job and the deploy's `needs` (ADR 0016): until then the code refuses
+  # stellar:pubnet, and a deploy would start mainnet's database and count its facilitator's failed
+  # starts as testnet's.
+  refuse:
     runs-on: ubuntu-24.04
-    # Above the deploy unit's 60 min cap on a long migration.
-    timeout-minutes: 75
-    environment:
-      name: production-pubnet
-    permissions:
-      deployments: write
-    env:
-      DIGEST: ${{ inputs.digest }}
-      # The server's ed25519 host key, as deploy-production.yml pins it: change both.
-      HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFm1JaGGXGsZ2ENb7Je8nZJAbG9RSsteQG0ake/UuFOB"
     steps:
-      # Task 0171 removes this step (ADR 0016): until then the code refuses stellar:pubnet, and a
-      # deploy would start mainnet's database and count its facilitator's failed starts as testnet's.
       - name: Refuse until task 0171
         run: |
           echo "::error::mainnet's facilitator starts in task 0171; until then this deploy refuses"
           exit 1
 
-      - name: Deploy over SSH
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          case $DIGEST in
-            sha256:*) ;;
-            *) echo "::error::not an image digest (sha256:…)"; exit 1 ;;
-          esac
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          # deploy.sh reads only the digest and waits for the deploy unit, so this ends with its
-          # result; keep-alives hold the session through a long migration.
-          ssh -i ~/.ssh/deploy -p "$PORT" \
-            -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \
-            -o HostKeyAlias=x402-server -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "x402-deploy@$HOST" "$DIGEST"
-
-      # The environment's deployment records the commit; its status adds the digest, which a
-      # rollback by hand passes back as `digest`.
-      - name: Record the digest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production-pubnet&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
-          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
-            -f description="$DIGEST" > /dev/null
-          echo "Deployed \`$DIGEST\` from \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+  deploy:
+    needs: refuse
+    # The called job's GITHUB_TOKEN can't have more than this.
+    permissions:
+      deployments: write
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: production-pubnet
+      url: https://x402-facilitator.sorobanscan.com/health
+      digest: ${{ inputs.digest }}
+      # Above the deploy unit's 60 min cap on a long migration.
+      timeout: 75
+    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    secrets: inherit
