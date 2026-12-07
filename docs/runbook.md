@@ -1874,8 +1874,8 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 
 A push to `deploy/production` that changes what the image is built from (`apps/portal`,
 `packages/api-keys`, the root `package.json`, the lockfile, `pnpm-workspace.yaml`,
-`tsconfig.base.json`, `.dockerignore` or the workflow itself, Markdown aside) starts **Deploy
-portal production**, which builds the image and waits for the `production-portal` environment's
+`tsconfig.base.json`, `.dockerignore`, the workflow itself or the shared deploy job
+`deploy-app.yml`, Markdown aside) starts **Deploy portal production**, which builds the image and waits for the `production-portal` environment's
 approval. A push that changes only the portal's app, its page (`apps/portal-web`) or its workflow
 starts no facilitator deploy; one that changes `packages/api-keys` starts both. By hand: **Run
 workflow** on `deploy/production` (once `main` has its stub, step 9 above), or on the server,
