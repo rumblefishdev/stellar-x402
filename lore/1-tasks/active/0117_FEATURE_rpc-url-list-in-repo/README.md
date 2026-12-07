@@ -6,7 +6,7 @@ status: active
 milestone: 3
 owner: okarcz
 related_adr: ["0011", "0013"]
-related_tasks: ["0026", "0029", "0045", "0077"]
+related_tasks: ["0026", "0029", "0045", "0077", "0038", "0126"]
 tags: [facilitator, deploy, rpc, priority-medium, effort-medium, payments]
 links:
   - ../../../../docs/runbook.md
@@ -44,6 +44,14 @@ history:
     note: >
       Converted to a directory for notes; okarcz adds how sorobanscan keeps its RPC endpoints
       (R-sorobanscan-rpc-endpoints), a precedent for option 2.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      Proposal narrowed after Karol's review on #311: a plain list per network now, placeholders
+      and the key file only once 0038 picks a keyed provider; the list lives in deploy/<network>/;
+      the playbook refuses to overwrite a hand-edited list, and the runbook says the pull request
+      merges first; keys will be one rpc-keys.<network> file per network.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -106,24 +114,41 @@ the dated `.cred` files are no longer needed to read an old list. Option 1's dif
 option 3's pull request shows only a secret's name, and option 4's register is kept in step by
 hand.
 
-**How it would work.**
+**How it would work now.** (Narrowed on 2026-12-07 after Karol's review on #311.)
 
-- One list file per network in the repo, next to the server's other configuration in
-  `deploy/production/`. The order in the file is the priority, as `RPC_URLS` is today. A keyed
-  URL holds a placeholder in place of its key: `https://provider.example/${RPC_KEY_1}`.
-- Testnet's list has public URLs only, so it needs no secret.
-- Each key stays a systemd credential on the server, encrypted with the host key, as
-  `rpc-urls.<network>` is today (ADR 0011). Only the key changes when a provider rotates it, and
-  that needs no pull request.
+- One list file per network in the repo, in `deploy/<network>/` next to that network's
+  `compose.yaml`, which the playbook already copies to `/srv/x402/<environment>/`
+  (`deploy/ansible/playbook.yaml`). The order in the file is the priority, as `RPC_URLS` is today.
+  `deploy/production/` stays for what both networks share. 0126 names these directories by
+  network.
+- The list holds public URLs only, so it needs no secret on either network. No RPC we use today
+  takes a key: testnet runs on SDF's and gateway.fm's public URLs, and whether mainnet pays for an
+  RPC is 0038's question (ADR 0011).
+- The facilitator reads the file as it reads `RPC_URLS_FILE` today. Nothing changes in its code
+  or its log fingerprint.
+
+**Later, with the first keyed provider (0038).** Built only when a keyed URL goes into a list;
+until then nothing about the list file changes.
+
+- A keyed URL holds a placeholder in place of its key: `https://provider.example/${RPC_KEY_1}`.
+- The keys are one systemd credential per network, `rpc-keys.<network>`, encrypted with the host
+  key: the `<name>.<network>` naming of ADR 0011, and one `FILE_SETTINGS` entry in
+  `apps/facilitator/src/config.ts`. Only that file changes when a provider rotates a key, and that
+  needs no pull request.
 - At startup the facilitator fills each placeholder from its key. It refuses to start when a
   placeholder has no key, and when a key is given that no placeholder uses.
 - The filled URL never reaches a log. The fingerprint in `RPC_URLS[i]#<fingerprint>`
   (`apps/facilitator/src/logger.ts`) is computed from the URL with its placeholder, not from the
-  filled URL, so `git log` on the list file maps any past log line back to its URL.
+  filled URL, so `git log` on the list file maps any past log line back to its URL. A URL without
+  a key hashes the same either way, so fingerprints logged before the placeholders still match.
 
 **Emergency path.** When an RPC fails at night, the runbook's manual step stays: change the order
-in the file on the server and restart the facilitator. The pull request with the same change
-follows the next working day.
+in the file on the server and restart the facilitator. Two guards keep a later playbook run from
+silently bringing the failed order back (Karol, #311):
+
+- the runbook says the pull request with the same change merges before the next playbook run;
+- the playbook stops when the server's list differs from the repo's, and overwrites it only with
+  an explicit override flag.
 
 **Where a mainnet provider puts its key (checked 2026-12-07).** In the URL's path or query, a
 placeholder covers it; in an HTTP header only, the list would need a header field per URL, which is
