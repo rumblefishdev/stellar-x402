@@ -2,7 +2,7 @@
 id: "0132"
 title: "M2 evidence package for SCF's Tranche 2 verification"
 type: DOCS
-status: active
+status: completed
 milestone: 2
 owner: okarcz
 related_adr: []
@@ -42,6 +42,13 @@ history:
       Handoff from akot: okarcz applies the review of PR #307 (Stan's video hash, okarcz's points
       except the optional filter self-test), moves the tranche-2-evidence tag, rebuilds the PDF and
       submits.
+  - date: "2026-12-07"
+    status: completed
+    who: okarcz
+    note: >
+      PR #307 merged to develop (merge commit 54e6b05c) with the review applied; tag
+      tranche-2-evidence moved once, to e30dde9b; PDF rebuilt (7 pages, 41 of 41 links answer 200)
+      and uploaded; develop released to main (#323, c478605b); SCF's Tranche #2 form submitted.
 ---
 
 # M2 evidence package for SCF's Tranche 2 verification
@@ -122,3 +129,31 @@ last days of the milestone go to checking it, not to writing it.
 - [x] The nDCG@10 result of 0135 is in the document, with the query set's commit
 - [x] The video scenario, the form answers and the PDF build exist as in M1, and a tag fixes the
       document's links
+
+## Implementation Notes
+
+- PR #307 (akot, finished by okarcz): `docs/scf/milestone-2-{evidence,form-answers,video-scenario,license-audit}.md`,
+  the PDF build defaulting to milestone 2, and five corrected lines in documents the evidence
+  cites. Five line items done, D6 reported as not complete.
+- Release to `main` (#323) so the default branch shows M2; 0174 made the deploy tests pass on
+  `main`'s workflow stubs.
+
+## Design Decisions
+
+### Emerged
+
+1. **The diagram stays as the video shows it**: `architecture.png` is not rendered again, and
+   `architecture.mmd` keeps the label it was drawn from; section 3.2 names all four MCP tools.
+2. **#307 merged with a merge commit**, not a rebase, so the tag's commit is in `develop`'s and
+   then `main`'s history.
+3. **The licence audit's commands were run at `2f1bba31`** and reproduce every count (365/180,
+   239/159); the pgvector command reads `/usr/share/doc/pgvector/LICENSE`.
+
+## Issues Encountered
+
+- **The package was written in the milestone's last week**, not grown from week 1 (first
+  criterion).
+- **The release to `main` failed CI** on its workflow stubs; fixed by 0174 (#325).
+- **Karol was asked to confirm D1, D2 and D6** and had not answered before the merge and the
+  submission.
+
