@@ -23,10 +23,6 @@ cd "$(dirname "$0")/.."
 repo=$(cd .. && pwd)
 facilitator_image=x402-facilitator:check
 router_image=x402-router:check
-# Under the repo, not /tmp, as check-production-portal.sh says; `secrets/` is in .gitignore.
-mkdir -p "$repo/deploy/secrets"
-s=$(mktemp -d "$repo/deploy/secrets/check-pubnet.XXXXXX")
-mkdir "$s/openbao" "$s/testnet" "$s/pubnet"
 export FACILITATOR_IMAGE=$facilitator_image
 
 fail() {
@@ -44,6 +40,12 @@ networks=
 for n in x402-metrics x402-router; do
   if docker network inspect "$n" > /dev/null 2>&1; then fail "$n exists; this check makes and removes its own"; fi
 done
+
+# Under the repo, not /tmp, as check-production-portal.sh says; `secrets/` is in .gitignore. Made
+# after the checks above, so a refusal there leaves nothing behind.
+mkdir -p "$repo/deploy/secrets"
+s=$(mktemp -d "$repo/deploy/secrets/check-pubnet.XXXXXX")
+mkdir "$s/openbao" "$s/testnet" "$s/pubnet"
 
 # Each project with this run's secrets, WAL folder and published port; the compose files publish
 # none, so an override file adds one on loopback for the payments and the probes.

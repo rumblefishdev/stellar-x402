@@ -2953,7 +2953,9 @@ from its own compose file, mainnet's on testnet's values, and the router. It che
 facilitator is ready, listed and signing, that a payment settles through the router and one
 through mainnet's unit, each fee paid by its own key's account, that with testnet's facilitator
 stopped the router's `/health` is 503 and mainnet's unit still settles, and that with mainnet's
-stopped the router still settles. It ends on `ok` and removes everything it made. Run it before a
+stopped the router still settles. It ends on `ok` and removes every container, volume, network
+and secret it made; it keeps the two images it built, `x402-facilitator:check` and
+`x402-router:check`. Run it before a
 change to either unit is promoted, and in 0171 before mainnet is switched on.
 
 Not covered: the units and the deploy on a real systemd (`deploy/test` runs their scripts with
