@@ -94,9 +94,8 @@ describe("the portal's compose project", () => {
 describe("the portal's units", () => {
   test("x402-portal@ runs the image portal.digest names, skipped until a deploy wrote it", () => {
     expect(settings(UNIT, "ConditionPathExists")).toEqual(["/srv/x402/%i/portal.digest"]);
-    // PORTAL_IMAGE, from the app's name.
     expect(WRAPPER).toContain(
-      `export "$image_var=${IMAGE.replace(/portal$/, "$app")}@$(cat "$app.digest")"`,
+      `APP_IMAGE="${IMAGE.replace(/portal$/, "$app")}@$(cat "$app.digest")"`,
     );
     expect(WRAPPER).toContain('docker compose -f "$app.compose.yaml"');
     expect(settings(UNIT, "ExecStart")).toEqual([
@@ -228,11 +227,11 @@ describe("x402-app-deploy, for the portal", () => {
     // when FAKE_HEALTHY lists its digest.
     fake(
       "docker",
-      `if [ "$1" = compose ]; then echo "docker compose exec image=$PORTAL_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
+      `if [ "$1" = compose ]; then echo "docker compose exec image=$APP_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
 case "$1" in
   pull) exit "\${FAKE_PULL_EXIT:-0}" ;;
   image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
-  compose) case " $FAKE_HEALTHY " in *" \${PORTAL_IMAGE#*@} "*) exit 0 ;; *) exit 1 ;; esac ;;
+  compose) case " $FAKE_HEALTHY " in *" \${APP_IMAGE#*@} "*) exit 0 ;; *) exit 1 ;; esac ;;
 esac`,
     );
     fake(

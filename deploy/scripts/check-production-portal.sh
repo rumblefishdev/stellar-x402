@@ -41,7 +41,7 @@ export WAL_DIR_TESTNET="$secrets/wal"
 # The database unit's own Environment= line: Compose reads the whole file, and these are the
 # facilitator's. Then the image the migration runs from.
 export $(sed -n 's/^Environment=//p' systemd/x402-db-testnet@.service)
-export FACILITATOR_IMAGE=$facilitator PORTAL_IMAGE=$portal
+export FACILITATOR_IMAGE=$facilitator APP_IMAGE=$portal
 cd testnet
 
 fail() {

@@ -7,7 +7,5 @@ set -eu
 app=$1
 cd "${X402_SRV:-/srv/x402}/$2"
 shift 2
-# The compose file reads its image from the app's name upper-cased: PORTAL_IMAGE for the portal.
-image_var=$(printf '%s' "$app" | tr '[:lower:]' '[:upper:]')_IMAGE
-export "$image_var=ghcr.io/rumblefishdev/x402-$app@$(cat "$app.digest")"
-exec docker compose -f "$app.compose.yaml" "$@"
+APP_IMAGE="ghcr.io/rumblefishdev/x402-$app@$(cat "$app.digest")" \
+  exec docker compose -f "$app.compose.yaml" "$@"
