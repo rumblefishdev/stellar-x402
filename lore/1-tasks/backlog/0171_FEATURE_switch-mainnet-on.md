@@ -39,7 +39,19 @@ the hub sees from that moment.
 - The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and
   `/discovery/*` without a `network` answers mainnet's listings.
 - `stellar:pubnet` in infra's `networks`, its fee account and its scrape target, with the alarms
-  fired once.
+  fired once; `budget-nearing` for `free` can fire only on mainnet, the one network that reads a
+  key.
+- The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
+  server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
+  `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
+  portal reads `/srv/x402/production/.env` and mainnet's facilitator `/srv/x402/pubnet/.env`, so
+  decide where the one value lives. Check what each does with an empty value before `${…:-}`
+  (from 0126, Oskar's review of #236).
+- Once mainnet takes payments, run once by hand the runbook's Logs Insights query for
+  `spend_limit_reached`, filtered to `@logStream = "facilitator-pubnet"`, and its `keys plan`
+  command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
+  never reads one, so neither shows anything there (from 0126).
+- After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
 - The portal and its role move to mainnet's database, with the keys issued in testnet's registry
   decided first (carry them over, or let each holder take a new one; the count is re-measured then).
 - The mainnet sellers are seeded into mainnet's catalog.
@@ -52,3 +64,5 @@ the hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] The keys the hub issued before launch work, or their holders were told to take new ones
 - [ ] Mainnet's alarms were each fired once
+- [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
+      testnet's catalog holds testnet's listings only; from 0126)

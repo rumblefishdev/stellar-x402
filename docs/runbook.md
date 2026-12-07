@@ -1459,19 +1459,18 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. Until pubnet has its database and services (0126) the only container
-   is testnet's, where no settlement carries a key: a plan set there shows only in the hub's tab,
-   which reads testnet's database until then.
+   plan is the same command. Until mainnet is switched on (0171) the only running container is
+   testnet's, where no settlement reads a key: a plan set there shows only in the hub's tab, which
+   reads testnet's database until then.
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
 the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
 `portal.compose.yaml` passes it, nor `SPEND_FREE_STROOPS` or `SPEND_GLOBAL_STROOPS`: each lists
 its variables by name, so both services run on the defaults built into their images, which are
-the same. Until 0126 a change is a pull request that adds the variable to both files with the
-same value, deployed together. 0126 takes the three from the server's `.env` through `${…}`, as
-`FACILITATOR_ADDRESS` is today, so both services get one value and a change needs no pull
-request. Before removing a plan, move its accounts to another one: a row naming a plan the config
+the same. Until 0171 a change is a pull request that adds the variable to both files with the
+same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
+`FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
 lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
