@@ -1,7 +1,7 @@
 # ADR 0015: The facilitator key keeps its full power on our accounts, until the stakes grow
 
 - Status: accepted
-- Date: 2026-11-24 (task 0048)
+- Date: 2026-11-24 (task 0048), amended 2026-12-07 (task 0133: the `upto` trigger answered)
 
 ## Context
 
@@ -64,6 +64,22 @@ The options, compared in
   account balance plus 1.5 XLM per mainnet channel. Testnet's Friendbot XLM stakes nothing, so it
   doesn't count. Task 0133, which readies `upto-proxy` for
   mainnet, carries the `upto` re-check as an acceptance criterion.
+
+  **The `upto` trigger, answered by okarcz on 2026-12-07 (task 0133): the risk is accepted.** The
+  fee account stays the receiver authorizer in facilitator-delegated mode, with no separate key
+  and no shorter window than the spec's. What bounds a theft: the client signs `to`, so a stolen
+  key can overcharge payers only in favour of the sellers they paid, and gains the thief nothing
+  unless it controls a `payTo`; it reaches only authorizations still open, whose windows last at
+  most a day (ADR 0010, D11); and after a rotation the old key's authorizations expire within one
+  window. A facilitator-side window cap and a separate receiver authorizer key were weighed and
+  not taken: the cap would stop long jobs from settling in delegated mode, and a separate key in
+  the same OpenBao doesn't survive a theft of the server.
+
+  **A threshold change has to take `upto` into account.** When the 500 XLM trigger fires and the
+  fee account's medium threshold rises above the hot key's weight (A, B0), the hot key alone no
+  longer passes `receiver_authorizer.require_auth()`, and facilitator-delegated `upto` stops on the
+  day of the change. That decision re-considers a separate receiver authorizer key, which the
+  threshold change wouldn't touch.
 
 - **What a recovery needs is in place before mainnet** (task 0048):
   - a "lost access" section in `docs/runbook.md`: a new Transit key, a new fee account at its

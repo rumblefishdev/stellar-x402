@@ -1,6 +1,6 @@
 #!/bin/sh
 # The deploy of an app of the shared unit, the portal's backend (task 0106 decision 5), run by
-# x402-<app>-deploy@<environment>.service, which deploy-<app>.sh starts after writing
+# x402-<app>-deploy@<environment>.service, which deploy-app.sh starts after writing
 # <app>.digest.next under its lock. It pulls the image, restarts x402-<app>@<environment> on it
 # and waits up to 60 s for /health on the app's port, which the portal answers 200 once the
 # database does. A failed start goes back to <app>.digest.good. It never touches the facilitator,

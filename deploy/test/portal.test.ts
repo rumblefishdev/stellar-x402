@@ -1,6 +1,6 @@
 // The portal backend's deploy path (task 0106 decision 5): its compose file, units, scripts,
 // playbook entries and workflow against each other, and the real x402-app-deploy and
-// deploy-portal.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
+// deploy-app.sh run under sh with fakes first on PATH (docker, systemctl, sudo, sleep). What
 // the path promises: the portal's key and deploy never reach the facilitator, a start that
 // doesn't answer /health ends on the last good image, and a first deploy that fails leaves
 // nothing a reboot would start.
@@ -33,7 +33,15 @@ const DEPLOY_UNIT = read("systemd/x402-portal-deploy@.service");
 const SCRIPT = read("libexec/x402-app-deploy");
 const WRAPPER = read("libexec/x402-app-compose");
 const PLAYBOOK = read("ansible/playbook.yaml");
-const WORKFLOW = readFileSync(join(REPO, ".github/workflows/deploy-portal-production.yml"), "utf8");
+const workflow = (file: string) => readFileSync(join(REPO, ".github/workflows", file), "utf8");
+const WORKFLOW = workflow("deploy-portal-production.yml");
+const FACILITATOR_WORKFLOW = workflow("deploy-production.yml");
+// main keeps a stub of each deploy workflow (#126; docs/runbook.md, the portal's setup, step 9):
+// Run workflow finds it there, and a run from main fails with this message. The tests of a real
+// workflow's content skip on a stub; the stub's own tests check what main needs of it.
+const STUB_MESSAGE = "Run this from deploy/production";
+const isStub = (text: string) => text.includes(STUB_MESSAGE);
+const STUBS = isStub(WORKFLOW) || isStub(FACILITATOR_WORKFLOW);
 const IMAGE = "ghcr.io/rumblefishdev/x402-portal";
 
 describe("the portal's compose project", () => {
@@ -108,13 +116,7 @@ describe("the portal's units", () => {
   });
 
   test("neither unit starts, stops or waits for the facilitator, or touches its digests", () => {
-    for (const text of [
-      UNIT,
-      DEPLOY_UNIT,
-      SCRIPT,
-      WRAPPER,
-      read(`${SERVER_DIR}/deploy-portal.sh`),
-    ]) {
+    for (const text of [UNIT, DEPLOY_UNIT, SCRIPT, WRAPPER, read(`${SERVER_DIR}/deploy-app.sh`)]) {
       const code = text.replace(/^\s*#.*$/gm, "");
       expect(code).not.toMatch(/x402@|x402-deploy@|x402-compose\b/);
       // The facilitator's are `digest`, `digest.good` and `digest.next`, without the prefix.
@@ -141,54 +143,60 @@ describe("the playbook, for the portal", () => {
     expect(playbook).toContain(
       `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
-    expect(read(`${SERVER_DIR}/deploy-portal.sh`)).toContain(
+    expect(read(`${SERVER_DIR}/deploy-app.sh`)).toContain(
       'sudo systemctl start "x402-portal-deploy@$env"',
     );
     expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
   });
 
-  test("holds the portal's key to deploy-portal.sh, once the key is committed", () => {
+  test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${SERVER_DIR}/deploy-portal.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
       `portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-${SERVER_DIR}.pub"`,
     );
+  });
+
+  test.skipIf(STUBS)("names the same key file as the portal's workflow", () => {
     expect(WORKFLOW).toContain(`deploy/ansible/files/deploy-portal-${SERVER_DIR}.pub`);
   });
 
   test("copies the compose file and the forced command, and enables the unit", () => {
     expect(playbook).toContain('- { name: portal.compose.yaml, mode: "0644" }');
-    expect(playbook).toContain('- { name: deploy-portal.sh, mode: "0755" }');
+    expect(playbook).toContain('- { name: deploy-app.sh, mode: "0755" }');
     expect(playbook).toContain(`name: "x402-portal@${SERVER_DIR}.service"\n        enabled: true`);
   });
 });
 
 describe("the workflows", () => {
-  const facilitators = readFileSync(join(REPO, ".github/workflows/deploy-production.yml"), "utf8");
+  const facilitators = FACILITATOR_WORKFLOW;
 
-  test("build the image the server pulls, from the portal's Dockerfile", () => {
+  test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
     expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
     expect(SCRIPT).toContain(`repo=${IMAGE.replace(/portal$/, "$app")}\n`);
     expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
-  test("a push that changes only the portal deploys the portal and not the facilitator", () => {
-    for (const path of ["apps/portal/**"]) {
-      expect(WORKFLOW).toMatch(
-        new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-      expect(facilitators).toMatch(
-        new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
-      );
-    }
-    // The registry's package is in both images.
-    expect(WORKFLOW).toContain("- packages/api-keys/**\n");
-    expect(facilitators).not.toContain("packages/api-keys");
-  });
+  test.skipIf(STUBS)(
+    "a push that changes only the portal deploys the portal and not the facilitator",
+    () => {
+      for (const path of ["apps/portal/**"]) {
+        expect(WORKFLOW).toMatch(
+          new RegExp(`paths:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+        expect(facilitators).toMatch(
+          new RegExp(`paths-ignore:\\n(?:.*\\n)*?\\s+- ${path.replace(/\*/g, "\\*")}\\n`),
+        );
+      }
+      // The registry's package is in both images.
+      expect(WORKFLOW).toContain("- packages/api-keys/**\n");
+      expect(facilitators).not.toContain("packages/api-keys");
+    },
+  );
 
-  test("the portal's has an environment, a key and a queue of its own", () => {
+  test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
     expect(WORKFLOW).toContain("name: production-portal\n");
     expect(facilitators).toContain("name: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
@@ -202,6 +210,23 @@ describe("the workflows", () => {
       read(path).match(/^ARG NODE_IMAGE=(.*@sha256:[0-9a-f]{64})$/m)?.[1];
     expect(base("../apps/portal/Dockerfile")).toBeDefined();
     expect(base("../apps/portal/Dockerfile")).toBe(base("../apps/facilitator/Dockerfile"));
+  });
+});
+
+// What Run workflow and `gh workflow run -f` read from main, where the file is a stub: its name
+// and inputs must be the real workflow's. Checked on the real files and on the stubs alike.
+describe.each([
+  { file: "deploy-production.yml", name: "Deploy production", text: FACILITATOR_WORKFLOW },
+  { file: "deploy-portal-production.yml", name: "Deploy portal production", text: WORKFLOW },
+])("$file, real or main's stub", ({ file, name, text }) => {
+  test("keeps its name and the digest input of a rollback", () => {
+    expect(text).toMatch(new RegExp(`^name: ${name}$`, "m"));
+    expect(text).toMatch(/^ {2}workflow_dispatch:\n {4}inputs:\n {6}digest:\n/m);
+  });
+
+  test.runIf(isStub(text))("as a stub, fails and names the ref to run it from", () => {
+    expect(text).toContain(`gh workflow run ${file} --ref deploy/production`);
+    expect(text).toMatch(/^\s+exit 1$/m);
   });
 });
 
@@ -375,10 +400,10 @@ esac`,
     });
   });
 
-  describe("deploy-portal.sh", () => {
+  describe("deploy-app.sh", () => {
     const forced = (command: string | undefined) => {
-      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-portal.sh"), join(srv, "deploy-portal.sh"));
-      return spawnSync("sh", [join(srv, "deploy-portal.sh")], {
+      copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
+      return spawnSync("sh", [join(srv, "deploy-app.sh")], {
         encoding: "utf8",
         env: {
           PATH: `${fakes}:${process.env["PATH"]}`,

@@ -6,11 +6,11 @@ published `@x402/*` packages and this repository's facilitator. The Rust crate i
 
 Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull request:
 
-| Entry point | For      | What it holds                                                                       | State    |
-| ----------- | -------- | ----------------------------------------------------------------------------------- | -------- |
-| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set                      | done     |
-| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check | done     |
-| `/bazaar`   | an agent | a client to list and search the Bazaar                                              | this one |
+| Entry point | For      | What it holds                                                                       | State |
+| ----------- | -------- | ----------------------------------------------------------------------------------- | ----- |
+| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set                      | done  |
+| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check | done  |
+| `/bazaar`   | an agent | a client to list and search the Bazaar                                              | done  |
 
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
