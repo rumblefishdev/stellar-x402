@@ -725,7 +725,7 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
 - **Residual risk:** Accepted at today's stakes ([ADR 0015](adr/0015-hot-key-full-power.md)). The
   hot key is each account's only signer with every threshold at 0, so a thief can also lock us out
   of the channels; we rebuild under a new key (runbook, "lost access"). Revisited when the float
-  and reserves pass 500 XLM or before `upto` reaches mainnet. Upgrades: TPM-bound credentials,
+  and reserves pass 500 XLM; the `upto` re-check is answered (below). Upgrades: TPM-bound credentials,
   OpenBao on its own machine, a second key in KMS in a separate AWS account with both keys needed
   for high (ADR 0015's B0).
 
@@ -735,11 +735,13 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   every open authorization in facilitator-delegated mode. A thief settles each at its full
   `max_amount` before its `deadline`.
 - **Mitigation:** The money goes only to the signed `payTo`, at most the signed ceiling, within the
-  signed window ("Receiver authorizer key" above). Short windows bound it. A rebuild moves to a new
-  key and address, so new authorizations bind the new one.
+  signed window ("Receiver authorizer key" above), so the thief gains nothing unless it controls a
+  `payTo`. Windows last at most a day (ADR 0010, D11). A rebuild moves to a new key and address, so
+  new authorizations bind the new one.
 - **Residual risk:** Payers pay up to their ceilings on authorizations open at the theft, and those
-  can't be revoked before they expire. This is why `upto` on mainnet triggers a re-check of the
-  key's power ([ADR 0015](adr/0015-hot-key-full-power.md)).
+  can't be revoked before they expire. Accepted before mainnet, with no separate receiver
+  authorizer key and no window cap; a change to the fee account's thresholds re-considers a
+  separate key ([ADR 0015](adr/0015-hot-key-full-power.md), task 0133).
 
 #### A copied disk or snapshot
 
