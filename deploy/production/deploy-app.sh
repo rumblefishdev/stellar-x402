@@ -9,13 +9,10 @@
 #   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/production/deploy-app.sh portal
 set -eu
 app=${1:-}
-case $app in
-  portal) ;;
-  *)
-    echo "expected an app the shared unit deploys: portal" >&2
-    exit 2
-    ;;
-esac
+if [ -z "$app" ]; then
+  echo "expected the app's name, from the key's line" >&2
+  exit 2
+fi
 digest=${SSH_ORIGINAL_COMMAND:-}
 case $digest in
   sha256:*) hex=${digest#sha256:} ;;

@@ -403,10 +403,12 @@ esac`,
       expect(calls()).toEqual([]);
     });
 
-    test("refuses an app the shared unit doesn't deploy", () => {
-      const r = forced(B, "facilitator");
+    // The key's line names the app; sudoers lets the deploy user start only the listed units.
+    test("refuses a key line that names no app", () => {
+      const r = forced(B, "");
       expect(r.status).toBe(2);
-      expect(r.stderr).toContain("expected an app the shared unit deploys");
+      expect(r.stderr).toContain("expected the app's name");
+      expect(state("portal.digest.next")).toBeUndefined();
       expect(calls()).toEqual([]);
     });
   });
