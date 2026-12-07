@@ -77,9 +77,14 @@ started() {
 printf '%s\n' "$new" > digest.tmp && mv digest.tmp digest
 if started; then
   printf '%s\n' "$new" > digest.good.tmp && mv digest.good.tmp digest.good
-  # The disk is shared: keep this image and the previous good one.
+  # The disk is shared: keep this image and every image a network's directory runs or would go
+  # back to (ADR 0016), its own previous good one included, and remove the rest.
+  keep=
+  for file in "$X402_SRV"/*/digest "$X402_SRV"/*/digest.good; do
+    if [ -e "$file" ]; then keep="$keep $(cat "$file")"; fi
+  done
   docker image ls --digests --format '{{.Digest}}' "$repo" | while read -r digest; do
-    case $digest in "$new" | "$good") ;; *) docker image rm "$repo@$digest" > /dev/null || true ;; esac
+    case " $new $good $keep " in *" $digest "*) ;; *) docker image rm "$repo@$digest" > /dev/null || true ;; esac
   done
   say "deployed $new"
   exit 0
