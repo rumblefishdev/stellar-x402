@@ -32,6 +32,12 @@ history:
     note: >
       okarcz proposes option 2 (URLs in the repo, only the key secret), for the team to agree or
       challenge in this task's pull request before any code or ADR 0011 change.
+  - date: "2026-12-07"
+    status: active
+    who: okarcz
+    note: >
+      Open question answered: four of five keyed mainnet providers checked take the key in the
+      URL's path, so option 2 needs no header field; gateway.fm's key placement is not documented.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -113,9 +119,33 @@ hand.
 in the file on the server and restart the facilitator. The pull request with the same change
 follows the next working day.
 
-**Open question for the team.** Where does the likely mainnet provider put its key? In the URL's
-path or query, a placeholder covers it. In an HTTP header, the list needs a header field per URL,
-which is more code. This is checked before the team decides.
+**Where a mainnet provider puts its key (checked 2026-12-07).** In the URL's path or query, a
+placeholder covers it; in an HTTP header only, the list would need a header field per URL, which is
+more code. SDF runs no public mainnet RPC, so mainnet needs another provider. From the providers on
+Stellar's [RPC providers page](https://developers.stellar.org/docs/data/apis/rpc/providers),
+okarcz picked five keyed ones to check in their docs:
+
+| Provider | Key in the URL's path | Key in a header | Source |
+| --- | --- | --- | --- |
+| Validation Cloud | yes, the only way shown: `https://mainnet.stellar.validationcloud.io/v1/<KEY>` | not documented | [docs](https://docs.validationcloud.io/v1/stellar) |
+| Alchemy | yes, in its Stellar example: `https://stellar-mainnet.g.alchemy.com/v2/<KEY>` | `Authorization: Bearer`, documented for Ethereum only | [Stellar quickstart](https://www.alchemy.com/docs/reference/stellar-api-quickstart) |
+| QuickNode | yes: `https://<name>.stellar.quiknode.pro/<TOKEN>/` | `x-token`, which its docs recommend | [endpoint security](https://www.quicknode.com/docs/stellar/endpoint-security) |
+| Ankr (premium) | yes, the last path segment, a rule for every chain; the Stellar segment is not confirmed | not documented | [premium basics](https://www.ankr.com/docs/rpc-service/getting-started/basics-premium/) |
+| gateway.fm | not documented | not documented | [docs](https://docs.gateway.fm/rpc/stellar/) only say keys are made at admin.gateway.fm and double the rate limit |
+
+None of them documents a key in the query.
+
+What it means for option 2:
+
+- Four of five take the key in the path, so a placeholder in the path covers them, and no header
+  field is needed.
+- QuickNode recommends its header because it keeps the token out of URLs and logs. Our logs
+  name a URL only as `RPC_URLS[i]#<fingerprint>`, so a path key is safe as long as the filled URL
+  never reaches a log or an error message, which this proposal already requires.
+- gateway.fm stays unknown until someone logs in to its admin portal or asks its support.
+- Its docs now give `https://rpc.mainnet.stellar.gateway.fm` for mainnet, where Stellar's page and
+  our notes use `soroban-rpc.mainnet.stellar.gateway.fm`. Which one is current is checked before it
+  goes into the mainnet list.
 
 ADR 0011 changes only after the team agrees (first acceptance criterion).
 
