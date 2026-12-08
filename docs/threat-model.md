@@ -211,7 +211,7 @@ What each party must trust:
   before sending. Measured on testnet: 330,032 stroops for a SAC instance extended by 54,689
   ledgers, the proxy and code by 720, and an expiry at the cap. Up to about 480,000 is possible for
   a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling for it. A busy token
-  rarely charges it: USDC's instance is prepaid for months and anyone's transfer tops it up, so
+  rarely charges it: USDC's instance was prepaid for months on 2026-12-08, and anyone's transfer tops it up, so
   no keeper extends it (0176). A settlement that pays it can cost several times a normal one; the
   [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case. Pubnet's rent
   is at its floor rate while the live state is under about 2 GB (1.64 GB on 2026-11-23); at ten

@@ -17,6 +17,12 @@ history:
     note: >
       Spawned from 0133: no task deployed UptoProxy on mainnet, and 0133's fee criterion moves here
       as a measurement on the deployment.
+  - date: "2026-12-08"
+    status: backlog
+    who: okarcz
+    note: >
+      From 0176 (Stan's review on #337): a quiet proxy's rent is paid by hand when 0109's alarm
+      fires, so the alarm watches the mainnet proxy before upto opens there.
 ---
 
 # Deploy UptoProxy on mainnet after its audit, and measure a settlement's fee there
@@ -60,3 +66,5 @@ the auditor saw and within the fee ceiling.
 - [ ] Given mainnet's rent rate, when a settlement extends the proxy's TTL together with a token's
       instance, then its measured fee is under the `upto` fee ceiling, and the numbers are recorded
 - [ ] The mainnet contract ID and WASM hash are in `contracts/upto-proxy/README.md`
+- [ ] Before `upto` opens on mainnet, 0109's alarm watches the mainnet proxy's instance and code
+      TTL: below about one `upto` settlement an hour, its rent is paid by hand (0176)
