@@ -84,7 +84,10 @@ path only.
   no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
 - **Deploy and roll back per network.** Each network has its own image digest, its own
   `digest.good` and its own run markers; a deploy of one network neither removes the other's
-  images nor rolls it back. One image serves both.
+  images nor rolls it back. One image serves both: each network puts a label of its own on an
+  image it uses (`x402-facilitator-<network>:<digest>`) and starts from that label, a deploy
+  removes only its own network's labels, and Docker deletes an image once no label is left on
+  it. So no deploy reads another network's files.
 - **Mainnet is ready and switched off when task 0126 ends.** Its directory, compose file, units,
   OpenBao socket, key, AppRole and deploy exist on the server; its database archives WAL into a
   folder of its own, but pgBackRest, its push and its backup units come with 0171, which creates
@@ -161,9 +164,8 @@ path only.
   marks a success before it answers, so an answer lost on the way back means paid but not
   served, as a dropped connection does today. Its tests cover a closed client, a reset, a large
   and a compressed body, and an unknown network.
-- **Deploy scripts must take a network first** (task 0126): today a deploy deletes every
-  facilitator image but its own two, so a second network's deploy would remove the other's, and
-  it names testnet's migration service and database URL.
+- **Deploy scripts must take a network first** (task 0126): today a deploy names testnet's
+  migration service and database URL. It already removes only its own network's image labels.
 - **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
   minimum over all series, so a healthy testnet would hide a stalled mainnet.
 - **More to run:** a second facilitator and Postgres: 1.5 GiB more of memory limits on a server
