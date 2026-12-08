@@ -6,11 +6,11 @@ published `@x402/*` packages and this repository's facilitator. The Rust crate i
 
 Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull request:
 
-| Entry point | For      | What it holds                                                                       | State |
-| ----------- | -------- | ----------------------------------------------------------------------------------- | ----- |
-| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set                      | done  |
-| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check | done  |
-| `/bazaar`   | an agent | a client to list and search the Bazaar                                              | done  |
+| Entry point | For      | What it holds                                                                                                                | State |
+| ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `checkPayment`: asks the chain what became of a payment sent | done  |
+| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check                                          | done  |
+| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                       | done  |
 
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
@@ -140,6 +140,34 @@ A failure of the underlying `fetch` before any payment was sent is thrown as it 
 
 A request's `signal` is honored before the payment leaves: a payment signed after it aborted is not
 sent, its amount goes back, and the signal's reason is thrown.
+
+## Check a sent payment
+
+When a payment left and its outcome is unknown (`payment_unknown`), or the seller refused it
+(`payment_rejected`), the error's `payment` is what to ask the chain about:
+
+```ts
+import { checkPayment, PaymentError } from "@stellar-x402/sdk/buyer";
+
+if (error instanceof PaymentError && error.payment) {
+  const check = await checkPayment(error.payment);
+  if (check.status === "settled") console.log("paid", check.transaction);
+}
+```
+
+It reads the payer's nonce entry and the network's minimum life of a temporary entry in one RPC
+answer, as of `latestLedger`:
+
+| `status`      | When                                                                                                                             | Then                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `settled`     | the nonce is used: the payment landed in `ledger`                                                                                | `transaction` is its hash, or null when the RPC no longer has that ledger |
+| `pending`     | the nonce is unused and `latestLedger` is at most `expirationLedger`: it can still land                                          | ask again in about `seconds`                                              |
+| `not_settled` | the nonce is unused and the expiry ledger has closed                                                                             | final: it never will                                                      |
+| `unknown`     | the nonce is unused, but a used nonce's entry could have expired since (720 ledgers on testnet, 17,280 on mainnet, from signing) | the chain can no longer tell                                              |
+
+The transaction is the one in `ledger` that carries the payer's auth entry with this nonce,
+whoever sent it. A failed read of the RPC throws. Pass `rpc` (a network to an `rpc.Server`) for
+mainnet, which upstream's client has no default URL for.
 
 ## Sell a resource
 
