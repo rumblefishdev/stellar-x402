@@ -2,7 +2,7 @@
 id: "0084"
 title: "Give every facilitator test its own payment"
 type: BUG
-status: active
+status: completed
 owner: bstruzyk
 milestone: 1
 related_adr: ["0011"]
@@ -33,6 +33,14 @@ history:
       Rewritten against develop after 0074: the clock half is done (real 1 s budgets and gates,
       #287), so options A-C are gone. What is left is a payment of its own per test in
       settle.test.ts and refusals.test.ts.
+  - date: "2026-12-08"
+    status: completed
+    who: bstruzyk
+    note: >
+      PR #324 merged. settle, refusals and postgres's two-settlers block count a nonce per test;
+      the leak proof ("a call an earlier test left running") stays in the suite, +2 tests,
+      facilitator 1,595 passed. Run of 50 under load: no leak; 3 failures outside these files
+      went to 0175. Landed before 0167, which rebases onto it.
 ---
 
 # Give every facilitator test its own payment
@@ -93,8 +101,8 @@ has, so no test can read a record another test wrote.
 
 ## Not yet decided
 
-- **Order with 0167.** Agree with karolkow who edits `settle.test.ts` first; the key change is
-  mechanical, so rebasing it is cheap either way.
+Nothing. The order with 0167 settled itself: 0084 merged first (#324, 2026-12-08), and 0167, with
+no PR yet, rebases its `settle.test.ts` changes onto the per-test `key`.
 
 ## Notes
 
@@ -122,7 +130,7 @@ has, so no test can read a record another test wrote.
 
 ## Implementation Notes
 
-Test files only, three commits on `lore-0084-isolated-facilitator-tests`:
+Test files only, five commits on `lore-0084-isolated-facilitator-tests`, merged as #324:
 
 - `9a2ed9ee`, `refusals.test.ts` (+22/−9): a counter from 1000 sets `nonce` and `key` in
   `beforeEach`; `payload()` takes the test's nonce by default; the four hand-built records and the
@@ -137,6 +145,11 @@ Test files only, three commits on `lore-0084-isolated-facilitator-tests`:
   it with `drain()` and checks its record is unchanged.
 - `07bd4fb2`, `postgres.test.ts`: the two "two settlers on one store" tests get a payment each
   (a nonce per test in `beforeEach`; the `check` answers with it).
+- `c5e2c983` (review): run on its own (`-t`, `it.only`), the second leak test skips instead of
+  failing on an unset `release()`; `postgres.test.ts` counts from 1000 like the other two files.
+- `fe8b4fb5` (review, stkrolikiewicz): the second leak test asserts its claim answered
+  `claimed: true` and the record is `claimed` before comparing; a `busy` claim writes nothing, and
+  two empty reads would have passed unchecked.
 - `settle-route.test.ts` needed nothing: its settler is a mock and nothing is written under a key.
 - Checks: typecheck, ESLint and Prettier clean; `settle` + `refusals` + `settle-pool` (263 tests)
   5 of 5 runs clean with no load; the whole suite under load: the run of 50.
@@ -179,6 +192,15 @@ Test files only, three commits on `lore-0084-isolated-facilitator-tests`:
 8. **The run of 50 judged by leaks, not by a clean suite** (decision 5): under this load
    `rate-limit` and `api-key-route` fail now and then, files this task does not touch and that
    write no record under a payment's key. "50 in a row" would hold 0084 on them; they go to 0175.
+9. **The leak proof guards its own preconditions** (review): it skips when its first test did not
+   run, and fails unless its claim wrote a `claimed` record, so it can neither throw for the wrong
+   reason nor pass by comparing nothing.
+
+## Future Work
+
+- 0175: why `rate-limit` and `api-key-route` tests fail under load (decision 5).
+- `transferPayload`'s default nonce `"7"` stays (Issues Encountered); no task while every caller
+  on the database passes its own.
 
 ## Out of scope
 
