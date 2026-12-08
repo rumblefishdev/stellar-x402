@@ -36,6 +36,9 @@ hub sees from that moment.
 - The refusal of `stellar:pubnet` at start (`apps/facilitator/src/config.ts`) goes, with the test
   that names it.
 - Mainnet gets every operational piece testnet has (ADR 0016; 0126 left them here):
+  - first, a test in `deploy/test` that fails while a testnet unit, timer or alarm has no
+    mainnet counterpart and is not on its list of shared pieces, each with its reason (OpenBao's
+    snapshot is one): it keeps the two networks alike after this task too;
   - pgBackRest for mainnet: its service in `deploy/pubnet/compose.yaml`, its `[pubnet]` stanza,
     the push of `/var/lib/x402/wal/pubnet` (`x402-wal-pubnet@`) and the daily base backup
     (`x402-backup-pubnet@`), as testnet's; the database is recreated first, so the folder starts
@@ -82,5 +85,6 @@ hub sees from that moment.
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill
+- [ ] The parity test passes, and fails when a testnet unit is added without its mainnet one
 - [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
