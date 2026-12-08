@@ -585,12 +585,19 @@
         content: |
           command="/srv/x402/{{ x402_network }}/deploy.sh",restrict {{ deploy_key }}
           {% if portal_deploy_key_file is file %}
-          command="/srv/x402/{{ x402_environment }}/deploy-app.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}
+          command="/srv/x402/{{ x402_environment }}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}
           {% endif %}
         dest: /var/lib/x402-deploy/.ssh/authorized_keys
         owner: x402-deploy
         group: x402-deploy
         mode: "0600"
+
+    # The portal's forced command before it served every app of the shared unit (0126): its key's
+    # line, above, names deploy-app.sh now.
+    - name: The portal's old forced command
+      ansible.builtin.file:
+        path: "/srv/x402/{{ x402_environment }}/deploy-portal.sh"
+        state: absent
 
     # External in the compose files, so `compose down -v` can't remove them.
     - name: Testnet's database volume and OpenBao's storage and audit log

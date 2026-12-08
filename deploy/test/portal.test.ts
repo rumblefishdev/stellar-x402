@@ -148,16 +148,27 @@ describe("the playbook, for the portal", () => {
       `x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@${SERVER_DIR}\n`,
     );
     expect(read(`${SERVER_DIR}/deploy-app.sh`)).toContain(
-      'sudo systemctl start "x402-portal-deploy@$env"',
+      'sudo systemctl start "x402-$app-deploy@$env"',
     );
     expect(playbook).toContain(
       `loop:\n        - "/srv/x402/${TESTNET_DIR}/digest.next"\n        - "/srv/x402/${SERVER_DIR}/portal.digest.next"\n`,
     );
   });
 
+  test("removes the old forced command only after the key's line names deploy-app.sh", () => {
+    // A server whose line still names deploy-portal.sh keeps its deploys until the line moves.
+    const keys = playbook.indexOf("- name: The deploy keys, each held to its script\n");
+    const removal = playbook.indexOf("- name: The portal's old forced command\n");
+    expect(keys).toBeGreaterThan(-1);
+    expect(removal).toBeGreaterThan(keys);
+    expect(playbook).toMatch(
+      new RegExp(`path: "/srv/x402/${SERVER_DIR}/deploy-portal\\.sh"\\n\\s+state: absent\\n`),
+    );
+  });
+
   test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
-      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
+      `command="/srv/x402/${SERVER_DIR}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,
     );
     expect(playbook).toContain("{% if portal_deploy_key_file is file %}");
     expect(playbook).toContain(
@@ -203,12 +214,16 @@ describe("the workflows", () => {
   );
 
   test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
-    expect(WORKFLOW).toContain("name: production-portal\n");
+    // The deploy job is the shared unit's, deploy-app.yml, called with the portal's environment.
+    const deployJob = readFileSync(join(REPO, ".github/workflows/deploy-app.yml"), "utf8");
+    expect(WORKFLOW).toContain("uses: ./.github/workflows/deploy-app.yml\n");
+    expect(WORKFLOW).toContain("environment: production-portal\n");
+    expect(deployJob).toContain("name: ${{ inputs.environment }}\n");
     expect(facilitators).toContain("name: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
     expect(facilitators).toContain("group: deploy-production\n");
     const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
-    expect(hostKey(WORKFLOW)).toBe(hostKey(facilitators));
+    expect(hostKey(deployJob)).toBe(hostKey(facilitators));
   });
 
   test("both images start from the same pinned base", () => {
@@ -403,9 +418,9 @@ esac`,
   });
 
   describe("deploy-app.sh", () => {
-    const forced = (command: string | undefined) => {
+    const forced = (command: string | undefined, app = "portal") => {
       copyFileSync(join(DEPLOY, SERVER_DIR, "deploy-app.sh"), join(srv, "deploy-app.sh"));
-      return spawnSync("sh", [join(srv, "deploy-app.sh")], {
+      return spawnSync("sh", [join(srv, "deploy-app.sh"), app], {
         encoding: "utf8",
         env: {
           PATH: `${fakes}:${process.env["PATH"]}`,
@@ -434,6 +449,15 @@ esac`,
       const r = forced(command);
       expect(r.status).toBe(2);
       expect(r.stderr).toContain("expected an image digest");
+      expect(state("portal.digest.next")).toBeUndefined();
+      expect(calls()).toEqual([]);
+    });
+
+    // The key's line names the app; sudoers lets the deploy user start only the listed units.
+    test("refuses a key line that names no app", () => {
+      const r = forced(B, "");
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("expected the app's name");
       expect(state("portal.digest.next")).toBeUndefined();
       expect(calls()).toEqual([]);
     });
