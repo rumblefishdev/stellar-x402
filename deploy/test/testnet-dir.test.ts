@@ -309,7 +309,7 @@ describe("8. units across the two name each other's instance explicitly", () => 
       expect(settings(u, "After")).toContain("x402-db-testnet@testnet.service");
     }
     expect(facilitator).toContain(
-      "x402-creds testnet database-url.testnet:1000 rpc-urls.testnet:1000 approle-role-id.testnet:1000 approle-secret-id.testnet:1000",
+      "x402-creds testnet database-url.testnet:1000 approle-role-id.testnet:1000 approle-secret-id.testnet:1000",
     );
   });
 

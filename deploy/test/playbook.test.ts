@@ -182,6 +182,56 @@ describe("the playbook", () => {
     );
   });
 
+  // The RPC URL list is in the repo, not a credential (0117, ADR 0011): one public URL per line,
+  // each ending with a comma, so that an image from before the list's move reads it too.
+  test("keeps testnet's RPC URL list in the repo, a comma list one URL per line", () => {
+    const lines = read("testnet/rpc-urls.testnet").split("\n");
+    expect(lines.pop(), "ends with a newline").toBe("");
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.length).toBeLessThanOrEqual(3); // config.ts's MAX_RPC_URLS
+    for (const line of lines) expect(line).toMatch(/^https:\/\/[^\s,@${}]+,$/);
+    expect(new Set(lines).size, "no URL twice").toBe(lines.length);
+  });
+
+  test("mounts the repo's list where the facilitator reads it, and decrypts it no more", () => {
+    const compose = read("testnet/compose.yaml");
+    expect(compose).toContain("      RPC_URLS_FILE: /run/secrets/rpc-urls.testnet\n");
+    expect(compose).toMatch(/^ {2}rpc-urls\.testnet:\n {4}file: \.\/rpc-urls\.testnet\n/m);
+    expect(read("systemd/x402@.service")).not.toContain("rpc-urls");
+    const copy = task("The RPC URL list");
+    expect(copy).toContain('src: "{{ repo_deploy }}/testnet/rpc-urls.testnet"');
+    expect(copy).toContain(`dest: "/srv/x402/${TESTNET_DIR}/rpc-urls.testnet"`);
+    expect(copy).toContain('mode: "0644"');
+  });
+
+  // The runbook's emergency swap edits the server's copy; a later run must not put the failed
+  // order back unasked.
+  test("stops on a hand-edited list the repo lacks, before it copies, and stamps what it copied", () => {
+    const guard = task("The RPC URL list on the server has no hand edit the repo lacks");
+    for (const passes of [
+      "not x402_rpc_urls_server.stat.exists",
+      "x402_rpc_urls_server.stat.checksum == x402_rpc_urls_repo.stat.checksum",
+      "x402_rpc_urls_server.stat.checksum == (x402_rpc_urls_stamp.content | b64decode | trim)",
+      "(rpc_urls_override | default(false) | bool)",
+    ])
+      expect(guard).toContain(passes);
+    const steps = [
+      "Read the RPC URL list in the repo",
+      "Read the RPC URL list on the server",
+      "Read the stamp of the RPC URL list the last run copied",
+      "Read the stamp's checksum",
+      "The RPC URL list on the server has no hand edit the repo lacks",
+      "The RPC URL list",
+      "The stamp of the RPC URL list copied",
+    ];
+    expect(steps.map(order)).toEqual([...steps.map(order)].sort((a, b) => a - b));
+    expect(steps.map(order)).not.toContain(-1);
+    expect(task("Read the RPC URL list in the repo")).toContain("delegate_to: localhost");
+    const stamp = task("The stamp of the RPC URL list copied");
+    expect(stamp).toContain('content: "{{ x402_rpc_urls_repo.stat.checksum }}\\n"');
+    expect(stamp).toContain(`dest: "/srv/x402/${TESTNET_DIR}/rpc-urls.testnet.sha256"`);
+  });
+
   // Started by the runbook's admin step after stanza-create; without the enable, a reboot would
   // drop them.
   test("enables pgBackRest's push and backup without starting them", () => {

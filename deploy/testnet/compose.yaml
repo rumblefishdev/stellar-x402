@@ -305,8 +305,11 @@ volumes:
 secrets:
   database-url.testnet:
     file: ${SECRETS_DIR:-/run/x402/testnet}/database-url.testnet
+  # Not a credential: the RPC URL list, kept in the repo beside this file and copied with it by
+  # the playbook (0117, ADR 0011). One public URL per line, each ending with a comma so that any
+  # image reads it as RPC_URLS's comma list; its order is the priority.
   rpc-urls.testnet:
-    file: ${SECRETS_DIR:-/run/x402/testnet}/rpc-urls.testnet
+    file: ./rpc-urls.testnet
   approle-role-id.testnet:
     file: ${SECRETS_DIR:-/run/x402/testnet}/approle-role-id.testnet
   approle-secret-id.testnet:
