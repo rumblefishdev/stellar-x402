@@ -7,6 +7,7 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
+import type { BuyerRpc, CheckRpc } from "@stellar-x402/sdk/buyer";
 import {
   Account,
   Address,
@@ -224,9 +225,69 @@ export const noTrustline = (account: string, asset = USDC) =>
 export const tooLittle = () =>
   new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
 
-/** The latest ledger the fake RPC answers, read before each payment is signed. */
+/** The latest ledger the fake RPC answers at first, read before each payment is signed. */
 export const LATEST = 1000;
-export const fakeRpc = () => ({ getLatestLedger: async () => ({ sequence: LATEST }) });
+
+/**
+ * A network as the buyer reads it: its latest ledger, the nonces used (by nonce: the ledger and
+ * the transaction that used it) and the minimum life of a temporary entry, 720 as on testnet.
+ * `down` makes every read fail. `rpc` serves it as an `rpc.Server` would.
+ */
+export interface FakeChain {
+  latest: number;
+  used: Map<string, { ledger: number; hash: string }>;
+  down: boolean;
+  rpc: (network: string) => BuyerRpc & CheckRpc;
+}
+
+export function fakeChain(): FakeChain {
+  const archival = {
+    configSetting: () => ({ stateArchivalSettings: () => ({ minTemporaryTtl: () => 720 }) }),
+  } as unknown as xdr.LedgerEntryData;
+  const read = () => {
+    if (chain.down) throw new Error("rpc down");
+  };
+  const server = {
+    async getLatestLedger() {
+      read();
+      return { sequence: chain.latest };
+    },
+    async getLedgerEntries(...keys: xdr.LedgerKey[]) {
+      read();
+      const entries = keys.flatMap((key) => {
+        if (key.switch() === xdr.LedgerEntryType.configSetting()) return [{ key, val: archival }];
+        const used = chain.used.get(key.contractData().key().nonceKey().nonce().toString());
+        return used ? [{ key, val: archival, lastModifiedLedgerSeq: used.ledger }] : [];
+      });
+      return { entries, latestLedger: chain.latest };
+    },
+    async getTransactions({ startLedger }: { startLedger: number }) {
+      read();
+      const transactions = [...chain.used]
+        .filter(([, used]) => used.ledger === startLedger)
+        .map(([nonce, used]) => ({
+          status: "SUCCESS",
+          ledger: used.ledger,
+          txHash: used.hash,
+          envelopeXdr: TransactionBuilder.fromXDR(
+            signedPayload(nonce).transaction as string,
+            Networks.TESTNET,
+          ).toEnvelope(),
+        }));
+      return { transactions, cursor: "" };
+    },
+  };
+  const chain: FakeChain = {
+    latest: LATEST,
+    used: new Map(),
+    down: false,
+    rpc: () => server as unknown as BuyerRpc & CheckRpc,
+  };
+  return chain;
+}
+
+/** A network where nothing happens: its latest ledger stays at `LATEST`. */
+export const fakeRpc = fakeChain().rpc;
 
 /**
  * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
