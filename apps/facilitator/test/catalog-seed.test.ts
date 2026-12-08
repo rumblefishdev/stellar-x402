@@ -75,7 +75,12 @@ function setup(now?: () => number) {
 describe("cataloger.seed (0155)", () => {
   it("lists a resource from its seller's 402, with no settlement behind it", async () => {
     const { cataloger, rows, attempts, metrics } = setup();
-    const { results } = await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    const { results } = await cataloger.seed(
+      `${seller.url}/weather`,
+      "GET",
+      allowed,
+      "stellar:testnet",
+    );
     expect(results).toEqual([
       {
         url: `${seller.url}/weather`,
@@ -98,17 +103,17 @@ describe("cataloger.seed (0155)", () => {
 
   it("keeps the ledger of a listing a settlement wrote when the seed checks it again", async () => {
     const { cataloger, rows } = setup();
-    await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet");
     await db.pool.query("UPDATE catalog SET ledger = 100, checked_at = 0");
-    await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet");
     expect(await rows()).toMatchObject([{ ledger: "100" }]);
   });
 
   it("dates a listing confirmed by the first 402 at that request, not at the check's turn", async () => {
-    accepts = [offer(), offer({ network: "stellar:pubnet", payTo: "GPUBNET" })];
+    accepts = [offer(), offer({ payTo: "GPAYTO2" })];
     let clock = 1_000_000;
     const { cataloger } = setup(() => (clock += 1_000));
-    await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet");
     const dated = await db.pool.query<{ checked_at: string; last: string }>(
       `SELECT checked_at, resource->>'lastUpdated' AS last FROM catalog ORDER BY seq`,
     );
@@ -126,7 +131,7 @@ describe("cataloger.seed (0155)", () => {
     const {
       results: [result],
       requests,
-    } = await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    } = await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet");
     expect(requests).toBe(2);
     expect(result).toMatchObject({ method: "POST", outcome: "refreshed" });
     expect(seller.requests).toEqual([
@@ -140,7 +145,12 @@ describe("cataloger.seed (0155)", () => {
     bazaar = { info: { input: { type: "http", method: "GET", queryParams: { seller: "x" } } } };
     const { cataloger, rows } = setup();
     const disallowed = (url: string) => url.includes("?seller=");
-    const { results, requests } = await cataloger.seed(`${seller.url}/weather`, "POST", disallowed);
+    const { results, requests } = await cataloger.seed(
+      `${seller.url}/weather`,
+      "POST",
+      disallowed,
+      "stellar:testnet",
+    );
     expect(requests).toBe(1);
     expect(seller.requests).toEqual([{ method: "POST", url: "/weather", body: "{}" }]);
     expect(results).toMatchObject([
@@ -162,22 +172,26 @@ describe("cataloger.seed (0155)", () => {
       offer({ network: "eip155:8453", payTo: "0xSELLER" }),
     ];
     const { cataloger, rows } = setup();
-    const { results } = await cataloger.seed(`${seller.url}/weather`, "GET", allowed);
+    const { results } = await cataloger.seed(
+      `${seller.url}/weather`,
+      "GET",
+      allowed,
+      "stellar:testnet",
+    );
     expect(seller.requests).toHaveLength(1);
     expect(results.map((result) => [result.network, result.payTo, result.outcome])).toEqual([
+      ["stellar:pubnet", "GPUBNET", "skipped"],
       ["stellar:testnet", "GPAYTO", "refreshed"],
-      ["stellar:pubnet", "GPUBNET", "refreshed"],
     ]);
-    expect(await rows()).toMatchObject([
-      { network: "stellar:testnet", pay_to: "GPAYTO" },
-      { network: "stellar:pubnet", pay_to: "GPUBNET" },
-    ]);
+    expect(await rows()).toMatchObject([{ network: "stellar:testnet", pay_to: "GPAYTO" }]);
   });
 
   it("reports a seller that doesn't answer with a 402, and lists nothing", async () => {
     seller.reply = async () => ({ status: 404 });
     const { cataloger, rows } = setup();
-    expect((await cataloger.seed(`${seller.url}/gone`, "GET", allowed)).results).toEqual([
+    expect(
+      (await cataloger.seed(`${seller.url}/gone`, "GET", allowed, "stellar:testnet")).results,
+    ).toEqual([
       {
         url: `${seller.url}/gone`,
         method: "GET",
@@ -192,17 +206,17 @@ describe("cataloger.seed (0155)", () => {
   it("reports a 402 with no Stellar offer", async () => {
     accepts = [offer({ network: "eip155:8453", payTo: "0xSELLER" })];
     const { cataloger } = setup();
-    expect((await cataloger.seed(`${seller.url}/weather`, "GET", allowed)).results).toMatchObject([
-      { outcome: "not_askable", reason: "no_stellar_offer" },
-    ]);
+    expect(
+      (await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet")).results,
+    ).toMatchObject([{ outcome: "not_askable", reason: "no_stellar_offer" }]);
   });
 
   it("reports a 402 whose listing breaks a rule, naming the rule", async () => {
     bazaar = { info: {} };
     const { cataloger, rows } = setup();
-    expect((await cataloger.seed(`${seller.url}/weather`, "GET", allowed)).results).toMatchObject([
-      { network: "stellar:testnet", payTo: "GPAYTO", outcome: "refused" },
-    ]);
+    expect(
+      (await cataloger.seed(`${seller.url}/weather`, "GET", allowed, "stellar:testnet")).results,
+    ).toMatchObject([{ network: "stellar:testnet", payTo: "GPAYTO", outcome: "refused" }]);
     expect(await rows()).toEqual([]);
   });
 });

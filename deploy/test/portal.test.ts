@@ -209,12 +209,16 @@ describe("the workflows", () => {
   );
 
   test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
-    expect(WORKFLOW).toContain("name: production-portal\n");
+    // The deploy job is the shared unit's, deploy-app.yml, called with the portal's environment.
+    const deployJob = readFileSync(join(REPO, ".github/workflows/deploy-app.yml"), "utf8");
+    expect(WORKFLOW).toContain("uses: ./.github/workflows/deploy-app.yml\n");
+    expect(WORKFLOW).toContain("environment: production-portal\n");
+    expect(deployJob).toContain("name: ${{ inputs.environment }}\n");
     expect(facilitators).toContain("name: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
     expect(facilitators).toContain("group: deploy-production\n");
     const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
-    expect(hostKey(WORKFLOW)).toBe(hostKey(facilitators));
+    expect(hostKey(deployJob)).toBe(hostKey(facilitators));
   });
 
   test("both images start from the same pinned base", () => {
