@@ -110,7 +110,7 @@ const run = (script: string, args: string[], extra: Record<string, string> = {})
       ...extra,
     },
   });
-const retire = (d: string) => `docker image rm ${LABEL}:${d.slice(7)} ${IMAGE}@${d}`;
+const retire = (d: string) => `docker image rm ${IMAGE}@${d} ${LABEL}:${d.slice(7)}`;
 
 describe("x402-deploy keeps its images under its own network's labels", () => {
   // testnet runs good and is given new; its labels also hold two older images.
@@ -158,7 +158,7 @@ describe("x402-deploy keeps its images under its own network's labels", () => {
     expect(removed().join("\n")).not.toContain(hex("a"));
   });
 
-  test("the deploy never lists or removes by the shared repository", () => {
+  test("the deploy never lists the shared repository, and removes nothing but what it retires", () => {
     const r = deployTestnet();
     expect(r.status, r.stderr).toBe(0);
     const listings = dockerCalls().filter((c) => c.startsWith("docker image ls"));

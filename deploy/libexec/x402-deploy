@@ -83,8 +83,10 @@ if started; then
   printf '%s\n' "$new" > digest.good.tmp && mv digest.good.tmp digest.good
   # The disk is shared: this network's labels go, but this image's and the previous good one's,
   # each with the name it was pulled under. An image another network labels stays (ADR 0016).
+  # The label goes last: Docker refuses it while a container uses the image, and the next
+  # deploy finds it here again.
   docker image ls --format '{{.Tag}}' "$label" | while read -r tag; do
-    case sha256:$tag in "$new" | "$good") ;; *) docker image rm "$label:$tag" "$repo@sha256:$tag" > /dev/null || true ;; esac
+    case sha256:$tag in "$new" | "$good") ;; *) docker image rm "$repo@sha256:$tag" "$label:$tag" > /dev/null || true ;; esac
   done
   say "deployed $new"
   exit 0

@@ -11,7 +11,8 @@ cd "$X402_SRV/$env"
 shift
 digest=$(cat digest)
 label=x402-facilitator-$env:${digest#sha256:}
-# An image deployed before the labels has none: it gets one from the name it was pulled under.
+# An image without its label gets one from the name it was pulled under: one deployed before the
+# labels existed, or one whose label was removed by hand.
 docker image inspect "$label" > /dev/null 2>&1 ||
   docker tag "ghcr.io/rumblefishdev/x402-facilitator@$digest" "$label"
 FACILITATOR_IMAGE=$label exec docker compose "$@"
