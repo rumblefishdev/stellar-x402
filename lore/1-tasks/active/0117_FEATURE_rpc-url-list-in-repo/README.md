@@ -60,6 +60,14 @@ history:
       (amended 2026-12-08): the list in deploy/<network>/, placeholders and rpc-keys.<network>
       only with 0038's first keyed provider, the emergency path and its two guards, the fingerprint
       mapped through git log, and options 1, 3 and 4 under Alternatives. Next: build the list.
+  - date: "2026-12-08"
+    status: active
+    who: okarcz
+    note: >
+      okarcz starts the build on develop, ahead of 0126's open pull requests, which rebase over it
+      (pubnet's list comes with #321). The list goes in as deploy/testnet/rpc-urls.testnet, the
+      playbook guards it with a stamp of the last copy, and the facilitator's code doesn't change
+      (Decisions).
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -195,6 +203,19 @@ endpoints carry the payment path is a separate question
 
 The team agreed on 2026-12-08 (Karol's approval on #311), and ADR 0011 records option 2 (Keys,
 secrets and access; Alternatives considered; Consequences).
+
+## Decisions (building the list, 2026-12-08)
+
+| # | What is decided | From | Recorded in |
+| --- | --- | --- | --- |
+| 1 | Built now on `develop`, not after 0126's open pull requests: they rebase over it, and #321 adds pubnet's list in `deploy/pubnet/` | okarcz | this task |
+| 2 | One pull request for the whole switch (file, compose, unit, playbook, runbook, tests): the switch is all or nothing | okarcz | this task |
+| 3 | One URL per line, **each ending with a comma**, and no parser change. A plain list breaks an image from before the move, whose parser splits on commas only: the runbook restarts the facilitator on the running image after the playbook, and a rollback goes back to an older one | okarcz, after the runbook's "A change under `deploy/`" | ADR 0011, runbook |
+| 4 | The playbook stops when the server's copy is neither the copy it made last (a SHA-256 stamp beside it) nor already the repo's, unless run with `-e rpc_urls_override=true`. Compared with the repo's alone, as the proposal said, every pull request's change would stop it | okarcz | ADR 0011, playbook, runbook |
+| 5 | Proved by deploy tests: the list's format, its mount, the unit without the credential, and the guard's tasks and their order. The guard itself first runs on the server | okarcz | `deploy/test/playbook.test.ts` |
+| 6 | The old `rpc-urls.testnet.*.cred` files stay on the server: they alone map fingerprints logged before the move | proposed by Claude, confirmed by okarcz | runbook |
+| 7 | A list change takes effect at a restart of `x402@production` after the playbook, which never restarts the facilitator; the runbook says so | proposed by Claude, confirmed by okarcz | runbook |
+| 8 | No comments in the list file: the pull request and git history carry the reason | proposed by Claude, confirmed by okarcz | this task |
 
 ## Acceptance Criteria
 

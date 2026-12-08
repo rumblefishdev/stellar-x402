@@ -509,13 +509,15 @@ One request or one stop must never outlast the layer in front of it:
   - They never go into the image, the repo or the logs, and never into `environment:`, which
     `docker inspect` shows in plain text.
 - **The RPC URL list is a file in the repo, one per network; only an API key is secret**
-  (task 0117, 2026-12-08). Until 0117 builds it, the list is the `rpc-urls.<network>`
-  credential above.
+  (task 0117, 2026-12-08). It replaces the `rpc-urls.<network>` credential above, whose old
+  versions stay on the server for the fingerprints logged before the move.
   - The list lives in `deploy/<network>/`, next to that network's `compose.yaml`, and the
-    playbook copies it to the server with the rest of that directory. Its order is the priority,
-    as `RPC_URLS`'s is: calls start at the first URL, and the probe brings them back there
-    (AD-3). The facilitator reads it through `RPC_URLS_FILE`, as it reads the credential today,
-    so its code and its log fingerprint don't change.
+    playbook copies it to the server with the rest of that directory. It holds one URL per line,
+    each ending with a comma, so every image reads it as `RPC_URLS`'s comma list, one from before
+    the move too, and a rollback still starts. Its order is the priority, as `RPC_URLS`'s is:
+    calls start at the first URL, and the probe brings them back there (AD-3). The facilitator
+    reads it through `RPC_URLS_FILE`, as it read the credential, so its code and its log
+    fingerprint don't change.
   - It holds public URLs only, so it needs no secret on either network. No RPC we use takes a key:
     testnet runs on SDF's and gateway.fm's public URLs, and whether mainnet pays for one is
     0038's question.
@@ -535,7 +537,9 @@ One request or one stop must never outlast the layer in front of it:
     the server's copy and restarts the facilitator (runbook). Two guards keep a later playbook
     run from silently bringing the failed order back: the runbook says the pull request with
     the same change merges before the next playbook run, and the playbook stops when the
-    server's list differs from the repo's, overwriting it only with an explicit override flag.
+    server's list is neither the copy it made last (a stamp of its checksum) nor already the
+    repo's, overwriting it only with an explicit override flag. Compared with the repo's alone,
+    every list change through a pull request would stop the run too.
 - **Rotating the key is an on-chain change.** AD-12 makes the facilitator key the only signer of
   every channel. Rotation means:
   1. stop the service;
