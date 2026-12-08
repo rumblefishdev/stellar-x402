@@ -260,7 +260,7 @@ raised so the first could go through:
 - **It isn't specific to `upto`.** Any call into a SAC pays its instance extension, `exact`
   included; the proxy's extension is what takes the total over. Busy tokens rarely hit it:
   Circle's testnet USDC instance had 120 days left. Task 0015 sizes the `upto` fee ceiling for it;
-  task 0176 found USDC's instance prepaid for months on both networks and built no keeper.
+  task 0176 found USDC's instance prepaid for months on both networks on 2026-12-08 and built no keeper.
 
 ## Throughput and limits
 

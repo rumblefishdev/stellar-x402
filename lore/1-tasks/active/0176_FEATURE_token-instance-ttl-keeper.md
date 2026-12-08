@@ -90,17 +90,18 @@ for everyone.
 1. **No keeper** (okarcz): USDC is the busiest stablecoin on the network, so its daily top-up,
    when it comes, almost always lands on someone else's transfer, and a keeper would pay its rent
    for the whole network. On the rare settlement that pays it, 0015's higher `upto` ceiling
-   (about 500,000 stroops, over the extrapolated 480,000) absorbs it.
+   (about 500,000 stroops) absorbs it: 0133 puts the worst stacked settlement at mainnet's rent
+   rate at about 123,000.
 2. **No gauge or alarm on USDC's instance** (okarcz): a low TTL fixes itself through anyone's
-   transfer, and an expired USDC instance would stop USDC for everyone on Stellar, noticed long
-   before an alarm of ours.
-3. **Check before adding a known asset** (okarcz): a quiet token puts its instance rent on our
-   settlements. Before a token joins the known assets (`createAssetKinds`, `main.ts`), read its
-   instance's TTL and how busy it is, and reopen this task if we would be the one paying.
+   contract transfer.
+3. **No keeper for any token** (okarcz, after Stan's review on #337): the known assets don't
+   control acceptance (`exact` settles any SEP-41 token), so a quiet token's instance rent already
+   lands on our settlements, bounded by the fee ceiling and the spend budgets. Reopen this task if
+   one token's rent shows up often.
 4. **The UptoProxy keeps extending itself** (0035): its rent is capped at 720 ledgers a call and
    stays under the fee ceiling on its own. That keeps pace only with about one `upto` settlement
-   an hour; in a quieter stretch its rent is paid by hand, rerunning `deploy-contract.sh` when
-   0109's alarm fires (okarcz, recorded in 0109).
+   an hour; in a quieter stretch its rent is paid by hand with `stellar contract extend` on the
+   live proxy's instance and code when 0109's alarm fires (okarcz, recorded in 0109).
 
 ## Acceptance Criteria
 

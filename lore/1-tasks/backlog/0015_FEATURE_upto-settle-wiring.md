@@ -166,7 +166,7 @@ since they touch the spec's "Receiver Authorizer Modes".
   per token from its instance TTL. The facilitator pays it only on the rare settlement that
   extends; ADR 0007's spend budgets still bound the total. No keeper (0176, 2026-12-08): the
   measured case used a bench token with 3.84 days left, while USDC's instance is prepaid for
-  months (134 days on mainnet, 180 on testnet) and anyone's transfer tops it up.
+  months (134 days on mainnet, 180 on testnet, on 2026-12-08) and anyone's transfer tops it up.
 - Build the `settle_upto` call from the payload and submit it through the pool (AD-2, AD-4).
 - **Facilitator-delegated mode: only the seller may set the amount.** Here the facilitator signs
   the receiver authorization itself, so the chain proves nothing about who asked for the amount.
@@ -201,10 +201,11 @@ since they touch the spec's "Receiver Authorizer Modes".
 - [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
-- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and the
-      measured 330,032-stroop stacked case settles
+- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
+      whose simulated fee is between 250,000 and 500,000 stroops is accepted
 - [ ] Both "Decide before building" points are recorded before the code that depends on them
-- [ ] `/supported` lists `upto` on testnet, after 0178 is done
+- [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
+      paid by hand when 0109's alarm fires (0176)
 - [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling
