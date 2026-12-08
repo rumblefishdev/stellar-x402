@@ -52,6 +52,14 @@ history:
       and the key file only once 0038 picks a keyed provider; the list lives in deploy/<network>/;
       the playbook refuses to overwrite a hand-edited list, and the runbook says the pull request
       merges first; keys will be one rpc-keys.<network> file per network.
+  - date: "2026-12-08"
+    status: active
+    who: okarcz
+    note: >
+      Karol approved #311 and it merged; the team agrees on option 2. ADR 0011 records it
+      (amended 2026-12-08): the list in deploy/<network>/, placeholders and rpc-keys.<network>
+      only with 0038's first keyed provider, the emergency path and its two guards, the fingerprint
+      mapped through git log, and options 1, 3 and 4 under Alternatives. Next: build the list.
 ---
 
 # Decide how the RPC URL list is kept, so its order can be seen and reviewed
@@ -185,11 +193,13 @@ OnFinality. A mainnet list of public endpoints would need no secret either; whet
 endpoints carry the payment path is a separate question
 ([R-sorobanscan-rpc-endpoints](notes/R-sorobanscan-rpc-endpoints.md)).
 
-ADR 0011 changes only after the team agrees (first acceptance criterion).
+The team agreed on 2026-12-08 (Karol's approval on #311), and ADR 0011 records option 2 (Keys,
+secrets and access; Alternatives considered; Consequences).
 
 ## Acceptance Criteria
 
-- [ ] The team has chosen an option (or another), and ADR 0011 records it with the reason
+- [x] The team has chosen an option (or another), and ADR 0011 records it with the reason
+      (option 2, 2026-12-08)
 - [ ] Given the chosen way, when someone wants to know a network's RPC URLs and their order, then
       they can read it without decrypting a file on the server, and no API key is in the repo
 - [ ] Given a change to the list, when it is made, then it is reviewed and its reason is kept, and
