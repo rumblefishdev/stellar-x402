@@ -56,7 +56,7 @@ fi
 # name:uid pairs, as the units and the deploy hand them to x402-creds.
 portal_creds=$(sed -n 's/^ExecStartPre=.*x402-creds %i \(.*\)$/\1/p' "../$unit")
 [ -n "$portal_creds" ] || fail "no x402-creds line in $unit"
-migrate_owner=$(sed -n 's/^.*x402-creds "\$env" database-url\.testnet:\([0-9]*\).*/\1/p' ../libexec/x402-deploy)
+migrate_owner=$(sed -n 's/^.*x402-creds"* "\$env" database-url\.testnet:\([0-9]*\).*/\1/p' ../libexec/x402-deploy)
 [ -n "$migrate_owner" ] || fail "no database-url.testnet owner in libexec/x402-deploy"
 postgres_owner=$(sed -n 's/^ExecStartPre=.*x402-creds .*postgres-password\.testnet:\([0-9]*\).*/\1/p' ../systemd/x402-db-testnet@.service)
 # The runbook's grants, so the role here is the one an admin makes.
