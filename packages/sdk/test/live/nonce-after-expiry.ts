@@ -8,6 +8,7 @@
  * the chain must refuse; and finds A's transaction from its nonce entry alone
  * (`lastModifiedLedgerSeq`, then `getTransactions` for that ledger, 0141). It also records the
  * ledgers each payment signed against the seller's `maxTimeoutSeconds`, and the RPC's retention.
+ * At each read it also asks `checkPayment` about both, as a buyer would after `payment_unknown`.
  *
  * A third party sends A here, as a facilitator would: a fresh account with the payer's operation
  * and signed auth entry. Every account is a fresh friendbot-funded one; the asset is testnet XLM.
@@ -31,6 +32,7 @@ import {
 import type { PaymentRequirements } from "@x402/core/types";
 import { createEd25519Signer } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
+import { checkPayment, type SentPayment } from "../../src/buyer/index.js";
 
 const XLM_SAC_TESTNET = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const RPC_URL = process.env.RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -133,10 +135,27 @@ async function waitForLedger(sequence: number) {
 }
 
 const reads: Record<string, unknown>[] = [];
+/** The payment as `payment_unknown` carries it, for `checkPayment`. */
+const sentOf = (payment: Signed): SentPayment => ({
+  network,
+  payer: payer.publicKey(),
+  payTo,
+  asset: XLM_SAC_TESTNET,
+  amount: requirements.amount,
+  nonce: payment.nonce,
+  signedLedger: payment.signedAt,
+  expirationLedger: payment.expiration,
+});
+const check = (payment: Signed) => checkPayment(sentOf(payment), { rpc: () => server });
+
 async function readBoth(when: string, a: Signed, b: Signed) {
   const [ra, rb] = [await readNonce(a.nonce), await readNonce(b.nonce)];
-  reads.push({ when, a: ra, b: rb });
-  log(`${when}: A ${ra.present ? "present" : "absent"}, B ${rb.present ? "present" : "absent"}`);
+  const [ca, cb] = [await check(a), await check(b)];
+  reads.push({ when, a: ra, b: rb, checkA: ca, checkB: cb });
+  log(
+    `${when}: A ${ra.present ? "present" : "absent"} (${ca.status}), ` +
+      `B ${rb.present ? "present" : "absent"} (${cb.status})`,
+  );
 }
 
 const a = await sign();
