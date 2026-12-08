@@ -68,6 +68,13 @@ history:
       (0178). Context brought up to date: 0024, 0025, 0105 and 0048 are done. Added "Decide before
       building" for the facilitator's consent and the seller check in delegated mode.
       related_tasks += 0048, 0176, 0177, 0178.
+  - date: "2026-12-08"
+    status: backlog
+    who: okarcz
+    note: >
+      0176 not built: USDC's instance is prepaid for months and anyone's transfer tops it up, so
+      the stacked rent needs only the higher upto ceiling. Measure 2 and the criteria no longer
+      wait on 0176.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -109,8 +116,9 @@ consent must come from another account, and clients sign that address.
 - The `upto` client classes and `scheme_upto_stellar.md` go upstream later (ADR 0001); until
   then we depend on a local build.
 - **Split out on 2026-12-07,** because they don't depend on the spec and can be built before
-  this task starts: the token instance keeper (**0176**), the e2e harness's account reads
-  (**0177**, from 0058) and the catalog's schemes column (**0178**, from 0032).
+  this task starts: the token instance keeper (**0176**, not built: see "Stacked rent"), the e2e
+  harness's account reads (**0177**, from 0058) and the catalog's schemes column (**0178**, from
+  0032).
 
 ## Decide before building
 
@@ -154,12 +162,11 @@ since they touch the spec's "Receiver Authorizer Modes".
   "The stacked worst case, measured"). A settlement where the proxy extends itself (+720) and the
   SAC extends its own instance (+54,689 ledgers), with an expiry at the cap, cost 330,032 stroops,
   over the default 250,000 ceiling; up to about 480,000 is possible for a SAC instance close to
-  expiry. Two measures, both needed:
-  1. **A separate, higher `maxFeeStroops` for `upto`,** about 500,000 by default, or sized per
-     token from its instance TTL. The facilitator pays it only on the rare settlement that
-     extends; ADR 0007's spend budgets still bound the total.
-  2. **A keeper for the accepted tokens' instances**, now its own task, **0176**. It must be done
-     before `upto` is listed in `/supported`.
+  expiry. **A separate, higher `maxFeeStroops` for `upto`,** about 500,000 by default, or sized
+  per token from its instance TTL. The facilitator pays it only on the rare settlement that
+  extends; ADR 0007's spend budgets still bound the total. No keeper (0176, 2026-12-08): the
+  measured case used a bench token with 3.84 days left, while USDC's instance is prepaid for
+  months (134 days on mainnet, 180 on testnet) and anyone's transfer tops it up.
 - Build the `settle_upto` call from the payload and submit it through the pool (AD-2, AD-4).
 - **Facilitator-delegated mode: only the seller may set the amount.** Here the facilitator signs
   the receiver authorization itself, so the chain proves nothing about who asked for the amount.
@@ -194,10 +201,10 @@ since they touch the spec's "Receiver Authorizer Modes".
 - [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
-- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and with the
-      keeper of 0176 in place the measured 330,032-stroop stacked case settles
+- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and the
+      measured 330,032-stroop stacked case settles
 - [ ] Both "Decide before building" points are recorded before the code that depends on them
-- [ ] `/supported` lists `upto` on testnet, after 0176 and 0178 are done
+- [ ] `/supported` lists `upto` on testnet, after 0178 is done
 - [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

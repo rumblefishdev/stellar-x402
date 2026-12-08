@@ -305,8 +305,8 @@ costliest settlement near 215,000 stroops (86% of the ceiling), counting an allo
 17,280-ledger cap. Rent the token charges in the same settlement comes on top. Measured on testnet
 with a SAC instance extending itself by 54,689 ledgers, the stack cost 330,032 stroops, over the
 ceiling, and a facilitator with default settings would refuse that valid payment. Up to about
-480,000 is possible (extrapolated). The facilitator's `upto` ceiling and a keeper for the accepted
-tokens' instances are in task 0015
+480,000 is possible (extrapolated). The facilitator's `upto` ceiling for it is in task 0015; no keeper
+extends the token's instance, since USDC's is prepaid for months (task 0176)
 ([testnet report](../../docs/upto-proxy-testnet-report.md#keeping-the-contract-alive)). Below the target every
 settlement extends by 720; once the TTL is at the target, the minimum keeps extensions to about
 one per 10 minutes under steady traffic, so the fixed cost per extension isn't paid on every

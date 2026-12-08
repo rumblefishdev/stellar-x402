@@ -210,8 +210,9 @@ What each party must trust:
   proxy's extension, the total goes over the default ceiling, and a valid payment is refused
   before sending. Measured on testnet: 330,032 stroops for a SAC instance extended by 54,689
   ledgers, the proxy and code by 720, and an expiry at the cap. Up to about 480,000 is possible for
-  a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling and keeps the
-  accepted tokens' instances alive outside settlements. A settlement that pays it can cost several times a normal one; the
+  a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling for it. A busy token
+  rarely charges it: USDC's instance is prepaid for months and anyone's transfer tops it up, so
+  no keeper extends it (0176). A settlement that pays it can cost several times a normal one; the
   [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case. Pubnet's rent
   is at its floor rate while the live state is under about 2 GB (1.64 GB on 2026-11-23); at ten
   times that rate a C-address balance's TTL extension would cost 100,000 to over a million
