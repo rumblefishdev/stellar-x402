@@ -330,8 +330,9 @@ One request or one stop must never outlast the layer in front of it:
     into `digest`, restarts `x402@<environment>` and waits up to 120 s for `ready: true` and
     `listed: true`, read with `docker exec` and the healthcheck's Node one-liner, so the check
     depends on neither the tunnel nor DNS.
-  - Only after both does it write the digest to `digest.good` and remove images other
-    than this one and the previous good one, since the disk is shared. If the restart fails or
+  - Only after both does it write the digest to `digest.good` and remove this network's labels
+    (ADR 0016) other than this image's and the previous good one's, each with the name its image
+    was pulled under, since the disk is shared. If the restart fails or
     either doesn't come, it puts `digest.good` back into `digest`, restarts again and fails.
   - The first deploy has no `digest.good`, so it fails into the alarms. When `ready` fails
     because of a dependency, the previous image does no better: the deploy fails and the
