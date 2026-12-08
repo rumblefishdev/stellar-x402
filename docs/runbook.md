@@ -80,6 +80,11 @@ It enables the units and starts only the watchdog's timer. A changed unit or com
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
 deploy.
 
+**A run that stops part way** leaves some files new and some old, and systemd may still hold the
+old units: a unit and the compose file or script it names can then disagree until the next run.
+Run it again at once, to the end. A promotion that renames something a unit and its files share
+(task 0126's) runs its first playbook in a planned break, with the services it touches stopped.
+
 **A change under `deploy/`** reaches the server in this order:
 
 1. The pull request to `deploy/production` merges. Its image job starts at once, since the
