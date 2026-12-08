@@ -125,6 +125,10 @@ to check.
 | 16 | `checkPayment` throws on a failed read instead of answering a status: a status is what the chain said, and nothing was read. A failed `getTransactions` is not a failed read: the payment is `settled` with `transaction: null` (decision 10) | implementation, 2026-12-08 | emerged |
 | 17 | The transaction is looked for among the ledger's successful ones only, up to 10 pages of 200; a fee-bumped one counts. `ledger` is null when the RPC leaves out the entry's `lastModifiedLedgerSeq` | implementation, 2026-12-08 | emerged |
 | 18 | `pending` estimates its `seconds` at 6 s a ledger, as 0073's `LEDGER_SECONDS_ESTIMATE`, to the close of the expiry ledger. `not_settled` holds while `latest < signedLedger + minTtl`, one ledger short of the last one an entry could still be live in | implementation, 2026-12-08 | emerged |
+| 19 | `check_payment` is offered only with a key, beside `call_paid_http`, and answers for the networks this server's schemes pay on (`invalid_input` otherwise). Its input is the error's `payment` as it is, every field required, strict; the nonce must fit 64 bits and the payer be a `G…` account | implementation, 2026-12-08 | emerged |
+| 20 | A failed or slow read (the server's `STELLAR_X402_TIMEOUT_MS`) is `upstream_error`, "ask again": no code of its own, since the agent does the same as for any read that failed | implementation, 2026-12-08 | emerged |
+| 21 | `payment_unknown` and `payment_rejected` add to their message "do not pay again before check_payment, with this error's payment, says not_settled"; the `payment` rides in the error JSON beside `code` and `message`. `unknown` tells the agent to ask the user | implementation, 2026-12-08 | emerged |
+| 22 | MCP's `rpc` option serves both the ledger read before signing and `check_payment`; the tests' `fakeChain` (in `fake-seller.ts`) holds the latest ledger and the used nonces, per test in `pay.test.ts`. E-03 in the e2e expects five tools | implementation, 2026-12-08 | emerged |
 
 ## The answer, from the facts
 
@@ -154,7 +158,8 @@ ledger itself, a read past the TTL, mainnet.
 2. ~~The grilling round~~ (2026-12-08, decisions 4-11).
 3. ~~SDK: the payment on `PaymentError` and the 66-ledger check before sending~~ (2026-12-08).
 4. ~~SDK: `checkPayment`~~ (2026-12-08).
-5. MCP: the payment in both errors, the `check_payment` tool, its description and the README.
+5. ~~MCP: the payment in both errors, the `check_payment` tool, its description and the README~~
+   (2026-12-08).
 6. Testnet: the Prices API's `403` for a `payment_unknown` that never settles, a paid call for one
    that does.
 
@@ -169,7 +174,7 @@ ledger itself, a read past the TTL, mainnet.
       decision 10's two cases
 - [x] With several transactions in the entry's ledger, `checkPayment` names the one that carries
       this payer's auth entry with this nonce, also when a third party sent it
-- [ ] MCP: both errors carry the payment; `check_payment` takes it and returns the answer; the tool
+- [x] MCP: both errors carry the payment; `check_payment` takes it and returns the answer; the tool
       descriptions and the README say to check with it instead of Horizon by hand
 - [ ] Testnet run: a `payment_unknown` from the Prices API's `403` reads `pending`, then
       `not_settled` after its expiry; a paid call's payment reads `settled` with the hash the
@@ -188,3 +193,7 @@ ledger itself, a read past the TTL, mainnet.
   asks `checkPayment` at each read; second testnet run in
   [R-nonce-after-expiry](notes/R-nonce-after-expiry.md), every answer as the table says.
 - Tests: SDK 111 (+14 in `check.test.ts`, every row of the table, both networks).
+- `0f37d539`: `apps/mcp-local/src/check.ts` (new: the tool's schemas, `checkSentPayment` with the
+  network check and the time limit); `server.ts` registers `check_payment`; `results.ts` and
+  `pay.ts` carry the payment and the advice; the MCP README (tools, error codes, the check's
+  table); E-03 expects five tools. Tests: MCP 206 (+10 in "check_payment (0043)").
