@@ -22,6 +22,7 @@ on:
       - apps/portal/**
       - apps/portal-web/**
       - .github/workflows/deploy-portal-production.yml
+      - .github/workflows/deploy-app.yml
   workflow_dispatch:
     inputs:
       digest:
