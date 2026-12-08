@@ -68,7 +68,13 @@ remove, and how deploys stay safe once every one of them reaches mainnet.
   the whole `sorobanscan.com` zone, shared with sorobanscan and the Prices API. From 0105: the
   flood of pubnet requests without a valid key is left to this rule (threat model, "Requests
   without a valid key, in bulk"), since the app counts a refused request nowhere. Decide whether
-  that one rule can be the facilitator's, or whether pubnet needs a plan with more.
+  that one rule can be the facilitator's, or whether pubnet needs a plan with more. One problem
+  with the registry's pool (from 0126): each key of the right form is read in the API key
+  registry on its own pool of 3 connections, which also reads each mainnet settlement's account
+  plan inside the settle budget, so a flood makes a request with a real key wait, and a slow read
+  can use up the budget. Decide whether the edge stops the flood or a guard on refusals in the
+  facilitator does, and size that pool with it (threat model, "Requests without a valid key, in
+  bulk"; Stanisław's review of #185).
 - **Cloudflare's plan:** the Free plan has no uptime SLA. Business (about $200 a month, for the
   whole zone) has one. Decide whether mainnet needs it, weighed against the one server, which
   is the larger risk.

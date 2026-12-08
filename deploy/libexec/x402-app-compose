@@ -1,10 +1,11 @@
 #!/bin/sh
-# `docker compose` in an environment's portal project with the image its `portal.digest` names
-# (task 0106 decision 5), as x402-compose is for the facilitator's. Used by x402-portal@<environment>
-# and its deploy.
-#   x402-app-compose <environment> <compose arguments>...
+# `docker compose` in an environment's project of an app of the shared unit, the portal's backend
+# (task 0106 decision 5), with the image its `<app>.digest` names, as x402-compose is for the
+# facilitator's. Used by x402-<app>@<environment> and its deploy.
+#   x402-app-compose <app> <environment> <compose arguments>...
 set -eu
-cd "${X402_SRV:-/srv/x402}/$1"
-shift
-PORTAL_IMAGE="ghcr.io/rumblefishdev/x402-portal@$(cat portal.digest)" \
-  exec docker compose -f portal.compose.yaml "$@"
+app=$1
+cd "${X402_SRV:-/srv/x402}/$2"
+shift 2
+APP_IMAGE="ghcr.io/rumblefishdev/x402-$app@$(cat "$app.digest")" \
+  exec docker compose -f "$app.compose.yaml" "$@"
