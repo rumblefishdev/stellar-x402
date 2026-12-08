@@ -924,8 +924,8 @@ stellar-cli restores one entry per call, and takes the parts of a key rather tha
 ranking. `total` counts every entry the filters match.
 
 - Filters: `type`, `payTo`, `network`, `extensions` and `scheme`, alone or combined. The catalog
-  holds both Stellar networks, whichever one this facilitator settles on (task 0155): without
-  `network` a page lists both, and `network` narrows it to one. A well-formed network that isn't
+  holds the listings of this facilitator's network only (ADR 0012): `network` with that network
+  changes nothing, and the other Stellar network matches nothing. A well-formed network that isn't
   Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give
   an empty page. Every entry has `bazaar`.
 - `limit`: 20 by default, at most 100. A larger one is clamped, and `pagination.limit` echoes the
@@ -1003,6 +1003,8 @@ Run it in `tmux` on the server, so a dropped SSH session doesn't lose the report
 deploy, which recreates the container and stops the seed. It lists only the offers on `NETWORK`,
 the network whose database it writes (the container's own; the seed refuses to run without it): an
 offer on the other Stellar network is a report line with outcome `skipped` and reason
-`other_network`. Mainnet's catalog is seeded with `NETWORK=stellar:pubnet` against pubnet's
-database, as a step of switching mainnet on (task 0171). A testnet reset empties
-testnet's catalog: run it again.
+`other_network`. Never pass `NETWORK` to the command above: the container's own names the database
+it writes. Mainnet's catalog is seeded from mainnet's facilitator container, which has mainnet's
+`NETWORK` and database, as a step of switching mainnet on (task 0171). To seed both catalogs, run
+one network with the full hosts file, then the other with only the hosts its report names in
+`other_network` lines. A testnet reset empties testnet's catalog: run it again.
