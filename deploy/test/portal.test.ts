@@ -150,6 +150,17 @@ describe("the playbook, for the portal", () => {
     expect(playbook).toMatch(/loop:\n\s+- digest\.next\n\s+- portal\.digest\.next\n/);
   });
 
+  test("removes the old forced command only after the key's line names deploy-app.sh", () => {
+    // A server whose line still names deploy-portal.sh keeps its deploys until the line moves.
+    const keys = playbook.indexOf("- name: The deploy keys, each held to its script\n");
+    const removal = playbook.indexOf("- name: The portal's old forced command\n");
+    expect(keys).toBeGreaterThan(-1);
+    expect(removal).toBeGreaterThan(keys);
+    expect(playbook).toMatch(
+      new RegExp(`path: "/srv/x402/${SERVER_DIR}/deploy-portal\\.sh"\\n\\s+state: absent\\n`),
+    );
+  });
+
   test("holds the portal's key to deploy-app.sh, once the key is committed", () => {
     expect(playbook).toContain(
       `command="/srv/x402/${SERVER_DIR}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}`,

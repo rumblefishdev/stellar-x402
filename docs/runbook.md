@@ -1886,8 +1886,9 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/depl
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-app.sh` refuses anything but a digest; the key's line names the app, and the deploy user's
-sudo rules start only the listed units. The deploy unit pulls the image, restarts
+`deploy-app.sh` refuses anything but a digest; the key's line names the app. Two gates hold it to
+the apps the playbook set up: the deploy user can write only the digest files the playbook made, and
+its sudo rules start only the listed units. The deploy unit pulls the image, restarts
 `x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
 healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
 is replaced by `portal.digest.good`, and the deploy fails.
