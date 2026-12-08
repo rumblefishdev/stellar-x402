@@ -110,43 +110,60 @@ to check.
 | 1 | The buyer finds a sent payment's outcome on chain, by its own nonce, with a 300 s window; waits on other servers stay in seconds (a server that doesn't answer gives no ledger number). Rejected: a short authorization (PR #42), counting every limit in ledgers, changing nothing, a seller that replays the answer by nonce | karolkow, 2026-11-06 | sets the shape |
 | 2 | The buyer checks the ledgers it signed before it sends, in this task; nothing goes upstream for now (x402-foundation/x402#3168 is the open issue on the same skew) | karolkow, 2026-11-09 | adds to it |
 | 3 | Earlier rounds, still valid: the chain decides, not the seller's word (W444 A, W446 A); a seller-reported hash is checked against our nonce (W435 A); no payment journal (W447 A); no budget guard against a refusing seller (W448 A); upstream ideas are out (W450) | 0037, 2026-10 | matches |
+| 4 | The SDK exports `checkPayment`, for any buyer; MCP gets a `check_payment` tool over it. The SDK reads the nonce itself (a few lines, as `createNonceLookup` does): it does not depend on `apps/facilitator` | owner, 2026-12-08 | sets the place |
+| 5 | The payment travels with the error: `payment_unknown` carries network, payer, payTo, asset, amount, nonce, the ledger read before signing and the expiry ledger; the agent passes them to `check_payment`. Nothing is stored (decision 3, W447). Rejected: an id the server keeps (a payment journal); checking inside `call_paid_http` (up to 300 s against the client's 60 s) | owner, 2026-12-08 | sets the interface |
+| 6 | The code takes the network from the payment and works for testnet and mainnet; tests run on testnet. Turning mainnet on in MCP stays with 0044 | owner, 2026-12-08 | widens it |
+| 7 | `payment_rejected` gets the same payment and the same check: it counts as spent while the authorization is valid, and the chain decides, not the seller (W444) | owner, 2026-12-08 | widens it |
+| 8 | No nonce while the authorization is valid: `check_payment` answers at once, pending until the expiry ledger (with an estimate in seconds), and the agent calls again; no wait inside the tool | owner, 2026-12-08 | sharpens it |
+| 9 | The minimum temporary TTL is read from the chain (the network's state-archival setting), not kept per network: a vote that changes it can't turn the answer into a wrong "not settled" | owner, 2026-12-08 | sharpens it |
+| 10 | A used nonce whose transaction can't be found (the RPC no longer has the ledger, or nothing in it carries this payer's entry with this nonce) is settled with `transaction: null` and the ledger it landed in | owner, 2026-12-08 | sharpens it |
+| 11 | The buyer does not send a payment whose expiry is more than 66 ledgers past the latest ledger read before signing: `unsupported_payment`, the amount goes back. 66 is our facilitator's `MAX_VALIDITY_LEDGERS` (~330 s), above the 300 s cap | owner, 2026-12-08 | sets decision 2's limit |
 
-## Facts to check in the grilling
+## The answer, from the facts
 
-- Expiry makes the outcome final, not negative: "may pay again" needs the expiry ledger closed AND
-  the nonce absent. A signature is refused only when the ledger is above
-  `signatureExpirationLedger` (`rs-soroban-env` auth), so `latest == expiration` isn't dead yet.
-- An absent nonce means nothing once the entry's TTL ran out (the later of the expiry and the
-  minimum temporary TTL: 720 ledgers on testnet, 17,280 on mainnet): the answer needs the signing
-  ledger to refuse a verdict past it.
-- **Done 2026-12-07 on testnet** ([R-nonce-after-expiry](notes/R-nonce-after-expiry.md)): a paid
-  nonce stays readable past the expiry, 720 ledgers from the ledger that wrote it; an unsent one
-  never appears, and is refused once its expiry ledger has closed (`Error(Auth, InvalidInput)`);
-  the entry's ledger and `getTransactions` find the transaction; the RPC keeps 7 days, so on
-  testnet the entry's 720 ledgers bound the check. Not covered: landing in the expiry ledger
-  itself, a read past the TTL, mainnet.
+With `signed` the ledger read before signing, `expiry` the signed expiry and `minTtl` the network's
+minimum temporary TTL, read in one RPC answer with its `latestLedger`:
+
+| Nonce entry | Ledger | Answer |
+| --- | --- | --- |
+| present | any | `settled`: the transaction from the entry's `lastModifiedLedgerSeq` (decision 10) |
+| absent | `latest <= expiry` | `pending` until `expiry`: it may still land in that ledger (`rs-soroban-env` refuses only above it) |
+| absent | `expiry < latest < signed + minTtl` | `not_settled`, final: any entry written after `signed` would still be live |
+| absent | `latest >= signed + minTtl` | `unknown`: an entry might have lived and gone |
+
+Measured on testnet (2026-12-07, [R-nonce-after-expiry](notes/R-nonce-after-expiry.md)): a paid
+nonce lives 720 ledgers from the ledger that wrote it; an unsent one never appears and is refused
+after its expiry ledger closed (`Error(Auth, InvalidInput)`); the entry's ledger and
+`getTransactions` found the transaction; the RPC keeps 7 days. Not covered: landing in the expiry
+ledger itself, a read past the TTL, mainnet.
 
 ## Not yet decided
 
-- **Where the check lives.** The data it needs is in the SDK; the tool is MCP's. The SDK could
-  export a `checkPayment` any buyer uses, with MCP's tool over it.
-- **What `payment_unknown` returns.** It is an error today (`isError`, code and message): the agent
-  needs what to check with, either the nonce and payer in the error or an id the tool keeps.
-- **Testnet only, or mainnet too.** 0044 brings MCP to mainnet; the TTL and RPC differ there.
-- **`payment_rejected` too?** It also counts as spent while the authorization is valid.
-- **Reuse 0141's lookup or write the buyer's own:** it lives in `apps/facilitator`, which the SDK
-  does not depend on.
+- **Order with 0044**, which brings MCP to mainnet: decision 6 leaves the switch to it.
 
 ## Plan
 
-1. ~~The nonce test on testnet~~ (done 2026-12-07, above).
-2. The grilling round: the facts and open points above; then the acceptance criteria.
-3. SDK: hand out the payment's nonce, payer, network and expiry ledger with `payment_unknown`;
-   check the signed ledgers before sending (decision 2).
-4. The check (SDK and/or MCP tool) answering one of: settled with its hash; not settled, final;
-   pending until ledger X; no longer knowable.
+1. ~~The nonce test on testnet~~ (2026-12-07).
+2. ~~The grilling round~~ (2026-12-08, decisions 4-11).
+3. SDK: the payment on `PaymentError` and the 66-ledger check before sending (decisions 5, 7, 11).
+4. SDK: `checkPayment` (decisions 4, 8-10, the table above).
+5. MCP: the payment in both errors, the `check_payment` tool, its description and the README.
+6. Testnet: the Prices API's `403` for a `payment_unknown` that never settles, a paid call for one
+   that does.
 
 ## Acceptance Criteria
 
-To be written after the grilling. Whatever the shape: the agent learns whether a sent payment
-settled, from the chain, with the hash when it did.
+- [ ] `PaymentError` for `payment_unknown` and `payment_rejected` carries the payment (decision 5);
+      the other codes carry none
+- [ ] A payment whose expiry is more than 66 ledgers past the ledger read before signing is not
+      sent: `unsupported_payment`, the amount back in the budget
+- [ ] `checkPayment` gives each answer in the table above, with the minimum TTL read from the chain,
+      for `stellar:testnet` and `stellar:pubnet`; unit tests over a fake RPC cover every row and
+      decision 10's two cases
+- [ ] With several transactions in the entry's ledger, `checkPayment` names the one that carries
+      this payer's auth entry with this nonce, also when a third party sent it
+- [ ] MCP: both errors carry the payment; `check_payment` takes it and returns the answer; the tool
+      descriptions and the README say to check with it instead of Horizon by hand
+- [ ] Testnet run: a `payment_unknown` from the Prices API's `403` reads `pending`, then
+      `not_settled` after its expiry; a paid call's payment reads `settled` with the hash the
+      seller reported
