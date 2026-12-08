@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: karolkow
 milestone: 2
-related_adr: ["0004", "0011", "0012", "0013"]
+related_adr: ["0004", "0011", "0012", "0013", "0016"]
 related_tasks: ["0077", "0038", "0026", "0027", "0171", "0172"]
 tags: [facilitator, architecture, mainnet, priority-medium, effort-large, platform]
 links:
