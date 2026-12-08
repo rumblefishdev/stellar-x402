@@ -126,9 +126,9 @@ describe("the router's compose project", () => {
     expect(COMPOSE).not.toMatch(/^\s*(secrets|volumes|ports|restart):/m);
   });
 
-  test("gives a settle in flight its 85 s before a stop cuts it", () => {
+  test("gives a settle in flight as long as Cloudflare waits for it before a stop cuts it", () => {
     expect(seconds(router.match(/^ {4}stop_grace_period: (\S+)$/m)?.[1])).toBeGreaterThanOrEqual(
-      90,
+      125,
     );
   });
 

@@ -2366,7 +2366,7 @@ As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh
 push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
 push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
 update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
-gives requests in flight up to 100 s to finish, so a settle waiting for its ledger gets its
+gives requests in flight up to 125 s to finish, so a settle waiting for its ledger gets its
 answer; new requests in that time get a 502 from the tunnel, on every network.
 
 ## The metrics agent
