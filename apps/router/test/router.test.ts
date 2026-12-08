@@ -70,7 +70,7 @@ async function deadUrl(): Promise<string> {
 
 async function startRouter(networks: Record<string, string>, defaultNetwork = TESTNET) {
   const { createRouter } = await import("../src/router.js");
-  const server: http.Server = createRouter({ networks, defaultNetwork });
+  const { server }: { server: http.Server } = createRouter({ networks, defaultNetwork });
   return listen(server);
 }
 
@@ -80,9 +80,10 @@ function send(
   path: string,
   body?: Buffer | string,
   headers: http.OutgoingHttpHeaders = {},
+  agent: http.Agent | false = false,
 ): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${base}${path}`, { method, headers, agent: false }, (res) => {
+    const req = http.request(`${base}${path}`, { method, headers, agent }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (chunk: Buffer) => chunks.push(chunk));
       res.on("end", () =>
@@ -154,15 +155,34 @@ describe("1. /verify and /settle are forwarded to the requirements' network", ()
   });
 });
 
-describe("2. a body the router can't route gets its own 400", () => {
-  const cases: [string, string][] = [
-    ["not JSON", "this is not json"],
-    ["no paymentRequirements", '{"x402Version":2,"paymentPayload":{}}'],
-    ["network not a string", paymentBody(42)],
+// The router has no answer of its own for a payment it can't read: the default network's
+// facilitator already answers a malformed request, so the router hands it over untouched.
+describe("2. a payment the router can't read goes, unchanged, to the default network", () => {
+  it("forwards a body that is not JSON with the same bytes and returns the facilitator's 400 as it is", async () => {
+    const testnet = await startFake((_req, res) => json(res, 400, { error: "bad_request" }));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    const body = "this is not json";
+
+    const answer = await send(router, "POST", "/verify", body, {
+      "content-type": "application/json",
+    });
+
+    expect(testnet.seen).toHaveLength(1);
+    expect(testnet.seen[0]!.url).toBe("/verify");
+    expect(testnet.seen[0]!.body.equals(Buffer.from(body))).toBe(true);
+    expect(pubnet.seen).toHaveLength(0);
+    expect(answer.status).toBe(400);
+    expect(answer.body.toString()).toBe('{"error":"bad_request"}');
+  });
+
+  const noNetwork: [string, string][] = [
+    ["no paymentRequirements.network", '{"x402Version":2,"paymentPayload":{}}'],
+    ["a network that is not a string", paymentBody(42)],
   ];
-  for (const [name, body] of cases) {
-    it(`answers 400 with a JSON body for ${name}, and no facilitator sees it`, async () => {
-      const testnet = await startFake((_req, res) => json(res, 200, {}));
+  for (const [name, body] of noNetwork) {
+    it(`forwards JSON with ${name} with the same bytes and returns the facilitator's answer`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 400, { error: "bad_request" }));
       const pubnet = await startFake((_req, res) => json(res, 200, {}));
       const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
 
@@ -170,17 +190,18 @@ describe("2. a body the router can't route gets its own 400", () => {
         "content-type": "application/json",
       });
 
-      expect(answer.status).toBe(400);
-      expect(() => parse(answer)).not.toThrow();
-      expect(testnet.seen).toHaveLength(0);
+      expect(testnet.seen).toHaveLength(1);
+      expect(testnet.seen[0]!.body.equals(Buffer.from(body))).toBe(true);
       expect(pubnet.seen).toHaveLength(0);
+      expect(answer.status).toBe(400);
+      expect(answer.body.toString()).toBe('{"error":"bad_request"}');
     });
   }
-});
 
-describe("3. a gzip body", () => {
-  it("is routed by its decompressed network and forwarded as the original compressed bytes", async () => {
-    const testnet = await startFake((_req, res) => json(res, 200, {}));
+  // The router reads the bytes as sent; it never inflates a body, so a gzip payment naming
+  // pubnet still goes to the default network, whose facilitator decides what to do with it.
+  it("does not decompress a gzip body: the compressed bytes and header go to the default network", async () => {
+    const testnet = await startFake((_req, res) => json(res, 400, { error: "bad_request" }));
     const pubnet = await startFake((_req, res) => json(res, 200, { success: true }));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
     const compressed = gzipSync(Buffer.from(paymentBody(PUBNET)));
@@ -190,11 +211,125 @@ describe("3. a gzip body", () => {
       "content-encoding": "gzip",
     });
 
+    expect(pubnet.seen).toHaveLength(0);
+    expect(testnet.seen).toHaveLength(1);
+    expect(testnet.seen[0]!.headers["content-encoding"]).toBe("gzip");
+    expect(testnet.seen[0]!.body.equals(compressed)).toBe(true);
+    expect(answer.status).toBe(400);
+    expect(answer.body.toString()).toBe('{"error":"bad_request"}');
+  });
+
+  // A status no router would pick for itself, so the client's status can only be the facilitator's.
+  const unreadable: [string, Buffer | string, http.OutgoingHttpHeaders][] = [
+    ["not JSON", "this is not json", {}],
+    ["no network", '{"x402Version":2,"paymentPayload":{}}', {}],
+    ["a numeric network", paymentBody(42), {}],
+    ["gzip", gzipSync(Buffer.from(paymentBody(PUBNET))), { "content-encoding": "gzip" }],
+  ];
+  for (const path of ["/verify", "/settle"]) {
+    it(`never answers 400 itself on ${path}: the client sees the facilitator's status`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 422, { from: "testnet" }));
+      const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+      for (const [, body, headers] of unreadable) {
+        const answer = await send(router, "POST", path, body, {
+          "content-type": "application/json",
+          ...headers,
+        });
+        expect(answer.status).toBe(422);
+        expect(parse(answer)).toEqual({ from: "testnet" });
+      }
+      expect(testnet.seen).toHaveLength(unreadable.length);
+      expect(pubnet.seen).toHaveLength(0);
+    });
+  }
+});
+
+// A payment body is small; the router reads at most 64 KiB of it, counted as the bytes
+// arrive on the wire, so a large or compressed body can't make it buffer more.
+describe("3. a payment body over 65,536 bytes", () => {
+  const LIMIT = 65_536;
+
+  // Valid JSON naming the default network, padded to exactly `size` bytes.
+  function paddedPayment(size: number): string {
+    const head = '{"pad":"';
+    const tail = `","paymentRequirements":{"network":"${TESTNET}"}}`;
+    return head + "a".repeat(size - head.length - tail.length) + tail;
+  }
+
+  it("forwards a body of exactly 65,536 bytes", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { success: true }));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    const body = paddedPayment(LIMIT);
+    expect(Buffer.byteLength(body)).toBe(LIMIT);
+
+    const answer = await send(router, "POST", "/settle", body, {
+      "content-type": "application/json",
+    });
+
     expect(answer.status).toBe(200);
+    expect(testnet.seen).toHaveLength(1);
+    expect(testnet.seen[0]!.body.equals(Buffer.from(body))).toBe(true);
+  });
+
+  it("answers 413 payload_too_large itself to 65,537 bytes sent with Content-Length", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, {}));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    const body = paddedPayment(LIMIT + 1);
+
+    const answer = await send(router, "POST", "/settle", body, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+    });
+
+    expect(answer.status).toBe(413);
+    expect(parse(answer)).toEqual({ error: "payload_too_large" });
     expect(testnet.seen).toHaveLength(0);
-    expect(pubnet.seen).toHaveLength(1);
-    expect(pubnet.seen[0]!.headers["content-encoding"]).toBe("gzip");
-    expect(pubnet.seen[0]!.body.equals(compressed)).toBe(true);
+    expect(pubnet.seen).toHaveLength(0);
+  });
+
+  it("answers 413 to 65,537 bytes sent chunked, with no Content-Length", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, {}));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    const body = paddedPayment(LIMIT + 1);
+
+    const answer = await send(router, "POST", "/verify", body, {
+      "content-type": "application/json",
+      "transfer-encoding": "chunked",
+    });
+
+    expect(answer.status).toBe(413);
+    expect(parse(answer)).toEqual({ error: "payload_too_large" });
+    expect(testnet.seen).toHaveLength(0);
+    expect(pubnet.seen).toHaveLength(0);
+  });
+
+  it("counts the bytes as sent for a gzip body: 65,537 compressed bytes get 413", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, {}));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    // Level 0 stores the input as it is, so the compressed size follows the padding byte by byte.
+    let size = LIMIT - 200;
+    let compressed = gzipSync(paddedPayment(size), { level: 0 });
+    while (compressed.length < LIMIT + 1) {
+      size += 1;
+      compressed = gzipSync(paddedPayment(size), { level: 0 });
+    }
+    expect(compressed.length).toBe(LIMIT + 1);
+
+    const answer = await send(router, "POST", "/settle", compressed, {
+      "content-type": "application/json",
+      "content-encoding": "gzip",
+    });
+
+    expect(answer.status).toBe(413);
+    expect(parse(answer)).toEqual({ error: "payload_too_large" });
+    expect(testnet.seen).toHaveLength(0);
+    expect(pubnet.seen).toHaveLength(0);
   });
 });
 
@@ -503,17 +638,183 @@ describe("a network the router doesn't serve", () => {
   });
 });
 
-describe("a compressed body that expands past 64 KiB", () => {
-  it("gets the router's 400 and reaches no facilitator", async () => {
-    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
-    const router = await startRouter({ [TESTNET]: testnet.url });
-    const padded = `{"pad":"${"a".repeat(70_000)}","paymentRequirements":{"network":"${TESTNET}"}}`;
-    const answer = await send(router, "POST", "/settle", gzipSync(padded), {
-      "content-type": "application/json",
-      "content-encoding": "gzip",
+// The table of networks is looked up by its own keys only: a name every JavaScript object
+// inherits is still a network the router doesn't serve.
+describe("a network named like a property every object has", () => {
+  for (const name of ["__proto__", "constructor", "toString"]) {
+    it(`gets the router's own invalid_network for "${name}" on /verify and /settle`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+      const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+      const verify = await send(router, "POST", "/verify", paymentBody(name), {
+        "content-type": "application/json",
+      });
+      const settle = await send(router, "POST", "/settle", paymentBody(name), {
+        "content-type": "application/json",
+      });
+
+      expect(verify.status).toBe(200);
+      expect(parse(verify)).toMatchObject({ isValid: false, invalidReason: "invalid_network" });
+      expect(settle.status).toBe(200);
+      expect(parse(settle)).toMatchObject({
+        success: false,
+        errorReason: "invalid_network",
+        transaction: "",
+        network: name,
+      });
+      expect(testnet.seen).toHaveLength(0);
+      expect(pubnet.seen).toHaveLength(0);
     });
-    expect(answer.status).toBe(400);
-    expect(testnet.seen).toHaveLength(0);
+  }
+});
+
+// The router stops as a facilitator does: a settlement already sent to the chain finishes and
+// its answer reaches the client; a new settlement is turned away with a time to come back.
+describe("stopping", () => {
+  // A facilitator that answers /settle after 300 ms and everything else at once.
+  async function startSlowSettle() {
+    let arrived!: () => void;
+    const settleArrived = new Promise<void>((resolve) => (arrived = resolve));
+    let settleAnsweredAt = 0;
+    const fake = await startFake((req, res) => {
+      if (req.url !== "/settle") return json(res, 200, { ready: true, isValid: true });
+      arrived();
+      setTimeout(() => {
+        settleAnsweredAt = Date.now();
+        json(res, 200, { success: true });
+      }, 300);
+    });
+    return { fake, settleArrived, settleAnsweredAt: () => settleAnsweredAt };
+  }
+
+  async function startStoppableRouter(networks: Record<string, string>) {
+    const { createRouter } = await import("../src/router.js");
+    const router: { server: http.Server; stop: () => Promise<void> } = createRouter({
+      networks,
+      defaultNetwork: TESTNET,
+    });
+    const url = await listen(router.server);
+    return { url, stop: router.stop };
+  }
+
+  it("answers a new /settle itself with 503 shutting_down and Retry-After: 5, kept-alive or new connection", async () => {
+    const { fake, settleArrived } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+    const keptAlive = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    await send(router.url, "GET", "/health", undefined, {}, keptAlive);
+
+    // A settlement in flight keeps the router in its stopping state.
+    const inFlight = send(router.url, "POST", "/settle", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+    await settleArrived;
+    const stopped = router.stop();
+
+    const onKeptAlive = await send(
+      router.url,
+      "POST",
+      "/settle",
+      paymentBody(TESTNET),
+      { "content-type": "application/json" },
+      keptAlive,
+    );
+    const onNew = await send(router.url, "POST", "/settle", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+
+    for (const answer of [onKeptAlive, onNew]) {
+      expect(answer.status).toBe(503);
+      expect(answer.headers["retry-after"]).toBe("5");
+      expect(parse(answer)).toEqual({ error: "shutting_down" });
+    }
+    expect(fake.seen.filter((s) => s.url === "/settle")).toHaveLength(1);
+    await inFlight;
+    await stopped;
+    keptAlive.destroy();
+  });
+
+  it("lets a /settle in flight when stop() was called finish, and the client gets the facilitator's answer", async () => {
+    const { fake, settleArrived } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+
+    const inFlight = send(router.url, "POST", "/settle", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+    await settleArrived;
+    const stopped = router.stop();
+    const answer = await inFlight;
+
+    expect(answer.status).toBe(200);
+    expect(parse(answer)).toEqual({ success: true });
+    await stopped;
+  });
+
+  it("still serves /verify and /health while a /settle is in flight", async () => {
+    const { fake, settleArrived } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+
+    const inFlight = send(router.url, "POST", "/settle", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+    await settleArrived;
+    const stopped = router.stop();
+
+    const verify = await send(router.url, "POST", "/verify", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+    const health = await send(router.url, "GET", "/health");
+
+    expect(verify.status).toBe(200);
+    expect(parse(verify)).toMatchObject({ isValid: true });
+    expect(health.status).toBe(200);
+    expect(fake.seen.map((s) => s.url)).toContain("/verify");
+    expect((await inFlight).status).toBe(200);
+    await stopped;
+  });
+
+  it("resolves stop() only after the in-flight /settle is answered, then refuses connections and closes the kept-alive one", async () => {
+    const { fake, settleArrived, settleAnsweredAt } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+    const keptAlive = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    await send(router.url, "GET", "/health", undefined, {}, keptAlive);
+    const socket = Object.values(keptAlive.freeSockets)[0]![0]!;
+    const socketClosed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+
+    const inFlight = send(router.url, "POST", "/settle", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
+    await settleArrived;
+    let stopResolvedAt = 0;
+    const stopped = router.stop().then(() => (stopResolvedAt = Date.now()));
+
+    await sleep(150);
+    expect(stopResolvedAt).toBe(0);
+    await stopped;
+    expect(settleAnsweredAt()).toBeGreaterThan(0);
+    expect(stopResolvedAt).toBeGreaterThanOrEqual(settleAnsweredAt());
+    expect((await inFlight).status).toBe(200);
+
+    await expect(send(router.url, "GET", "/health")).rejects.toMatchObject({
+      code: "ECONNREFUSED",
+    });
+    const closed = await Promise.race([socketClosed.then(() => "closed"), sleep(1000)]);
+    expect(closed).toBe("closed");
+    keptAlive.destroy();
+  });
+
+  it("resolves stop() promptly with nothing in flight, though a client holds an idle keep-alive connection", async () => {
+    const { fake } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+    const keptAlive = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    await send(router.url, "GET", "/health", undefined, {}, keptAlive);
+
+    const started = Date.now();
+    const result = await Promise.race([router.stop().then(() => "stopped"), sleep(1000)]);
+
+    expect(result).toBe("stopped");
+    expect(Date.now() - started).toBeLessThan(1000);
+    keptAlive.destroy();
   });
 });
 

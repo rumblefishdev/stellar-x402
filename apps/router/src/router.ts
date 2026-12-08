@@ -1,6 +1,5 @@
 import http from "node:http";
 import { Readable } from "node:stream";
-import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { createProxyServer } from "httpxy";
 
 /**
@@ -8,7 +7,8 @@ import { createProxyServer } from "httpxy";
  * `/settle` to the facilitator of the network their payment requirements name, and `/discovery/*`
  * to the network the query names, or the default one. `/health` and `/supported` answer for every
  * network at once. It holds no key, settles nothing and never retries: a payment reaches at most
- * one facilitator, once.
+ * one facilitator, once. A payment it can't read a network from goes to the default network's
+ * facilitator, which answers it as it answers any malformed request.
  */
 export interface RouterOptions {
   /** Each network's facilitator, by its CAIP-2 id: "stellar:testnet" → "http://host:4021". */
@@ -29,17 +29,31 @@ const KEEP_ALIVE_TIMEOUT_MS = 125_000;
  * first and never sends a payment on one the facilitator is closing, which would end in a 502.
  */
 const UPSTREAM_IDLE_MS = 60_000;
-/** The facilitator's own `Retry-After` when it can't answer yet (`rpc_unavailable`). */
+/** The facilitator's own `Retry-After`, when it can't answer yet and when it is stopping. */
 const RETRY_AFTER_S = 5;
 /**
- * The facilitator's body limit (`BODY_LIMIT_BYTES`), here on the decompressed body: a small
- * compressed body can expand a thousand times, and the facilitator refuses anything larger anyway.
+ * The facilitator's body limit (`BODY_LIMIT_BYTES`). The router holds a payment's body in memory
+ * to read its network, so without the limit one request of 100 MB took over 500 MB of it.
  */
-const MAX_DECODED_BYTES = 65_536;
+const MAX_BODY_BYTES = 65_536;
+/**
+ * How long requests still open may take once the settles are done, before a stop cuts their
+ * connections: the facilitator's own grace (`SHUTDOWN_GRACE_MS`).
+ */
+const STOP_GRACE_MS = 15_000;
 
-export function createRouter({ networks, defaultNetwork }: RouterOptions): http.Server {
+export interface Router {
+  server: http.Server;
+  /**
+   * The stop, as a facilitator stops (ADR 0011): from here a new `/settle` gets 503
+   * `shutting_down`, the settles in flight get their answers, and then the server closes.
+   */
+  stop(): Promise<void>;
+}
+
+export function createRouter({ networks, defaultNetwork }: RouterOptions): Router {
   // No time limit of its own on a facilitator's answer: each facilitator ends a settle within its
-  // own budget, and Cloudflare ends a request it has waited 125 s for, which closes it here too.
+  // own budget (ADR 0011).
   const proxy = createProxyServer({
     agent: new http.Agent({ keepAlive: true, timeout: UPSTREAM_IDLE_MS }),
   });
@@ -60,25 +74,43 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
     body?: Buffer,
   ) => proxy.web(req, res, { target, ...(body && { buffer: Readable.from([body]) }) });
 
+  // The table's own entries only: a network named `constructor` is one the router doesn't serve.
+  const facilitatorOf = (network: string) =>
+    Object.hasOwn(networks, network) ? networks[network] : undefined;
+
+  let stopping = false;
+  let settlesInFlight = 0;
+  let settlesDone = () => {};
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://router");
       if (url.pathname === "/verify" || url.pathname === "/settle") {
-        const body = await readBody(req);
-        const network = paymentNetwork(body, req.headers["content-encoding"]);
-        if (network === undefined)
-          return sendJson(res, 400, {
-            error: "invalid_request",
-            detail: "no paymentRequirements.network",
+        if (url.pathname === "/settle") {
+          if (stopping) {
+            res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
+            return sendJson(res, 503, { error: "shutting_down" });
+          }
+          settlesInFlight += 1;
+          res.once("close", () => {
+            settlesInFlight -= 1;
+            if (settlesInFlight === 0) settlesDone();
           });
-        const target = networks[network];
-        // A network no facilitator serves gets the answer a facilitator gives it, from the router.
+        }
+        const body = await readBody(req);
+        if (body === undefined) return sendJson(res, 413, { error: "payload_too_large" });
+        const network = paymentNetwork(body);
+        // Not JSON, compressed, or naming no network: the default network's facilitator answers
+        // it, as it answers any malformed request.
+        if (network === undefined) return await forward(req, res, networks[defaultNetwork]!, body);
+        const target = facilitatorOf(network);
+        // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
         if (target === undefined) return sendJson(res, 200, unserved(url.pathname, network));
         return await forward(req, res, target, body);
       }
       if (url.pathname.startsWith("/discovery/")) {
         const network = url.searchParams.get("network") ?? defaultNetwork;
-        return await forward(req, res, networks[network] ?? networks[defaultNetwork]!);
+        return await forward(req, res, facilitatorOf(network) ?? networks[defaultNetwork]!);
       }
       if (url.pathname === "/health") return await health(res);
       if (url.pathname === "/supported") return await mergedSupported(res);
@@ -137,7 +169,16 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): http.
     sendJson(res, 200, { kinds, extensions: [...extensions], signers });
   }
 
-  return server;
+  async function stop(): Promise<void> {
+    stopping = true;
+    if (settlesInFlight > 0) await new Promise<void>((resolve) => (settlesDone = resolve));
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    const cut = setTimeout(() => server.closeAllConnections(), STOP_GRACE_MS);
+    await closed;
+    clearTimeout(cut);
+  }
+
+  return { server, stop };
 }
 
 /** A facilitator's refusal of a network it doesn't serve (`invalid_network`), per route. */
@@ -160,42 +201,37 @@ interface Supported {
   signers?: Record<string, string[]>;
 }
 
-function readBody(req: http.IncomingMessage): Promise<Buffer> {
+/** The body, or undefined once it is past the limit: the rest is read and dropped, not kept. */
+function readBody(req: http.IncomingMessage): Promise<Buffer | undefined> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let size = 0;
+    const keep = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= MAX_BODY_BYTES) {
+        chunks.push(chunk);
+        return;
+      }
+      req.off("data", keep);
+      req.resume();
+      resolve(undefined);
+    };
+    req.on("data", keep);
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
 
-/** The network the payment requirements name, read as the facilitator reads the body. */
-function paymentNetwork(body: Buffer, encoding: string | undefined): string | undefined {
+/** The network the payment requirements name, when the body's own bytes are JSON that names one. */
+function paymentNetwork(body: Buffer): string | undefined {
   try {
-    const text = decode(body, encoding).toString("utf8");
-    const network = (JSON.parse(text) as { paymentRequirements?: { network?: unknown } })
-      ?.paymentRequirements?.network;
+    const network = (
+      JSON.parse(body.toString("utf8")) as { paymentRequirements?: { network?: unknown } }
+    )?.paymentRequirements?.network;
     return typeof network === "string" ? network : undefined;
   } catch {
-    // Not JSON, or not in the encoding it names: the caller answers 400.
+    // Not JSON as sent: a compressed body is one of these.
     return undefined;
-  }
-}
-
-function decode(body: Buffer, encoding: string | undefined): Buffer {
-  switch (encoding?.trim().toLowerCase()) {
-    case undefined:
-    case "":
-    case "identity":
-      return body;
-    case "gzip":
-      return gunzipSync(body, { maxOutputLength: MAX_DECODED_BYTES });
-    case "deflate":
-      return inflateSync(body, { maxOutputLength: MAX_DECODED_BYTES });
-    case "br":
-      return brotliDecompressSync(body, { maxOutputLength: MAX_DECODED_BYTES });
-    default:
-      throw new Error(`content-encoding ${encoding} not supported`);
   }
 }
 

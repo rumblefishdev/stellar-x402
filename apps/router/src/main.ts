@@ -13,13 +13,10 @@ const DEFAULT_NETWORK = "stellar:testnet";
 /** The port the tunnel forwards the facilitator's hostname to (ADR 0011). */
 const PORT = 4021;
 
-const server = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
+const { server, stop } = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
 server.listen(PORT, () => {
   process.stderr.write(`${JSON.stringify({ event: "listening", port: PORT })}\n`);
 });
 
-// A stop lets the requests in flight finish, settles included, and takes no new ones.
-process.once("SIGTERM", () => {
-  server.close();
-  server.closeIdleConnections();
-});
+// A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.
+process.once("SIGTERM", () => void stop());
