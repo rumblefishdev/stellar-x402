@@ -7,6 +7,7 @@
 # OpenBao's daily snapshot to the Storage Box, with its pinned host key. Since 0106: the portal
 # backend's compose file, its units and its own deploy key, held to deploy-app.sh. Since 0126:
 # the router's, the same way, and the Docker network it reaches each facilitator on.
+# Since 0117: testnet's RPC URL list, from the repo, kept from overwriting a hand edit.
 # Never the server's base setup (firewall, Docker's daemon.json, sshd, the admins), which the
 # explorer's playbook owns. An admin runs it from a commit on `deploy/production`, which takes only
 # an approved pull request, never from `develop`, which takes pushes without one; CI never runs it
@@ -468,6 +469,67 @@
         - { name: compose.yaml, mode: "0644" }
         - { name: deploy.sh, mode: "0755" }
         - { name: pgbackrest.conf, mode: "0644" }
+
+    # Testnet's RPC URL list (0117, ADR 0011), kept in the repo beside compose.yaml. The runbook's
+    # emergency swap edits the server's copy by hand; a later run must not quietly put the failed
+    # order back. So the run stops when the server's copy is neither what the last run copied (its
+    # stamp) nor already the repo's (the pull request with the same change merged), unless given
+    # `-e rpc_urls_override=true`. No copy yet, as before the first run, passes. The facilitator
+    # reads the list only at its next restart, which a run never does.
+    - name: Read the RPC URL list in the repo
+      ansible.builtin.stat:
+        path: "{{ repo_deploy }}/testnet/rpc-urls.testnet"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      register: x402_rpc_urls_repo
+
+    - name: Read the RPC URL list on the server
+      ansible.builtin.stat:
+        path: "/srv/x402/{{ x402_network }}/rpc-urls.testnet"
+        checksum_algorithm: sha256
+      register: x402_rpc_urls_server
+
+    - name: Read the stamp of the RPC URL list the last run copied
+      ansible.builtin.stat:
+        path: "/srv/x402/{{ x402_network }}/rpc-urls.testnet.sha256"
+      register: x402_rpc_urls_stamp_file
+
+    - name: Read the stamp's checksum
+      ansible.builtin.slurp:
+        src: "/srv/x402/{{ x402_network }}/rpc-urls.testnet.sha256"
+      register: x402_rpc_urls_stamp
+      when: x402_rpc_urls_stamp_file.stat.exists
+
+    - name: The RPC URL list on the server has no hand edit the repo lacks
+      ansible.builtin.assert:
+        that: >-
+          not x402_rpc_urls_server.stat.exists
+          or x402_rpc_urls_server.stat.checksum == x402_rpc_urls_repo.stat.checksum
+          or (x402_rpc_urls_stamp_file.stat.exists
+              and x402_rpc_urls_server.stat.checksum == (x402_rpc_urls_stamp.content | b64decode | trim))
+          or (rpc_urls_override | default(false) | bool)
+        fail_msg: >-
+          /srv/x402/{{ x402_network }}/rpc-urls.testnet was edited on the server and differs
+          from the repo's: merge the pull request with the same list first, or run again with
+          -e rpc_urls_override=true to replace it (runbook, "The RPC URL list").
+        quiet: true
+
+    - name: The RPC URL list
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/testnet/rpc-urls.testnet"
+        dest: "/srv/x402/{{ x402_network }}/rpc-urls.testnet"
+        owner: x402
+        group: x402
+        mode: "0644"
+
+    - name: The stamp of the RPC URL list copied
+      ansible.builtin.copy:
+        content: "{{ x402_rpc_urls_repo.stat.checksum }}\n"
+        dest: "/srv/x402/{{ x402_network }}/rpc-urls.testnet.sha256"
+        owner: root
+        group: root
+        mode: "0644"
 
     # The shared unit's: the portal's two (0106), its own project and forced command, the tunnel's
     # own project (0126), and the router's two, as the portal's (0126).

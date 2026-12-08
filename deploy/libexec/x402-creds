@@ -3,7 +3,7 @@
 # /srv/x402/<environment>/creds/<name>.cred to /run/x402/<environment>/<name>, a tmpfs, mode 0400
 # and owned by the container's user, since Compose's `file:` secrets keep the host's owner and mode.
 #   x402-creds <environment> <name>:<uid>...
-# A versioned credential (`rpc-urls.testnet.<date>.cred`) is encrypted with `--name=<name>`, and
+# A versioned credential (`<name>.<date>.cred`) is encrypted with `--name=<name>`, and
 # `<name>.cred` is a symlink to the active version (runbook).
 set -eu
 src=/srv/x402/$1/creds
