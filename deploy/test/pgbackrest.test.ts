@@ -55,7 +55,9 @@ beforeEach(() => rmSync(log, { force: true }));
 
 describe("x402-pg-owner", () => {
   test("leaves a volume that is already 5432's alone", () => {
-    const r = run("x402-pg-owner", ["production", "testnet"], { FAKE_OWNER: "5432:5432" });
+    const r = run("x402-pg-owner", ["x402-production-postgres-testnet"], {
+      FAKE_OWNER: "5432:5432",
+    });
     expect(r.status).toBe(0);
     expect(calls()).toEqual([
       "docker volume inspect --format {{ .Mountpoint }} x402-production-postgres-testnet",
@@ -64,7 +66,7 @@ describe("x402-pg-owner", () => {
   });
 
   test.each(["999:999", "0:0"])("chowns a volume that is %s's, files first, top last", (owner) => {
-    const r = run("x402-pg-owner", ["production", "testnet"], { FAKE_OWNER: owner });
+    const r = run("x402-pg-owner", ["x402-production-postgres-testnet"], { FAKE_OWNER: owner });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`is ${owner}, chowning it to 5432:5432`);
     const chowns = calls().filter((c) => c.startsWith("chown "));
@@ -78,7 +80,9 @@ describe("x402-pg-owner", () => {
   test("a chown that fails leaves the top directory as it was, so the next start runs it again", () => {
     fake("chown", `echo "chown $*" >> "$FAKE_LOG"; exit 1`);
     try {
-      const r = run("x402-pg-owner", ["production", "testnet"], { FAKE_OWNER: "999:999" });
+      const r = run("x402-pg-owner", ["x402-production-postgres-testnet"], {
+        FAKE_OWNER: "999:999",
+      });
       expect(r.status).not.toBe(0);
       expect(calls()).not.toContain(`chown 5432:5432 ${volume}`);
     } finally {

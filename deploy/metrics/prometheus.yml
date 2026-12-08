@@ -15,7 +15,7 @@ scrape_configs:
   - job_name: node
     static_configs:
       - targets: [node-exporter:9100]
-  # The facilitator's /metrics (METRICS_PORT in deploy/production/compose.yaml), over the
+  # The facilitator's /metrics (METRICS_PORT in deploy/testnet/compose.yaml), over the
   # `metrics` network it joins. Its series carry `network` themselves.
   - job_name: facilitator
     static_configs:

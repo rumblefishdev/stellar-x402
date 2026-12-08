@@ -3,7 +3,7 @@
 # hand, where an earlier digest is a rollback. Apart from deploy-production.yml, so a change to
 # the portal never restarts the facilitator. The image goes to GHCR tagged with the commit; the
 # deploy sends its digest over SSH to the portal deploy key's forced command
-# (deploy/production/deploy-portal.sh), which waits for the server's deploy unit.
+# (deploy/production/deploy-app.sh), which waits for the server's deploy unit.
 #
 # The `production-portal` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  the portal deploy key's private half (its public half is
@@ -111,7 +111,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
           printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          # deploy-portal.sh reads only the digest and waits for the deploy unit, so this ends
+          # deploy-app.sh reads only the digest and waits for the deploy unit, so this ends
           # with its result.
           ssh -i ~/.ssh/deploy -p "$PORT" \
             -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \

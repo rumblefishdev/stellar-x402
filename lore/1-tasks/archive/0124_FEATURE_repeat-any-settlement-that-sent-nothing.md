@@ -2,10 +2,10 @@
 id: "0124"
 title: "Let every settlement that sent nothing be repeated as it is"
 type: FEATURE
-status: backlog
+status: superseded
 milestone: 2
 related_adr: ["0006"]
-related_tasks: ["0009", "0073", "0082", "0024", "0086", "0036"]
+related_tasks: ["0009", "0073", "0082", "0024", "0086", "0036", "0167"]
 tags: [facilitator, settlement, payments, priority-medium, effort-medium]
 links: []
 history:
@@ -20,6 +20,14 @@ history:
     who: okarcz
     note: >
       Moved to M2 by okarcz in the M1 Payments cleanup: not started, and M1 is closing.
+  - date: "2026-12-07"
+    status: superseded
+    who: karolkow
+    by: ["0167"]
+    note: >
+      Folded into 0167 (okarcz's backlog cleanup): its decision 2 reopens the fee, budget and
+      breaker refusals that 0086 keeps final, so one rule decides both there. Decisions 1-3 and
+      the criteria are carried in 0167's "One rule for repeating an ended record".
 ---
 
 # Let every settlement that sent nothing be repeated as it is
@@ -57,8 +65,8 @@ as today.
 
 ## Not yet decided
 
-- Whether 0086 is closed as superseded: its first criterion asks that a payment refused for its
-  fee never settles through the facilitator, which row 2 reverses.
+- How row 2 stands against 0086 (merged, its first criterion keeps a fee refusal final): decided
+  in 0167.
 
 ## Out of scope
 

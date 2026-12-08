@@ -1,6 +1,6 @@
 # Builds pgBackRest's image (deploy/pgbackrest, task 0026), checks it and pushes it to GHCR tagged
 # with the commit: on a push to develop that changes it, and by hand. It deploys nothing: the digest
-# in the job summary goes into deploy/production/compose.yaml by a reviewed change. Apart from the
+# in the job summary goes into deploy/testnet/compose.yaml by a reviewed change. Apart from the
 # facilitator's deploy, since the image changes rarely and a digest nothing pins is waste.
 name: pgBackRest image
 
