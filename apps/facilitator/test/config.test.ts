@@ -607,6 +607,15 @@ describe("settings read from files", () => {
     ).toEqual({ databaseUrl: "postgres://db/x402" });
   });
 
+  it("reads RPC_URLS_FILE kept one URL per line, each ending with a comma, in its order", () => {
+    // deploy/<network>/rpc-urls.<network> (0117): every image reads it as a comma list.
+    const config = parseConfig({
+      ...minimal,
+      RPC_URLS_FILE: file("rpc-urls-lines", "https://rpc-1.example,\nhttps://rpc-0.example,\n"),
+    });
+    expect(config.rpcUrls).toEqual(["https://rpc-1.example", "https://rpc-0.example"]);
+  });
+
   it("falls back to the plain values when no _FILE is set", () => {
     const config = parseConfig({ ...minimal, ...plain, DATABASE_URL_FILE: " ", RPC_URLS_FILE: "" });
     expect(config.databaseUrl).toBe(plain.DATABASE_URL);

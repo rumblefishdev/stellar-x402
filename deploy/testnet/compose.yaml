@@ -8,7 +8,8 @@
 # by those names. Task 0172 renames them, one at a time.
 #
 #   FACILITATOR_IMAGE  the facilitator's image; `x402-compose` sets it from `digest`
-#   SECRETS_DIR        the decrypted credentials, /run/x402/testnet unless set (local runs)
+#   SECRETS_DIR        the decrypted credentials, /run/x402/testnet unless set (local runs);
+#                      not the RPC URL list, always ./rpc-urls.testnet beside this file (0117)
 #   WAL_DIR_TESTNET    testnet's WAL folder, /var/lib/x402/wal/testnet unless set (local runs)
 #   X402_KNOWN_HOSTS   the Storage Box's host keys, /etc/x402/storage-box.known_hosts unless set
 #   PGBACKREST_IMAGE   only for local runs of a locally built pgBackRest image

@@ -206,7 +206,7 @@ describe("the playbook", () => {
 
   // The runbook's emergency swap edits the server's copy; a later run must not put the failed
   // order back unasked.
-  test("stops on a hand-edited list the repo lacks, before it copies, and stamps what it copied", () => {
+  test("stops on a hand-edited list the repo lacks before it changes anything, and stamps the copy", () => {
     const guard = task("The RPC URL list on the server has no hand edit the repo lacks");
     for (const passes of [
       "not x402_rpc_urls_server.stat.exists",
@@ -226,6 +226,12 @@ describe("the playbook", () => {
     ];
     expect(steps.map(order)).toEqual([...steps.map(order)].sort((a, b) => a - b));
     expect(steps.map(order)).not.toContain(-1);
+    // A stop changes nothing, and the list is there before a compose.yaml that names it.
+    expect(order(steps.at(-1)!)).toBeLessThan(
+      order("The compose files and the deploy keys' forced commands"),
+    );
+    // An overridden hand edit keeps its URL on the server, for its fingerprint.
+    expect(task("The RPC URL list")).toContain("backup: true");
     expect(task("Read the RPC URL list in the repo")).toContain("delegate_to: localhost");
     const stamp = task("The stamp of the RPC URL list copied");
     expect(stamp).toContain('content: "{{ x402_rpc_urls_repo.stat.checksum }}\\n"');
