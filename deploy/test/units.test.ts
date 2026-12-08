@@ -315,6 +315,14 @@ describe("the units' output", () => {
     expect(read("../apps/facilitator/Dockerfile")).toContain("ENV ORT_DISABLE_TELEMETRY=1");
   });
 
+  test("the watchdog finds the facilitator by the directory its unit runs Compose in", () => {
+    // Not by the project's name, which a directory renamed by network keeps (ADR 0016).
+    const watchdog = read("libexec/x402-watchdog");
+    expect(watchdog).toContain('"label=com.docker.compose.project.working_dir=/srv/x402/$1"');
+    expect(watchdog).not.toContain("com.docker.compose.project=");
+    expect(settings(unit("x402@.service"), "WorkingDirectory")).toEqual(["/srv/x402/%i"]);
+  });
+
   test("every count the scripts write is a host counter of the catalog", () => {
     const calls = readdirSync(`${DEPLOY}/libexec`).flatMap((f) => [
       ...read(`libexec/${f}`).matchAll(/x402-host-probe count ([a-z0-9_]+)/g),
@@ -493,9 +501,15 @@ describe("pgBackRest's units", () => {
 
   test("Postgres's data becomes 5432's before Postgres or its password file is touched", () => {
     expect(settings(unit("x402-db-testnet@.service"), "ExecStartPre")).toEqual([
-      "/usr/local/libexec/x402/x402-pg-owner %i testnet",
+      "/usr/local/libexec/x402/x402-pg-owner x402-production-postgres-testnet",
       "/usr/local/libexec/x402/x402-creds %i postgres-password.testnet:5432",
     ]);
+    // The volume the unit chowns is the one the compose file mounts, by its name alone: a unit
+    // instance or a directory renamed by network keeps the same data (ADR 0016).
+    const compose = read("testnet/compose.yaml");
+    expect(compose).toContain(
+      "  postgres-testnet:\n    external: true\n    name: x402-production-postgres-testnet\n",
+    );
     const script = read("libexec/x402-pg-owner");
     // The top directory last: its owner says the whole chown finished.
     expect(script.indexOf("find ")).toBeLessThan(script.indexOf('chown 5432:5432 "$dir"'));

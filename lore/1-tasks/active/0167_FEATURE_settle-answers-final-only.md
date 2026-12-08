@@ -27,8 +27,8 @@ history:
     who: karolkow
     note: >
       The one place for the rule on which ended records reopen on the identical payload (okarcz's
-      backlog cleanup): 0124 superseded and folded in here, 0148 and 0153 wait for the rule and
-      build it.
+      backlog cleanup): 0124 superseded and folded in here, 0148 and 0153 wait for the rule.
+      Which of the tasks' decisions holds is the owner's call, not yet made.
 ---
 
 # Answer /settle with success or failure only, never settlement_pending
@@ -124,8 +124,8 @@ Options, deferred by the owner on 2026-12-01:
 ## One rule for repeating an ended record
 
 This task decides, in one place, which ended settlement records reopen on the identical payload
-and what `/verify` and `/settle` answer then. 0148 and 0153 build what the rule says; 0124 is
-folded in here. The rule goes into ADR 0006.
+and what `/verify` and `/settle` answer then. 0148 and 0153 wait for it: the rule decides whether
+each is built or closed. 0124 is folded in here. The rule goes into ADR 0006.
 
 What the tasks said, and where they pull apart:
 
@@ -136,8 +136,8 @@ What the tasks said, and where they pull apart:
   way of 0086. source
 - **0148, decisions 1 and 2:** a record whose transaction spent no nonce (simulation refusal,
   on-chain failure, submission refusal) reopens on the identical payload, 0141's codes excluded;
-  we never confirm a payment another transaction made. A case after our send, not a refusal of
-  the checks, so it doesn't contradict 0086. Item 2 above needs exactly this rule. source
+  we never confirm a payment another transaction made. A case after our send; item 2 above names
+  it as a candidate. source
 - **0124 (superseded), its decisions as they stood:**
   1. a record that ended with nothing sent reopens by default, also for a reason nobody listed
      (`UNSENT_REASONS` goes);
@@ -146,9 +146,8 @@ What the tasks said, and where they pull apart:
   3. `extra.retryable` says per reason whether a repeat can succeed: `false` for a refusal the
      same payload always gets and for a spend budget, whose 24 h window outlasts the auth entry.
 
-  Its decision 2 is the one clash: it reopens the fee, budget and breaker refusals that 0086 and
-  0153 keep final. Either rule alone is safe; mixed, a client told "sign a new payment" can see
-  the old one land too. derived
+  0124's decisions 1 and 2 and 0148's decision 1 reopen records; 0086 and 0153 keep refusals
+  final. Which holds where is not decided yet. source
 
 ## Acceptance Criteria
 
@@ -159,7 +158,7 @@ What the tasks said, and where they pull apart:
 - [ ] A failure answer says what the payer may do next without paying twice
 - [ ] One rule says which ended records reopen on the identical payload (no send, no nonce
       spent, a refusal of the checks or a breaker) and what `/verify` and `/settle` answer, and
-      ADR 0006 records it; 0148 and 0153 are rewritten to it
-- [ ] From 0124: a record that ended with nothing sent, for a reason not defined today, is
-      either reopened or final by that rule, never by a missing list entry
+      ADR 0006 records it; 0148 and 0153 are rewritten to it or closed
+- [ ] From 0124: the rule says what happens to a record that ended with nothing sent for a
+      reason not defined today
 - [ ] ADR 0011 and the 0073 decisions it changes are amended
