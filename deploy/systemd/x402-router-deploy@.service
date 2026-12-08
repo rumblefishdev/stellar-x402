@@ -19,5 +19,5 @@ ExecStart=/usr/local/libexec/x402/x402-app-deploy router %i
 # After any end: removes the marker and, unless the deploy succeeded, puts the router back on
 # router.digest.good.
 ExecStopPost=/usr/local/libexec/x402/x402-app-deploy router %i stopped
-# A pull, a restart with up to 100 s for the old router's settles, and the 60 s wait.
+# A pull, a restart with up to 125 s for the old router's settles, and the 60 s wait.
 TimeoutStartSec=10min

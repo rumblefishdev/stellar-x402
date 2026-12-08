@@ -17,9 +17,9 @@ services:
     # The portal's limits: the router reads one JSON body per request and forwards it.
     mem_limit: 256m
     cpus: 0.5
-    # Above the 85 s the router waits for a facilitator's answer (`src/router.ts`), so a stop lets
-    # a settle in flight get its answer back to the seller.
-    stop_grace_period: 100s
+    # Cloudflare's 125 s wait for an answer (error 524): the router sets no limit of its own
+    # (`src/router.ts`), so a stop lets a settle in flight get its answer back to the seller.
+    stop_grace_period: 125s
     networks:
       - edge
       - router

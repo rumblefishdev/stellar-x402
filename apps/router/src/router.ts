@@ -17,12 +17,6 @@ export interface RouterOptions {
   defaultNetwork: string;
 }
 
-/**
- * Above the longest settle budget a facilitator accepts (`SETTLE_BUDGET_MS`, at most 80 s). The
- * budget starts once the facilitator has admitted the request, so a settle that waited long before
- * it can still be cut: the seller then gets a 502, and a repeat is answered from its record.
- */
-const FORWARD_TIMEOUT_MS = 85_000;
 /** The facilitator's own healthcheck waits 5 s for `/health`; the router asks the same way. */
 const ASK_TIMEOUT_MS = 5_000;
 /**
@@ -44,8 +38,9 @@ const RETRY_AFTER_S = 5;
 const MAX_DECODED_BYTES = 65_536;
 
 export function createRouter({ networks, defaultNetwork }: RouterOptions): http.Server {
+  // No time limit of its own on a facilitator's answer: each facilitator ends a settle within its
+  // own budget, and Cloudflare ends a request it has waited 125 s for, which closes it here too.
   const proxy = createProxyServer({
-    proxyTimeout: FORWARD_TIMEOUT_MS,
     agent: new http.Agent({ keepAlive: true, timeout: UPSTREAM_IDLE_MS }),
   });
   // Each network's last `/supported` answer, so a facilitator that is down still lists its kinds.
