@@ -1659,7 +1659,7 @@ testnet's, where no request reads a key: the keys it issues today are for testin
 
 ```sh
 systemctl status x402-portal@production
-sudo /usr/local/libexec/x402/x402-app-compose production exec -T portal \
+sudo /usr/local/libexec/x402/x402-app-compose portal production exec -T portal \
   node -e "fetch('http://127.0.0.1:4022/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-portal.sorobanscan.com/health   # {"ready":true}
 sudo tail -F /var/log/x402/production/portal.log
@@ -1904,8 +1904,9 @@ sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
 `deploy-app.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
-`x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
-database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
+`x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
+healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
+is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
 moment fails, so its member tries again.
 
