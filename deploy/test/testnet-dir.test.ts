@@ -280,7 +280,7 @@ describe("7. the deploy key and sudoers name testnet's deploy", () => {
   test("the facilitator's key runs /srv/x402/testnet/deploy.sh, the portal's stays", () => {
     expect(PLAYBOOK).toContain(`command="${SRV}/deploy.sh",restrict`);
     expect(PLAYBOOK).not.toContain(`command="${SHARED}/deploy.sh"`);
-    expect(PLAYBOOK).toContain(`command="${SHARED}/deploy-app.sh",restrict`);
+    expect(PLAYBOOK).toContain(`command="${SHARED}/deploy-app.sh portal",restrict`);
   });
 
   test("sudoers allows x402-deploy@testnet and x402-portal-deploy@production", () => {
