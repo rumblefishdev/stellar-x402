@@ -59,7 +59,7 @@ importers:
         version: link:../../packages/metrics-catalog
       '@stellar-x402/seller-fetch':
         specifier: workspace:*
-        version: link:../../packages/seller-fetch
+        version: file:packages/seller-fetch
       '@stellar-x402/signer-pool':
         specifier: workspace:*
         version: link:../../packages/signer-pool
@@ -67,14 +67,14 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       express:
         specifier: ^5.3.0
         version: 5.3.0
@@ -107,11 +107,11 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       '@x402/express':
-        specifier: ~2.31.0
-        version: 2.31.0(express@5.3.0)(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(express@5.3.0)(typescript@6.0.3)
       '@x402/fetch':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
 
   apps/mcp-local:
     dependencies:
@@ -129,13 +129,13 @@ importers:
         version: link:../../packages/sdk
       '@stellar-x402/seller-fetch':
         specifier: workspace:*
-        version: link:../../packages/seller-fetch
+        version: file:packages/seller-fetch
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -144,8 +144,8 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
 
   apps/mcp-local/e2e:
     dependencies:
@@ -159,15 +159,15 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
     devDependencies:
       '@stellar-x402/facilitator':
         specifier: workspace:*
-        version: link:../../facilitator
+        version: file:apps/facilitator(typescript@6.0.3)
 
   apps/portal:
     dependencies:
@@ -276,17 +276,17 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/express':
-        specifier: ~2.31.0
-        version: 2.31.0(express@5.3.0)(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(express@5.3.0)(typescript@6.0.3)
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       express:
         specifier: ^5.3.0
         version: 5.3.0
@@ -304,8 +304,8 @@ importers:
         specifier: ^1.32.0
         version: 1.32.2(zod@3.25.76)
       '@x402/mcp':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -316,8 +316,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
 
   infra:
     dependencies:
@@ -363,11 +363,11 @@ importers:
   packages/bazaar:
     dependencies:
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -386,8 +386,8 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/extensions':
-        specifier: ~2.31.0
-        version: 2.31.0(typescript@6.0.3)
+        specifier: ~2.33.0
+        version: 2.33.0(typescript@6.0.3)
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -396,11 +396,11 @@ importers:
         specifier: workspace:*
         version: link:../bazaar
       '@x402/core':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
 
   packages/seller-fetch:
     dependencies:
@@ -417,8 +417,8 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
       '@x402/stellar':
-        specifier: ~2.31.0
-        version: 2.31.0
+        specifier: ~2.33.0
+        version: 2.33.0
 
 packages:
 
@@ -913,13 +913,43 @@ packages:
       viem:
         optional: true
 
+  '@stellar-x402/api-keys@file:packages/api-keys':
+    resolution: {directory: packages/api-keys, type: directory}
+
+  '@stellar-x402/bazaar@file:packages/bazaar':
+    resolution: {directory: packages/bazaar, type: directory}
+
+  '@stellar-x402/config@file:packages/config':
+    resolution: {directory: packages/config, type: directory}
+
+  '@stellar-x402/facilitator@file:apps/facilitator':
+    resolution: {directory: apps/facilitator, type: directory}
+
+  '@stellar-x402/metrics-catalog@file:packages/metrics-catalog':
+    resolution: {directory: packages/metrics-catalog, type: directory}
+
+  '@stellar-x402/seller-fetch@file:packages/seller-fetch':
+    resolution: {directory: packages/seller-fetch, type: directory}
+
+  '@stellar-x402/signer-pool@file:packages/signer-pool':
+    resolution: {directory: packages/signer-pool, type: directory}
+
   '@stellar/js-xdr@4.0.0':
     resolution: {integrity: sha512-+NmNa7Tk5BI5XFdy/6xGTqAN4J9a9KgCrCGhj2uEUTCBhLkch0M+QbKzNH8zEnejWe0p8w+0q5hUVX6L3OzoVA==}
     engines: {node: '>=20.0.0', pnpm: '>=9.0.0'}
 
+  '@stellar/js-xdr@5.0.0':
+    resolution: {integrity: sha512-HBDNKnxr+ecdaEmbZ0mcKkirOF8tXXEbWSw34P3wT40Tn3g+u+cCH17xAWZymzscq8cojHB8340pR8QNVaD32w==}
+    engines: {node: '>=22.0.0', pnpm: '>=10.0.0'}
+
   '@stellar/stellar-sdk@16.4.1':
     resolution: {integrity: sha512-0kT+ShOUE6dc0smLEsajuizss1hvlGDsCooM88FqgxNOCKpY8IuQPzCs75RNKMSMITz+dX7KZ5qGhQ2EWGMTTg==}
     engines: {node: '>=22.0.0'}
+    hasBin: true
+
+  '@stellar/stellar-sdk@17.5.0':
+    resolution: {integrity: sha512-jjxOLZOC/7EPK2ck8IRA5SpZzE4rqPeB7SwsPmzHwOw8rFDJY8v26ovMJTLcCXsbp9spvqqYkJrkGQSxTyhbWg==}
+    engines: {node: '>=22.12.0'}
     hasBin: true
 
   '@testing-library/dom@10.4.2':
@@ -1139,30 +1169,30 @@ packages:
   '@vitest/spy@5.0.2':
     resolution: {integrity: sha512-Ijc7T1nT9efNb5LxvjaBrEqw3f/QwUv5EE0nKqZxgqsaV/FxAAZ8baGylA8X/Z2oS4Lp+K74Jr6dTJsDKxJDeg==}
 
-  '@x402/core@2.31.0':
-    resolution: {integrity: sha512-7ToCOwHfftfFEERW5Mp6Fc5U1+JrtCLTkbQnEVsBl13IutltP9lWIBYi/J+zy8vQWaLUmACq8A2qywzdt/RRIQ==}
+  '@x402/core@2.33.0':
+    resolution: {integrity: sha512-F25PMAxQjcxvqg9ZqpQlyevOhvY2nRRkXBaRIP02wnG2fmVKjEMjChW3t22QBom8HmLolUJf3JfKNW+BmjPqHA==}
 
-  '@x402/express@2.31.0':
-    resolution: {integrity: sha512-hUumfQGb8mNdwkpLAZuuoHCJ3p5gNtu5/yRaZNRNqQILp155Ur2tJQCizPQZR1XNsZ6mXwJG4+5rE1iW0f/9sg==}
+  '@x402/express@2.33.0':
+    resolution: {integrity: sha512-duqjFap5NRJBcRfkZKJ5zYhK78Fa6eMCmhJi8puBCHXpyTiKjbtCQN5XdjfMfJ5IkcR0EGJCsAFAItGsBLA//w==}
     peerDependencies:
-      '@x402/paywall': ^2.31.0
+      '@x402/paywall': ^2.33.0
       express: ^4.22.3 || ^5.3.0
     peerDependenciesMeta:
       '@x402/paywall':
         optional: true
 
-  '@x402/extensions@2.31.0':
-    resolution: {integrity: sha512-hFq11UtXNWPirZSZjZuWFHvjetYvFQmkQSZcNEMaQYxOz70ZLNFmIdXfG2J/B8YGE2nS2d223Hz9Lnkrxw+Sqw==}
+  '@x402/extensions@2.33.0':
+    resolution: {integrity: sha512-8zpSf5ooIgUdGrS2IwmNnUS6LY/L5zqkMlu3bDwbCsTPHKFPVPs1P6S6YJEZ8KFAENVL7EBOCBEXhGhCicyKOg==}
 
-  '@x402/fetch@2.31.0':
-    resolution: {integrity: sha512-Td+Nxhy0TIwKMZ4G7q+lv+oD5SsRI1T0peGE34lSZaaZwXvqQbeR/TQDzex6tQpljq12+D7Mjwp1wX0Maa2Zeg==}
+  '@x402/fetch@2.33.0':
+    resolution: {integrity: sha512-jnV0ZE8gQ7/0u6Se2EM7nszVJp0aeL1WwCLOWp/8vAglXLPyPMXJfV/xVaNbBfEiFCMKKW/85TQaKB7z7aPIUA==}
 
-  '@x402/mcp@2.31.0':
-    resolution: {integrity: sha512-l0qxG1d+f5EQ5rL8D01OuYl+gC2/xfLT650bmM7XfAljGn8mIEByYjKejvBun9tq02bFrwfUNDLWeOi6+pBrZg==}
+  '@x402/mcp@2.33.0':
+    resolution: {integrity: sha512-7u0owSnLKagELJMGrUdcFnU3Fy1QkiL2A5aUzlSBWx6zErRSyltpjiIJWeDG5xuNI4buPrDfUWZYNegcBP1XYg==}
 
-  '@x402/stellar@2.31.0':
-    resolution: {integrity: sha512-UCohyXXxTdcvnhU2YrELCMj0WATzgLwAZk2gAe3ewDA5pp0m1M+ndw/bJoHFvJ9vs/5WpKUOukKwwzhLxC5Pcg==}
-    engines: {node: '>=22.0.0'}
+  '@x402/stellar@2.33.0':
+    resolution: {integrity: sha512-4ft6VCtHv5Ht057Kt4Rw9+trbRYJZ+Pigx6L04JvselhNX0j5eNoM47LLCjIgWP1Qn9UWQzx8fs929QhMLqk/A==}
+    engines: {node: '>=22.12.0'}
 
   abitype@1.2.3:
     resolution: {integrity: sha512-Ofer5QUnuUdTFsBRwARMoWKOH1ND5ehwYhJ3OJ/BQO+StkwQjHw0XyVh4vDttzHB7QOFhPHa/o413PJ82gU/Tg==}
@@ -1524,6 +1554,12 @@ packages:
     peerDependencies:
       express: '>= 4.11'
 
+  express-rate-limit@8.7.5:
+    resolution: {integrity: sha512-wi+v38cx2EqD0JnhE/e74o5tFqKWUOAPFJIgyEiqJ8v2MNpoOAA3kI2hXYOI+YM+HE5yqbdAlVxm2GqOIeYOgA==}
+    engines: {node: '>= 16'}
+    peerDependencies:
+      express: '>= 4.11'
+
   express@5.2.1:
     resolution: {integrity: sha512-hIS4idWWai69NezIdRt2xFVofaF4j+6INOpJlVOLDO8zXGpUVEVzIYk12UUi2JzjEzWL3IOAxcTubgz9Po0yXw==}
     engines: {node: '>= 18'}
@@ -1541,8 +1577,8 @@ packages:
   fast-levenshtein@2.0.6:
     resolution: {integrity: sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==}
 
-  fast-uri@3.1.8:
-    resolution: {integrity: sha512-GZMtZUTNRpOVIECoXwLNZS5xUGE+mVNbTB8h/7Rwh2TFWcBQiPzTgyZi05BF9UMZKkLJv8XBRJTlU7zg8+ZfMg==}
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
@@ -1691,6 +1727,10 @@ packages:
 
   ip-address@10.7.2:
     resolution: {integrity: sha512-7H/2gFSIitxc0hG3nOI1glS8QLo/EHBFFLk8vEUjXY/xu0AdL8jZ9U1IzO2PUm0d2D/ofQcAifb0g6OBkt8U7w==}
+    engines: {node: '>= 12'}
+
+  ip-address@10.7.7:
+    resolution: {integrity: sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==}
     engines: {node: '>= 12'}
 
   ipaddr.js@1.9.1:
@@ -1953,8 +1993,8 @@ packages:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
 
-  ox@0.14.45:
-    resolution: {integrity: sha512-jpsQ+p0JZh9mKCxxzxz0d5qFHZZg2/O9xW18IpEC/dNXXPVqmDJ0c//9RMz0CILkbSGPA42+cbU0fC/ghwJ03w==}
+  ox@0.14.67:
+    resolution: {integrity: sha512-6v6UlwgsmiyTujZp0aVDuN8uIBAtl/QZadBADFRZ2zp1+CM9TqDzd+rPKJ5PYvWPlCvz8JvoO9dTr42+1PhBhA==}
     peerDependencies:
       typescript: '>=5.4.0'
     peerDependenciesMeta:
@@ -2183,6 +2223,10 @@ packages:
     resolution: {integrity: sha512-hpd+HLON7HdZXqYchMM/+LaTTbdK0AU3NngIJ4KVyWbY9bfQqdL9cD+4yf6dUoU2Ap4VsU0JkQi6FxAI1B2mXQ==}
     engines: {node: '>= 18'}
 
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -2289,6 +2333,10 @@ packages:
     resolution: {integrity: sha512-dkrQXeHSaoamnItlYbmzG0wFYrM0ZwDxCIg0A7aKjTyyhh9svRzCNFEzV+Vm05/yehjCzjDZ31KXfGEjYSztDQ==}
     engines: {node: '>=20.18.1'}
 
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
+    engines: {node: '>=20.18.1'}
+
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
@@ -2304,11 +2352,14 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  viem@2.56.9:
-    resolution: {integrity: sha512-UC1G0Qz+RbPKqwl6yRrp3dH6ltrOmUcFJMTcOyE1Mg0nO5lxrEBTONh/8OFWPnALGuN/O7LkNcz/IsSj83Svqw==}
+  viem@2.58.10:
+    resolution: {integrity: sha512-/jbUhu/aKTMT7E//ooGfW1UH2kcGgs42INvx1+HhsY4DHeGFiom/NU5rI/Fzl01GsMuLaMc/TflEX425AGxe4A==}
     peerDependencies:
+      mppx: '>=0.17.0'
       typescript: '>=5.0.4'
     peerDependenciesMeta:
+      mppx:
+        optional: true
       typescript:
         optional: true
 
@@ -2429,8 +2480,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -2830,13 +2881,83 @@ snapshots:
       '@noble/hashes': 1.8.0
       apg-js: 4.4.0
 
-  '@signinwithethereum/siwe@4.2.1(viem@2.56.9(typescript@6.0.3)(zod@3.25.76))':
+  '@signinwithethereum/siwe@4.2.1(viem@2.58.10(typescript@6.0.3)(zod@3.25.76))':
     dependencies:
       '@signinwithethereum/siwe-parser': 4.2.1
     optionalDependencies:
-      viem: 2.56.9(typescript@6.0.3)(zod@3.25.76)
+      viem: 2.58.10(typescript@6.0.3)(zod@3.25.76)
+
+  '@stellar-x402/api-keys@file:packages/api-keys':
+    dependencies:
+      pg: 8.23.1
+    transitivePeerDependencies:
+      - pg-native
+
+  '@stellar-x402/bazaar@file:packages/bazaar(typescript@6.0.3)':
+    dependencies:
+      '@x402/core': 2.33.0
+      '@x402/extensions': 2.33.0(typescript@6.0.3)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - bufferutil
+      - ethers
+      - mppx
+      - typescript
+      - utf-8-validate
+
+  '@stellar-x402/config@file:packages/config': {}
+
+  '@stellar-x402/facilitator@file:apps/facilitator(typescript@6.0.3)':
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.2(zod@3.25.76)
+      '@stellar-x402/api-keys': file:packages/api-keys
+      '@stellar-x402/bazaar': file:packages/bazaar(typescript@6.0.3)
+      '@stellar-x402/config': file:packages/config
+      '@stellar-x402/metrics-catalog': file:packages/metrics-catalog
+      '@stellar-x402/seller-fetch': file:packages/seller-fetch
+      '@stellar-x402/signer-pool': file:packages/signer-pool
+      '@stellar/stellar-sdk': 16.4.1
+      '@x402/core': 2.33.0
+      '@x402/extensions': 2.33.0(typescript@6.0.3)
+      '@x402/stellar': 2.33.0
+      express: 5.3.0
+      express-rate-limit: 8.7.5(express@5.3.0)
+      pg: 8.23.1
+      robots-parser: 3.1.1
+      smol-toml: 1.9.0
+      undici: 7.30.5
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - bufferutil
+      - debug
+      - ethers
+      - mppx
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@stellar-x402/metrics-catalog@file:packages/metrics-catalog':
+    dependencies:
+      '@stellar-x402/config': file:packages/config
+
+  '@stellar-x402/seller-fetch@file:packages/seller-fetch':
+    dependencies:
+      ipaddr.js: 2.5.0
+      undici: 7.30.5
+
+  '@stellar-x402/signer-pool@file:packages/signer-pool':
+    dependencies:
+      '@stellar/stellar-sdk': 16.4.1
+      '@x402/stellar': 2.33.0
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   '@stellar/js-xdr@4.0.0': {}
+
+  '@stellar/js-xdr@5.0.0': {}
 
   '@stellar/stellar-sdk@16.4.1':
     dependencies:
@@ -2851,6 +2972,24 @@ snapshots:
       eventsource: 4.1.1
       feaxios: 0.0.23
       smol-toml: 1.9.0
+      uint8array-extras: 1.6.0
+    transitivePeerDependencies:
+      - debug
+      - supports-color
+
+  '@stellar/stellar-sdk@17.5.0':
+    dependencies:
+      '@exodus/bytes': 1.16.0(@noble/hashes@2.4.0)
+      '@noble/ed25519': 3.2.0
+      '@noble/hashes': 2.4.0
+      '@stellar/js-xdr': 5.0.0
+      '@types/json-schema': 7.0.15
+      axios: 1.20.0
+      bignumber.js: 11.1.5
+      commander: 14.0.3
+      eventsource: 4.1.1
+      feaxios: 0.0.23
+      smol-toml: 1.9.1
       uint8array-extras: 1.6.0
     transitivePeerDependencies:
       - debug
@@ -3095,55 +3234,57 @@ snapshots:
 
   '@vitest/spy@5.0.2': {}
 
-  '@x402/core@2.31.0':
+  '@x402/core@2.33.0':
     dependencies:
       zod: 4.6.7
 
-  '@x402/express@2.31.0(express@5.3.0)(typescript@6.0.3)':
+  '@x402/express@2.33.0(express@5.3.0)(typescript@6.0.3)':
     dependencies:
-      '@x402/core': 2.31.0
-      '@x402/extensions': 2.31.0(typescript@6.0.3)
+      '@x402/core': 2.33.0
+      '@x402/extensions': 2.33.0(typescript@6.0.3)
       express: 5.3.0
     transitivePeerDependencies:
       - bufferutil
       - ethers
+      - mppx
       - typescript
       - utf-8-validate
 
-  '@x402/extensions@2.31.0(typescript@6.0.3)':
+  '@x402/extensions@2.33.0(typescript@6.0.3)':
     dependencies:
       '@noble/curves': 1.9.7
       '@scure/base': 1.2.6
-      '@signinwithethereum/siwe': 4.2.1(viem@2.56.9(typescript@6.0.3)(zod@3.25.76))
-      '@x402/core': 2.31.0
+      '@signinwithethereum/siwe': 4.2.1(viem@2.58.10(typescript@6.0.3)(zod@3.25.76))
+      '@x402/core': 2.33.0
       ajv: 8.20.0
       jose: 5.10.0
       tweetnacl: 1.0.3
-      viem: 2.56.9(typescript@6.0.3)(zod@4.6.7)
+      viem: 2.58.10(typescript@6.0.3)(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - bufferutil
       - ethers
+      - mppx
       - typescript
       - utf-8-validate
 
-  '@x402/fetch@2.31.0':
+  '@x402/fetch@2.33.0':
     dependencies:
-      '@x402/core': 2.31.0
+      '@x402/core': 2.33.0
 
-  '@x402/mcp@2.31.0':
+  '@x402/mcp@2.33.0':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
-      '@x402/core': 2.31.0
+      '@x402/core': 2.33.0
       zod: 4.6.7
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - supports-color
 
-  '@x402/stellar@2.31.0':
+  '@x402/stellar@2.33.0':
     dependencies:
-      '@stellar/stellar-sdk': 16.4.1
-      '@x402/core': 2.31.0
+      '@stellar/stellar-sdk': 17.5.0
+      '@x402/core': 2.33.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -3192,7 +3333,7 @@ snapshots:
   ajv@8.20.0:
     dependencies:
       fast-deep-equal: 3.1.3
-      fast-uri: 3.1.8
+      fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
@@ -3528,6 +3669,14 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  express-rate-limit@8.7.5(express@5.3.0):
+    dependencies:
+      debug: 4.4.3
+      express: 5.3.0
+      ip-address: 10.7.7
+    transitivePeerDependencies:
+      - supports-color
+
   express@5.2.1:
     dependencies:
       accepts: 2.0.0
@@ -3600,7 +3749,7 @@ snapshots:
 
   fast-levenshtein@2.0.6: {}
 
-  fast-uri@3.1.8: {}
+  fast-uri@3.1.9: {}
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -3754,6 +3903,8 @@ snapshots:
 
   ip-address@10.7.2: {}
 
+  ip-address@10.7.7: {}
+
   ipaddr.js@1.9.1: {}
 
   ipaddr.js@2.5.0: {}
@@ -3781,9 +3932,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isows@1.0.7(ws@8.21.0):
+  isows@1.0.7(ws@8.23.1):
     dependencies:
-      ws: 8.21.0
+      ws: 8.23.1
 
   jose@5.10.0: {}
 
@@ -3969,7 +4120,7 @@ snapshots:
       type-check: 0.4.0
       word-wrap: 1.2.5
 
-  ox@0.14.45(typescript@6.0.3)(zod@3.25.76):
+  ox@0.14.67(typescript@6.0.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -3985,7 +4136,7 @@ snapshots:
       - zod
     optional: true
 
-  ox@0.14.45(typescript@6.0.3)(zod@4.6.7):
+  ox@0.14.67(typescript@6.0.3)(zod@4.6.7):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -4240,6 +4391,8 @@ snapshots:
 
   smol-toml@1.9.0: {}
 
+  smol-toml@1.9.1: {}
+
   source-map-js@1.2.2: {}
 
   split2@4.2.0: {}
@@ -4330,6 +4483,8 @@ snapshots:
 
   undici@7.30.0: {}
 
+  undici@7.30.5: {}
+
   undici@8.12.4: {}
 
   unpipe@1.0.0: {}
@@ -4340,16 +4495,16 @@ snapshots:
 
   vary@1.1.2: {}
 
-  viem@2.56.9(typescript@6.0.3)(zod@3.25.76):
+  viem@2.58.10(typescript@6.0.3)(zod@3.25.76):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@6.0.3)(zod@3.25.76)
-      isows: 1.0.7(ws@8.21.0)
-      ox: 0.14.45(typescript@6.0.3)(zod@3.25.76)
-      ws: 8.21.0
+      isows: 1.0.7(ws@8.23.1)
+      ox: 0.14.67(typescript@6.0.3)(zod@3.25.76)
+      ws: 8.23.1
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -4358,16 +4513,16 @@ snapshots:
       - zod
     optional: true
 
-  viem@2.56.9(typescript@6.0.3)(zod@4.6.7):
+  viem@2.58.10(typescript@6.0.3)(zod@4.6.7):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@6.0.3)(zod@4.6.7)
-      isows: 1.0.7(ws@8.21.0)
-      ox: 0.14.45(typescript@6.0.3)(zod@4.6.7)
-      ws: 8.21.0
+      isows: 1.0.7(ws@8.23.1)
+      ox: 0.14.67(typescript@6.0.3)(zod@4.6.7)
+      ws: 8.23.1
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
@@ -4437,7 +4592,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.21.0: {}
+  ws@8.23.1: {}
 
   xml-name-validator@5.0.0: {}
 

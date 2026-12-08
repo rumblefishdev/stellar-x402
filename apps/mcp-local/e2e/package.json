@@ -14,8 +14,8 @@
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@stellar-x402/signer-pool": "workspace:*",
     "@stellar/stellar-sdk": "^16.4.1",
-    "@x402/core": "~2.31.0",
-    "@x402/extensions": "~2.31.0"
+    "@x402/core": "~2.33.0",
+    "@x402/extensions": "~2.33.0"
   },
   "devDependencies": {
     "@stellar-x402/facilitator": "workspace:*"
