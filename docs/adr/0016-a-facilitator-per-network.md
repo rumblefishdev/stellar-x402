@@ -42,7 +42,7 @@ path only.
   serves the one network in its `NETWORK` and answers any other `invalid_network`, as the code
   does today. Each process takes its own startup checks, so a failing network stops only itself.
 - **A router on the one address.** A small Node program of its own, with a forwarding library
-  (`http-proxy-3` or `httpxy`, chosen with its code), between the tunnel and the facilitators.
+  (`httpxy`), between the tunnel and the facilitators.
   - It reads `paymentRequirements.network` from the body of `/verify` and `/settle` and
     forwards the request, body and headers unchanged, to that network's facilitator. It waits
     for the answer; it never redirects the client.
@@ -119,8 +119,9 @@ path only.
   down doesn't stop the other's settles. Measured on a laptop with PostgreSQL 18 and the real
   migrations (2026-12-03): with two databases in one server, a crash of a testnet backend dropped
   mainnet's open connections (new ones worked after 0.14–0.16 s, 8 runs), a planned restart
-  stopped both for 0.6–1.4 s, and a testnet flood raised mainnet's slowest 1% of queries from
-  about 10 ms to 58–177 ms. With two servers, mainnet saw none of it. A restore of one network
+  stopped both for 0.6–1.4 s, and a testnet flood put mainnet's slowest 1% of queries at 58–177 ms
+  (the server held to one CPU) against 8–34 ms with two servers, where mainnet saw no dropped
+  connection and no restart. A restore of one network
   alone is also simpler with its own server: PostgreSQL's point-in-time recovery is per server.
 - **One unit per network on the server** follows from a process per network: the `production`
   environment held one process for every network, and with a process per network that dimension
@@ -140,7 +141,8 @@ path only.
 - **The mainnet facilitator as the entrance,** forwarding testnet's requests: no extra program,
   but mainnet's process then carries testnet's traffic and its deploys move testnet. Rejected.
 - **A redirect (307) to the network's own path:** the router holds no settle, but every seller's
-  client must follow a redirect with its body and key. Rejected.
+  client must follow a redirect with its body and key. `@x402/core`'s fetch does; other clients
+  were not checked, and one that doesn't would lose payments. Rejected.
 - **The router in nginx with njs, Envoy or Caddy:** a second language or tool for the operator;
   njs reads JSON to a depth of 32 (we accept 256), Envoy cuts routes at 15 s by default, and
   Caddy has no body matcher. Rejected.
@@ -165,9 +167,10 @@ path only.
 - **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
   minimum over all series, so a healthy testnet would hide a stalled mainnet.
 - **More to run:** a second facilitator and Postgres: 1.5 GiB more of memory limits on a server
-  with 125 GiB (ADR 0011's limits); a search model of mainnet's own adds 0.75 GiB, and the router
-  its own limit. Both are decided with their deploys.
-- **Cost:** about 50 hours in eight pull requests (task 0126, estimate).
+  with 125 GiB (ADR 0011's limits), and the router its own limit. Mainnet's compose file starts a
+  search model of its own, 0.75 GiB more. Both are decided with their deploys.
+- **Cost:** about 65 hours (task 0126's estimate), in eight planned pull requests that review
+  split into about fifteen.
 - **ADR 0004, 0007, 0011, 0012, 0013 and 0014, the spine and the threat model** say where this
   replaces them.
 

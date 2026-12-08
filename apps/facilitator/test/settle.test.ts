@@ -47,6 +47,7 @@ import {
   LEASE_SKEW_MARGIN_MS,
   LeaseFencedError,
   type LeaseFence,
+  type SettlementKey,
   type SettlementStore,
 } from "../src/ports/index.js";
 import type { SettlementHooks } from "../src/settlement/hooks.js";
@@ -128,7 +129,7 @@ function authEntry(address: string, nonce: string) {
   });
 }
 
-function transaction(auth = [authEntry(payer, "7")]) {
+function transaction(auth = [authEntry(payer, nonce)]) {
   return (
     new TransactionBuilder(new Account(payer, "1"), {
       fee: "100",
@@ -214,19 +215,25 @@ const transferEvent = (from = payer, to = payTo, data?: xdr.ScVal, contract?: st
     data,
     contract,
   );
-/** The footprint key the host writes when the payer's auth entry (nonce 7) is used. */
-const payerNonceKey = xdr.LedgerKey.contractData(
-  new xdr.LedgerKeyContractData({
-    contract: new Address(payer).toScAddress(),
-    key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: xdr.Int64.fromString("7") })),
-    durability: xdr.ContractDataDurability.temporary(),
-  }),
-);
-const sim = (...events: xdr.DiagnosticEvent[]) =>
+/** The footprint key the host writes when the payer's auth entry with `ofNonce` is used. */
+const payerNonceKey = (ofNonce: string) =>
+  xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(payer).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyNonce(
+        new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(ofNonce) }),
+      ),
+      durability: xdr.ContractDataDurability.temporary(),
+    }),
+  );
+/** A simulation of the payment with `ofNonce` that emits `events`. */
+const simOf = (ofNonce: string, ...events: xdr.DiagnosticEvent[]) =>
   ({
     events,
-    transactionData: new SorobanDataBuilder().setFootprint([], [payerNonceKey]),
+    transactionData: new SorobanDataBuilder().setFootprint([], [payerNonceKey(ofNonce)]),
   }) as unknown as rpc.Api.SimulateTransactionSuccessResponse;
+/** A simulation of this test's payment that emits `events`. */
+const sim = (...events: xdr.DiagnosticEvent[]) => simOf(nonce, ...events);
 
 type Behaviour = (opts: SubmitOptions) => Promise<SubmitResult>;
 
@@ -304,7 +311,20 @@ function setup(behaviour: Behaviour = landing(), overrides: Partial<SettlerDeps>
   return { settle, store, submit, hooks, order, lines, metrics };
 }
 
-const key = `${network}:${payer}:7` as const;
+/** From 1000, so a nonce counted here never meets a small one a test passes itself. */
+let nonces = 1_000;
+/** A nonce no other payment in this file has. */
+const nextNonce = () => String(++nonces);
+/**
+ * This test's payment's nonce and its record's key, new for every test: a call an earlier test left
+ * running writes onto its own record, never onto this test's (0084).
+ */
+let nonce: string;
+let key: SettlementKey;
+beforeEach(() => {
+  nonce = nextNonce();
+  key = `${network}:${payer}:${nonce}`;
+});
 /** What an answer that ended a payment adds while its auth entry can still land (0082). */
 const untilExpiry = {
   errorMessage:
@@ -889,7 +909,7 @@ describe("createSettler", () => {
         ...consumed,
         transaction: HASH,
       });
-      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
     });
 
     it("keeps …_transaction_failed when the RPC gives no error event and the nonce is unused", async () => {
@@ -905,7 +925,7 @@ describe("createSettler", () => {
         success: false,
         errorReason: SETTLE_REASONS.failed,
       });
-      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
     });
 
     it("keeps …_transaction_failed when the error names a used nonce but the payer's entry is absent (0141 decision 11)", async () => {
@@ -914,7 +934,7 @@ describe("createSettler", () => {
       expect((await settle(payload(), requirements)).response).toMatchObject({
         errorReason: SETTLE_REASONS.failed,
       });
-      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
     });
 
     it("logs and counts it with the fee our transaction was charged", async () => {
@@ -979,7 +999,7 @@ describe("createSettler", () => {
         ...consumed,
         transaction: "",
       });
-      expect(nonceUsed).toHaveBeenCalledWith(payer, "7");
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
       expect(submit).toHaveBeenCalledOnce();
       expect(await store.get(key)).toMatchObject({
         state: "rejected",
@@ -1614,10 +1634,15 @@ describe("createSettler", () => {
   });
 
   describe("one settlement per payer and asset at a time (0024)", () => {
-    /** The payer's next payment in the same asset: nonce 8, landing as `hash`. */
-    const second = () => payload([authEntry(payer, "8")]);
+    /** The payer's next payment in the same asset, landing as `HASH_2`, and its record's key. */
+    let nonce2: string;
+    let key2: SettlementKey;
+    beforeEach(() => {
+      nonce2 = nextNonce();
+      key2 = `${network}:${payer}:${nonce2}`;
+    });
+    const second = () => payload([authEntry(payer, nonce2)]);
     const HASH_2 = "b".repeat(64);
-    const key2 = `${network}:${payer}:8` as const;
 
     /** The first call signs its hash, then holds until `land()`; later calls land at once. */
     function held() {
@@ -1711,7 +1736,7 @@ describe("createSettler", () => {
         key,
         network,
         payer,
-        nonce: "7",
+        nonce,
         fingerprint: fingerprintOf(payload(), requirements),
         paymentPayload: payload(),
         paymentRequirements: requirements,
@@ -3159,7 +3184,7 @@ describe("createSettler", () => {
         key,
         network,
         payer,
-        nonce: "7",
+        nonce,
         fingerprint,
         paymentPayload: payload(),
         paymentRequirements: requirements,
@@ -3197,7 +3222,7 @@ describe("createSettler", () => {
         key,
         network,
         payer,
-        nonce: "7",
+        nonce,
         fingerprint: fingerprintOf(payload(), requirements),
         paymentPayload: payload(),
         paymentRequirements: requirements,
@@ -3412,9 +3437,6 @@ describe("createSettler", () => {
   });
 });
 
-/** Hands each `keyed()` setup nonces of its own, so a late `onFinal` can't reach another's ids. */
-let keyedNonces = 0;
-
 describe("an account's quota and fee budget (0107)", () => {
   /** Keyed settlements' time: late in November 2026, UTC. */
   const NOVEMBER = Date.UTC(2026, 10, 24, 12);
@@ -3491,7 +3513,9 @@ describe("an account's quota and fee budget (0107)", () => {
         ...(opts.check && { check: opts.check }),
       },
     );
-    const base = (keyedNonces += 100);
+    // Nonces of its own, so a late `onFinal` can't reach another setup's ids.
+    const base = nonces;
+    nonces += 100;
     /** Payment `n` of the payer, sent to `/settle` with a key of `owner`'s. */
     const pay = (n: number, owner = OWNER) =>
       settle(payload([authEntry(payer, String(base + n))]), requirements, undefined, { owner });
@@ -3863,7 +3887,7 @@ describe("a check refusal (0086)", () => {
     expect(first.response).toMatchObject({ errorReason: FEE, ...{ extra: untilExpiry.extra } });
     drop();
     // The seller asked for a new signature: P2, another nonce, settles.
-    const p2 = payload([authEntry(payer, "8")]);
+    const p2 = payload([authEntry(payer, nextNonce())]);
     expect((await settle(p2, requirements)).response).toMatchObject({ success: true });
     // The retry queue sends P1 again: it is answered from its record and never submitted.
     const again = await settle(payload(), requirements);
@@ -3986,13 +4010,14 @@ describe("settle, the listing of a payment (0154)", () => {
     const first = settle(payload(), requirements);
     await isSigned;
     const reads = vi.spyOn(store, "get");
-    const waiting = settle(payload([authEntry(payer, "8")]), requirements);
+    const nonce2 = nextNonce();
+    const waiting = settle(payload([authEntry(payer, nonce2)]), requirements);
     // Its claim was answered busy: it reads the blocker.
     await vi.waitFor(() => expect(reads).toHaveBeenCalledWith(key));
     land();
     expect((await first).response.success).toBe(true);
     expect((await waiting).response.success).toBe(true);
-    const secondKey = `${network}:${payer}:8`;
+    const secondKey = `${network}:${payer}:${nonce2}`;
     expect(claims.mock.calls.filter(([s]) => s.key === secondKey).length).toBeGreaterThan(1);
     // One call per `/settle`: a claim tried again carries the same payment's listing.
     expect(hooks.listingOf).toHaveBeenCalledTimes(2);
@@ -4177,7 +4202,7 @@ describe("with reconciliation (0019)", () => {
       key,
       network,
       payer,
-      nonce: "7",
+      nonce,
       fingerprint: "f",
       paymentPayload: payload(),
       paymentRequirements: requirements,
@@ -4304,9 +4329,58 @@ describe("with reconciliation (0019)", () => {
   });
 });
 
+// The two tests run in order: the first leaves a call running, the second checks it can't reach
+// the record of the second's own payment. Both shared nonce 7, and so one key, before 0084.
+describe("a call an earlier test left running (0084)", () => {
+  let release: (() => void) | undefined;
+  let leftover: ReturnType<typeof setup>["settle"] | undefined;
+
+  it("goes on past its test, held until the next one releases it", async () => {
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { settle, submit } = setup(
+      async (opts) => {
+        await held;
+        return landing("success", "c".repeat(64))(opts);
+      },
+      { budgetMs: BUDGET_MS },
+    );
+    leftover = settle;
+    // Its budget ends while the submission still waits; the call goes on.
+    await settle(payload(), requirements);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't write onto the record of the next test's payment", async ({ skip }) => {
+    // Run alone (`-t`, `it.only`), there is no call left running to check.
+    if (!release || !leftover) return skip();
+    const { store } = setup();
+    // A `busy` claim writes no record, and an empty key would pass the check below unchecked.
+    expect(
+      await store.claim({
+        key,
+        network,
+        payer,
+        nonce,
+        fingerprint: fingerprintOf(payload(), requirements),
+        paymentPayload: payload(),
+        paymentRequirements: requirements,
+        createdAt: Date.now(),
+      }),
+    ).toMatchObject({ claimed: true });
+    const before = await store.get(key);
+    expect(before).toMatchObject({ state: "claimed" });
+    release();
+    await leftover.drain();
+    expect(await store.get(key)).toEqual(before);
+  });
+});
+
 describe("expectTransfer", () => {
   const transfer = transferEvent;
-  const check = expectTransfer({ asset, from: payer, to: payTo, amount: 1000n, nonce: "7" });
+  // No store here: one nonce for every case.
+  const NONCE = "7";
+  const check = expectTransfer({ asset, from: payer, to: payTo, amount: 1000n, nonce: NONCE });
+  const sim = (...events: xdr.DiagnosticEvent[]) => simOf(NONCE, ...events);
 
   it("accepts exactly the expected transfer", () => {
     expect(() => check(sim(transfer()))).not.toThrow();
