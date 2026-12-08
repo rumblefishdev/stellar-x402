@@ -279,7 +279,7 @@ export function reportLines(reports: HostReport[]): string[] {
       `host ${report.origin}: file ${report.file}, ${report.listed} listed, ` +
         `${skips("off_host")} on another host, ${skips("other_method")} other methods, ` +
         `${skips("unreadable")} unreadable, ${skips("robots") + robotsResults} refused by robots.txt, ` +
-        `${elsewhere} offers on the other network, ${count} written`,
+        `${elsewhere} accounts on the other network, ${count} written`,
     );
     for (const r of report.results) {
       if (r.payTo === undefined) continue;

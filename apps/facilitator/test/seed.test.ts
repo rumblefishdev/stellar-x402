@@ -397,7 +397,7 @@ describe("the seed writes one network's catalog (0126)", () => {
     const skipped = report!.results.filter((r) => r.reason === "other_network");
     expect(skipped).toHaveLength(1);
     expect(reportLines([report!]).find((line) => line.startsWith("host "))).toContain(
-      "1 offers on the other network",
+      "1 accounts on the other network",
     );
   });
 
@@ -527,9 +527,9 @@ describe("the seed's report (0155 decision 12)", () => {
       "https://a.example/2\tGET\t\t\tnot_askable\tnot_402\t",
       "https://b.example/1\tGET\tstellar:pubnet\tGSHARED\trefreshed\tupdated\t",
       "https://x.example/1\tGET\t\t\tskipped\toff_host\t",
-      "host https://a.example: file ok, 2 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 1 written",
-      "host https://b.example: file ok, 1 listed, 1 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 1 written",
-      "host https://c.example: file status 404, 0 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 offers on the other network, 0 written",
+      "host https://a.example: file ok, 2 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 accounts on the other network, 1 written",
+      "host https://b.example: file ok, 1 listed, 1 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 accounts on the other network, 1 written",
+      "host https://c.example: file status 404, 0 listed, 0 on another host, 0 other methods, 0 unreadable, 0 refused by robots.txt, 0 accounts on the other network, 0 written",
       "total: 2 written (1 added, 1 updated), 2 hosts with a listing, 1 payTo",
       "payTo GSHARED on 2 hosts: https://a.example, https://b.example",
     ]);
