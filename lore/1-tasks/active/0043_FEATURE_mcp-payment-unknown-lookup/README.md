@@ -129,6 +129,7 @@ to check.
 | 20 | A failed or slow read (the server's `STELLAR_X402_TIMEOUT_MS`) is `upstream_error`, "ask again": no code of its own, since the agent does the same as for any read that failed | implementation, 2026-12-08 | emerged |
 | 21 | `payment_unknown` and `payment_rejected` add to their message "do not pay again before check_payment, with this error's payment, says not_settled"; the `payment` rides in the error JSON beside `code` and `message`. `unknown` tells the agent to ask the user | implementation, 2026-12-08 | emerged |
 | 22 | MCP's `rpc` option serves both the ledger read before signing and `check_payment`; the tests' `fakeChain` (in `fake-seller.ts`) holds the latest ledger and the used nonces, per test in `pay.test.ts`. E-03 in the e2e expects five tools | implementation, 2026-12-08 | emerged |
+| 23 | The testnet check runs in the MCP e2e with its fake sellers, not against the Prices API: a fake that never forwards the payment gives the unsettled case (E-27, a 15 s offer so it expires within a minute), and a fake that settles it through the run's facilitator and then answers 500 gives the settled one (E-28). The Prices API is someone else's service, and a successful call carries no `payment` to check: only a `payment_unknown` that settled does | implementation, 2026-12-08 | changes the criterion |
 
 ## The answer, from the facts
 
@@ -160,8 +161,8 @@ ledger itself, a read past the TTL, mainnet.
 4. ~~SDK: `checkPayment`~~ (2026-12-08).
 5. ~~MCP: the payment in both errors, the `check_payment` tool, its description and the README~~
    (2026-12-08).
-6. Testnet: the Prices API's `403` for a `payment_unknown` that never settles, a paid call for one
-   that does.
+6. ~~Testnet: a `payment_unknown` that never settles and one that does~~ (2026-12-08, E-27,
+   E-28).
 
 ## Acceptance Criteria
 
@@ -176,9 +177,11 @@ ledger itself, a read past the TTL, mainnet.
       this payer's auth entry with this nonce, also when a third party sent it
 - [x] MCP: both errors carry the payment; `check_payment` takes it and returns the answer; the tool
       descriptions and the README say to check with it instead of Horizon by hand
-- [ ] Testnet run: a `payment_unknown` from the Prices API's `403` reads `pending`, then
-      `not_settled` after its expiry; a paid call's payment reads `settled` with the hash the
-      seller reported
+- [x] Testnet run: a `payment_unknown` that never settles reads `pending`, then `not_settled`
+      after its expiry; one that settled reads `settled` with the hash the facilitator answered.
+      `pnpm mcp:e2e` E-27 and E-28, 2026-12-08: 145 of 145 rows (decision 23). Until 2026-12-08
+      this read "from the Prices API's `403`" and "a paid call's payment … the hash the seller
+      reported"
 
 ## Implementation Notes
 
@@ -197,3 +200,6 @@ ledger itself, a read past the TTL, mainnet.
   network check and the time limit); `server.ts` registers `check_payment`; `results.ts` and
   `pay.ts` carry the payment and the advice; the MCP README (tools, error codes, the check's
   table); E-03 expects five tools. Tests: MCP 206 (+10 in "check_payment (0043)").
+- `dd8363a6`: `apps/mcp-local/e2e/test/check-payment.ts` (E-27, E-28); a fake route gets the
+  payment header (`fakes.ts`); the e2e README (group, what it spends: four payments). Testnet run
+  2026-12-08: 31 tests, 145 of 145 rows; E-28 settled `e582ba…45ad` and `check_payment` named it.
