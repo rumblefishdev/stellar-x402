@@ -5,7 +5,8 @@
   restore rent), 2026-10-30 (task 0024: payer proof, budget tiers, attributed breakers, what
   the budgets bound), 2026-11-03 (task 0024: API keys on pubnet, and the floor at 5 XLM for
   task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted) and 2026-11-23
-  (task 0107: each account's quota and fee budget)
+  (task 0107: each account's quota and fee budget) and 2026-12-04 (task 0126: the rule in
+  either network's process, [ADR 0016](0016-a-facilitator-per-network.md))
 
 ## Context
 
@@ -180,7 +181,8 @@ a free testnet, configurable mainnet pricing and documented caller authenticatio
 Task 0105 built the key on `/verify` and `/settle`. Decided by akot with it:
 
 - **The rule follows the request's network**, `paymentRequirements.network`, not the process's
-  `NETWORK`: one process serves both networks (task 0126). The network is in the body, so both
+  `NETWORK`, so it holds whichever network's process gets the request (ADR 0016). The network is
+  in the body, so both
   routes now read the body, within the body limit, before they count the request. A client over
   its budget costs a parse of at most that limit where it cost nothing; a body that names no
   network counts under the client's IP, as before.

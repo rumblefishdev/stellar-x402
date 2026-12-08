@@ -1,12 +1,12 @@
 #!/bin/sh
 # The deploy of the portal's backend, run by x402-portal-deploy@<environment>.service, which
-# deploy-portal.sh starts after writing portal.digest.next under its lock (task 0106 decision 5).
+# deploy-app.sh starts after writing portal.digest.next under its lock (task 0106 decision 5).
 # It pulls the image, restarts x402-portal@<environment> on it and waits up to 60 s for /health,
 # which answers 200 once the database does. A failed start goes back to portal.digest.good. It
 # never touches the facilitator, and it migrates nothing: the schema is the facilitator's, so a
 # backend that needs a new table is deployed after the facilitator that makes it (runbook).
-#   x402-portal-deploy <environment>           the unit's ExecStart
-#   x402-portal-deploy <environment> stopped   its ExecStopPost, after any end
+#   x402-app-deploy <environment>           the unit's ExecStart
+#   x402-app-deploy <environment> stopped   its ExecStopPost, after any end
 set -eu
 # Its output goes to /var/log/x402/<env>/portal-deploy.log. Under set -e a failed write, a full
 # disk, would end the script before a rollback, so every message goes through this.
@@ -31,7 +31,7 @@ restart() {
 if [ "${2:-}" = stopped ]; then
   rm -f "$run/portal.deploying"
   # Stopped by the cap or by hand after `portal.digest` moved: end on the last good image, written
-  # before the restart since x402-portal-compose reads `portal.digest` at ExecStart. After a
+  # before the restart since x402-app-compose reads `portal.digest` at ExecStart. After a
   # success or the script's own rollback, the two are the same and nothing happens.
   if [ "${SERVICE_RESULT:-}" != success ] && [ -s portal.digest.good ] &&
     ! cmp -s portal.digest portal.digest.good; then
@@ -57,7 +57,7 @@ probe="fetch('http://127.0.0.1:4022/health',{signal:AbortSignal.timeout(5000)}).
 started() {
   restart || return 1
   deadline=$(($(date +%s) + X402_PORTAL_WAIT))
-  until "$X402_LIBEXEC/x402-portal-compose" "$env" exec -T portal node -e "$probe"; do
+  until "$X402_LIBEXEC/x402-app-compose" "$env" exec -T portal node -e "$probe"; do
     [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 2
   done

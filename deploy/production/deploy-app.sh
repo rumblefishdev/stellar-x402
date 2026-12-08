@@ -1,11 +1,11 @@
 #!/bin/sh
 # The portal's deploy key's forced command (task 0106 decision 5), as deploy.sh is the
 # facilitator's:
-#   command="/srv/x402/production/deploy-portal.sh",restrict ssh-ed25519 …
+#   command="/srv/x402/production/deploy-app.sh",restrict ssh-ed25519 …
 # Takes only an image digest from SSH_ORIGINAL_COMMAND, writes it to portal.digest.next and starts
 # x402-portal-deploy@<environment>, holding a lock on portal.digest.next until the deploy ends.
 # The key can do nothing else, so it can't deploy the facilitator. A deploy by hand runs it too:
-#   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/production/deploy-portal.sh
+#   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/production/deploy-app.sh
 set -eu
 digest=${SSH_ORIGINAL_COMMAND:-}
 case $digest in

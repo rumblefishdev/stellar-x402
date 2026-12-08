@@ -173,7 +173,8 @@ allowance expiry.
   UPTOE2E: both in 5,105,465 · TEST: both in 5,105,479, each on the first attempt. Each went
   through its own channel account.
 - **Replays are refused twice over.** Reusing a signed entry fails in Soroban's own auth
-  (`ExistingValue`). Re-signing the same payment nonce fails in the contract (`NonceUsed`).
+  (`ExistingValue`). Re-signing the same payment nonce fails in the contract (`NonceUsed`). The
+  2026-11-12 WASM drops that contract check; see [Latest run](#latest-run-2026-11-12-task-0034).
 - **The proxy stays alive.** After the run its instance and code had 3,110,351 and 3,110,353
   ledgers left, the network maximum set at deployment.
 - **The proxy extends itself.** On a fresh instance, which starts at the network's minimum TTL,
