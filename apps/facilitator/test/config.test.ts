@@ -568,8 +568,8 @@ describe("parseSeedConfig (0126)", () => {
     });
   });
 
-  it("defaults to testnet, as the facilitator does", () => {
-    expect(parseSeedConfig({ DATABASE_URL: "postgres://db/x402" }).network).toBe("stellar:testnet");
+  it("refuses to run without NETWORK, so no run writes a network nobody named", () => {
+    expect(() => parseSeedConfig({ DATABASE_URL: "postgres://db/x402" })).toThrow(/NETWORK/);
   });
 });
 

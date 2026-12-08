@@ -137,13 +137,11 @@ const searchModelUrl = z
   .transform((url) => url.replace(/\/+$/, ""));
 
 /** The one network a process serves, and the one its database holds (ADR 0012, ADR 0016). */
-const network = oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]).default(
-  STELLAR_NETWORKS.testnet,
-);
+const network = oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]);
 
 const envSchema = z
   .object({
-    NETWORK: network,
+    NETWORK: network.default(STELLAR_NETWORKS.testnet),
     /** 0 lets the system pick a free port; the `listening` log line names it. */
     PORT: int(0, 65_535).default("4021"),
     /**
@@ -451,7 +449,10 @@ const envSchema = z
 /** `pnpm migrate` needs only the database. */
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });
 
-/** `pnpm seed` also needs the network whose database it writes: it lists only that one's offers. */
+/**
+ * `pnpm seed` also needs the network whose database it writes: it lists only that one's offers.
+ * Required, with no default: a run by hand against mainnet's database must not list testnet's.
+ */
 const seedEnvSchema = migrateEnvSchema.extend({ NETWORK: network });
 
 export type Env = z.input<typeof envSchema>;

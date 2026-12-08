@@ -1001,7 +1001,7 @@ sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
 The report is printed once, at the end, and a large host takes tens of minutes at the seed's pace.
 Run it in `tmux` on the server, so a dropped SSH session doesn't lose the report, and not during a
 deploy, which recreates the container and stops the seed. It lists only the offers on `NETWORK`,
-the network whose database it writes (the container's own, `stellar:testnet` when unset): an
+the network whose database it writes (the container's own; the seed refuses to run without it): an
 offer on the other Stellar network is a report line with outcome `skipped` and reason
 `other_network`. Mainnet's catalog is seeded with `NETWORK=stellar:pubnet` against pubnet's
 database, as a step of switching mainnet on (task 0171). A testnet reset empties
