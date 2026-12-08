@@ -201,23 +201,19 @@ interface Supported {
   signers?: Record<string, string[]>;
 }
 
-/** The body, or undefined once it is past the limit: the rest is read and dropped, not kept. */
+/**
+ * The body, or undefined when it is past the limit. The rest of a body past the limit is read and
+ * dropped, not kept, so the 413 goes out after the client has finished sending and reaches it.
+ */
 function readBody(req: http.IncomingMessage): Promise<Buffer | undefined> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    const keep = (chunk: Buffer) => {
+    req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size <= MAX_BODY_BYTES) {
-        chunks.push(chunk);
-        return;
-      }
-      req.off("data", keep);
-      req.resume();
-      resolve(undefined);
-    };
-    req.on("data", keep);
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+    });
+    req.on("end", () => resolve(size <= MAX_BODY_BYTES ? Buffer.concat(chunks) : undefined));
     req.on("error", reject);
   });
 }
