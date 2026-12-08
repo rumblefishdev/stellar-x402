@@ -37,7 +37,7 @@ portal's backend, below).
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@production`            | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
-| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-portal.sh`)     |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh`)        |
 | `x402-watchdog@production.timer`    | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
@@ -1459,19 +1459,18 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. Until pubnet has its database and services (0126) the only container
-   is testnet's, where no settlement carries a key: a plan set there shows only in the hub's tab,
-   which reads testnet's database until then.
+   plan is the same command. Until mainnet is switched on (0171) the only running container is
+   testnet's, where no settlement reads a key: a plan set there shows only in the hub's tab, which
+   reads testnet's database until then.
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
-the quota from it. Each takes it at its start. Today neither `deploy/production/compose.yaml` nor
+the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
 `portal.compose.yaml` passes it, nor `SPEND_FREE_STROOPS` or `SPEND_GLOBAL_STROOPS`: each lists
 its variables by name, so both services run on the defaults built into their images, which are
-the same. Until 0126 a change is a pull request that adds the variable to both files with the
-same value, deployed together. 0126 takes the three from the server's `.env` through `${…}`, as
-`FACILITATOR_ADDRESS` is today, so both services get one value and a change needs no pull
-request. Before removing a plan, move its accounts to another one: a row naming a plan the config
+the same. Until 0171 a change is a pull request that adds the variable to both files with the
+same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
+`FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
 lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
@@ -1643,7 +1642,7 @@ testnet's, where no request reads a key: the keys it issues today are for testin
 
 ```sh
 systemctl status x402-portal@production
-sudo /usr/local/libexec/x402/x402-portal-compose production exec -T portal \
+sudo /usr/local/libexec/x402/x402-app-compose portal production exec -T portal \
   node -e "fetch('http://127.0.0.1:4022/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-portal.sorobanscan.com/health   # {"ready":true}
 sudo tail -F /var/log/x402/production/portal.log
@@ -1667,7 +1666,7 @@ doesn't start.
    ```
 
 2. **The playbook**, from the commit that has the portal's files (The playbook). It installs the
-   compose file, the units, `deploy-portal.sh`, the portal's deploy key and its sudo rule, enables
+   compose file, the units, `deploy-app.sh`, the portal's deploy key and its sudo rule, enables
    `x402-portal@production`, which its condition skips until the first deploy, and restarts the
    CloudWatch agent, whose config gained two files. Nothing else restarts.
 3. **The database role.** The backend reads and writes the registry's two tables, and reads two
@@ -1825,7 +1824,7 @@ doesn't start.
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
    "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
    and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
-   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-portal.sh`. A new
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh portal`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
    in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
@@ -1883,13 +1882,16 @@ through the same lock:
 
 ```sh
 DIGEST=   # the image to deploy: sha256: and 64 hex digits
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-portal.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh portal
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-portal.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
-`x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
-database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
+`deploy-app.sh` refuses anything but a digest; the key's line names the app. Two gates hold it to
+the apps the playbook set up: the deploy user can write only the digest files the playbook made, and
+its sudo rules start only the listed units. The deploy unit pulls the image, restarts
+`x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
+healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
+is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
 moment fails, so its member tries again.
 
@@ -2271,7 +2273,7 @@ minute, so its age is the probe's; and one file per counter (`watchdog_restarts_
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
 facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
-`METRICS_PORT` in `deploy/production/compose.yaml` sets the port, and unset, the facilitator
+`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
@@ -2324,7 +2326,7 @@ segment waits, which sends them oldest first to the repository on the Storage Bo
 after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@production.timer`
 takes a full backup at 02:30 UTC and touches `/var/lib/x402/last-ok/pgbackrest-backup`; 14 days of
 backups and their WAL are kept. Both run `pgbackrest-testnet`, a one-off container of the image
-below, as 5432, with `deploy/production/pgbackrest.conf`. Their output is in
+below, as 5432, with `deploy/testnet/pgbackrest.conf`. Their output is in
 `journalctl -u x402-wal-testnet@production` and `-u x402-backup-testnet@production`.
 
 pgBackRest's own commands, with the units' credentials and settings (the units decrypt them;
@@ -2524,7 +2526,7 @@ down from step 1 to step 6, and anything after the last pushed segment is lost.
    v=x402-production-postgres-testnet
    docker volume create $v-old
    docker run --rm --user 0 --entrypoint sh -v $v:/from -v $v-old:/to IMAGE -c 'cp -a /from/. /to/ && rm -rf /from/*'
-   sudo /usr/local/libexec/x402/x402-pg-owner production testnet   # the empty volume to 5432
+   sudo /usr/local/libexec/x402/x402-pg-owner x402-production-postgres-testnet   # the empty volume to 5432
    ```
 
 3. Pick the backup (`info`: its label and its `wal start`) and restore it, the volume mounted at
@@ -2576,7 +2578,7 @@ every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the
 log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
 `ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that
 changes it, and by hand. It deploys nothing: its job summary prints the digest, and a reviewed
-change pins that digest in `deploy/production/compose.yaml`.
+change pins that digest in `deploy/testnet/compose.yaml`.
 
 - After the first push: the GHCR package `x402-pgbackrest` made public, so the server pulls
   without a login.

@@ -1,22 +1,24 @@
-%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50}}}%%
+%%{init: {"themeVariables": {"fontSize": "20px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "wrappingWidth": 340}}}%%
 flowchart TB
-  buyer["Buyer / agent<br/>(x402 client)"]
-  seller["Seller<br/>(resource server)"]
-  host["Cloudflare tunnel<br/>x402-facilitator<br/>.sorobanscan.com"]
+  agent["Agent in Claude Desktop<br/>MCP server: list, search, pay<br/>(TypeScript SDK)"]
+  seller["Sellers: Prices API, SorobanScan<br/>(Rust seller crate)"]
 
-  buyer -- "402 → signed auth entry" --> seller
-  seller -- "verify / settle" --> host
-  host -- "tunnel" --> fac
+  agent -- "402 → signed auth entry" --> seller
+  agent -- "discovery: resources, search" --> fac
+  seller -- "verify / settle" --> fac
 
-  subgraph Server["Hetzner server (Docker Compose)"]
-    fac["facilitator<br/>/verify /settle /supported<br/>/discovery/resources"]
-    pg[("Postgres<br/>records, lease,<br/>budgets, catalog")]
+  subgraph Server["Hetzner server (Docker Compose), behind a Cloudflare tunnel"]
+    fac["facilitator<br/>/verify /settle /supported<br/>/discovery/resources, /search"]
+    model["search model<br/>granite-embedding-30m"]
+    pg[("Postgres + pgvector<br/>records, budgets,<br/>catalog, vectors")]
     pool["channel-account<br/>pool"]
     bao["OpenBao Transit<br/>facilitator key"]
-    agent["CloudWatch<br/>agent"]
+    backup["pgBackRest<br/>WAL, daily backup"]
     fac --> pg
+    fac -- "embed" --> model
     fac --> pool
     pool -- "sign" --> bao
+    pg --> backup
   end
 
   subgraph Stellar["stellar:testnet"]
@@ -24,17 +26,18 @@ flowchart TB
     upto["UptoProxy contract<br/>(prototype)"]
   end
 
-  subgraph AWS["AWS eu-central-1"]
-    cw["CloudWatch<br/>logs, metrics, alarms"]
-    watch["off-server check<br/>(Lambda)"]
+  subgraph Ops["Monitoring"]
+    prom["Prometheus, Alertmanager<br/>(separate machine)"]
+    cw["CloudWatch<br/>logs, off-server checks,<br/>sellers probe"]
     slack["Slack alarm channel"]
-    watch -- "balance, protocol" --> cw
+    prom --> slack
     cw --> slack
   end
 
   pool -- "fee-bumped transaction" --> rpc
-  agent -- "logs, metrics" --> cw
+  fac -- "metrics" --> prom
+  fac -- "logs" --> cw
 
-  %% Invisible links: Stellar and AWS sit under the server, so the diagram is tall, not wide.
+  %% Invisible links: Stellar and Monitoring sit under the server, so the diagram is tall, not wide.
   bao ~~~ rpc
-  bao ~~~ watch
+  backup ~~~ prom

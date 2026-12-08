@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
-import { absolute, ENV, FILES, LOG_ROOT } from "./files.js";
+import { absolute, AWS_ENV, FILES, LOG_ROOT, SERVER_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
-const PLAYBOOK = read("ansible/playbook.yaml").replaceAll("{{ x402_environment }}", ENV);
+const PLAYBOOK = read("ansible/playbook.yaml").replaceAll("{{ x402_environment }}", SERVER_DIR);
 
 /** A top-level var's list, as the playbook writes it: `  name:` then `      - item` lines. */
 const listVar = (name: string) => {
@@ -95,7 +95,7 @@ describe("the playbook", () => {
     expect(task("The rotation of our logs")).toContain("dest: /etc/x402/logrotate.conf");
     expect(read("systemd/x402-logrotate.service")).toContain(" /etc/x402/logrotate.conf");
     expect(task("The agent's certificate")).toContain(
-      `dest: "/srv/x402/${ENV}/cloudwatch-agent.crt"`,
+      `dest: "/srv/x402/${SERVER_DIR}/cloudwatch-agent.crt"`,
     );
     expect(task("The agent's credentials setting")).toContain(
       'dest: "{{ cwagent_etc }}/common-config.toml"',
@@ -105,7 +105,7 @@ describe("the playbook", () => {
 
   test("builds the role's ARN from the anchor's account and decision 24's name", () => {
     expect(task("The logging role's ARNs, for the signing helper")).toContain(
-      `ROLE_ARN=arn:aws:iam::{{ logging_trust_anchor_arn.split(':')[4] }}:role/x402-${ENV}-logging`,
+      `ROLE_ARN=arn:aws:iam::{{ logging_trust_anchor_arn.split(':')[4] }}:role/x402-${AWS_ENV}-logging`,
     );
   });
 
@@ -141,7 +141,7 @@ describe("the playbook", () => {
     expect(units.map((m) => m[1]).sort()).toEqual([
       "x402-host-probe.timer",
       "x402-logrotate.timer",
-      `x402-watchdog@${ENV}.timer`,
+      `x402-watchdog@${SERVER_DIR}.timer`,
     ]);
   });
 
@@ -165,7 +165,7 @@ describe("the playbook", () => {
     const dirs = task("Directories");
     expect(dirs).toContain('- { path: /var/lib/x402/wal, owner: root, mode: "0700" }');
     expect(dirs).toContain('- { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }');
-    expect(read("production/compose.yaml")).toContain(
+    expect(read("testnet/compose.yaml")).toContain(
       "${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal",
     );
   });
@@ -174,7 +174,7 @@ describe("the playbook", () => {
     expect(task("The compose files and the deploy keys' forced commands")).toContain(
       '- { name: pgbackrest.conf, mode: "0644" }',
     );
-    expect(read("production/compose.yaml")).toContain(
+    expect(read("testnet/compose.yaml")).toContain(
       "./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro",
     );
   });
@@ -183,8 +183,8 @@ describe("the playbook", () => {
   // drop them.
   test("enables pgBackRest's push and backup without starting them", () => {
     const t = task("pgBackRest's push and backup, enabled at boot");
-    expect(t).toContain(`- "x402-wal-testnet@${ENV}.path"`);
-    expect(t).toContain(`- "x402-backup-testnet@${ENV}.timer"`);
+    expect(t).toContain(`- "x402-wal-testnet@${SERVER_DIR}.path"`);
+    expect(t).toContain(`- "x402-backup-testnet@${SERVER_DIR}.timer"`);
     expect(t).toContain("enabled: true");
     expect(t).not.toMatch(/state:/);
   });
@@ -200,7 +200,7 @@ describe("the playbook", () => {
 
 describe("check-agent-certificate.sh", () => {
   const CHECK = `${DEPLOY}/scripts/check-agent-certificate.sh`;
-  const CN = `x402-cloudwatch-agent-${ENV}`;
+  const CN = `x402-cloudwatch-agent-${AWS_ENV}`;
   const dir = mkdtempSync(join(tmpdir(), "x402-cert-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cert = (name: string, cn: string, ext: string[], days = 365) => {
@@ -273,15 +273,15 @@ describe("check-agent-certificate.sh", () => {
     expect(r.stderr).toMatch(/expires/);
   });
 
-  const committed = `${DEPLOY}/ansible/files/cloudwatch-agent-${ENV}.crt`;
+  const committed = `${DEPLOY}/ansible/files/cloudwatch-agent-${AWS_ENV}.crt`;
   test.skipIf(!existsSync(committed))("passes the committed certificate", () => {
     const r = run(committed);
     expect([r.status, r.stderr]).toEqual([0, ""]);
   });
 
-  const metrics = `${DEPLOY}/ansible/files/metrics-agent-${ENV}.crt`;
+  const metrics = `${DEPLOY}/ansible/files/metrics-agent-${AWS_ENV}.crt`;
   test.skipIf(!existsSync(metrics))("passes the committed metrics agent's certificate", () => {
-    const r = run(metrics, `x402-metrics-agent-${ENV}`);
+    const r = run(metrics, `x402-metrics-agent-${AWS_ENV}`);
     expect([r.status, r.stderr]).toEqual([0, ""]);
   });
 });

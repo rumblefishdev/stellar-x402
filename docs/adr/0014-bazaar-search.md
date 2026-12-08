@@ -8,7 +8,8 @@
   the timeout, and no words-only window for a model change), 2026-11-25 (task 0154: a payment's
   listing on its settlement's row) and 2026-11-26 (task 0154: a payment counts only on the
   listing's own terms; q is counted inside the search query) and 2026-11-27 (task 0070: the
-  curation bonus)
+  curation bonus) and 2026-12-04 (task 0126: each network's facilitator serves its own catalog,
+  [ADR 0016](0016-a-facilitator-per-network.md))
 
 ## Context
 
@@ -31,8 +32,9 @@ What this has to fit:
 
 - All facilitator state is in PostgreSQL, a database per network
   ([ADR 0012](0012-facilitator-state-store.md)); each network's catalog holds
-  only that network's listings (task 0155), and how one process serves both is still open (task
-  0126). The M1 evidence already told SCF that Tranche #2's search is planned on PostgreSQL.
+  only that network's listings (task 0155), and each network's facilitator serves its own
+  ([ADR 0016](0016-a-facilitator-per-network.md)). The M1 evidence already told SCF that Tranche
+  #2's search is planned on PostgreSQL.
 - The server is shared: our containers were limited to 1.875 GiB together while production serves
   testnet, and the facilitator to 512 MiB and one CPU ([ADR 0011](0011-facilitator-hosting.md)).
   The server itself has 125 GiB, so ADR 0011 now adds 768 MiB for the model.
@@ -321,7 +323,7 @@ The measurements are in
 - **Words only.** nDCG@10 0.436 against 0.726; misses paraphrases and typos. Rejected.
 - **Meaning only.** Within noise of fused on our test, but §4 promises both. Rejected for now.
 - **Equal-weight RRF, and §4's unweighted fusion.** Worse than meaning alone. Rejected.
-- **`all-MiniLM-L6-v2`, §4's example.** −5.97 nDCG@10 on ToolRet and −0.066 on our test against
+- **`all-MiniLM-L6-v2`, §4's example.** −6.52 nDCG@10 on ToolRet and −0.066 on our test against
   granite, both outside noise. Rejected.
 - **`bge-small-en-v1.5`.** The same quality as granite at twice its time, and it needs a query
   prefix. Rejected.
@@ -401,7 +403,7 @@ The measurements are in
   [ADR 0011](0011-facilitator-hosting.md), [ADR 0012](0012-facilitator-state-store.md)
 - [Task 0134](../../lore/1-tasks/archive/0134_RESEARCH_search-in-postgres/README.md) and its
   [measurement](../../lore/1-tasks/archive/0134_RESEARCH_search-in-postgres/notes/R-search-measurement.md);
-  tasks 0120 (the route), 0126 (both networks in one process), 0135 (the evaluation set), 0154
+  tasks 0120 (the route), 0126 (a facilitator per network), 0135 (the evaluation set), 0154
   (quality score and curation) and its
   [measurement](../../lore/1-tasks/archive/0154_FEATURE_bazaar-quality-score/notes/R-quality-measurement.md),
   0069 (dead listings), 0070 (the verified seller), 0129 (x402 payments across Stellar)

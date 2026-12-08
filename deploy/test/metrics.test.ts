@@ -10,7 +10,7 @@ const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
 const UNIT = read("systemd/x402-metrics.service");
 const COMPOSE = read("metrics/compose.yaml");
 const CONFIG = read("metrics/prometheus.yml");
-const PRODUCTION = read("production/compose.yaml");
+const PRODUCTION = read("testnet/compose.yaml");
 
 describe("the metrics agent's key", () => {
   test("is the one secret the unit decrypts, Compose mounts and prometheus.yml reads", () => {

@@ -1,4 +1,4 @@
-# run.sh's override of deploy/production/compose.yaml: the real postgres-testnet and
+# run.sh's override of deploy/testnet/compose.yaml: the real postgres-testnet and
 # pgbackrest-testnet services, renamed so nothing touches an `x402-production-*` network or volume,
 # with an SFTP server in place of the Storage Box and a second Postgres for the restore. Docker picks
 # the subnets. RIG is this directory's temporary state (keys, known_hosts, secrets), set by run.sh.
