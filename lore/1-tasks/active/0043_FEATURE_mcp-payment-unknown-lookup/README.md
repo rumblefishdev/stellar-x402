@@ -118,6 +118,10 @@ to check.
 | 9 | The minimum temporary TTL is read from the chain (the network's state-archival setting), not kept per network: a vote that changes it can't turn the answer into a wrong "not settled" | owner, 2026-12-08 | sharpens it |
 | 10 | A used nonce whose transaction can't be found (the RPC no longer has the ledger, or nothing in it carries this payer's entry with this nonce) is settled with `transaction: null` and the ledger it landed in | owner, 2026-12-08 | sharpens it |
 | 11 | The buyer does not send a payment whose expiry is more than 66 ledgers past the latest ledger read before signing: `unsupported_payment`, the amount goes back. 66 is our facilitator's `MAX_VALIDITY_LEDGERS` (~330 s), above the 300 s cap | owner, 2026-12-08 | sets decision 2's limit |
+| 12 | The SDK gets an `rpc` option (a network to an object with `getLatestLedger`), by default upstream's `getRpcClient`; it has no mainnet URL, so mainnet needs one. MCP's `PaymentConfig` passes its own through. The ledger is read in the hook before signing, before the budget is counted: a failed read is `payment_failed` with nothing signed or counted | implementation, 2026-12-08 | emerged |
+| 13 | A signed payment whose nonce and expiry can't be read (not one `invokeHostFunction` with exactly one address-signed auth entry) is not sent: `unsupported_payment`, the amount back. Decision 11 can't be held without them | implementation, 2026-12-08 | emerged |
+| 14 | `SentPayment.payer` is the auth entry's address, not the config's `payer`: the chain knows the nonce by the address that signed | implementation, 2026-12-08 | emerged |
+| 15 | The test fakes (SDK `buyer.test.ts`, MCP `fake-seller.ts`) sign transactions in the real shape, unsigned, and every test config reads a fake latest ledger: without it the tests would reach the public RPC. `BUYER` in both is now a valid key from a fixed seed | implementation, 2026-12-08 | emerged |
 
 ## The answer, from the facts
 
@@ -145,7 +149,7 @@ ledger itself, a read past the TTL, mainnet.
 
 1. ~~The nonce test on testnet~~ (2026-12-07).
 2. ~~The grilling round~~ (2026-12-08, decisions 4-11).
-3. SDK: the payment on `PaymentError` and the 66-ledger check before sending (decisions 5, 7, 11).
+3. ~~SDK: the payment on `PaymentError` and the 66-ledger check before sending~~ (2026-12-08).
 4. SDK: `checkPayment` (decisions 4, 8-10, the table above).
 5. MCP: the payment in both errors, the `check_payment` tool, its description and the README.
 6. Testnet: the Prices API's `403` for a `payment_unknown` that never settles, a paid call for one
@@ -153,9 +157,9 @@ ledger itself, a read past the TTL, mainnet.
 
 ## Acceptance Criteria
 
-- [ ] `PaymentError` for `payment_unknown` and `payment_rejected` carries the payment (decision 5);
+- [x] `PaymentError` for `payment_unknown` and `payment_rejected` carries the payment (decision 5);
       the other codes carry none
-- [ ] A payment whose expiry is more than 66 ledgers past the ledger read before signing is not
+- [x] A payment whose expiry is more than 66 ledgers past the ledger read before signing is not
       sent: `unsupported_payment`, the amount back in the budget
 - [ ] `checkPayment` gives each answer in the table above, with the minimum TTL read from the chain,
       for `stellar:testnet` and `stellar:pubnet`; unit tests over a fake RPC cover every row and
@@ -167,3 +171,13 @@ ledger itself, a read past the TTL, mainnet.
 - [ ] Testnet run: a `payment_unknown` from the Prices API's `403` reads `pending`, then
       `not_settled` after its expiry; a paid call's payment reads `settled` with the hash the
       seller reported
+
+## Implementation Notes
+
+- `6bb978f8`: `packages/sdk/src/buyer/sent.ts` (new: `SentPayment`, `MAX_AUTHORIZATION_LEDGERS`,
+  `readAuthorization`, `defaultRpc`); `call.ts` reads the latest ledger in the before-signing hook;
+  `fetch.ts` reads the signed entry, refuses past 66 ledgers and puts the payment on both errors;
+  the SDK README's errors and options. MCP: `rpc` through `PaymentConfig`; test fakes.
+- Tests: SDK 97 (+6, "the payment a PaymentError carries (0043)"), MCP 196, `pay-per-request` 13;
+  typecheck of the SDK, MCP, its e2e and both examples; ESLint and Prettier clean.
+
