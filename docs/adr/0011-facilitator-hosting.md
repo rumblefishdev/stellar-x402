@@ -481,11 +481,11 @@ One request or one stop must never outlast the layer in front of it:
 - **The facilitator service signs only through OpenBao, wherever it runs.** Its tests and local
   runs use a fake OpenBao on a unix socket, so they take the same path as a deployed network (0036).
 - **Other secrets are encrypted systemd credentials,** as in ADR 0013: per network a database
-  password and `RPC_URLS`, and per environment the tunnel token. `RPC_URLS` leaves the
-  credentials once 0117 builds its list in the repo (below); an RPC provider's API key, once
-  there is one, takes its place as `rpc-keys.<network>`.
+  password, and per environment the tunnel token. `RPC_URLS` was one until 0117 moved its list
+  into the repo (below); an RPC provider's API key, once there is one, becomes
+  `rpc-keys.<network>`.
   - The files are named per network from the first deploy, so mainnet adds files and renames
-    none: `database-url.<network>` and `rpc-urls.<network>` for the facilitator,
+    none: `database-url.<network>` for the facilitator (and `rpc-urls.<network>`, until 0117),
     `postgres-password.<network>` for each Postgres, `approle-role-id.<network>` and
     `approle-secret-id.<network>` for the signer (ADR 0013), and one `tunnel-token`.
   - `systemd-creds` keeps them encrypted on disk with the host key. Each unit decrypts the files
@@ -503,8 +503,8 @@ One request or one stop must never outlast the layer in front of it:
   - They stay there until a reboot, so the unit's restart after a crash and the watchdog still
     find them.
     At boot the unit writes them again before it starts anything.
-  - The app reads them from files: `DATABASE_URL_FILE` and `RPC_URLS_FILE` (0026), which point
-    at testnet's; each network's facilitator reads its own. The AppRole files come
+  - The app reads them from files: `DATABASE_URL_FILE` and `RPC_URLS_FILE` (0026; the RPC list
+    from the repo since 0117), which point at testnet's; each network's facilitator reads its own. The AppRole files come
     with the OpenBao signer (0036).
   - They never go into the image, the repo or the logs, and never into `environment:`, which
     `docker inspect` shows in plain text.
@@ -512,7 +512,7 @@ One request or one stop must never outlast the layer in front of it:
   (task 0117, 2026-12-08). It replaces the `rpc-urls.<network>` credential above, whose old
   versions stay on the server for the fingerprints logged before the move.
   - The list lives in `deploy/<network>/`, next to that network's `compose.yaml`, and the
-    playbook copies it to the server with the rest of that directory. It holds one URL per line,
+    playbook copies it to the server by its own task, behind the guard below. It holds one URL per line,
     each ending with a comma, so every image reads it as `RPC_URLS`'s comma list, one from before
     the move too, and a rollback still starts. Its order is the priority, as `RPC_URLS`'s is:
     calls start at the first URL, and the probe brings them back there (AD-3). The facilitator

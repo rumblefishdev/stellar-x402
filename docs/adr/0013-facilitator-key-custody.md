@@ -66,9 +66,9 @@
   signs for one network only, the audit log shows which network signed, and a rotation or
   revocation touches one network.
 - **The same setup on testnet and mainnet,** so testnet runs exactly what mainnet will.
-- **OpenBao does Transit signing only.** Other secrets, the database password and `RPC_URLS` (one
-  credential file per version, ADR 0011), stay systemd credentials, so OpenBao is needed for
-  `/settle` and not for the facilitator to start.
+- **OpenBao does Transit signing only.** Other secrets, such as the database password, stay
+  systemd credentials (ADR 0011; `RPC_URLS` was one until 0117 moved its list into the repo),
+  so OpenBao is needed for `/settle` and not for the facilitator to start.
 
 ### How the facilitator signs
 

@@ -251,22 +251,34 @@ sudo systemctl restart x402@testnet
 
 ```sh
 sudoedit /srv/x402/testnet/rpc-urls.testnet   # keep one URL per line, each with its comma
-sudo systemctl restart x402@testnet
+grep -vnxE 'https://[^[:space:],@]+,' /srv/x402/testnet/rpc-urls.testnet || echo ok
+sudo systemctl restart x402@testnet   # only once the line above printed just "ok"
 ```
+
+The `grep` prints any line that isn't one URL with its comma: a dropped comma would glue two
+URLs into one, and the facilitator would refuse to start.
 
 Then open the pull request with the same file, and merge it before the next playbook run. The
 playbook stops when the server's copy is neither what it copied last (its stamp,
 `rpc-urls.testnet.sha256`) nor already the repo's, so a run can't quietly bring the failed order
-back. To replace a hand edit on purpose, run it with `-e rpc_urls_override=true`.
+back. To replace a hand edit on purpose, run it with `-e rpc_urls_override=true`. Each copy the
+playbook replaces stays beside it as `rpc-urls.testnet.<number>.<date>~`, so a hand edit that
+added a URL and never reached a pull request still maps back.
 
 **A log line's `RPC_URLS[i]#<fingerprint>`** maps back to its URL through the file's history:
 
 ```sh
-git log -p --format='%h %cs' -- deploy/testnet/rpc-urls.testnet   # the versions, newest first
-printf %s "$url" | sha256sum | cut -c1-8   # each URL without its comma
+# every version's URLs with their fingerprints, newest first: commit, fingerprint, URL
+f=deploy/testnet/rpc-urls.testnet
+git log --format=%h -- "$f" | while read -r c; do
+  git show "$c:$f" 2>/dev/null | tr -d , | while read -r url; do
+    printf '%s %s %s\n' "$c" "$(printf %s "$url" | sha256sum | cut -c1-8)" "$url"
+  done
+done
 ```
 
-A line logged before 0117 maps through the old `.cred` files instead (Credentials).
+A line logged before 0117 maps through the old `.cred` files instead (Credentials), and one from
+a hand edit through the playbook's `~` copies above.
 
 **The move from the credential,** once: the playbook from the pull request that brings the file
 copies it, the compose file and the unit, and the restart above switches the facilitator to the
