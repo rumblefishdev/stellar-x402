@@ -424,58 +424,15 @@
         - OPENBAO_KEY_VERSION_TESTNET
       when: x402_env_file.stat.exists
 
-    # The router's network to testnet's facilitator alone (ADR 0016): a network per facilitator,
-    # so no network holds two of them. Made here and external in every compose file, so the router
-    # and the facilitator start in any order and neither has to run first. Before the compose
-    # files that name it: a run that stops between the two must not leave testnet's facilitator a
-    # file whose network doesn't exist. Internal: no route out. Its subnet is outside Docker's
-    # pool, as testnet's are (deploy/testnet/compose.yaml).
-    - name: The router's network to testnet's facilitator
-      ansible.builtin.shell: >-
-        docker network inspect x402-router-testnet > /dev/null 2>&1 ||
-        docker network create --internal --subnet 172.31.200.64/28 x402-router-testnet
-      register: router_network
-      changed_when: router_network.stdout != ""
-
-    # Where the tunnel reaches the router: no facilitator joins it, so none can call the router,
-    # and through it another network's facilitator, as if from outside. Made here for the same
-    # reason, and internal: the tunnel's route out is testnet's `edge`.
-    - name: The tunnel's network to the router
-      ansible.builtin.shell: >-
-        docker network inspect x402-entry > /dev/null 2>&1 ||
-        docker network create --internal --subnet 172.31.200.128/28 x402-entry
-      register: entry_network
-      changed_when: entry_network.stdout != ""
-
-    # The metrics agent's network to testnet's facilitator alone (ADR 0016), made here for the
-    # same reason: testnet's compose file and the agent's both take it as external, so a
-    # facilitator restart never finds its file naming a network the agent hasn't made yet.
-    - name: The metrics agent's network to testnet's facilitator
-      ansible.builtin.shell: >-
-        docker network inspect x402-metrics-testnet > /dev/null 2>&1 ||
-        docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet
-      register: metrics_testnet_network
-      changed_when: metrics_testnet_network.stdout != ""
-
-    # Testnet's facilitator, kept in the repo under deploy/testnet.
-    - name: The compose files and the deploy keys' forced commands
-      ansible.builtin.copy:
-        src: "{{ repo_deploy }}/testnet/{{ item.name }}"
-        dest: "/srv/x402/{{ x402_network }}/{{ item.name }}"
-        owner: x402
-        group: x402
-        mode: "{{ item.mode }}"
-      loop:
-        - { name: compose.yaml, mode: "0644" }
-        - { name: deploy.sh, mode: "0755" }
-        - { name: pgbackrest.conf, mode: "0644" }
-
     # Testnet's RPC URL list (0117, ADR 0011), kept in the repo beside compose.yaml. The runbook's
     # emergency swap edits the server's copy by hand; a later run must not quietly put the failed
     # order back. So the run stops when the server's copy is neither what the last run copied (its
     # stamp) nor already the repo's (the pull request with the same change merged), unless given
     # `-e rpc_urls_override=true`. No copy yet, as before the first run, passes. The facilitator
-    # reads the list only at its next restart, which a run never does.
+    # reads the list only at its next restart, which a run never does. Before the compose file,
+    # so a stop changes nothing on the server, and the list is there before a compose.yaml that
+    # names it. The copy keeps the copy it replaces (`backup`), so a hand edit that added a URL
+    # still maps its fingerprint after an override (runbook).
     - name: Read the RPC URL list in the repo
       ansible.builtin.stat:
         path: "{{ repo_deploy }}/testnet/rpc-urls.testnet"
@@ -522,6 +479,7 @@
         owner: x402
         group: x402
         mode: "0644"
+        backup: true
 
     - name: The stamp of the RPC URL list copied
       ansible.builtin.copy:
@@ -530,6 +488,52 @@
         owner: root
         group: root
         mode: "0644"
+
+    # The router's network to testnet's facilitator alone (ADR 0016): a network per facilitator,
+    # so no network holds two of them. Made here and external in every compose file, so the router
+    # and the facilitator start in any order and neither has to run first. Before the compose
+    # files that name it: a run that stops between the two must not leave testnet's facilitator a
+    # file whose network doesn't exist. Internal: no route out. Its subnet is outside Docker's
+    # pool, as testnet's are (deploy/testnet/compose.yaml).
+    - name: The router's network to testnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-router-testnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.64/28 x402-router-testnet
+      register: router_network
+      changed_when: router_network.stdout != ""
+
+    # Where the tunnel reaches the router: no facilitator joins it, so none can call the router,
+    # and through it another network's facilitator, as if from outside. Made here for the same
+    # reason, and internal: the tunnel's route out is testnet's `edge`.
+    - name: The tunnel's network to the router
+      ansible.builtin.shell: >-
+        docker network inspect x402-entry > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.128/28 x402-entry
+      register: entry_network
+      changed_when: entry_network.stdout != ""
+
+    # The metrics agent's network to testnet's facilitator alone (ADR 0016), made here for the
+    # same reason: testnet's compose file and the agent's both take it as external, so a
+    # facilitator restart never finds its file naming a network the agent hasn't made yet.
+    - name: The metrics agent's network to testnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-metrics-testnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet
+      register: metrics_testnet_network
+      changed_when: metrics_testnet_network.stdout != ""
+
+    # Testnet's facilitator, kept in the repo under deploy/testnet.
+    - name: The compose files and the deploy keys' forced commands
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/testnet/{{ item.name }}"
+        dest: "/srv/x402/{{ x402_network }}/{{ item.name }}"
+        owner: x402
+        group: x402
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: compose.yaml, mode: "0644" }
+        - { name: deploy.sh, mode: "0755" }
+        - { name: pgbackrest.conf, mode: "0644" }
 
     # The shared unit's: the portal's two (0106), its own project and forced command, the tunnel's
     # own project (0126), and the router's two, as the portal's (0126).
