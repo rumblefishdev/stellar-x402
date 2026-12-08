@@ -90,11 +90,12 @@ describe("the portal's compose project", () => {
     expect(COMPOSE).not.toMatch(/^\s+(DATABASE_URL|\w*SECRET|\w*KEY):/m);
   });
 
-  test("listens where the healthcheck, the deploy and the tunnel look", () => {
+  test("listens where the healthcheck and the tunnel look, and the deploy waits for that healthcheck", () => {
     expect(COMPOSE).toContain('PORT: "4022"');
-    const probe = "fetch('http://127.0.0.1:4022/health',";
-    expect(COMPOSE).toContain(probe);
-    expect(SCRIPT).toContain(probe);
+    expect(COMPOSE).toContain("fetch('http://127.0.0.1:4022/health',");
+    // The deploy reads Docker's own health status, so the compose file is the one health rule.
+    expect(SCRIPT).toContain(`ps --format '{{.Health}}' "$app"`);
+    expect(SCRIPT).not.toContain("fetch(");
     expect(COMPOSE).toContain("CLIENT_IP: cloudflare");
   });
 });
@@ -102,10 +103,12 @@ describe("the portal's compose project", () => {
 describe("the portal's units", () => {
   test("x402-portal@ runs the image portal.digest names, skipped until a deploy wrote it", () => {
     expect(settings(UNIT, "ConditionPathExists")).toEqual(["/srv/x402/%i/portal.digest"]);
-    expect(WRAPPER).toContain(`PORTAL_IMAGE="${IMAGE}@$(cat portal.digest)"`);
-    expect(WRAPPER).toContain("docker compose -f portal.compose.yaml");
+    expect(WRAPPER).toContain(
+      `APP_IMAGE="${IMAGE.replace(/portal$/, "$app")}@$(cat "$app.digest")"`,
+    );
+    expect(WRAPPER).toContain('docker compose -f "$app.compose.yaml"');
     expect(settings(UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-app-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal",
+      "/usr/local/libexec/x402/x402-app-compose portal %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal",
     ]);
     expect(settings(UNIT, "ExecStartPre")).toContain(
       "/bin/sh -c '[ -e /run/x402/%i/portal.deploying ] || cp portal.digest.good portal.digest'",
@@ -125,10 +128,10 @@ describe("the portal's units", () => {
   test("the deploy unit runs the script, and again after any end", () => {
     expect(settings(DEPLOY_UNIT, "Type")).toEqual(["oneshot"]);
     expect(settings(DEPLOY_UNIT, "ExecStart")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy %i",
+      "/usr/local/libexec/x402/x402-app-deploy portal %i",
     ]);
     expect(settings(DEPLOY_UNIT, "ExecStopPost")).toEqual([
-      "/usr/local/libexec/x402/x402-app-deploy %i stopped",
+      "/usr/local/libexec/x402/x402-app-deploy portal %i stopped",
     ]);
     expect(settings(DEPLOY_UNIT, "TimeoutStartSec")).toHaveLength(1);
   });
@@ -173,7 +176,7 @@ describe("the workflows", () => {
 
   test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
     expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
-    expect(SCRIPT).toContain(`repo=${IMAGE}\n`);
+    expect(SCRIPT).toContain(`repo=${IMAGE.replace(/portal$/, "$app")}\n`);
     expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
@@ -229,8 +232,8 @@ describe.each([
 });
 
 // The scripts themselves, on a directory standing in for /srv/x402 and /run/x402.
-describe("x402-app-deploy", () => {
-  const dir = mkdtempSync(join(tmpdir(), "x402-portal-deploy-"));
+describe("x402-app-deploy, for the portal", () => {
+  const dir = mkdtempSync(join(tmpdir(), "x402-app-deploy-"));
   const fakes = join(dir, "bin");
   const srv = join(dir, "srv", SERVER_DIR);
   const run = join(dir, "run", SERVER_DIR);
@@ -246,15 +249,15 @@ describe("x402-app-deploy", () => {
 
   beforeAll(() => {
     mkdirSync(fakes);
-    // `exec … portal node -e PROBE` answers for the image x402-app-compose named: healthy
-    // when FAKE_HEALTHY lists its digest.
+    // `compose … ps --format {{.Health}} portal` reports Docker's health status of the image
+    // x402-app-compose named: healthy when FAKE_HEALTHY lists its digest, starting otherwise.
     fake(
       "docker",
-      `if [ "$1" = compose ]; then echo "docker compose exec image=$PORTAL_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
+      `if [ "$1" = compose ]; then echo "docker compose $4 image=$APP_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
 case "$1" in
   pull) exit "\${FAKE_PULL_EXIT:-0}" ;;
   image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
-  compose) case " $FAKE_HEALTHY " in *" \${PORTAL_IMAGE#*@} "*) exit 0 ;; *) exit 1 ;; esac ;;
+  compose) case " $FAKE_HEALTHY " in *" \${APP_IMAGE#*@} "*) echo healthy ;; *) echo starting ;; esac ;;
 esac`,
     );
     fake(
@@ -277,14 +280,14 @@ esac`,
   const put = (file: string, digest: string) => writeFileSync(join(srv, file), `${digest}\n`);
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const deploy = (env: Record<string, string> = {}, args: string[] = []) =>
-    spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), SERVER_DIR, ...args], {
+    spawnSync("sh", [join(DEPLOY, "libexec/x402-app-deploy"), "portal", SERVER_DIR, ...args], {
       encoding: "utf8",
       env: {
         PATH: `${fakes}:${process.env["PATH"]}`,
         X402_SRV: join(dir, "srv"),
         X402_RUN: join(dir, "run"),
         X402_LIBEXEC: join(DEPLOY, "libexec"),
-        X402_PORTAL_WAIT: "0",
+        X402_APP_WAIT: "0",
         FAKE_LOG: log,
         FAKE_HEALTHY: "",
         FAKE_IMAGES: "",
@@ -303,7 +306,7 @@ esac`,
       `docker pull --quiet ${IMAGE}@${B}`,
       `systemctl reset-failed x402-portal@${SERVER_DIR}`,
       `systemctl restart x402-portal@${SERVER_DIR}`,
-      `docker compose exec image=${IMAGE}@${B}`,
+      `docker compose ps image=${IMAGE}@${B}`,
       `docker image ls --digests --format {{.Digest}} ${IMAGE}`,
       // This image and the previous good one stay.
       `docker image rm ${IMAGE}@${OLD}`,
@@ -318,7 +321,7 @@ esac`,
     put("portal.digest.good", A);
     const r = deploy({ FAKE_HEALTHY: A });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`${B} didn't answer /health within 0 s; back to ${A}`);
+    expect(r.stderr).toContain(`${B} wasn't healthy within 0 s; back to ${A}`);
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([A, A]);
     expect(calls().filter((c) => c.startsWith("systemctl restart"))).toHaveLength(2);
   });

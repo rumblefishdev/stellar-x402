@@ -6,8 +6,8 @@
 # deploy, and migrates production's Postgres with it, as a deploy does.
 #
 # The secrets get the owners the units' x402-creds lines name, mode 0400. The database role gets
-# the runbook's own GRANT lines. Then: the deploy's probe answers within its 60 s, Docker's
-# healthcheck turns healthy, the container runs as the compose file limits it, a call to the
+# the runbook's own GRANT lines. Then: Docker's healthcheck, which the deploy waits for, turns
+# healthy within its 60 s, the container runs as the compose file limits it, a call to the
 # hub's contract with no bearer is refused with 401 invalid_token, the role issues, shows and
 # revokes a key, reads the account's plan and use and reads no other table, all from inside the
 # container, and a stop ends the process with 0.
@@ -41,7 +41,7 @@ export WAL_DIR_TESTNET="$secrets/wal"
 # The database unit's own Environment= line: Compose reads the whole file, and these are the
 # facilitator's. Then the image the migration runs from.
 export $(sed -n 's/^Environment=//p' systemd/x402-db-testnet@.service)
-export FACILITATOR_IMAGE=$facilitator PORTAL_IMAGE=$portal
+export FACILITATOR_IMAGE=$facilitator APP_IMAGE=$portal
 cd testnet
 
 fail() {
@@ -62,8 +62,6 @@ postgres_owner=$(sed -n 's/^ExecStartPre=.*x402-creds .*postgres-password\.testn
 # The runbook's grants, so the role here is the one an admin makes.
 grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
 [ "$(printf '%s\n' "$grants" | grep -c .)" -ge 4 ] || fail "no GRANT lines for x402_portal in docs/runbook.md"
-probe=$(sed -n 's/^probe="\(.*\)"$/\1/p' ../libexec/x402-app-deploy)
-[ -n "$probe" ] || fail "no probe in libexec/x402-app-deploy"
 
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
@@ -179,18 +177,13 @@ fi
 pc up --detach --no-deps --pull never portal
 id=$(pc ps --quiet portal)
 
-# The deploy's own wait: its probe, for up to its 60 s.
+# The deploy's own wait, with its own command (libexec/x402-app-deploy): Docker's health status
+# through Compose, for up to its 60 s.
 deadline=$(($(date +%s) + 60))
-until pc exec -T portal node -e "$probe" 2> /dev/null; do
-  if [ "$(date +%s)" -ge "$deadline" ]; then
-    pc exec -T portal node -e "$probe" >&2 || true
-    fail "/health didn't answer within 60 s"
-  fi
+until [ "$(pc ps --format '{{.Health}}' portal)" = healthy ]; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "Docker's healthcheck isn't healthy after 60 s"
   sleep 2
 done
-echo "the deploy's probe answers"
-timeout 60 sh -c "until [ \"\$(docker inspect --format '{{.State.Health.Status}}' $id)\" = healthy ]; do sleep 2; done" < /dev/null ||
-  fail "Docker's healthcheck isn't healthy after 60 s"
 echo "Docker's healthcheck: healthy"
 
 limits=$(docker inspect --format \
