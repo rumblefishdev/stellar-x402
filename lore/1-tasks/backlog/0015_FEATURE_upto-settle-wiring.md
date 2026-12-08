@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 milestone: 3
 related_adr: ["0003", "0005", "0006"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -59,6 +59,15 @@ history:
     note: >
       Took in 0058 (the upto e2e harness's account reads) in the Payments-lane cleanup before M3.
       related_tasks += 0058.
+  - date: "2026-12-07"
+    status: backlog
+    who: okarcz
+    note: >
+      Split out the parts that don't depend on the upto spec upstream (#3781): the token instance
+      keeper (0176), the e2e harness's account reads (0177) and the catalog's schemes column
+      (0178). Context brought up to date: 0024, 0025, 0105 and 0048 are done. Added "Decide before
+      building" for the facilitator's consent and the seller check in delegated mode.
+      related_tasks += 0048, 0176, 0177, 0178.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -73,10 +82,11 @@ after T1.
 `facilitator.require_auth()`. The `upto` e2e suite and `testnet-smoke.ts` give that consent with a
 source-account entry, which the pool has refused since `d85b041`, so they can't settle (neither
 runs in CI). Since 0093 the pool also sets no operation source; it still accepts an address entry
-signed by the facilitator. Choose how the facilitator gives consent here. Both ways need the
-consenting account's medium threshold (`soroban-env-host` 30.0.0 `account_contract.rs:245`), so if
-0048 raises the fee account's, consent must come from another account, and clients sign that
-address.
+signed by the facilitator. Choose how the facilitator gives consent here (see "Decide before
+building"). Both ways need the consenting account's medium threshold (`soroban-env-host` 30.0.0
+`account_contract.rs:245`). 0048 kept the hot key's full power (ADR 0015), so the fee account can
+still consent; if a later threshold change raises its medium threshold (ADR 0015's trigger, 0133),
+consent must come from another account, and clients sign that address.
 
 ## Context
 
@@ -84,17 +94,38 @@ address.
   Stellar `upto` spec (#3781). Until then the design can still change, so nothing is built here.
   After that, this task is the source of 0034's upstream facilitator class.
 - 0009 built `/settle` for `exact` on the pool. The rest of the path that `upto` reuses (AD-2,
-  AD-6, AD-16, AD-18) comes from three other tasks:
+  AD-6, AD-16, AD-18) comes from three other tasks, all done:
   - **0019** (done): the settlement record, its attempt states and the startup and periodic
     reconciliation of records that aren't final. An `upto` attempt goes through the same
     records.
-  - **0024** (backlog): the spend budgets and breakers. `upto`'s higher fee ceiling (below)
+  - **0024** (done): the spend budgets and breakers. `upto`'s higher fee ceiling (below)
     counts against them, and pubnet stays refused until 0024 lands.
-  - **0025** (PR #70): the channel lease and the shutdown drain. `upto` settles only while the
+  - **0025** (done): the channel lease and the shutdown drain. `upto` settles only while the
     process holds the lease, and an unsent `upto` call is refused on shutdown like an `exact`
     one.
+- **0105** (done) requires an API key on pubnet's `/verify` and `/settle`; the caller reaches the
+  settlement hooks as `Caller.owner` (`settlement/hooks.ts`), a registry name such as
+  `operator:acme-weather`, with no link to a Stellar account yet.
 - The `upto` client classes and `scheme_upto_stellar.md` go upstream later (ADR 0001); until
   then we depend on a local build.
+- **Split out on 2026-12-07,** because they don't depend on the spec and can be built before
+  this task starts: the token instance keeper (**0176**), the e2e harness's account reads
+  (**0177**, from 0058) and the catalog's schemes column (**0178**, from 0032).
+
+## Decide before building
+
+Write both down (task note or ADR) while waiting on #3781, and build them only after it merges,
+since they touch the spec's "Receiver Authorizer Modes".
+
+1. **How the facilitator consents to `settle_upto`.** `settle_upto` calls
+   `facilitator.require_auth()`. The pool refuses a source-account entry, so either the fee
+   account signs an address entry (as the pool still accepts), or another account consents and
+   clients sign that address. Pick one, with what each means for the medium threshold (above)
+   and for the address clients put in their payload.
+2. **How `/settle` knows the caller owns the offer's `payTo` in facilitator-delegated mode.** Today
+   an API key's owner is a registry name only. Decide where the binding between a key and a
+   seller's Stellar account lives (the key registry, the catalog's offer, or a signed proof), how
+   a seller proves it once, and what testnet does, where 0105 asks for no key.
 
 ## Implementation
 
@@ -127,10 +158,8 @@ address.
   1. **A separate, higher `maxFeeStroops` for `upto`,** about 500,000 by default, or sized per
      token from its instance TTL. The facilitator pays it only on the rare settlement that
      extends; ADR 0007's spend budgets still bound the total.
-  2. **A keeper for the accepted tokens' instances.** For every asset in `/supported`, extend the
-     token's contract instance (and the proxy's, while it's at it) in a separate transaction
-     whenever its TTL drops under its own threshold, so settlements never carry that rent. It
-     helps `exact` too. Fits the operator jobs of 0025 and an alert in 0027.
+  2. **A keeper for the accepted tokens' instances**, now its own task, **0176**. It must be done
+     before `upto` is listed in `/supported`.
 - Build the `settle_upto` call from the payload and submit it through the pool (AD-2, AD-4).
 - **Facilitator-delegated mode: only the seller may set the amount.** Here the facilitator signs
   the receiver authorization itself, so the chain proves nothing about who asked for the amount.
@@ -154,19 +183,9 @@ address.
 - The `deadline` comes from the client's signature expiry, with the minimum-validity check
   (AD-22).
 - Advertise `upto` in `/supported` (AD-13) once it works end to end.
-- From 0032: `/discovery/resources` answers upstream's `scheme` filter from the schemes T1 settles
-  (`CATALOGED_SCHEMES` in `http/discovery.ts`: `exact` matches every entry, anything else none).
-  Once `upto` settlements are cataloged, that shortcut is wrong: filter on the entry's
-  `accepts[].scheme` instead. An upsert merges `accepts` by `scheme + network + asset`
-  (`adapters/rules.ts`), so one entry can hold both `exact` and `upto`: keep the schemes in a
-  `text[]` column with a GIN index, like `extension_keys`, and backfill the existing rows
-  (agreed in PR #50).
-
-- **The `upto` e2e harness reads accounts without masking failures** (from 0058):
-  `contracts/upto-proxy/e2e/src/chain.ts` `accountExists` catches every error and returns `false`,
-  so during an RPC outage `fundIfMissing` calls friendbot for an account that exists; `chain.ts`,
-  `upto.ts` and `world.ts` call `server.getAccount`, which turns any RPC failure into "Account not
-  found". Read accounts with signer-pool's `readAccountEntry`: only no entry means missing.
+- The catalog's `scheme` filter (from 0032) is now **0178**: it must be done before `upto`
+  settlements are cataloged.
+- The `upto` e2e harness's account reads (from 0058) are now **0177**.
 
 ## Acceptance Criteria
 
@@ -175,12 +194,10 @@ address.
 - [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
-- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a keeper
-      extends the accepted tokens' instances outside settlements, so the measured 330,032-stroop
-      stacked case settles
-- [ ] `/supported` lists `upto` on testnet
-- [ ] The `upto` e2e harness reads accounts through `readAccountEntry`: an RPC failure is an
-      error, never "missing" (from 0058)
+- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and with the
+      keeper of 0176 in place the measured 330,032-stroop stacked case settles
+- [ ] Both "Decide before building" points are recorded before the code that depends on them
+- [ ] `/supported` lists `upto` on testnet, after 0176 and 0178 are done
 - [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

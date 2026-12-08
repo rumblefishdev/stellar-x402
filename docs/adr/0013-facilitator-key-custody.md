@@ -1,6 +1,7 @@
 # ADR 0013: Keep the facilitator key in OpenBao Transit on the facilitator's own server
 
-- Status: accepted
+- Status: accepted; one process for both networks superseded by
+  [ADR 0016](0016-a-facilitator-per-network.md)
 - Date: 2026-10-19
 - Amended: 2026-10-20 (where the unseal backup lives, the restore drill, the fee float and
   top-ups; [S-key-custody-decisions](../../lore/1-tasks/archive/0047_RESEARCH_hetzner-key-custody/notes/S-key-custody-decisions.md#backup-and-top-ups-2026-10-20));
@@ -23,7 +24,9 @@
   thresholds give a warning and then a last call instead of one doubled message; task 0027
   decision 73); 2026-11-23 (pubnet's measured typical settlement beside ADR 0003's, task 0107);
   2026-11-24 (task 0048: the key keeps its full power on our accounts until the stakes grow,
-  [ADR 0015](0015-hot-key-full-power.md), and the weekly review checks its 500 XLM trigger)
+  [ADR 0015](0015-hot-key-full-power.md), and the weekly review checks its 500 XLM trigger);
+  2026-12-04 (task 0126: each network's facilitator holds only its own socket,
+  [ADR 0016](0016-a-facilitator-per-network.md))
 - Supersedes: the key custody part of [ADR 0011](0011-facilitator-hosting.md) ("Keys, secrets and
   access": the SSM parameter for `FACILITATOR_SECRET` and the mainnet KMS key)
 
@@ -54,13 +57,12 @@
 - **One OpenBao per server.** Testnet and mainnet each get their own Transit key, policy, AppRole
   and socket. It still shares the process, so a flood from one network slows the other's
   signing; that is accepted at these stakes (Rationale).
-- **One facilitator holds every network's socket** (task 0077, ADR 0011): it serves both
-  networks, so it mounts both sockets and gets both AppRoles. A break-in on the facilitator signs
-  for both networks; before 0077, a facilitator per network kept a testnet break-in away from
-  mainnet's key. The separate keys, policies, AppRoles and sockets stay: a leaked token or secret
-  ID still signs for one network only, the audit log still shows which network signed, a
-  rotation or revocation still touches one network, and a later split into a process per network
-  needs no change in OpenBao.
+- **Each network's facilitator holds only its own socket**
+  ([ADR 0016](0016-a-facilitator-per-network.md), task 0126): a process per network mounts its
+  own socket and gets its own AppRole, so a break-in on testnet's facilitator can't sign for
+  mainnet. From task 0077 until ADR 0016 one facilitator held both. A leaked token or secret ID
+  signs for one network only, the audit log shows which network signed, and a rotation or
+  revocation touches one network.
 - **The same setup on testnet and mainnet,** so testnet runs exactly what mainnet will.
 - **OpenBao does Transit signing only.** Other secrets, the database password and `RPC_URLS` (one
   credential file per version, ADR 0011), stay systemd credentials, so OpenBao is needed for
@@ -254,10 +256,9 @@
   back.
 - **One mechanism on both networks** means testnet rehearses mainnet, unlike ADR 0011's SSM/KMS
   split.
-- **One facilitator for both networks is accepted at these stakes too** (0077). A break-in on it
-  reaches mainnet's float and reserves, as a break-in on a mainnet-only facilitator would. What is
-  new is that testnet's code paths and switches run in the process that holds mainnet's key.
-  0038 decides what keeps a testnet-only switch away from mainnet before mainnet joins.
+- **A facilitator per network** (ADR 0016) keeps testnet's code paths and switches out of the
+  process that holds mainnet's key. A break-in on mainnet's facilitator still reaches mainnet's
+  float and reserves.
 - **OpenBao over Vault:** the same API (the spike passed on both), MPL-2.0 rather than BSL, and its
   HSM and static seals are open source.
 
@@ -275,8 +276,8 @@
 - **A cold recovery signer (0048 as written):** limits the hot key to fees and allows recovery
   after a loss, but needs a cold key held offline. Declined for now.
 - **A hardware HSM:** not offered by Hetzner for dedicated servers.
-- **A facilitator per network, each mounting only its own socket:** this ADR until 2026-10-29.
-  Replaced by ADR 0011's one facilitator for both networks (tasks 0076, 0077).
+- **One facilitator holding both networks' sockets:** this ADR from 2026-10-29 (tasks 0076, 0077)
+  until ADR 0016. Replaced: a break-in on it signs for both networks.
 - **One socket and one AppRole for both networks:** one listener and one credential pair fewer,
   but a leaked secret ID would sign for both networks and a rotation would touch both. Rejected.
 - **For the backup set:** a password manager vault held by two people, a paper copy in a safe,

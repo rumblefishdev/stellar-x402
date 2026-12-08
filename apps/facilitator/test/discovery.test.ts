@@ -5,7 +5,7 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { withBazaar, type DiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
-import { DISCOVERY_LIMIT, MAX_OFFSET, parseDiscoveryQuery } from "../src/http/discovery.js";
+import { DISCOVERY_LIMIT, parseDiscoveryQuery } from "../src/http/discovery.js";
 import { supportedResponse } from "../src/http/supported.js";
 import { jsonLogger } from "../src/logger.js";
 import { start, type Started } from "../src/start.js";
@@ -36,7 +36,7 @@ describe("parseDiscoveryQuery", () => {
     ["a limit of ten digits, clamped", { limit: "10000000000" }, { kind: "query", limit: 100 }],
     ["a limit of 256 digits, clamped", { limit: "9".repeat(256) }, { kind: "query", limit: 100 }],
     ["an offset past 100 000 entries", { offset: "100000" }, { kind: "query", offset: 100_000 }],
-    ["the deepest offset", { offset: String(MAX_OFFSET) }, { kind: "query", offset: MAX_OFFSET }],
+    ["the deepest offset, 1,000,000", { offset: "1000000" }, { kind: "query", offset: 1_000_000 }],
     [
       "another CAIP-2 network, as a filter that matches nothing",
       { network: "eip155:8453" },
@@ -76,7 +76,7 @@ describe("parseDiscoveryQuery", () => {
     ["hex", { limit: "0x10" }, "limit"],
     ["a limit over 256 characters", { limit: "9".repeat(257) }, "limit"],
     ["a negative offset", { offset: "-1" }, "offset"],
-    ["an offset past the cap", { offset: String(MAX_OFFSET + 1) }, "offset"],
+    ["an offset past the cap of 1,000,000", { offset: "1000001" }, "offset"],
     ["a repeated param", { type: ["mcp", "http"] }, "type"],
     ["a known param in brackets", { "type[]": "http" }, "type[]"],
     ["an indexed known param", { "payTo[0]": "GB" }, "payTo[0]"],
