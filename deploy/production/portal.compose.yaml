@@ -38,7 +38,7 @@ services:
     networks:
       - edge
       - db
-    # 200 while the database answers; the deploy waits with the same one-liner.
+    # 200 while the database answers; the deploy waits for this healthcheck to report healthy.
     healthcheck:
       test:
         - CMD

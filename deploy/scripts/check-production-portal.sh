@@ -56,8 +56,8 @@ fi
 # name:uid pairs, as the units and the deploy hand them to x402-creds.
 portal_creds=$(sed -n 's/^ExecStartPre=.*x402-creds %i \(.*\)$/\1/p' "../$unit")
 [ -n "$portal_creds" ] || fail "no x402-creds line in $unit"
-migrate_owner=$(sed -n 's/^.*x402-creds "\$env" database-url\.testnet:\([0-9]*\).*/\1/p' ../libexec/x402-deploy)
-[ -n "$migrate_owner" ] || fail "no database-url.testnet owner in libexec/x402-deploy"
+migrate_owner=$(sed -n 's/^.*x402-creds"* "\$env" "*database-url\.[^:]*:\([0-9]*\).*/\1/p' ../libexec/x402-deploy)
+[ -n "$migrate_owner" ] || fail "no database-url owner in libexec/x402-deploy"
 postgres_owner=$(sed -n 's/^ExecStartPre=.*x402-creds .*postgres-password\.testnet:\([0-9]*\).*/\1/p' ../systemd/x402-db-testnet@.service)
 # The runbook's grants, so the role here is the one an admin makes.
 grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
@@ -177,9 +177,13 @@ fi
 pc up --detach --no-deps --pull never portal
 id=$(pc ps --quiet portal)
 
-# The deploy's own wait: Docker's health status, for up to its 60 s.
-timeout 60 sh -c "until [ \"\$(docker inspect --format '{{.State.Health.Status}}' $id)\" = healthy ]; do sleep 2; done" < /dev/null ||
-  fail "Docker's healthcheck isn't healthy after 60 s"
+# The deploy's own wait, with its own command (libexec/x402-app-deploy): Docker's health status
+# through Compose, for up to its 60 s.
+deadline=$(($(date +%s) + 60))
+until [ "$(pc ps --format '{{.Health}}' portal)" = healthy ]; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "Docker's healthcheck isn't healthy after 60 s"
+  sleep 2
+done
 echo "Docker's healthcheck: healthy"
 
 limits=$(docker inspect --format \

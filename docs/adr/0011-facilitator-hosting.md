@@ -27,7 +27,9 @@
   minutes apart, not one change; Grafana is at monitoring.sorobanscan.com behind Cloudflare
   Access, for every @rumblefish.pl address) and 2026-11-30 (task 0026: pgBackRest runs from our
   own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
-  run as uid 5432, since 999 is the server's `pcp`)
+  run as uid 5432, since 999 is the server's `pcp`) and 2026-12-08 (task 0117: the RPC URL list
+  moves into the repo as a plain list per network, and only an RPC provider's API key stays a
+  credential)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -220,7 +222,7 @@ One request or one stop must never outlast the layer in front of it:
 | `/settle` checks                      | see below          | inside the budget: past it, `…_timeout` and nothing is claimed     |
 | Repeat wait (`SETTLE_TIMEOUT_MS`)     | 20 s, ≤ the budget | and never past the repeat's own budget                             |
 | `stop_grace_period`                   | 180 s              | the 150 s drain plus 30 s for the store and the lease (0073)       |
-| Cloudflare's response limit           | 100 s              | above the 80 s cap; past it Cloudflare answers 524                 |
+| Cloudflare's response limit           | 125 s              | above the 80 s cap; past it Cloudflare answers 524                 |
 | Node `keepAliveTimeout`               | 125 s              | above `cloudflared`'s idle keep-alive (90 s), or it sees 502s      |
 | Container healthcheck                 | 10 s               | liveness only                                                      |
 | `LEASE_TTL_MS`                        | 30 s               | after a crash, a new process waits at most this long               |
@@ -422,8 +424,9 @@ One request or one stop must never outlast the layer in front of it:
   - Only testnet is served for now; mainnet's facilitator is made ready and switched off in 0126,
     and switched on in 0171.
   - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844,
-    UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, the Compose
-    service, where ADR 0016 puts the router; anything else gets 404. The server opens no
+    UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, testnet's
+    Compose service, until the switch to the router (`http://router:4021`, ADR 0016; a line in
+    `cloudflare/x402.tf`); anything else gets 404. The server opens no
     port for it. The compose file keeps
     `PORT` at 4021; changing it means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
@@ -477,7 +480,9 @@ One request or one stop must never outlast the layer in front of it:
 - **The facilitator service signs only through OpenBao, wherever it runs.** Its tests and local
   runs use a fake OpenBao on a unix socket, so they take the same path as a deployed network (0036).
 - **Other secrets are encrypted systemd credentials,** as in ADR 0013: per network a database
-  password and `RPC_URLS`, which may carry an API key, and per environment the tunnel token.
+  password and `RPC_URLS`, and per environment the tunnel token. `RPC_URLS` leaves the
+  credentials once 0117 builds its list in the repo (below); an RPC provider's API key, once
+  there is one, takes its place as `rpc-keys.<network>`.
   - The files are named per network from the first deploy, so mainnet adds files and renames
     none: `database-url.<network>` and `rpc-urls.<network>` for the facilitator,
     `postgres-password.<network>` for each Postgres, `approle-role-id.<network>` and
@@ -502,6 +507,34 @@ One request or one stop must never outlast the layer in front of it:
     with the OpenBao signer (0036).
   - They never go into the image, the repo or the logs, and never into `environment:`, which
     `docker inspect` shows in plain text.
+- **The RPC URL list is a file in the repo, one per network; only an API key is secret**
+  (task 0117, 2026-12-08). Until 0117 builds it, the list is the `rpc-urls.<network>`
+  credential above.
+  - The list lives in `deploy/<network>/`, next to that network's `compose.yaml`, and the
+    playbook copies it to the server with the rest of that directory. Its order is the priority,
+    as `RPC_URLS`'s is: calls start at the first URL, and the probe brings them back there
+    (AD-3). The facilitator reads it through `RPC_URLS_FILE`, as it reads the credential today,
+    so its code and its log fingerprint don't change.
+  - It holds public URLs only, so it needs no secret on either network. No RPC we use takes a key:
+    testnet runs on SDF's and gateway.fm's public URLs, and whether mainnet pays for one is
+    0038's question.
+  - A change to the order or the providers goes through a pull request, which shows it in the
+    diff, gets a second person's review and keeps the reason. Git history is the register of
+    versions, so reading an old list needs no old `.cred` file.
+  - **With the first keyed provider (0038),** a keyed URL holds a placeholder in place of its key,
+    such as `https://provider.example/${RPC_KEY_1}`. The keys are one credential per network,
+    `rpc-keys.<network>`, encrypted with the host key like the others, and read through one more
+    `*_FILE` setting. At startup the facilitator fills each placeholder; it refuses to start when
+    a placeholder has no key, and when a key is given that no placeholder uses. A provider's key
+    rotation changes only that credential, with no pull request. This is built only when a keyed
+    URL goes into a list. Four of the five keyed mainnet providers checked (Validation Cloud,
+    Alchemy, QuickNode, Ankr) take the key in the URL's path, so a placeholder covers them
+    without a header field; gateway.fm doesn't document where its key goes.
+  - **The emergency path stays.** When an RPC fails at night, an operator changes the order in
+    the server's copy and restarts the facilitator (runbook). Two guards keep a later playbook
+    run from silently bringing the failed order back: the runbook says the pull request with
+    the same change merges before the next playbook run, and the playbook stops when the
+    server's list differs from the repo's, overwriting it only with an explicit override flag.
 - **Rotating the key is an on-chain change.** AD-12 makes the facilitator key the only signer of
   every channel. Rotation means:
   1. stop the service;
@@ -659,7 +692,10 @@ One request or one stop must never outlast the layer in front of it:
   `RPC_URLS` entry the same way and reduces any other URL to its host; an entry's bare host, as
   Node's network errors give it (`getaddrinfo ENOTFOUND <host>`), is named too. Since 0045,
   `main()` names the shared `FallbackRpc`'s endpoints the same way and logs its switches
-  (`rpc_failover`).
+  (`rpc_failover`). With the list in the repo (0117), `git log` on a network's list file maps any
+  past fingerprint back to its URL. Once a URL holds a placeholder, its fingerprint is computed
+  from the URL with the placeholder, never from the filled one, so the key stays out of the
+  logs and the repo still maps the line; a URL without a key hashes the same either way.
 - **Metrics:** the facilitator serves Prometheus text on `/metrics`, built from 0027's catalog
   (`packages/metrics-catalog`). The port is on the Compose network only, never on the host.
   An agent on this server (Prometheus in agent mode) scrapes it every 15 s and sends the samples
@@ -879,6 +915,17 @@ One request or one stop must never outlast the layer in front of it:
   records.
 - **ClickHouse as the store.** Rejected; see Store.
 - **Key custody** (AWS KMS, a key file, OpenBao and others): compared in ADR 0013 (task 0047).
+- **Other ways to keep the RPC URL list** (task 0117), each weighed against the list in the repo
+  above:
+  - _An encrypted file in the repo_ (SOPS with age, or ansible-vault), decrypted by the playbook.
+    Rejected: the diff is ciphertext, so a reviewer can't see an order change; the ciphertext
+    stays public for good, and its key is one more to guard.
+  - _A secret in AWS Secrets Manager that the repo names,_ fetched by the playbook into the
+    `.cred`. A pattern we already use, with versions and CloudTrail. Rejected: a pull request
+    shows only the secret's name, not the order.
+  - _No change to how it runs, plus a register of versions_ in the runbook (date, URLs with any
+    key masked, fingerprints). No new mechanism. Rejected: nothing keeps the register in step
+    with the server, and a change still gets no review.
 - **CloudWatch for metrics and alerts.** This was this section until 2026-11-17. Replaced
   (task 0138): every series costs $0.30 a month and every alarm $0.10, pubnet would add about 26
   alarms and 30 series, and the facilitator's share was about $21 a month at the 2026-11-13
@@ -966,6 +1013,11 @@ One request or one stop must never outlast the layer in front of it:
   alarms that moved, with no period of both (three deploys on 2026-11-25, above). Each rule is drilled once right after the switch, and one that fails its
   drill is fixed forward.
 - **0023 keys the limiter on `CF-Connecting-IP`** as above.
+- **0117 builds the RPC URL list in the repo:** a list file in each `deploy/<network>/`, the
+  playbook copying it in place of the `rpc-urls.<network>` credential and stopping on a list
+  edited on the server, and the runbook's steps for a change and for the emergency swap. The
+  placeholders, their startup checks and `rpc-keys.<network>` wait for 0038's first keyed
+  provider.
 - **Cost:**
   - The server adds nothing. The monitoring VM (CPX12) costs $11.59 a month with its IPv4, before
     VAT, for every project on the server.
@@ -1011,5 +1063,7 @@ One request or one stop must never outlast the layer in front of it:
 - [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
   [CloudWatch agent](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Install-CloudWatch-Agent.html),
   [Compose `stop_grace_period`](https://docs.docker.com/reference/compose-file/services/#stop_grace_period)
+- Task 0117 (`0117_FEATURE_rpc-url-list-in-repo/`): the options for the RPC URL list, where
+  mainnet providers put their key, and the review on #311
 
 [cw-measurement]: ../../lore/1-tasks/archive/0138_RESEARCH_monitoring-cost-and-grafana-decision/notes/R-cloudwatch-cost-measurement.md
