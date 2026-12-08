@@ -122,6 +122,9 @@ to check.
 | 13 | A signed payment whose nonce and expiry can't be read (not one `invokeHostFunction` with exactly one address-signed auth entry) is not sent: `unsupported_payment`, the amount back. Decision 11 can't be held without them | implementation, 2026-12-08 | emerged |
 | 14 | `SentPayment.payer` is the auth entry's address, not the config's `payer`: the chain knows the nonce by the address that signed | implementation, 2026-12-08 | emerged |
 | 15 | The test fakes (SDK `buyer.test.ts`, MCP `fake-seller.ts`) sign transactions in the real shape, unsigned, and every test config reads a fake latest ledger: without it the tests would reach the public RPC. `BUYER` in both is now a valid key from a fixed seed | implementation, 2026-12-08 | emerged |
+| 16 | `checkPayment` throws on a failed read instead of answering a status: a status is what the chain said, and nothing was read. A failed `getTransactions` is not a failed read: the payment is `settled` with `transaction: null` (decision 10) | implementation, 2026-12-08 | emerged |
+| 17 | The transaction is looked for among the ledger's successful ones only, up to 10 pages of 200; a fee-bumped one counts. `ledger` is null when the RPC leaves out the entry's `lastModifiedLedgerSeq` | implementation, 2026-12-08 | emerged |
+| 18 | `pending` estimates its `seconds` at 6 s a ledger, as 0073's `LEDGER_SECONDS_ESTIMATE`, to the close of the expiry ledger. `not_settled` holds while `latest < signedLedger + minTtl`, one ledger short of the last one an entry could still be live in | implementation, 2026-12-08 | emerged |
 
 ## The answer, from the facts
 
@@ -150,7 +153,7 @@ ledger itself, a read past the TTL, mainnet.
 1. ~~The nonce test on testnet~~ (2026-12-07).
 2. ~~The grilling round~~ (2026-12-08, decisions 4-11).
 3. ~~SDK: the payment on `PaymentError` and the 66-ledger check before sending~~ (2026-12-08).
-4. SDK: `checkPayment` (decisions 4, 8-10, the table above).
+4. ~~SDK: `checkPayment`~~ (2026-12-08).
 5. MCP: the payment in both errors, the `check_payment` tool, its description and the README.
 6. Testnet: the Prices API's `403` for a `payment_unknown` that never settles, a paid call for one
    that does.
@@ -161,10 +164,10 @@ ledger itself, a read past the TTL, mainnet.
       the other codes carry none
 - [x] A payment whose expiry is more than 66 ledgers past the ledger read before signing is not
       sent: `unsupported_payment`, the amount back in the budget
-- [ ] `checkPayment` gives each answer in the table above, with the minimum TTL read from the chain,
+- [x] `checkPayment` gives each answer in the table above, with the minimum TTL read from the chain,
       for `stellar:testnet` and `stellar:pubnet`; unit tests over a fake RPC cover every row and
       decision 10's two cases
-- [ ] With several transactions in the entry's ledger, `checkPayment` names the one that carries
+- [x] With several transactions in the entry's ledger, `checkPayment` names the one that carries
       this payer's auth entry with this nonce, also when a third party sent it
 - [ ] MCP: both errors carry the payment; `check_payment` takes it and returns the answer; the tool
       descriptions and the README say to check with it instead of Horizon by hand
@@ -180,4 +183,8 @@ ledger itself, a read past the TTL, mainnet.
   the SDK README's errors and options. MCP: `rpc` through `PaymentConfig`; test fakes.
 - Tests: SDK 97 (+6, "the payment a PaymentError carries (0043)"), MCP 196, `pay-per-request` 13;
   typecheck of the SDK, MCP, its e2e and both examples; ESLint and Prettier clean.
-
+- `88b77727`: `packages/sdk/src/buyer/check.ts` (new: `checkPayment`, `PaymentCheck`, `CheckRpc`),
+  exported from `/buyer`; the SDK README's "Check a sent payment". `ea17ef4a`: the live script
+  asks `checkPayment` at each read; second testnet run in
+  [R-nonce-after-expiry](notes/R-nonce-after-expiry.md), every answer as the table says.
+- Tests: SDK 111 (+14 in `check.test.ts`, every row of the table, both networks).

@@ -12,6 +12,10 @@ history:
     status: mature
     who: bstruzyk
     note: "One run on testnet, the test the task's plan names first."
+  - date: "2026-12-08"
+    status: mature
+    who: bstruzyk
+    note: "Second run, with checkPayment asked at each read."
 ---
 
 # A payer's nonce around its auth entry's expiry, on testnet
@@ -32,7 +36,8 @@ signed with upstream's client (`@x402/stellar` 2.31) for `maxTimeoutSeconds: 60`
 by a third account, as a facilitator would; payment B is signed and never sent. Both nonce entries
 are read at fixed points; B is sent once its expiry ledger has closed; A's transaction is looked up
 from its nonce entry alone. Results with every hash:
-`packages/sdk/test/live/results/nonce-after-expiry-testnet.json`.
+`packages/sdk/test/live/results/nonce-after-expiry-testnet.json`, which holds the latest run
+(the second one, below); the first run's numbers are in the table.
 
 ## Results
 
@@ -59,6 +64,23 @@ from its nonce entry alone. Results with every hash:
   upstream reads.
 - **A late send is refused as `InvalidInput`, not `ExistingValue`:** an expired signature and a used
   nonce fail with different errors, so the two can be told apart.
+
+## Second run: checkPayment (2026-12-08)
+
+The same script, with `checkPayment` asked about both payments at each read. A landed in ledger
+6138447 (`e49272…d16f`, 11 transactions in that ledger); B expired in 6138457.
+
+| Read (latest ledger) | A | B |
+| --- | --- | --- |
+| after A landed (6138447) | `settled`, A's hash | `pending`, 66 s |
+| B's expiry ledger (6138457) | `settled`, A's hash | `pending`, 6 s |
+| one after (6138458) | `settled`, A's hash | `not_settled` |
+| after B was sent and refused (6138458) | `settled`, A's hash | `not_settled` |
+| thirteen after (6138470) | `settled`, A's hash | `not_settled` |
+
+The real RPC's shapes hold: the state-archival setting reads as one `configSetting` entry beside
+the nonce key, and `getTransactions` from the entry's ledger finds the third party's transaction.
+The rest of the first run's findings repeat.
 
 ## Not covered
 
