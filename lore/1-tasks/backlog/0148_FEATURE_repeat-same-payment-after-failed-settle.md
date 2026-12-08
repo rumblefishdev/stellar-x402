@@ -4,7 +4,7 @@ title: "Repeat the same payment after a failed settlement instead of signing a n
 type: FEATURE
 status: backlog
 related_adr: ["0006"]
-related_tasks: ["0073", "0082", "0141"]
+related_tasks: ["0073", "0082", "0141", "0167"]
 tags: [settlement, payments, priority-medium, effort-medium]
 links:
   - ../archive/0073_FEATURE_resign-answers-after-auth-expiry/README.md
@@ -14,6 +14,12 @@ history:
     status: backlog
     who: karolkow
     note: "Spawned from 0141 review: a failure that spent no nonce reopens on the identical payload."
+  - date: "2026-12-07"
+    status: backlog
+    who: karolkow
+    note: >
+      Waits for 0167's rule on which ended records reopen (okarcz's backlog cleanup); the rule
+      decides whether this task is built.
 ---
 
 # Repeat the same payment after a failed settlement instead of signing a new one
@@ -29,6 +35,9 @@ such a record reopen on the identical payload, as the "nothing sent" reasons alr
 decision 5), and changes the advice to "repeat the same payment".
 
 ## Context
+
+- Waits for 0167: the rule on which ended records reopen, and what the answers say, is decided
+  there (its "One rule for repeating an ended record"); the decisions below are input to it.
 
 - A record is keyed by `network:payer:nonce` and its states move forward only (0019, AD-16). A
   repeat of an ended record gets the stored answer again.
