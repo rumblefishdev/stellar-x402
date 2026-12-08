@@ -1,9 +1,17 @@
 #!/bin/sh
 # `docker compose` in an environment's project with the facilitator image its `digest` names
-# (ADR 0011). Used by x402@<environment> and the deploy; the units that never start the
-# facilitator set FACILITATOR_IMAGE themselves.
+# (ADR 0011), by this network's label on it (ADR 0016). Used by x402@<environment> and the
+# deploy; the units that never start the facilitator set FACILITATOR_IMAGE themselves.
 #   x402-compose <environment> <compose arguments>...
 set -eu
-cd "/srv/x402/$1"
+# Overridable for the test, which runs this with a fake docker.
+: "${X402_SRV:=/srv/x402}"
+env=$1
+cd "$X402_SRV/$env"
 shift
-FACILITATOR_IMAGE="ghcr.io/rumblefishdev/x402-facilitator@$(cat digest)" exec docker compose "$@"
+digest=$(cat digest)
+label=x402-facilitator-$env:${digest#sha256:}
+# An image deployed before the labels has none: it gets one from the name it was pulled under.
+docker image inspect "$label" > /dev/null 2>&1 ||
+  docker tag "ghcr.io/rumblefishdev/x402-facilitator@$digest" "$label"
+FACILITATOR_IMAGE=$label exec docker compose "$@"

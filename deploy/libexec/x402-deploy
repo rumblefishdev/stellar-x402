@@ -15,6 +15,9 @@ say() { printf '%s\n' "$*" || :; }
 : "${X402_LIBEXEC:=/usr/local/libexec/x402}"
 env=$1
 repo=ghcr.io/rumblefishdev/x402-facilitator
+# This network's own name for the images it uses (ADR 0016), one label an image: the facilitator
+# starts from a label, and Docker deletes an image once no network's label is left on it.
+label=x402-facilitator-$env
 run=$X402_RUN/$env
 # Named, so a stop can reach it: the container lives in dockerd's cgroup, not the unit's.
 migrate=x402-$env-migrate-testnet
@@ -52,6 +55,7 @@ touch "$run/deploying"
 new=$(cat digest.next)
 good=$(cat digest.good 2>/dev/null || true)
 docker pull --quiet "$repo@$new"
+docker tag "$repo@$new" "$label:${new#sha256:}"
 # A stopped container left by a crash goes; a running one is a migration by hand (runbook), which
 # fails this deploy here, before anything stops, instead of it waiting for that run's lock.
 docker rm "$migrate" > /dev/null 2>&1 || true
@@ -60,7 +64,7 @@ if docker container inspect "$migrate" > /dev/null 2>&1; then
   exit 1
 fi
 touch "$run/migrating"
-FACILITATOR_IMAGE="$repo@$new" docker compose run --rm --name "$migrate" migrate-testnet
+FACILITATOR_IMAGE="$label:${new#sha256:}" docker compose run --rm --name "$migrate" migrate-testnet
 rm -f "$run/migrating"
 
 # The healthcheck's one-liner, reading the body.
@@ -77,14 +81,10 @@ started() {
 printf '%s\n' "$new" > digest.tmp && mv digest.tmp digest
 if started; then
   printf '%s\n' "$new" > digest.good.tmp && mv digest.good.tmp digest.good
-  # The disk is shared: keep this image and every image a network's directory runs or would go
-  # back to (ADR 0016), its own previous good one included, and remove the rest.
-  keep=
-  for file in "$X402_SRV"/*/digest "$X402_SRV"/*/digest.good; do
-    if [ -e "$file" ]; then keep="$keep $(cat "$file")"; fi
-  done
-  docker image ls --digests --format '{{.Digest}}' "$repo" | while read -r digest; do
-    case " $new $good $keep " in *" $digest "*) ;; *) docker image rm "$repo@$digest" > /dev/null || true ;; esac
+  # The disk is shared: this network's labels go, but this image's and the previous good one's,
+  # each with the name it was pulled under. An image another network labels stays (ADR 0016).
+  docker image ls --format '{{.Tag}}' "$label" | while read -r tag; do
+    case sha256:$tag in "$new" | "$good") ;; *) docker image rm "$label:$tag" "$repo@sha256:$tag" > /dev/null || true ;; esac
   done
   say "deployed $new"
   exit 0
