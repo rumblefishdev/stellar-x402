@@ -914,13 +914,13 @@ One request or one stop must never outlast the layer in front of it:
 - **Key custody** (AWS KMS, a key file, OpenBao and others): compared in ADR 0013 (task 0047).
 - **Other ways to keep the RPC URL list** (task 0117), each weighed against the list in the repo
   above:
-  - *An encrypted file in the repo* (SOPS with age, or ansible-vault), decrypted by the playbook.
+  - _An encrypted file in the repo_ (SOPS with age, or ansible-vault), decrypted by the playbook.
     Rejected: the diff is ciphertext, so a reviewer can't see an order change; the ciphertext
     stays public for good, and its key is one more to guard.
-  - *A secret in AWS Secrets Manager that the repo names,* fetched by the playbook into the
+  - _A secret in AWS Secrets Manager that the repo names,_ fetched by the playbook into the
     `.cred`. A pattern we already use, with versions and CloudTrail. Rejected: a pull request
     shows only the secret's name, not the order.
-  - *No change to how it runs, plus a register of versions* in the runbook (date, URLs with any
+  - _No change to how it runs, plus a register of versions_ in the runbook (date, URLs with any
     key masked, fingerprints). No new mechanism. Rejected: nothing keeps the register in step
     with the server, and a change still gets no review.
 - **CloudWatch for metrics and alerts.** This was this section until 2026-11-17. Replaced
