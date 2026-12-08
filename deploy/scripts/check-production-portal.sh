@@ -177,9 +177,13 @@ fi
 pc up --detach --no-deps --pull never portal
 id=$(pc ps --quiet portal)
 
-# The deploy's own wait: Docker's health status, for up to its 60 s.
-timeout 60 sh -c "until [ \"\$(docker inspect --format '{{.State.Health.Status}}' $id)\" = healthy ]; do sleep 2; done" < /dev/null ||
-  fail "Docker's healthcheck isn't healthy after 60 s"
+# The deploy's own wait, with its own command (libexec/x402-app-deploy): Docker's health status
+# through Compose, for up to its 60 s.
+deadline=$(($(date +%s) + 60))
+until [ "$(pc ps --format '{{.Health}}' portal)" = healthy ]; do
+  [ "$(date +%s)" -lt "$deadline" ] || fail "Docker's healthcheck isn't healthy after 60 s"
+  sleep 2
+done
 echo "Docker's healthcheck: healthy"
 
 limits=$(docker inspect --format \
