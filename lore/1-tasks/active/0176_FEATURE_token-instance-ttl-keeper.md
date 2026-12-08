@@ -2,7 +2,8 @@
 id: "0176"
 title: "Keep the accepted tokens' contract instances alive outside settlements"
 type: FEATURE
-status: backlog
+status: active
+owner: okarcz
 milestone: 3
 related_adr: ["0007", "0010"]
 related_tasks: ["0015", "0035", "0025", "0024", "0109", "0139"]
@@ -15,6 +16,10 @@ history:
     note: >
       Split from 0015: the keeper doesn't depend on the upto spec upstream (#3781) and helps exact
       too, so it can be built before 0015 starts.
+  - date: "2026-12-08"
+    status: active
+    who: okarcz
+    note: Started.
 ---
 
 # Keep the accepted tokens' contract instances alive outside settlements
