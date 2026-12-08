@@ -7,7 +7,7 @@ import { withBazaar, type SearchDiscoveryResourcesResponse } from "@x402/extensi
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
 import { DISCOVERY_LIMIT } from "../src/http/discovery.js";
-import { discoverySearch, MAX_QUERY_LENGTH, parseSearchQuery } from "../src/http/search.js";
+import { discoverySearch, parseSearchQuery } from "../src/http/search.js";
 import { supportedResponse } from "../src/http/supported.js";
 import { jsonLogger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
@@ -34,7 +34,7 @@ const cursorOf = (value: unknown) => Buffer.from(JSON.stringify(value)).toString
 describe("parseSearchQuery", () => {
   it.each([
     ["a query alone", { query: "weather" }, { kind: "query", limit: 20 }],
-    ["a query at the longest", { query: "w".repeat(MAX_QUERY_LENGTH) }, { kind: "query" }],
+    ["a query of 2,000 characters, the longest", { query: "w".repeat(2_000) }, { kind: "query" }],
     ["a limit", { query: "weather", limit: "5" }, { kind: "query", limit: 5 }],
     ["a limit above the max, clamped", { query: "weather", limit: "101" }, { limit: 100 }],
     ["a limit of 0, as 1", { query: "weather", limit: "0" }, { kind: "query", limit: 1 }],
@@ -91,7 +91,7 @@ describe("parseSearchQuery", () => {
     ["no query", {}, "query"],
     ["an empty query", { query: "" }, "query"],
     ["a query of spaces", { query: "   " }, "query"],
-    ["a query over the longest", { query: "w".repeat(MAX_QUERY_LENGTH + 1) }, "query"],
+    ["a query over 2,000 characters", { query: "w".repeat(2_001) }, "query"],
     ["a query with a NUL", { query: "wea\u0000ther" }, "query"],
     ["a repeated query", { query: ["a", "b"] }, "query"],
     ["a query param in capitals", { Query: "weather" }, "Query"],
@@ -282,7 +282,7 @@ describe("GET /discovery/search", () => {
       ["", "query"],
       ["query=", "query"],
       ["query=%20%20", "query"],
-      [`query=${"w".repeat(MAX_QUERY_LENGTH + 1)}`, "query"],
+      [`query=${"w".repeat(2_001)}`, "query"],
       ["query=weather&cursor=abc", "cursor"],
       ["query=weather&network=pubnet", "network"],
     ] as const) {
@@ -292,6 +292,25 @@ describe("GET /discovery/search", () => {
     }
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it("answers 400 naming cursor to a cursor over 4,096 characters, and serves one of 4,096", async () => {
+    /** A words cursor padded through its URL to `length` characters. */
+    const cursorOfLength = (length: number) => {
+      for (let resourceUrl = "https://seller.example.com/"; ; resourceUrl += "x") {
+        const key = { network: SERVED, payTo: "GB", method: "GET", resourceUrl };
+        const cursor = cursorOf({ ranking: "words", rank: "0.1", key });
+        if (cursor.length >= length) return cursor;
+      }
+    };
+    const longest = cursorOfLength(4_096);
+    // base64url has no length of 4,097: the next one is 4,098.
+    const over = cursorOfLength(4_097);
+    expect([longest.length, over.length]).toEqual([4_096, 4_098]);
+    expect((await search(`query=weather&cursor=${longest}`)).response.status).toBe(200);
+    const { response, body } = await search(`query=weather&cursor=${over}`);
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param: "cursor" });
   });
 
   it("answers a filter nothing can match without the store", async () => {

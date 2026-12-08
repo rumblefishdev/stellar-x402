@@ -2,7 +2,8 @@
 id: "0043"
 title: "Find the settlement on chain when a paid MCP call ends as payment_unknown"
 type: FEATURE
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 2
 related_adr: []
 related_tasks: ["0037"]
@@ -48,6 +49,12 @@ history:
     who: bstruzyk
     note: >
       Back to backlog: no time to work on it now. Nothing built; the plan above still stands.
+  - date: "2026-12-07"
+    status: active
+    who: bstruzyk
+    note: >
+      Work restarts. Payment now goes through the SDK (0102) and 0141 added a nonce read on the
+      facilitator side; first refresh the description, then the nonce test on testnet.
 ---
 
 # Find the settlement on chain when a paid MCP call ends as payment_unknown

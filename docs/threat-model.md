@@ -633,7 +633,9 @@ covered here.
   doesn't serve it, a testnet settlement if it does. A payload that names a network other than
   its requirements' is refused by the checks (`network_mismatch`).
 - **Residual risk:** The rule holds as long as the network a settlement runs on comes from this
-  field. 0126, which makes one process pick each network's pool by it, has to keep that.
+  field. The router (ADR 0016) also picks the network's facilitator by it, and a facilitator
+  refuses any network but its own (`invalid_network`), so a request the router sends to the
+  wrong facilitator is refused, not settled there.
 
 #### A new key for a new budget
 
