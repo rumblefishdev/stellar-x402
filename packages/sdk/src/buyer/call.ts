@@ -9,6 +9,7 @@ import {
 } from "@x402/stellar";
 import { utcDay, type BudgetEntry, type BudgetStore } from "./budget.js";
 import { PaymentError } from "./errors.js";
+import { defaultRpc, type BuyerRpc } from "./sent.js";
 
 /** What one asset may cost, in its atomic units: 10000 is 0.001 USDC. */
 export interface AssetLimits {
@@ -36,6 +37,11 @@ export interface BuyerConfig {
    * refuses every offer. Without them, any offer within the limits is paid.
    */
   quoted?: readonly QuotedOffer[];
+  /**
+   * The RPC a network's latest ledger is read from before each payment is signed. By default
+   * upstream's client: the public RPC on testnet; mainnet has no default, so pass one there.
+   */
+  rpc?: (network: string) => BuyerRpc;
 }
 
 /** One offer the caller saw before calling: a catalog listing's `accepts` entry. */
@@ -121,6 +127,8 @@ export interface PaidOffer {
   payTo: string;
   amount: bigint;
   countedIn?: BudgetEntry;
+  /** The latest ledger read before signing. */
+  signedLedger: number;
 }
 
 /** One call's client and what happened on it. */
@@ -286,6 +294,19 @@ export function startCall(config: BuyerConfig): PaymentCall {
     return affordable;
   });
   client.onBeforePaymentCreation(async ({ selectedRequirements: offer }) => {
+    // Read before anything is counted: the payment cannot land in this ledger or before it, which
+    // bounds how long a missing nonce says it never will (0043).
+    let signedLedger: number;
+    try {
+      signedLedger = (await (config.rpc ?? defaultRpc)(offer.network).getLatestLedger()).sequence;
+    } catch (error) {
+      refusal = new PaymentError(
+        "payment_failed",
+        "The network's latest ledger cannot be read, so nothing is signed.",
+        { cause: error },
+      );
+      return { abort: true, reason: refusal.code };
+    }
     const amount = BigInt(offer.amount);
     const daily = config.assets[offer.asset]!.daily;
     let countedIn: BudgetEntry | undefined;
@@ -310,7 +331,14 @@ export function startCall(config: BuyerConfig): PaymentCall {
         return { abort: true, reason: refusal.code };
       }
     }
-    paid = { network: offer.network, asset: offer.asset, payTo: offer.payTo, amount, countedIn };
+    paid = {
+      network: offer.network,
+      asset: offer.asset,
+      payTo: offer.payTo,
+      amount,
+      countedIn,
+      signedLedger,
+    };
   });
   // Nothing was sent: signing failed (a payer without the trustline or the funds fails here, in
   // simulation), so the amount goes back to the budget.

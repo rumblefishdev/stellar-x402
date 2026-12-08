@@ -1,3 +1,5 @@
+import type { SentPayment } from "./sent.js";
+
 /** Closed set of codes; a caller branches on `code`, never on the message. */
 export type PaymentErrorCode =
   | "unsupported_payment"
@@ -31,21 +33,25 @@ const PAID: Partial<Record<PaymentErrorCode, Paid>> = {
  * A payment that was refused or failed. `message` is this library's own text, safe to show an
  * agent; what a seller or another library wrote is in `cause` only. The two trustline codes carry
  * the `account` without the trustline and the `asset`, both in an address's shape.
+ * `payment_unknown` and `payment_rejected` carry the `payment` that was sent, for the chain to
+ * tell what became of it; no other code does.
  */
 export class PaymentError extends Error {
   override readonly name = "PaymentError";
   readonly paid: Paid;
   readonly account?: string;
   readonly asset?: string;
+  readonly payment?: SentPayment;
 
   constructor(
     readonly code: PaymentErrorCode,
     message: string,
-    options: { cause?: unknown; account?: string; asset?: string } = {},
+    options: { cause?: unknown; account?: string; asset?: string; payment?: SentPayment } = {},
   ) {
     super(message, "cause" in options ? { cause: options.cause } : undefined);
     this.paid = PAID[code] ?? "none";
     this.account = options.account;
     this.asset = options.asset;
+    this.payment = options.payment;
   }
 }

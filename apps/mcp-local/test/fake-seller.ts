@@ -7,6 +7,15 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { InsufficientBalanceError, TrustlineMissingError } from "@x402/stellar";
 
 /**
@@ -16,7 +25,7 @@ import { InsufficientBalanceError, TrustlineMissingError } from "@x402/stellar";
 
 export const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 /** The buyer's and the seller's accounts: an address's shape, no key behind either. */
-export const BUYER = "GBUYERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+export const BUYER = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
 export const PAY_TO = "GASELLERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export interface FakeSeller {
@@ -215,18 +224,66 @@ export const noTrustline = (account: string, asset = USDC) =>
 export const tooLittle = () =>
   new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
 
+/** The latest ledger the fake RPC answers, read before each payment is signed. */
+export const LATEST = 1000;
+export const fakeRpc = () => ({ getLatestLedger: async () => ({ sequence: LATEST }) });
+
 /**
- * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC; the first `failures` calls
- * throw `error`.
+ * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
+ * `nonce` and expiring in `expirationLedger`. Not signed: nothing here checks a signature.
+ */
+export function signedPayload(
+  nonce = "7",
+  expirationLedger = LATEST + 12,
+): Record<string, unknown> {
+  const transfer = new xdr.InvokeContractArgs({
+    contractAddress: new Address(USDC).toScAddress(),
+    functionName: "transfer",
+    args: [],
+  });
+  const entry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(BUYER).toScAddress(),
+        nonce: xdr.Int64.fromString(nonce),
+        signatureExpirationLedger: expirationLedger,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(transfer),
+      subInvocations: [],
+    }),
+  });
+  const tx = new TransactionBuilder(new Account(BUYER, "0"), {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: USDC,
+        function: "transfer",
+        args: [],
+        auth: [entry],
+      }),
+    )
+    .setTimeout(0)
+    .build();
+  return { transaction: tx.toXDR() };
+}
+
+/**
+ * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
+ * nonce; the first `failures` calls throw `error`.
  */
 export function fakeScheme(failures = 0, error: Error = tooLittle()): SchemeNetworkClient {
   let calls = 0;
   return {
     scheme: "exact",
-    async createPaymentPayload(x402Version, requirements) {
+    async createPaymentPayload(x402Version) {
       calls += 1;
       if (calls <= failures) throw error;
-      return { x402Version, payload: { fake: true, amount: requirements.amount } };
+      return { x402Version, payload: signedPayload(String(calls)) };
     },
   };
 }

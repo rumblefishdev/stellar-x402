@@ -10,9 +10,11 @@ import type { PaymentConfig } from "../src/pay.js";
 import { createServer } from "../src/server.js";
 import {
   BUYER,
+  fakeRpc,
   fakeScheme,
   noTrustline,
   PAY_TO,
+  signedPayload,
   slowScheme,
   startFakeSeller,
   tooLittle,
@@ -55,6 +57,7 @@ async function connect(
     payer: BUYER,
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
+    rpc: fakeRpc,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
     now: () => new Date("2026-10-13T12:00:00Z"),
     ...overrides,
@@ -335,10 +338,10 @@ describe("call_paid_http", () => {
           scheme: "exact",
           // The signature is ready just as the deadline passes: signing wins the race, and the paid
           // request is the first to see the deadline gone.
-          createPaymentPayload(x402Version, requirements) {
+          createPaymentPayload(x402Version) {
             const signed = Promise.resolve({
               x402Version,
-              payload: { amount: requirements.amount },
+              payload: signedPayload(),
             });
             deadline.abort();
             return signed;

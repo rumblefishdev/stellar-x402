@@ -1,5 +1,10 @@
 import { LIMITS } from "@stellar-x402/bazaar";
-import { createPayingFetch, PaymentError, type BudgetStore } from "@stellar-x402/sdk/buyer";
+import {
+  createPayingFetch,
+  PaymentError,
+  type BudgetStore,
+  type BuyerRpc,
+} from "@stellar-x402/sdk/buyer";
 import { x402Client, x402HTTPClient, type SchemeRegistration } from "@x402/core/client";
 import { z } from "zod";
 import { checkUrl, guardedFetch, type SellerLimits } from "@stellar-x402/seller-fetch";
@@ -56,6 +61,8 @@ export interface PaymentConfig {
   dailyDir: string;
   /** The clock that decides the day; tests set it, the server uses the system's. */
   now?: () => Date;
+  /** Where a network's latest ledger is read before signing; tests set it, the SDK's by default. */
+  rpc?: (network: string) => BuyerRpc;
 }
 
 export interface PaidResponse {
@@ -191,6 +198,7 @@ export async function callPaidHttp(
     assets: config.assets,
     budget: dailyBudget(config.dailyDir, log),
     now: config.now,
+    rpc: config.rpc,
     quoted,
     fetch: guardedFetch(limits, deadline),
   });
