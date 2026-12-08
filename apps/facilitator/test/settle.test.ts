@@ -4354,17 +4354,21 @@ describe("a call an earlier test left running (0084)", () => {
     // Run alone (`-t`, `it.only`), there is no call left running to check.
     if (!release || !leftover) return skip();
     const { store } = setup();
-    await store.claim({
-      key,
-      network,
-      payer,
-      nonce,
-      fingerprint: fingerprintOf(payload(), requirements),
-      paymentPayload: payload(),
-      paymentRequirements: requirements,
-      createdAt: Date.now(),
-    });
+    // A `busy` claim writes no record, and an empty key would pass the check below unchecked.
+    expect(
+      await store.claim({
+        key,
+        network,
+        payer,
+        nonce,
+        fingerprint: fingerprintOf(payload(), requirements),
+        paymentPayload: payload(),
+        paymentRequirements: requirements,
+        createdAt: Date.now(),
+      }),
+    ).toMatchObject({ claimed: true });
     const before = await store.get(key);
+    expect(before).toMatchObject({ state: "claimed" });
     release();
     await leftover.drain();
     expect(await store.get(key)).toEqual(before);
