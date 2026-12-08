@@ -217,7 +217,7 @@ One request or one stop must never outlast the layer in front of it:
 | `/settle` checks                      | see below          | inside the budget: past it, `…_timeout` and nothing is claimed     |
 | Repeat wait (`SETTLE_TIMEOUT_MS`)     | 20 s, ≤ the budget | and never past the repeat's own budget                             |
 | `stop_grace_period`                   | 180 s              | the 150 s drain plus 30 s for the store and the lease (0073)       |
-| Cloudflare's response limit           | 100 s              | above the 80 s cap; past it Cloudflare answers 524                 |
+| Cloudflare's response limit           | 125 s              | above the 80 s cap; past it Cloudflare answers 524                 |
 | Node `keepAliveTimeout`               | 125 s              | above `cloudflared`'s idle keep-alive (90 s), or it sees 502s      |
 | Container healthcheck                 | 10 s               | liveness only                                                      |
 | `LEASE_TTL_MS`                        | 30 s               | after a crash, a new process waits at most this long               |
