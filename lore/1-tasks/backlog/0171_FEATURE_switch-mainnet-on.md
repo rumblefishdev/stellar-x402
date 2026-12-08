@@ -56,6 +56,9 @@ the hub sees from that moment.
   decided first (carry them over, or let each holder take a new one; the count is re-measured then).
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
+- The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
+  explorer's API and the Prices API (the team lead, 2026-12-08). Their docs are updated with it,
+  and a repo skill holds the steps, so the next seller's move follows them.
 
 ## Acceptance Criteria
 

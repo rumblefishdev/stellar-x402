@@ -1,6 +1,6 @@
 # ADR 0016: One address, a facilitator per network behind a router
 
-- Status: proposed
+- Status: accepted (the team lead confirmed the layout on 2026-12-08)
 - Date: 2026-12-04 (task 0126)
 - Supersedes: the "one process for both networks" parts of ADR 0004, 0007, 0011, 0012, 0013 and
   0014, of the spine and of the threat model (task 0077); each says so where it stood
