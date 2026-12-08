@@ -2523,7 +2523,7 @@ down from step 1 to step 6, and anything after the last pushed segment is lost.
    v=x402-production-postgres-testnet
    docker volume create $v-old
    docker run --rm --user 0 --entrypoint sh -v $v:/from -v $v-old:/to IMAGE -c 'cp -a /from/. /to/ && rm -rf /from/*'
-   sudo /usr/local/libexec/x402/x402-pg-owner production testnet   # the empty volume to 5432
+   sudo /usr/local/libexec/x402/x402-pg-owner x402-production-postgres-testnet   # the empty volume to 5432
    ```
 
 3. Pick the backup (`info`: its label and its `wal start`) and restore it, the volume mounted at
