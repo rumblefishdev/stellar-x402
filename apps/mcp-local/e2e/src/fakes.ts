@@ -124,8 +124,15 @@ export async function startFakeSeller(
       ...terms,
       resource: { ...terms.resource, url: `${seller.url}${path}` },
     };
-    if (paid) await (route.paid ?? ((r) => r.writeHead(200).end("{}")))(res, header);
-    else if (route.unpaid) route.unpaid(res, resourceTerms);
+    if (paid) {
+      // An async route that throws (E-28's settlement through the facilitator) would leave the
+      // request open until the client's time limit and hide why: answer 500 with the cause.
+      try {
+        await (route.paid ?? ((r) => r.writeHead(200).end("{}")))(res, header);
+      } catch (error) {
+        if (!res.headersSent) res.writeHead(500).end(String(error));
+      }
+    } else if (route.unpaid) route.unpaid(res, resourceTerms);
     else answer402(resourceTerms)(res);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

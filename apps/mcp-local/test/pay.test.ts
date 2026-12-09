@@ -515,7 +515,8 @@ describe("check_payment (0043)", () => {
   it.each([
     ["payment_unknown", "error"],
     ["payment_rejected", "rejected"],
-  ] as const)("finds the payment %s carries on the chain", async (code, settle) => {
+    ["payment_rejected", "refused"],
+  ] as const)("finds the payment %s (%s) carries on the chain", async (code, settle) => {
     seller.settle = settle;
     const { error } = await pay();
     expect(error.code).toBe(code);
@@ -567,17 +568,31 @@ describe("check_payment (0043)", () => {
     ["a nonce that is not a number", { nonce: "seven" }],
     ["a nonce past 64 bits", { nonce: "9223372036854775808" }],
     ["a payer that is not an account or a contract", { payer: "alice" }],
+    [
+      "a payer with a wrong checksum",
+      { payer: `${BUYER.slice(0, -1)}${BUYER.endsWith("A") ? "B" : "A"}` },
+    ],
+    ["an expiry not above the ledger signed at", { expirationLedger: LATEST }],
+    ["an expiry more than 66 ledgers past signing", { expirationLedger: LATEST + 67 }],
     ["a field of its own", { note: "x" }],
   ])("refuses %s before reading the chain", async (_, change) => {
     chain.down = true;
-    expect(
-      (
-        await client.callTool({
-          name: "check_payment",
-          arguments: { payment: { ...sent, ...change } },
-        })
-      ).isError,
-    ).toBe(true);
+    const result = await client.callTool({
+      name: "check_payment",
+      arguments: { payment: { ...sent, ...change } },
+    });
+    expect(result.isError).toBe(true);
+    // Refused by the input's schema, not a failed read: the agent must not just ask again.
+    expect(JSON.stringify(result.content)).not.toContain("upstream_error");
+    expect(logs.join()).not.toContain("rpc down");
+  });
+
+  it("says upstream_error within the time limit when the network does not answer", async () => {
+    await reconnect({}, { timeoutMs: 300 });
+    chain.hang = true;
+    const result = await check(sent);
+    expect([result.isError, result.error.code]).toEqual([true, "upstream_error"]);
+    expect(logs.join()).toContain("no answer in 300 ms");
   });
 
   it("says upstream_error, and to ask again, when the network cannot be read", async () => {

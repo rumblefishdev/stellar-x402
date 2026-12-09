@@ -1,4 +1,10 @@
-import { checkPayment, type CheckRpc, type PaymentCheck } from "@stellar-x402/sdk/buyer";
+import {
+  checkPayment,
+  MAX_AUTHORIZATION_LEDGERS,
+  type CheckRpc,
+  type PaymentCheck,
+} from "@stellar-x402/sdk/buyer";
+import { StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { ToolError } from "./results.js";
 
@@ -10,8 +16,14 @@ export const CHECK_PAYMENT_INPUT = z
     payment: z
       .object({
         network: z.string(),
-        // An account or a contract: the auth entry's address, as the SDK reads it.
-        payer: z.string().regex(/^[GC][A-Z2-7]{55}$/),
+        // An account or a contract: the auth entry's address, as the SDK reads it. The checksum
+        // too: a mistyped one would fail in the read as an error to ask again about.
+        payer: z
+          .string()
+          .refine(
+            (payer) => StrKey.isValidEd25519PublicKey(payer) || StrKey.isValidContract(payer),
+            "not a G… account or C… contract address",
+          ),
         payTo: z.string(),
         asset: z.string(),
         amount: z.string(),
@@ -26,6 +38,14 @@ export const CHECK_PAYMENT_INPUT = z
         expirationLedger: LEDGER,
       })
       .strict()
+      // A pair the SDK could not have produced, such as a mistyped signedLedger, would stretch
+      // the window in which a missing nonce reads as not_settled.
+      .refine(
+        ({ signedLedger, expirationLedger }) =>
+          signedLedger < expirationLedger &&
+          expirationLedger <= signedLedger + MAX_AUTHORIZATION_LEDGERS,
+        `expirationLedger must be above signedLedger, by at most ${MAX_AUTHORIZATION_LEDGERS}`,
+      )
       .describe("The payment object from the payment_unknown or payment_rejected error, as it is"),
   })
   .strict();
@@ -43,7 +63,10 @@ export const CHECK_PAYMENT_OUTPUT = {
     .string()
     .nullable()
     .optional()
-    .describe("settled: the transaction hash, null when the RPC no longer has it"),
+    .describe(
+      "settled: the transaction hash, null when the RPC no longer keeps that ledger or it could " +
+        "not be found in it",
+    ),
   expirationLedger: z.number().optional().describe("pending: the last ledger it can land in"),
   seconds: z.number().optional().describe("pending: about when to ask again"),
 };

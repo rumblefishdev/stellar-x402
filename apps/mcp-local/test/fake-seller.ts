@@ -231,12 +231,14 @@ export const LATEST = 1000;
 /**
  * A network as the buyer reads it: its latest ledger, the nonces used (by nonce: the ledger and
  * the transaction that used it) and the minimum life of a temporary entry, 720 as on testnet.
- * `down` makes every read fail. `rpc` serves it as an `rpc.Server` would.
+ * `down` makes every read fail; `hang` makes the nonce read never answer. `rpc` serves it as an
+ * `rpc.Server` would.
  */
 export interface FakeChain {
   latest: number;
   used: Map<string, { ledger: number; hash: string }>;
   down: boolean;
+  hang: boolean;
   rpc: (network: string) => BuyerRpc & CheckRpc;
 }
 
@@ -254,6 +256,7 @@ export function fakeChain(): FakeChain {
     },
     async getLedgerEntries(...keys: xdr.LedgerKey[]) {
       read();
+      if (chain.hang) await new Promise(() => {});
       const entries = keys.flatMap((key) => {
         if (key.switch() === xdr.LedgerEntryType.configSetting()) return [{ key, val: archival }];
         const used = chain.used.get(key.contractData().key().nonceKey().nonce().toString());
@@ -285,6 +288,7 @@ export function fakeChain(): FakeChain {
     latest: LATEST,
     used: new Map(),
     down: false,
+    hang: false,
     rpc: () => server as unknown as BuyerRpc & CheckRpc,
   };
   return chain;
