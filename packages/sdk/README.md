@@ -6,11 +6,11 @@ published `@x402/*` packages and this repository's facilitator. The Rust crate i
 
 Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull request:
 
-| Entry point | For      | What it holds                                                                       | State |
-| ----------- | -------- | ----------------------------------------------------------------------------------- | ----- |
-| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set                      | done  |
-| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check | done  |
-| `/bazaar`   | an agent | a client to list and search the Bazaar                                              | done  |
+| Entry point | For      | What it holds                                                                                                                | State |
+| ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `checkPayment`: asks the chain what became of a payment sent | done  |
+| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check                                          | done  |
+| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                       | done  |
 
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
@@ -86,27 +86,38 @@ asset, and name why they refused.
 A payment that is refused or fails is a `PaymentError`. Branch on `code`; `message` is this
 library's own text, and what a seller or another library wrote is in `cause` only.
 
-| `code`                    | When                                                                                                                                 | `paid`        |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| `payto_changed`           | with `quoted`: an offer names a `payTo` not quoted for its network, and no offer passed (the first of the three codes any offer had) | `none`        |
-| `price_raised`            | with `quoted`: an offer asks more than its quote, no offer passed, and none had `payto_changed`                                      | `none`        |
-| `terms_changed`           | with `quoted`: no offer has a quoted scheme, network, asset and `payTo`, and none had one of the two codes above                     | `none`        |
-| `asset_not_allowed`       | no offer is in one of `assets`                                                                                                       | `none`        |
-| `unsupported_payment`     | no offer with a price above zero and valid for at most 300 s, or none the schemes can pay                                            | `none`        |
-| `over_price_limit`        | every offer left costs more than `maxPerCall`                                                                                        | `none`        |
-| `over_budget`             | the offer would pass what is left of the day                                                                                         | `none`        |
-| `insufficient_funds`      | signing fails: the payer holds the trustline and too little of the asset                                                             | `none`        |
-| `payer_trustline_missing` | signing fails: the payer has no trustline to the asset; the seller's account was not checked                                         | `none`        |
-| `payto_trustline_missing` | signing fails: the seller's `payTo` has no trustline to the asset, or does not exist; only the seller can add it                     | `none`        |
-| `payment_failed`          | signing fails for another reason, or the budget store cannot be read or written                                                      | `none`        |
-| `payment_rejected`        | after the payment was sent: the seller or its facilitator says it did not settle                                                     | `not_settled` |
-| `payment_unknown`         | after the payment was sent, anything else goes wrong                                                                                 | `unknown`     |
+| `code`                    | When                                                                                                                                                                                                                                           | `paid`        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `payto_changed`           | with `quoted`: an offer names a `payTo` not quoted for its network, and no offer passed (the first of the three codes any offer had)                                                                                                           | `none`        |
+| `price_raised`            | with `quoted`: an offer asks more than its quote, no offer passed, and none had `payto_changed`                                                                                                                                                | `none`        |
+| `terms_changed`           | with `quoted`: no offer has a quoted scheme, network, asset and `payTo`, and none had one of the two codes above                                                                                                                               | `none`        |
+| `asset_not_allowed`       | no offer is in one of `assets`                                                                                                                                                                                                                 | `none`        |
+| `unsupported_payment`     | no offer with a price above zero and valid for at most 300 s, or none the schemes can pay; or the payment was signed valid for more than 66 ledgers past the latest one, or without a nonce and expiry this library can read, and was not sent | `none`        |
+| `over_price_limit`        | every offer left costs more than `maxPerCall`                                                                                                                                                                                                  | `none`        |
+| `over_budget`             | the offer would pass what is left of the day                                                                                                                                                                                                   | `none`        |
+| `insufficient_funds`      | signing fails: the payer holds the trustline and too little of the asset                                                                                                                                                                       | `none`        |
+| `payer_trustline_missing` | signing fails: the payer has no trustline to the asset; the seller's account was not checked                                                                                                                                                   | `none`        |
+| `payto_trustline_missing` | signing fails: the seller's `payTo` has no trustline to the asset, or does not exist; only the seller can add it                                                                                                                               | `none`        |
+| `payment_failed`          | signing fails for another reason, the budget store cannot be read or written, or the network's latest ledger cannot be read                                                                                                                    | `none`        |
+| `payment_rejected`        | after the payment was sent: the seller or its facilitator says it did not settle                                                                                                                                                               | `not_settled` |
+| `payment_unknown`         | after the payment was sent, anything else goes wrong                                                                                                                                                                                           | `unknown`     |
 
 `paid` says whether money may have moved. `none`: nothing was signed or sent, and an amount
 already counted went back to the budget (the refusals up to `over_budget` counted nothing).
 `not_settled` and `unknown`: the signed payment left this process and counts as spent, since it
 stays valid until it expires; do not pay again for the same thing without checking. The
 two trustline codes also carry the `account` without the trustline and the `asset`.
+
+`payment_rejected` and `payment_unknown` carry the `payment` that was sent (`SentPayment`):
+`network`, `payer`, `payTo`, `asset`, `amount`, the auth entry's `nonce`, `signedLedger` (the
+latest ledger read before signing: the payment cannot land in it or before it) and
+`expirationLedger` (the last ledger it can land in). The chain knows the payment by the payer's
+nonce. Before sending, the SDK reads these from the signed payment and refuses one valid for more
+than 66 ledgers past `signedLedger` (`MAX_AUTHORIZATION_LEDGERS`, our facilitator's limit): upstream
+counts the seller's seconds in ledgers from its own estimate of a ledger's time. A signed payment
+these can't be read from (not one `invokeHostFunction` with exactly one address-signed auth entry,
+as the exact Stellar scheme signs) is not sent either: `unsupported_payment`, the amount back. So
+only Stellar `exact` payments are paid, whatever `schemes` holds.
 
 A missing trustline is found before anything is signed: `@x402/stellar` simulates the payment
 first. The SDK reports it and does not add the trustline: that takes XLM for the reserve and the
@@ -120,17 +131,57 @@ A failure of the underlying `fetch` before any payment was sent is thrown as it 
 
 ## Options
 
-| Option    | Meaning                                                                                                                 |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `schemes` | scheme clients holding the buyer's key, such as `ExactStellarScheme` for a network                                      |
-| `payer`   | the buyer's public address, the one those schemes sign for; it keys the budget                                          |
-| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                               |
-| `budget`  | where the day's spending is kept; required with a `daily`                                                               |
-| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose |
-| `now`     | the clock that decides the day                                                                                          |
+| Option    | Meaning                                                                                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemes` | scheme clients holding the buyer's key, such as `ExactStellarScheme` for a network; only Stellar `exact` payments are sent                                                                                      |
+| `payer`   | the buyer's public address, the one those schemes sign for; it keys the budget                                                                                                                                  |
+| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                                                                                                                       |
+| `budget`  | where the day's spending is kept; required with a `daily`                                                                                                                                                       |
+| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose                                                                                         |
+| `now`     | the clock that decides the day                                                                                                                                                                                  |
+| `rpc`     | where a network's latest ledger is read before each payment is signed; by default upstream's client, which has no mainnet URL: without `rpc`, a mainnet `schemes` entry throws when `createPayingFetch` is made |
 
 A request's `signal` is honored before the payment leaves: a payment signed after it aborted is not
 sent, its amount goes back, and the signal's reason is thrown.
+
+## Check a sent payment
+
+When a payment left and its outcome is unknown (`payment_unknown`), or the seller refused it
+(`payment_rejected`), the error's `payment` is what to ask the chain about:
+
+```ts
+import { checkPayment, PaymentError } from "@stellar-x402/sdk/buyer";
+
+if (error instanceof PaymentError && error.payment) {
+  const check = await checkPayment(error.payment);
+  if (check.status === "settled") console.log("paid", check.transaction);
+}
+```
+
+It reads the payer's nonce entry and the network's minimum life of a temporary entry in one RPC
+answer, as of `latestLedger`:
+
+| `status`      | When                                                                                                                             | Then                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settled`     | the nonce is used: the payment landed in `ledger`                                                                                | `transaction` is its hash, or null when the RPC no longer keeps that ledger (past its `oldestLedger`) or none of its transactions carries the nonce |
+| `pending`     | the nonce is unused and `latestLedger` is below `expirationLedger`: it can still land, in a ledger up to that one                | ask again in about `seconds`                                                                                                                        |
+| `not_settled` | the nonce is unused and the expiry ledger has closed (`latestLedger` is at least `expirationLedger`)                             | final: it never will. Known gap: after a network vote that raises the minimum temporary TTL, an entry written under the old one may already be gone |
+| `unknown`     | the nonce is unused, but a used nonce's entry could have expired since (720 ledgers on testnet, 17,280 on mainnet, from signing) | the chain can no longer tell                                                                                                                        |
+
+The transaction is the one in `ledger` that carries the payer's auth entry with this nonce,
+whoever sent it. A failed read of the RPC throws, also of that ledger's transactions while the RPC
+still keeps them: ask again. Pass `rpc` (a network to an `rpc.Server`) for
+mainnet, which upstream's client has no default URL for.
+
+`not_settled` and `unknown` are also values of `PaymentError.paid`, where they mean the opposite
+for paying again. `error.paid === "not_settled"` is the seller's word that the payment did not
+settle: it counts as spent and may still land, so check it before paying again. `check.status ===
+"not_settled"` is the chain's final answer: it never landed, and paying again is safe. Only the
+check's `status` decides whether to pay again.
+
+The amount of a `payment_unknown` or `payment_rejected` stays counted in the day's budget, also
+after `checkPayment` answers `not_settled`. Paying again for the same thing counts it a second
+time, so the daily limit is reached sooner: it errs on the side of spending less.
 
 ## Sell a resource
 

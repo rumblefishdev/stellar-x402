@@ -2305,15 +2305,17 @@ It is `x402-router@production`, one container in a Compose project of its own,
 `x402-entry`, which no facilitator joins; the router reaches each facilitator on a network of that
 facilitator's own (`x402-router-testnet`, later `x402-router-pubnet`), by its alias there
 (`facilitator-testnet`, later `facilitator-pubnet`). The playbook makes these networks. No network
-holds two facilitators, and none holds a facilitator with the router's public side, so one
-network's facilitator can't call another's, directly or through the router. It has its own image, deploy
+holds two facilitators, and none holds a facilitator with the router's public side. The router
+listens only on its name on `x402-entry`, `router-entry` (`LISTEN_HOST`), and on none of the
+networks it shares with a facilitator, so inside its container it answers on that name and not on
+127.0.0.1. One network's facilitator can't call another's, directly or through the router. It has its own image, deploy
 key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
 `x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
 
 ```sh
 systemctl status x402-router@production
 sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
-  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://router-entry:4021/health').then((r) => r.text()).then(console.log)"
 sudo tail -F /var/log/x402/production/router.log
 ```
 
@@ -2361,7 +2363,7 @@ Then, on the server, the router answers as the facilitator does:
 
 ```sh
 sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
-  node -e "fetch('http://127.0.0.1:4021/supported').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
 # kinds of stellar:testnet, signers under "stellar:testnet"
 ```
 

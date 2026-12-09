@@ -2,7 +2,8 @@
 id: "0015"
 title: "Wire upto settlement into the facilitator's /settle (post-T1)"
 type: FEATURE
-status: backlog
+status: active
+owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006"]
 related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
@@ -75,6 +76,10 @@ history:
       0176 not built: USDC's instance is prepaid for months and anyone's transfer tops it up, so
       the stacked rent needs only the higher upto ceiling. Measure 2 and the criteria no longer
       wait on 0176.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: Started.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)

@@ -429,9 +429,11 @@ describe("each facilitator's name on its networks to the router and the metrics 
     expect(realNames(router, "networks").sort()).toEqual(
       ["x402-entry", "x402-router-pubnet", "x402-router-testnet"].sort(),
     );
-    expect(child(service(router, "router"), "networks", 4).trimEnd()).toBe(
-      "      - entry\n      - router-testnet\n      - router-pubnet",
-    );
+    expect(names(child(service(router, "router"), "networks", 4), 6)).toEqual([
+      "entry",
+      "router-testnet",
+      "router-pubnet",
+    ]);
     expect(child(service(metrics, "agent"), "networks", 4).trimEnd()).toBe(
       "      - metrics\n      - metrics-testnet\n      - metrics-pubnet",
     );
