@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countDaily, refundDaily } from "../src/daily.js";
 import { createServer } from "../src/server.js";
 import {
+  fakeRpc,
   fakeScheme,
+  signedPayload,
   tooLittle,
   slowScheme,
   startFakeSeller,
@@ -52,6 +54,7 @@ async function startProcess({
       payer,
       assets: { [USDC]: { maxPerCall: 20_000n, daily } },
       dailyDir: state,
+      rpc: fakeRpc,
       now: () => clock,
     },
   });
@@ -203,8 +206,8 @@ describe("daily budget", () => {
       scheme: {
         scheme: "exact",
         // Signed just as the deadline passes: the paid request is the first to see it gone.
-        createPaymentPayload(x402Version, requirements) {
-          const signed = Promise.resolve({ x402Version, payload: { amount: requirements.amount } });
+        createPaymentPayload(x402Version) {
+          const signed = Promise.resolve({ x402Version, payload: signedPayload() });
           deadline.abort();
           return signed;
         },

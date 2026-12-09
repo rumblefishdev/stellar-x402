@@ -135,7 +135,7 @@ describe("the router's compose project", () => {
 
   test("joins exactly the entry network and each facilitator's router network, all made elsewhere", () => {
     expect(child(router, "networks", 4)).toBe(
-      "      - entry\n      - router-testnet\n      - router-pubnet\n",
+      "      entry:\n        aliases: [router-entry]\n      router-testnet:\n      router-pubnet:\n",
     );
     const networks = block(COMPOSE, "networks");
     expect(names(networks, 2).sort()).toEqual(["entry", "router-pubnet", "router-testnet"]);
@@ -167,10 +167,18 @@ describe("the router's compose project", () => {
       });
     };
 
-    test("is a node one-liner that asks 127.0.0.1:4021/health", () => {
+    test("is a node one-liner that asks the router where it listens, router-entry:4021/health", () => {
       expect(items.slice(0, 3)).toEqual(["CMD", "node", "-e"]);
       answer("200");
-      expect(readFileSync(urls, "utf8").trim()).toBe("http://127.0.0.1:4021/health");
+      expect(readFileSync(urls, "utf8").trim()).toBe("http://router-entry:4021/health");
+    });
+
+    test("the router listens on its name on the entry network alone, which no other network gives it", () => {
+      expect(child(router, "environment", 4)).toBe("      LISTEN_HOST: router-entry\n");
+      const main = readFileSync(join(REPO, "apps/router/src/main.ts"), "utf8");
+      expect(main).toContain("server.listen(PORT, HOST,");
+      expect(main).toContain("const HOST = process.env.LISTEN_HOST;");
+      expect(COMPOSE.match(/router-entry\]/g)).toHaveLength(1);
     });
 
     test.each([

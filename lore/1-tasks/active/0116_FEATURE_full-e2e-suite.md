@@ -2,7 +2,8 @@
 id: "0116"
 title: "Full end-to-end suite of the project, with positive and negative paths"
 type: FEATURE
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 2
 related_adr: ["0009"]
 related_tasks: ["0029", "0041", "0042", "0046", "0058"]
@@ -13,6 +14,10 @@ history:
     status: backlog
     who: karolkow
     note: "Created from 0029: an end-to-end suite of the whole project, which also brings today's end-to-end and live scripts together."
+  - date: "2026-12-09"
+    status: active
+    who: bstruzyk
+    note: "Started."
 ---
 
 # Full end-to-end suite of the project, with positive and negative paths
