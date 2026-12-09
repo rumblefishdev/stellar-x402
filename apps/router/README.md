@@ -17,7 +17,7 @@ the router sends each request to the right one:
   that doesn't answer shows `ready: false` and `error: "unreachable"`; the cause is in the log.
 - `GET /supported`: every network's answer merged into one, each network's fee account under its
   own id. The router keeps no earlier answer: while any network's facilitator doesn't answer, 503
-  `facilitators_unavailable` with `Retry-After: 5`, never a list short of a network, which a
+  `facilitator_unavailable` with `Retry-After: 5`, never a list short of a network, which a
   seller's server would take as the truth at its start.
 
 A stop works as a facilitator's (ADR 0011): from the signal a new `/settle` gets 503
