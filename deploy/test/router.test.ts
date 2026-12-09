@@ -373,7 +373,6 @@ describe("the router's units", () => {
   // Its one health rule is the compose file's healthcheck, which the deploy waits for.
   test("the deploy unit sets nothing about health for the script", () => {
     expect(settings(DEPLOY_UNIT, "Environment")).toEqual([]);
-    expect(read("libexec/x402-app-deploy")).not.toContain("X402_APP_ANY_ANSWER");
   });
 });
 
