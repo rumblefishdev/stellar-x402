@@ -2747,8 +2747,8 @@ so until the cleanup the old files are still where the old units read them.
    portal production** until the end, beyond the promotion that carries this change. Leave the
    runs that promotion starts waiting for approval: run now, **Deploy production** would deploy
    through the old directory, and a portal deploy would start the portal mid-move. T+14 approves
-   them. Agree who approves: the `production` environment refuses the approval of whoever
-   pushed the promotion, so the operator who pushed it needs a second reviewer at T+14, and no
+   them. Agree who approves: the `production` and `production-portal` environments refuse the
+   approval of whoever pushed the promotion, so the operator who pushed it needs a second reviewer at T+14, and no
    other reviewer approves before then.
 3. A fresh backup, and a push that works:
 
@@ -2793,6 +2793,7 @@ sudo systemctl stop x402-wal-testnet@production.path x402-backup-testnet@product
 sudo systemctl stop x402-db-testnet@production   # up to 150 s
 sudo systemctl stop x402-tunnel@production
 sudo cp -p /srv/x402/production/digest /srv/x402/production/digest.good /srv/x402/testnet/
+ls -l /srv/x402/testnet/digest /srv/x402/testnet/digest.good   # both there: the playbook doesn't check them
 ```
 
 The digests are copied here and not in Before: a deploy approved between the two would leave the
@@ -2926,7 +2927,7 @@ sudo rm /srv/x402/production/.env /srv/x402/production/digest /srv/x402/producti
 # deploy lists them again, and they would keep their images on the disk.
 sudo docker image ls --format '{{.Repository}}:{{.Tag}}' x402-facilitator-production |
   xargs -r sudo docker image rm
-# An image a deploy before the move kept has no label, so no deploy removes it. Of the
+# An image a deploy before the move kept has no label of testnet's, so no deploy removes it. Of the
 # facilitator's images, remove each whose digest is in neither of testnet's digest files.
 sudo docker image ls --digests ghcr.io/rumblefishdev/x402-facilitator
 cat /srv/x402/testnet/digest /srv/x402/testnet/digest.good
