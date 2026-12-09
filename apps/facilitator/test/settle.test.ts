@@ -1210,6 +1210,43 @@ describe("createSettler", () => {
     ).toBe(1);
   });
 
+  it("refuses a stellar:testnet payment on mainnet's settler with invalid_network, with nothing claimed or sent (0126)", async () => {
+    // Mainnet's own process behind the router, with its real checks: a testnet payment sent to it
+    // by mistake is refused there, whatever the router did. The program won't start on pubnet yet.
+    const pubnet = STELLAR_NETWORKS.pubnet;
+    const upstream = { verify: vi.fn(async () => ({ isValid: true, payer })) };
+    const check = createChecker({
+      network: pubnet,
+      metrics: memoryMetrics().for({ network: pubnet }),
+      upstream,
+      facilitator: Keypair.random().publicKey(),
+      channels: [Keypair.random().publicKey()],
+      minValidityLedgers: 2,
+      maxValidityLedgers: 66,
+      latestLedger: async () => CURRENT,
+      missingTrustline: async () => undefined,
+      nonceUsed: async () => false,
+      assets: { kind: async () => "sac" },
+      rpc: { getLedgerEntries: async () => ({ entries: [], latestLedger: CURRENT }) },
+    });
+    const { settle, store, submit, hooks } = setup(landing(), { network: pubnet, check });
+    const answer = await settle(payload(), requirements);
+    expect(answer.response).toEqual({
+      success: false,
+      errorReason: "invalid_network",
+      errorMessage: "this facilitator serves stellar:pubnet",
+      transaction: "",
+      network: pubnet,
+    });
+    expect(upstream.verify).not.toHaveBeenCalled();
+    expect(hooks.beforeSubmit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    // No record under either network's key: nothing was claimed for this payment.
+    expect(answer.record).toBeUndefined();
+    expect(await store.get(key)).toBeUndefined();
+    expect(await store.get(`${pubnet}:${payer}:${nonce}`)).toBeUndefined();
+  });
+
   it("warns and counts a fee or ledger refusal, which means the pool disagreed with /verify", async () => {
     for (const [error, reason] of [
       [new FeeLimitError("x"), "settle_exact_stellar_fee_exceeds_maximum"],

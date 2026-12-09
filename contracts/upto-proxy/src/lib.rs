@@ -53,8 +53,8 @@ pub struct UptoSettled {
 /// `MAX_ALLOWANCE_LEDGERS`, the costliest settlement is about 215,000 stroops, 86% of the default
 /// 250,000-stroop fee ceiling. Rent the token charges in the same settlement is not bounded here
 /// and does push a valid payment over it: with a SAC instance extending itself, the stack measured
-/// 330,032 stroops on testnet. The facilitator's `upto` ceiling and token keeper (task 0015) cover
-/// it. Below the
+/// 330,032 stroops on testnet. The facilitator's `upto` ceiling (task 0015) covers it; no keeper
+/// extends the token's instance (task 0176). Below the
 /// target every settlement extends; once the TTL is at the target, the minimum keeps extensions to
 /// about one per 10 minutes under steady traffic.
 pub const TTL_EXTEND_TO: u32 = 518_400;
