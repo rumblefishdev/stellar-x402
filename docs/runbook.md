@@ -2301,9 +2301,12 @@ one (testnet until task 0171); `/health` and `/supported` answer for every netwo
 key and no database, and it never retries.
 
 It is `x402-router@production`, one container in a Compose project of its own,
-`x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on `edge`; the
-router reaches each facilitator on the network `x402-router`, which the playbook makes, by its
-alias there (`facilitator-testnet`, later `facilitator-pubnet`). It has its own image, deploy
+`x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on the network
+`x402-entry`, which no facilitator joins; the router reaches each facilitator on a network of that
+facilitator's own (`x402-router-testnet`, later `x402-router-pubnet`), by its alias there
+(`facilitator-testnet`, later `facilitator-pubnet`). The playbook makes these networks. No network
+holds two facilitators, and none holds a facilitator with the router's public side, so one
+network's facilitator can't call another's, directly or through the router. It has its own image, deploy
 key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
 `x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
 
@@ -2323,20 +2326,25 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
 ### Before its first deploy
 
 1. **The playbook**, from the commit that has the router's files (The playbook). It makes the
-   network `x402-router`, installs the compose file and the units, adds its sudo rule and its
+   networks `x402-router-testnet` and `x402-entry`, gives the metrics agent its network to
+   testnet's facilitator (`x402-metrics-testnet`, with a restart of the agent), installs the compose file and the units, adds its sudo rule and its
    deploy key once committed, held to `deploy-app.sh router`, enables `x402-router@production`, which its condition skips
    until the first deploy, and restarts the CloudWatch agent, whose config gained two files.
-2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the network
-   `x402-router` as `facilitator-testnet`. Until then the router can't reach it: its deploy still
-   succeeds, but its `/health` answers 503 and `/supported` 503.
-3. **The deploy key and its environment**, as the portal's (The portal's backend, step 7), with
+2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the networks
+   `x402-router-testnet`, as `facilitator-testnet`, and `x402-metrics-testnet`. Until then the
+   router can't reach it: its deploy still succeeds, but its `/health` answers 503 and
+   `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The metrics agent).
+3. **A restart of the tunnel,** so that it joins `x402-entry`:
+   `sudo systemctl restart x402-tunnel@production`. Requests fail for the seconds until its
+   connections are back; `/health` from outside answers again after it.
+4. **The deploy key and its environment**, as the portal's (The portal's backend, step 7), with
    these names: `ssh-keygen -t ed25519 -N '' -C x402-deploy-router-production -f
 deploy-router-production`, the public half in
    `deploy/ansible/files/deploy-router-production.pub` (then the playbook again), the private half
    in the `production-router` environment's secret `DEPLOY_SSH_KEY`, then
    `shred -u deploy-router-production`. The environment as `production-portal`: the same
    reviewers, "Prevent self-review", no admin bypass, `deploy/production` only, and `DEPLOY_HOST`.
-4. **A stub of `deploy-router-production.yml` on `main`,** as the portal's, or **Run workflow**
+5. **A stub of `deploy-router-production.yml` on `main`,** as the portal's, or **Run workflow**
    doesn't find it.
 
 ### The first deploy, and the switch
@@ -2392,7 +2400,8 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
-facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
+facilitator too, at `facilitator:9464` on `x402-metrics-testnet`, the agent's network to testnet's
+facilitator alone:
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
