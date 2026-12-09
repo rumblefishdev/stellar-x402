@@ -2641,7 +2641,9 @@ so until the cleanup the old files are still where the old units read them.
    portal production** until the end, beyond the promotion that carries this change. Leave the
    runs that promotion starts waiting for approval: run now, **Deploy production** would deploy
    through the old directory, and a portal deploy would start the portal mid-move. T+14 approves
-   them.
+   them. Agree who approves: the `production` environment refuses the approval of whoever
+   pushed the promotion, so the operator who pushed it needs a second reviewer at T+14, and no
+   other reviewer approves before then.
 3. A fresh backup, and a push that works:
 
    ```sh
@@ -2656,13 +2658,22 @@ so until the cleanup the old files are still where the old units read them.
    ```sh
    sudo install -d -o x402 -g x402 -m 0755 /srv/x402/testnet
    sudo install -d -o root -g root -m 0700 /srv/x402/testnet/creds
-   sudo cp -p /srv/x402/production/.env /srv/x402/production/digest /srv/x402/production/digest.good \
-     /srv/x402/testnet/
+   sudo cp -p /srv/x402/production/.env /srv/x402/testnet/
    sudo sh -c 'cd /srv/x402/production/creds && cp -a database-url.testnet* rpc-urls.testnet* \
      approle-role-id.testnet* approle-secret-id.testnet* postgres-password.testnet* \
      storage-box-ssh-key* pgbackrest-cipher.conf* /srv/x402/testnet/creds/'
    sudo ls -la /srv/x402/production/creds /srv/x402/testnet/creds   # the same names, sizes, links
+   # No link with an absolute target: it would still point into the old directory, and break at
+   # the first restart after the cleanup. Prints nothing.
+   sudo find /srv/x402/testnet/creds -type l -lname '/*'
+   # Each one decrypts from the new directory, the two that only a WAL push reads too. Prints nothing.
+   for n in database-url.testnet rpc-urls.testnet approle-role-id.testnet approle-secret-id.testnet \
+     postgres-password.testnet storage-box-ssh-key pgbackrest-cipher.conf; do
+     sudo systemd-creds decrypt --name="$n" "/srv/x402/testnet/creds/$n.cred" - >/dev/null || echo "failed: $n"
+   done
    ```
+
+   The digests are copied at T+0, once nothing can change them.
 
    Rollback: `sudo rm -r /srv/x402/testnet`. Nothing else changed.
 
@@ -2675,7 +2686,11 @@ sudo systemctl stop x402@production   # the drain, up to 200 s
 sudo systemctl stop x402-wal-testnet@production.path x402-backup-testnet@production.timer
 sudo systemctl stop x402-db-testnet@production   # up to 150 s
 sudo systemctl stop x402-tunnel@production
+sudo cp -p /srv/x402/production/digest /srv/x402/production/digest.good /srv/x402/testnet/
 ```
+
+The digests are copied here and not in Before: a deploy approved between the two would leave the
+copies naming an older image than the one that migrated the database.
 
 The portal stops too: no one reaches it while the tunnel is down, and its old unit wants testnet's
 database as `x402-db-testnet@production`, so a restart of it would start that again.
@@ -2688,6 +2703,8 @@ watchdog timer.
 
 ```sh
 sudo docker ps --filter volume=x402-production-postgres-testnet   # the header line only
+# A `pgbackrest-testnet` container here is a WAL push still running: wait for it to end.
+# `docker rm` refusing a running container means one of T+0's units still runs: go back to T+0.
 sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
   x402-production-cloudflared-1
 ```
@@ -2803,6 +2820,11 @@ sudo rm /srv/x402/production/.env /srv/x402/production/digest /srv/x402/producti
 # deploy lists them again, and they would keep their images on the disk.
 sudo docker image ls --format '{{.Repository}}:{{.Tag}}' x402-facilitator-production |
   xargs -r sudo docker image rm
+# An image a deploy before the move kept has no label, so no deploy removes it. Of the
+# facilitator's images, remove each whose digest is in neither of testnet's digest files.
+sudo docker image ls --digests ghcr.io/rumblefishdev/x402-facilitator
+cat /srv/x402/testnet/digest /srv/x402/testnet/digest.good
+sudo docker image rm ghcr.io/rumblefishdev/x402-facilitator@sha256:…   # once for each such digest
 sudo sh -c 'cd /srv/x402/production/creds && rm database-url.testnet* rpc-urls.testnet* \
   approle-role-id.testnet* approle-secret-id.testnet* postgres-password.testnet* \
   storage-box-ssh-key* pgbackrest-cipher.conf*'
