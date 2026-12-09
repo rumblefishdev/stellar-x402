@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import {
   Account,
   Keypair,
@@ -561,6 +562,138 @@ describe("main()", () => {
         "DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE 'verify:key:%'",
       );
     }
+  });
+
+  // A facilitator per network sits behind one router (ADR 0016). Should the router ever send a
+  // payment to the wrong network's process, that process refuses it itself: nothing verified as
+  // valid, nothing settled, nothing signed.
+  describe("a payment for a network this process doesn't serve (0126)", () => {
+    let app: Awaited<ReturnType<typeof main>>;
+    let openbao: Awaited<ReturnType<typeof fakeOpenBao>>;
+    const apiKey = newApiKey();
+    const authorization = `Bearer ${apiKey}`;
+
+    beforeAll(async () => {
+      openbao = await fakeOpenBao(key);
+      app = await main({
+        ...env,
+        ...signerEnv(facilitator, openbao.socketPath),
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LOG_LEVEL: "error",
+      });
+      // Ready means the lease is held: a /settle refused now is refused for its network, not
+      // for want of a lease (0025).
+      await vi.waitFor(async () => {
+        const response = await fetch(`http://127.0.0.1:${app.port}/health`);
+        expect(await response.json()).toMatchObject({ ready: true });
+      });
+      await app.stores.apiKeys.issue({
+        hash: apiKeyHash(apiKey),
+        owner: "operator:acme",
+        now: Date.now(),
+      });
+    });
+    afterAll(async () => {
+      await app.close();
+      openbao.close();
+      await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
+    });
+
+    const bodyFor = (network: string) => {
+      const requirements = {
+        scheme: "exact",
+        network,
+        asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        amount: "1000",
+        payTo: Keypair.random().publicKey(),
+        maxTimeoutSeconds: 60,
+        extra: {},
+      };
+      return JSON.stringify({
+        x402Version: 2,
+        paymentPayload: { x402Version: 2, accepted: requirements, payload: { transaction: "AA" } },
+        paymentRequirements: requirements,
+      });
+    };
+    const post = async (
+      path: "/verify" | "/settle",
+      body: string | Buffer,
+      headers: Record<string, string> = {},
+    ) => {
+      const response = await fetch(`http://127.0.0.1:${app.port}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      });
+      return [response.status, await response.json()];
+    };
+    /** What a payment leaves once anything is claimed, signed or sent. */
+    const traces = async () => ({
+      signs: openbao.signs.length,
+      settlements: (await db.pool.query("SELECT count(*)::int AS n FROM settlements")).rows[0].n,
+      inFlight: (await db.pool.query("SELECT count(*)::int AS n FROM settlement_in_flight")).rows[0]
+        .n,
+    });
+    const refusedVerify = {
+      isValid: false,
+      invalidReason: "invalid_network",
+      invalidMessage: "this facilitator serves stellar:testnet",
+    };
+    // Today the refusal names the process's own network, not the one the payment asked for.
+    const refusedSettle = {
+      success: false,
+      errorReason: "invalid_network",
+      errorMessage: "this facilitator serves stellar:testnet",
+      transaction: "",
+      network: "stellar:testnet",
+    };
+
+    it("refuses a stellar:pubnet /settle on testnet's process, 401 without a key and invalid_network with one, and signs or records nothing", async () => {
+      const before = await traces();
+      // The API-key rule reads the body's network first: a mainnet payment without a key never
+      // reaches the settler (0105).
+      expect(await post("/settle", bodyFor("stellar:pubnet"))).toEqual([
+        401,
+        { error: "missing_api_key" },
+      ]);
+      const [status, answer] = await post("/settle", bodyFor("stellar:pubnet"), { authorization });
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
+
+    it("refuses a gzip-compressed stellar:pubnet body on /verify and /settle as it refuses a plain one", async () => {
+      const before = await traces();
+      // The router passes the body on unchanged, compressed or not; the facilitator inflates it.
+      const gzip = { "content-encoding": "gzip" };
+      for (const path of ["/verify", "/settle"] as const) {
+        expect(await post(path, gzipSync(bodyFor("stellar:pubnet")), gzip)).toEqual([
+          401,
+          { error: "missing_api_key" },
+        ]);
+      }
+      expect(
+        await post("/verify", gzipSync(bodyFor("stellar:pubnet")), { ...gzip, authorization }),
+      ).toEqual([200, refusedVerify]);
+      const [status, answer] = await post("/settle", gzipSync(bodyFor("stellar:pubnet")), {
+        ...gzip,
+        authorization,
+      });
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
+
+    it("refuses a payment on a network that isn't Stellar's on /verify and /settle with invalid_network, and signs or records nothing", async () => {
+      const before = await traces();
+      // Base mainnet: no Stellar process serves it, and no key rule names it.
+      expect(await post("/verify", bodyFor("eip155:8453"))).toEqual([200, refusedVerify]);
+      const [status, answer] = await post("/settle", bodyFor("eip155:8453"));
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
   });
 
   it("prunes the stores with the config's windows", async () => {

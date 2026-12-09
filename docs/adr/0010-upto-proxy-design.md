@@ -159,8 +159,8 @@ written.
   whichever settlement extends, at most 720 ledgers (about 149,000 stroops) at a time, and once the
   TTL is at the target at most once per 10 minutes. Whichever facilitator settles at that moment pays for everyone; the spec
   should say so. Stacked with a SAC instance extending itself, one settlement measured 330,032
-  stroops, over the default ceiling (testnet report); task 0015 raises the `upto` ceiling and keeps
-  the accepted tokens' instances alive. The cap's margin under the fee ceiling depends on the rent
+  stroops, over the default ceiling (testnet report); task 0015 raises the `upto` ceiling for it
+  (no token keeper: USDC's instance was prepaid for months on 2026-12-08, task 0176). The cap's margin under the fee ceiling depends on the rent
   rate and on rent the token charges in the same settlement, and must be checked again before mainnet, as must the
   protocol version (`extend_ttl_with_limits` needs protocol 26 or later). Mainnet ran protocol 30
   on 2026-12-07 (task 0133).

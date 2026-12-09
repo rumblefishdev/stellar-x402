@@ -463,9 +463,10 @@ the receiver-entry rules in the facilitator belongs to 0015.
    client can build it directly (as the 0004 suite's `clientSignDirect` does); simulating with the
    facilitator as source stays an option for preflight.
 4. **Fee ceiling note**: the spec says `exact`'s 50,000-stroop default is too low for `upto`
-   because of rent, and suggests a separate `upto` ceiling of about 500,000 plus keeping the
-   accepted tokens' instances extended, as 0015 plans (330,032 measured in 0035 when a SAC
-   instance extends itself in the same settlement; up to about 480,000 extrapolated).
+   because of rent, and suggests a separate `upto` ceiling of about 500,000 (330,032 measured in
+   0035 when a SAC instance extends itself in the same settlement; up to about 480,000
+   extrapolated). A busy token's instance rarely charges it: USDC's was prepaid for months on
+   2026-12-08, so no keeper extends it (0176).
 5. **Links point to `develop`** in our public repo. ADR 0010, the testnet report and the threat
    model are all on develop since PR #14 merged.
 6. **Task converted to a directory** to hold the drafts.
