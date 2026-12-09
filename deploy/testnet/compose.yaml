@@ -69,8 +69,8 @@ services:
       db:
       metrics:
       search:
-      # The router's (deploy/production/router.compose.yaml), by a name unique across networks:
-      # mainnet's facilitator joins it as facilitator-pubnet (ADR 0016).
+      # The router's network to this facilitator (deploy/production/router.compose.yaml), under
+      # the name the router dials (ADR 0016).
       router:
         aliases: [facilitator-testnet]
     # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
@@ -260,16 +260,18 @@ networks:
     ipam:
       config:
         - subnet: 172.31.200.48/28
-  # The metrics agent's (deploy/metrics/compose.yaml), which makes it; the facilitator joins it so
-  # the agent scrapes /metrics with no port published. The agent's project must be up first.
+  # The metrics agent's network to this facilitator alone (deploy/metrics/compose.yaml), which
+  # makes it; the facilitator joins it so the agent scrapes /metrics with no port published. The
+  # agent's project must be up first.
   metrics:
     external: true
-    name: x402-metrics
-  # The router's network, which the playbook makes, so that the router reaches each network's
-  # facilitator without joining its project's networks. No route out.
+    name: x402-metrics-testnet
+  # The router's network to this facilitator alone, which the playbook makes, so that the router
+  # reaches it without joining its project's networks. No route out. No network holds two
+  # facilitators: each has its own pair of these (ADR 0016).
   router:
     external: true
-    name: x402-router
+    name: x402-router-testnet
 
 volumes:
   # Made by the playbook and never by Compose, so `compose down -v` can't remove the only copy.

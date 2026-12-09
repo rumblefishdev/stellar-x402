@@ -16,15 +16,20 @@ services:
       - tunnel-token
     networks:
       - edge
+      - entry
 
-# Testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its subnet;
-# the tunnel reaches router:4021, facilitator:4021 until the switch to the router (runbook, The
-# router) and portal:4022 on it. External: this project neither makes nor removes it, and
-# cloudflared starts only once it exists.
+# `edge` is testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its
+# subnet: the tunnel's route out, and where it reaches portal:4022, and facilitator:4021 until the
+# switch to the router (runbook, The router). `entry` the playbook makes: the tunnel reaches
+# router:4021 on it, and no facilitator joins it. External: this project neither makes nor
+# removes them, and cloudflared starts only once both exist.
 networks:
   edge:
     external: true
     name: x402-production-edge
+  entry:
+    external: true
+    name: x402-entry
 
 # A bind mount outside swarm: the file keeps the owner and mode `x402-creds` gives it.
 secrets:

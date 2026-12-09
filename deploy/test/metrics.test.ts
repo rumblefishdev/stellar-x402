@@ -45,7 +45,16 @@ describe("the facilitator's /metrics", () => {
     );
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
     expect(facilitator).toMatch(/^ {4}networks:\n(?: {6}.*\n)* {6}metrics:\n/m);
-    expect(PRODUCTION).toMatch(/^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics\n/m);
-    expect(COMPOSE).toMatch(/^ {2}metrics:\n {4}name: x402-metrics\n/m);
+    // A network per facilitator: the agent is on it, node_exporter is not.
+    expect(PRODUCTION).toMatch(
+      /^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,
+    );
+    expect(COMPOSE).toMatch(
+      /^ {2}metrics-testnet:\n {4}name: x402-metrics-testnet\n {4}internal: true\n/m,
+    );
+    expect(COMPOSE).toMatch(
+      /^ {2}agent:\n(?: {4}.*\n)* {4}networks:\n {6}- metrics\n {6}- metrics-testnet\n/m,
+    );
+    expect(COMPOSE).toMatch(/^ {2}node-exporter:\n(?: {4}.*\n)* {4}networks:\n {6}- metrics\n\n/m);
   });
 });

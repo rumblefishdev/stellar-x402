@@ -1,7 +1,8 @@
 # The router (ADR 0016): the one public address in front of every network's facilitator, in a
 # Compose project of its own, so that a deploy of it restarts no facilitator and no deploy of a
-# facilitator restarts it. The tunnel reaches router:4021 on `edge`; the router reaches each
-# facilitator on `router`, by its alias there (`src/main.ts`). It holds no key and no database.
+# facilitator restarts it. The tunnel reaches router:4021 on `entry`, which no facilitator joins;
+# the router reaches each facilitator on a network of that facilitator's own, by its alias there
+# (`src/main.ts`), so no network holds two facilitators. It holds no key and no database.
 # Its unit is x402-router@production (`deploy/systemd`), so it has no restart policy, and it
 # publishes no port. On the server this is /srv/x402/production/router.compose.yaml.
 #
@@ -21,8 +22,8 @@ services:
     # (`src/router.ts`), so a stop lets a settle in flight get its answer back to the seller.
     stop_grace_period: 125s
     networks:
-      - edge
-      - router
+      - entry
+      - router-testnet
     # Healthy while the router answers /health at all, 200 or 503: a 503 is the default network's
     # facilitator not ready, which the uptime probe watches. The deploy waits the same way.
     healthcheck:
@@ -37,12 +38,12 @@ services:
       retries: 3
 
 # External: this project neither makes nor removes them, and the router starts only once both
-# exist. `edge` is testnet's facilitator project's (deploy/testnet/compose.yaml), as the tunnel's
-# and the portal's; `router` the playbook makes, so no network's project has to run first.
+# exist. The playbook makes both, so no network's project has to run first. Neither has a route
+# out.
 networks:
-  edge:
+  entry:
     external: true
-    name: x402-production-edge
-  router:
+    name: x402-entry
+  router-testnet:
     external: true
-    name: x402-router
+    name: x402-router-testnet
