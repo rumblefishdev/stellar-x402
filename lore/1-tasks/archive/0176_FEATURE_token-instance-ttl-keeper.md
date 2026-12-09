@@ -2,7 +2,7 @@
 id: "0176"
 title: "Keep the accepted tokens' contract instances alive outside settlements"
 type: FEATURE
-status: active
+status: completed
 owner: okarcz
 milestone: 3
 related_adr: ["0007", "0010"]
@@ -27,6 +27,13 @@ history:
       Not built: USDC's instance is prepaid for 134 days on mainnet and 180 on testnet, anyone's
       transfer tops it up, and 0035's case was a bench token. 0015 and the docs no longer depend on
       a keeper.
+  - date: "2026-12-09"
+    status: completed
+    who: okarcz
+    note: >
+      PR #337 merged after Stan's review: no keeper for any token, no gauge on USDC's instance, a
+      quiet UptoProxy's rent paid by hand with `stellar contract extend` when 0109's alarm fires.
+      0015 and 0173 wait on 0109 before upto opens. Text only, no code or tests changed.
 ---
 
 # Keep the accepted tokens' contract instances alive outside settlements
