@@ -13,15 +13,19 @@ the router sends each request to the right one:
 - `GET /discovery/*`: to the network the `network` query names, or the default network, also
   when the query names a network the router doesn't list.
 - `GET /health`: the default network's own `/health` fields on top, and every network's own
-  `/health` under `networks`; 200 when the default network is ready, 503 otherwise.
+  `/health` under `networks`; 200 when the default network is ready, 503 otherwise. A network
+  that doesn't answer shows `ready: false` and `error: "unreachable"`; the cause is in the log.
 - `GET /supported`: every network's answer merged into one, each network's fee account under its
-  own id; a facilitator that is down keeps its last answer. Before any facilitator has answered,
-  503 with `Retry-After: 5`.
+  own id. The router keeps no earlier answer: while any network's facilitator doesn't answer, 503
+  `facilitators_unavailable` with `Retry-After: 5`, never a list short of a network, which a
+  seller's server would take as the truth at its start.
 
 A stop works as a facilitator's (ADR 0011): from the signal a new `/settle` gets 503
 `shutting_down` with `Retry-After: 5`, the other routes are still served, the settles in flight get
 their answers, and then the router closes; requests still open get 15 s before their connections
 are cut.
 
-The networks and the default network are in `src/main.ts`. `pnpm test` runs the router against
+The networks and the default network are in `src/main.ts`; the router refuses to start when the
+default network isn't in the table. Its log lines go to stdout as JSON with `time`, `level`, `event`
+and `network`, as the facilitator's. `pnpm test` runs the router against
 fake facilitators.

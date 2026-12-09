@@ -3,7 +3,7 @@
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 const TESTNET = "stellar:testnet";
 const PUBNET = "stellar:pubnet";
@@ -495,9 +495,10 @@ describe("9. /health carries the default network's fields on top and every netwo
     expect(body.networks[PUBNET]).toEqual(ready(PUBNET));
   });
 
+  // A facilitator answers /health with 200 even when it is not ready; `ready` carries the verdict.
   it("answers 503 when the default network answers ready: false", async () => {
     const testnet = await startFake((_req, res) =>
-      json(res, 503, { ready: false, network: TESTNET }),
+      json(res, 200, { ready: false, network: TESTNET }),
     );
     const pubnet = await startFake((_req, res) => json(res, 200, ready(PUBNET)));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
@@ -532,6 +533,62 @@ describe("9. /health carries the default network's fields on top and every netwo
   });
 });
 
+// /health is public: a network that can't answer shows only that it isn't ready, never the
+// facilitator's address or the error text, which go to the router's log instead.
+describe("9a. /health hides why a network can't answer", () => {
+  const ready = (network: string) => ({ ready: true, network, channels: 4 });
+  type Health = Record<string, unknown> & { networks: Record<string, unknown> };
+
+  function expectNoCause(text: string, facilitatorUrl: string): void {
+    expect(text).not.toContain("127.0.0.1");
+    expect(text).not.toContain(new URL(facilitatorUrl).port);
+    expect(text).not.toContain("fetch failed");
+    expect(text).not.toContain("answered 500");
+  }
+
+  it("shows a network whose facilitator can't be reached as exactly ready: false, error: unreachable", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
+    const pubnetUrl = await deadUrl();
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnetUrl });
+
+    const answer = await send(router, "GET", "/health");
+    const body = parse(answer) as Health;
+
+    expect(answer.status).toBe(200);
+    expect(body.networks[PUBNET]).toEqual({ ready: false, error: "unreachable" });
+    expectNoCause(answer.body.toString(), pubnetUrl);
+  });
+
+  it("shows the same object when a facilitator answers /health with 500, with no address or error text", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
+    const pubnet = await startFake((_req, res) => json(res, 500, { error: "boom" }));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    const answer = await send(router, "GET", "/health");
+    const body = parse(answer) as Health;
+
+    expect(answer.status).toBe(200);
+    expect(body.networks[PUBNET]).toEqual({ ready: false, error: "unreachable" });
+    expectNoCause(answer.body.toString(), pubnet.url);
+  });
+
+  it("shows the same object when a facilitator answers /health 200 with a body that is not JSON", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
+    const pubnet = await startFake((_req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<html>gateway</html>");
+    });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    const answer = await send(router, "GET", "/health");
+    const body = parse(answer) as Health;
+
+    expect(answer.status).toBe(200);
+    expect(body.networks[PUBNET]).toEqual({ ready: false, error: "unreachable" });
+    expectNoCause(answer.body.toString(), pubnet.url);
+  });
+});
+
 describe("10. /supported merges every network's answer", () => {
   const kindT = { x402Version: 2, scheme: "exact", network: TESTNET };
   const kindP = { x402Version: 2, scheme: "exact", network: PUBNET };
@@ -561,19 +618,60 @@ describe("10. /supported merges every network's answer", () => {
     expect(body.signers).toEqual({ [TESTNET]: ["GTESTNETSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
   });
 
-  it("keeps a down network's last good answer", async () => {
+  // A seller's server reads /supported once at its start and refuses to start when its network
+  // is missing; a partial list would start it wrongly, so the router asks it to come back.
+  function expectUnavailable(answer: Answer): void {
+    expect(answer.status).toBe(503);
+    expect(answer.headers["retry-after"]).toBe("5");
+    expect(parse(answer)).toEqual({ error: "facilitators_unavailable" });
+  }
+
+  it("answers 503 facilitators_unavailable when one network can't be reached, never a partial list", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, supportedT));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+
+    expectUnavailable(await send(router, "GET", "/supported"));
+  });
+
+  // No memory: every answer reflects the facilitators as they are now.
+  it("keeps no earlier answer: 200, then 503 while a network is down, then 200 once it is back", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, supportedT));
     const pubnet = await startFake((_req, res) => json(res, 200, supportedP));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
 
-    await send(router, "GET", "/supported");
+    expect((await send(router, "GET", "/supported")).status).toBe(200);
+
     await pubnet.stop();
+    expectUnavailable(await send(router, "GET", "/supported"));
+
+    // The facilitator comes back on the same address.
+    const back = http.createServer((_req, res) => json(res, 200, supportedP));
+    servers.push(back);
+    await new Promise<void>((resolve) =>
+      back.listen(Number(new URL(pubnet.url).port), "127.0.0.1", () => resolve()),
+    );
     const answer = await send(router, "GET", "/supported");
     const body = parse(answer) as { kinds: unknown[]; signers: Record<string, unknown> };
 
     expect(answer.status).toBe(200);
     expect(body.kinds).toEqual(expect.arrayContaining([kindT, kindP]));
     expect(body.signers[PUBNET]).toEqual(["GPUBNETSIGNER"]);
+  });
+
+  for (const status of [500, 503]) {
+    it(`counts a facilitator answering /supported with ${status} as not answering: 503`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, supportedT));
+      const pubnet = await startFake((_req, res) => json(res, status, { error: "not_ready" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+      expectUnavailable(await send(router, "GET", "/supported"));
+    });
+  }
+
+  it("answers the same 503 when no network answers", async () => {
+    const router = await startRouter({ [TESTNET]: await deadUrl(), [PUBNET]: await deadUrl() });
+
+    expectUnavailable(await send(router, "GET", "/supported"));
   });
 });
 
@@ -818,11 +916,120 @@ describe("stopping", () => {
   });
 });
 
-describe("/supported before any facilitator answered", () => {
-  it("is 503 with Retry-After, so a seller's client asks again", async () => {
-    const router = await startRouter({ [TESTNET]: await deadUrl() });
-    const answer = await send(router, "GET", "/supported");
-    expect(answer.status).toBe(503);
-    expect(answer.headers["retry-after"]).toBe("5");
+// The default network answers /discovery/* and tops /health; a table without it is a
+// configuration mistake the router must refuse before it serves anything.
+describe("a table of networks without the default network", () => {
+  for (const name of [PUBNET, "constructor"]) {
+    it(`is refused at start when the default network is "${name}", naming it`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, {}));
+      const { createRouter } = await import("../src/router.js");
+
+      expect(() =>
+        createRouter({ networks: { [TESTNET]: testnet.url }, defaultNetwork: name }),
+      ).toThrow(name);
+    });
+  }
+});
+
+// The router's log lines have the same shape as the facilitators' and the portal's, so one
+// query reads all of them: one JSON object per line on stdout.
+describe("log lines", () => {
+  type Line = Record<string, unknown>;
+  let stdout: MockInstance;
+  let stderr: MockInstance;
+  let consoleError: MockInstance;
+
+  beforeEach(() => {
+    stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Every JSON object the router wrote to stdout, one per line.
+  function writtenLines(): Line[] {
+    const lines: Line[] = [];
+    for (const [chunk] of stdout.mock.calls) {
+      for (const text of String(chunk).split("\n")) {
+        try {
+          const value: unknown = JSON.parse(text);
+          if (value && typeof value === "object" && !Array.isArray(value))
+            lines.push(value as Line);
+        } catch {
+          // Not a log line of the router.
+        }
+      }
+    }
+    return lines;
+  }
+
+  const withEvent = (event: string) => writtenLines().filter((line) => line.event === event);
+
+  it("logs forward_failed as an error with the payment's network, and nothing on stderr", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+
+    await send(router, "POST", "/settle", paymentBody(PUBNET), {
+      "content-type": "application/json",
+    });
+
+    const lines = withEvent("forward_failed");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ level: "error", network: PUBNET });
+    expect(typeof lines[0]!.error).toBe("string");
+    expect(lines[0]!.error).not.toBe("");
+    expect(stderr).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("logs health_unavailable as a warning with the network and the cause /health hides", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+
+    await send(router, "GET", "/health");
+
+    const lines = withEvent("health_unavailable");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ level: "warn", network: PUBNET });
+    expect(typeof lines[0]!.error).toBe("string");
+    expect(lines[0]!.error).not.toBe("");
+  });
+
+  it("logs supported_unavailable as a warning with the network and its cause", async () => {
+    const testnet = await startFake((_req, res) =>
+      json(res, 200, { kinds: [], extensions: [], signers: {} }),
+    );
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+
+    await send(router, "GET", "/supported");
+
+    const lines = withEvent("supported_unavailable");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ level: "warn", network: PUBNET });
+    expect(typeof lines[0]!.error).toBe("string");
+    expect(lines[0]!.error).not.toBe("");
+  });
+
+  it("gives every line a time that parses as a date, a level and an event", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+
+    await send(router, "POST", "/settle", paymentBody(PUBNET), {
+      "content-type": "application/json",
+    });
+    await send(router, "GET", "/health");
+    await send(router, "GET", "/supported");
+
+    const lines = writtenLines();
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    for (const line of lines) {
+      expect(typeof line.time).toBe("string");
+      expect(Number.isNaN(Date.parse(line.time as string))).toBe(false);
+      expect(["info", "warn", "error"]).toContain(line.level);
+      expect(typeof line.event).toBe("string");
+    }
   });
 });

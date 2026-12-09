@@ -6,8 +6,8 @@ import { createProxyServer } from "httpxy";
  * The router (ADR 0016): one address for every network's facilitator. It sends `/verify` and
  * `/settle` to the facilitator of the network their payment requirements name, and `/discovery/*`
  * to the network the query names, or the default one. `/health` and `/supported` answer for every
- * network at once. It holds no key, settles nothing and never retries: a payment reaches at most
- * one facilitator, once. A payment it can't read a network from goes to the default network's
+ * network at once. It holds no key and no state, settles nothing and never retries: a payment
+ * reaches at most one facilitator, once. A payment it can't read a network from goes to the default network's
  * facilitator, which answers it as it answers any malformed request.
  */
 export interface RouterOptions {
@@ -52,16 +52,24 @@ export interface Router {
 }
 
 export function createRouter({ networks, defaultNetwork }: RouterOptions): Router {
+  // The table's own entries only: a network named `constructor` is one the router doesn't serve.
+  const served = (network: string) => Object.hasOwn(networks, network);
+  // Without it a `/discovery` request and a payment the router can't read would get no answer.
+  if (!served(defaultNetwork))
+    throw new Error(`the default network ${defaultNetwork} has no facilitator in the table`);
   // No time limit of its own on a facilitator's answer: each facilitator ends a settle within its
   // own budget (ADR 0011).
   const proxy = createProxyServer({
     agent: new http.Agent({ keepAlive: true, timeout: UPSTREAM_IDLE_MS }),
   });
-  // Each network's last `/supported` answer, so a facilitator that is down still lists its kinds.
-  const supported = new Map<string, Supported>();
+  // The network each request in flight was forwarded to, for the log line of a failed forward.
+  const forwardedTo = new WeakMap<http.IncomingMessage, string>();
 
-  proxy.on("error", (error, _req, res) => {
-    log("forward_failed", { error: error.message });
+  proxy.on("error", (error, req, res) => {
+    log("error", "forward_failed", {
+      network: req && forwardedTo.get(req),
+      error: error.message,
+    });
     if (res instanceof http.ServerResponse && !res.headersSent)
       sendJson(res, 502, { error: "facilitator_unavailable" });
     else if (res instanceof http.ServerResponse) res.destroy();
@@ -70,13 +78,15 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
   const forward = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
-    target: string,
+    network: string,
     body?: Buffer,
-  ) => proxy.web(req, res, { target, ...(body && { buffer: Readable.from([body]) }) });
-
-  // The table's own entries only: a network named `constructor` is one the router doesn't serve.
-  const facilitatorOf = (network: string) =>
-    Object.hasOwn(networks, network) ? networks[network] : undefined;
+  ) => {
+    forwardedTo.set(req, network);
+    return proxy.web(req, res, {
+      target: networks[network]!,
+      ...(body && { buffer: Readable.from([body]) }),
+    });
+  };
 
   let stopping = false;
   let settlesInFlight = 0;
@@ -102,21 +112,20 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
         const network = paymentNetwork(body);
         // Not JSON, compressed, or naming no network: the default network's facilitator answers
         // it, as it answers any malformed request.
-        if (network === undefined) return await forward(req, res, networks[defaultNetwork]!, body);
-        const target = facilitatorOf(network);
+        if (network === undefined) return await forward(req, res, defaultNetwork, body);
         // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
-        if (target === undefined) return sendJson(res, 200, unserved(url.pathname, network));
-        return await forward(req, res, target, body);
+        if (!served(network)) return sendJson(res, 200, unserved(url.pathname, network));
+        return await forward(req, res, network, body);
       }
       if (url.pathname.startsWith("/discovery/")) {
         const network = url.searchParams.get("network") ?? defaultNetwork;
-        return await forward(req, res, facilitatorOf(network) ?? networks[defaultNetwork]!);
+        return await forward(req, res, served(network) ? network : defaultNetwork);
       }
       if (url.pathname === "/health") return await health(res);
       if (url.pathname === "/supported") return await mergedSupported(res);
       return sendJson(res, 404, { error: "not_found" });
     } catch (error) {
-      log("router_error", { url: req.url, error: String(error) });
+      log("error", "router_error", { url: req.url, error: String(error) });
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
     }
   });
@@ -126,11 +135,13 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
   async function health(res: http.ServerResponse): Promise<void> {
     const answers = await Promise.all(
       Object.entries(networks).map(async ([network, base]) => {
-        const answer = await ask(`${base}/health`).catch((error: unknown) => ({
-          ready: false,
-          error: String(error),
-        }));
-        return [network, answer] as const;
+        try {
+          return [network, await ask(`${base}/health`)] as const;
+        } catch (error) {
+          // The cause names the facilitator's address on the server's network: the log keeps it.
+          log("warn", "health_unavailable", { network, error: String(error) });
+          return [network, { ready: false, error: "unreachable" }] as const;
+        }
       }),
     );
     const networksBody = Object.fromEntries(answers);
@@ -142,15 +153,22 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
   }
 
   async function mergedSupported(res: http.ServerResponse): Promise<void> {
+    const supported = new Map<string, Supported>();
     await Promise.all(
       Object.entries(networks).map(async ([network, base]) => {
         try {
           supported.set(network, (await ask(`${base}/supported`)) as Supported);
         } catch (error) {
-          log("supported_unavailable", { network, error: String(error) });
+          log("warn", "supported_unavailable", { network, error: String(error) });
         }
       }),
     );
+    if (supported.size < Object.keys(networks).length) {
+      // A seller's server asks once, at its start, and refuses to start without a network it sells
+      // on: a list short of one network would stand there as the truth, an error is asked again.
+      res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
+      return sendJson(res, 503, { error: "facilitators_unavailable" });
+    }
     const kinds: unknown[] = [];
     const extensions = new Set<string>();
     const signers: Record<string, string[]> = {};
@@ -159,12 +177,6 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
       for (const extension of answer.extensions ?? []) extensions.add(extension);
       // Each network's own fee account under its own id, not the facilitator's `stellar:*`.
       signers[network] = Object.values(answer.signers ?? {}).flat();
-    }
-    if (supported.size === 0) {
-      // No facilitator has answered yet: a seller's client retries an error, but keeps an empty
-      // list as the truth until it restarts.
-      res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
-      return sendJson(res, 503, { error: "facilitators_unavailable" });
     }
     sendJson(res, 200, { kinds, extensions: [...extensions], signers });
   }
@@ -233,8 +245,7 @@ function paymentNetwork(body: Buffer): string | undefined {
 
 async function ask(url: string): Promise<unknown> {
   const response = await fetch(url, { signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
-  if (!response.ok && response.status !== 503)
-    throw new Error(`${url} answered ${response.status}`);
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return response.json();
 }
 
@@ -243,6 +254,12 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(JSON.stringify(body));
 }
 
-function log(event: string, fields: Record<string, unknown>): void {
-  process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), event, ...fields })}\n`);
+/** One JSON line on stdout, in the facilitator's and the portal's shape. */
+export function log(
+  level: "info" | "warn" | "error",
+  event: string,
+  fields: Record<string, unknown>,
+): void {
+  const line = { ...fields, time: new Date().toISOString(), level, event };
+  process.stdout.write(`${JSON.stringify(line)}\n`);
 }

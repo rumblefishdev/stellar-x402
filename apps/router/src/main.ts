@@ -1,4 +1,4 @@
-import { createRouter } from "./router.js";
+import { createRouter, log } from "./router.js";
 
 /**
  * Each network's facilitator on the server's Docker network (ADR 0016). Testnet's only until task
@@ -14,9 +14,7 @@ const DEFAULT_NETWORK = "stellar:testnet";
 const PORT = 4021;
 
 const { server, stop } = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
-server.listen(PORT, () => {
-  process.stderr.write(`${JSON.stringify({ event: "listening", port: PORT })}\n`);
-});
+server.listen(PORT, () => log("info", "listening", { port: PORT }));
 
 // A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.
 process.once("SIGTERM", () => void stop());
