@@ -8,6 +8,7 @@
 #   - a testnet payment settles through the router, and one through mainnet's unit, each fee paid
 #     by its own unit's key;
 #   - testnet's facilitator stopped: the router's /health is 503, and mainnet's unit still settles;
+#   - neither facilitator's container reaches the other's port or the router's;
 #   - mainnet's facilitator stopped: a payment still settles through the router.
 # Run by hand before a change to either unit is promoted, and before task 0171 switches mainnet on;
 # CI doesn't run it (friendbot and the testnet RPC answer it). Takes about 10 minutes, most of it
@@ -205,6 +206,23 @@ echo "== the router"
 rc up --detach --pull never router
 within 60 "the router's /health isn't 200" curl -fs http://127.0.0.1:14020/health
 echo "the router's /health: 200"
+
+echo "== no way from one facilitator to the other, or to the router"
+# Asked from inside each facilitator's container: no network holds two facilitators, and none
+# holds one with the router's public side (ADR 0016). Its own port first, so a probe that can't
+# run doesn't pass as a host that can't be reached.
+probe() {
+  "$1" exec -T facilitator node -e "fetch('http://$2:4021/health',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))"
+}
+cut_off() {
+  probe "$1" 127.0.0.1 || fail "$3 can't ask its own port, so the probe shows nothing"
+  if probe "$1" "$2"; then fail "$3 reached $2:4021"; fi
+  echo "$3 can't reach $2"
+}
+cut_off tc facilitator-pubnet "testnet's facilitator"
+cut_off tc router "testnet's facilitator"
+cut_off pc facilitator-testnet "mainnet's facilitator"
+cut_off pc router "mainnet's facilitator"
 
 pay() {
   hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 npx tsx test/live/pay-through.ts) ||
