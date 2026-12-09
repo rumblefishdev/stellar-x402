@@ -552,6 +552,9 @@ describe("the payment a PaymentError carries (0043)", () => {
     expect(() => createPayingFetch(config(shop, pubnet))).not.toThrow();
     // Testnet has upstream's public RPC.
     expect(() => createPayingFetch(config(shop, { rpc: undefined }))).not.toThrow();
+    // A wildcard names no network yet: its ledger read fails at the payment instead.
+    const wildcard = { schemes: [{ network: "stellar:*" as const, client: scheme() }] };
+    expect(() => createPayingFetch(config(shop, { ...wildcard, rpc: undefined }))).not.toThrow();
   });
 
   it("signs nothing and counts nothing when the latest ledger cannot be read", async () => {

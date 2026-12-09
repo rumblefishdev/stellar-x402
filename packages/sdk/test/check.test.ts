@@ -184,6 +184,12 @@ describe("checkPayment", () => {
     expect(await check(rpc)).toMatchObject({ status: "settled", transaction: "a".repeat(64) });
   });
 
+  it("skips the payer's other payment in the same ledger, with another nonce", async () => {
+    const other = { ...ours(), txHash: "c".repeat(64), envelopeXdr: envelope(PAYER, "-41") };
+    const rpc = chain({ latest: 1020, landed: LANDED, listed: [other, ours()] });
+    expect(await check(rpc)).toMatchObject({ transaction: "a".repeat(64) });
+  });
+
   it("skips a failed transaction that carried the same entry", async () => {
     const failed = { ...ours(), txHash: "f".repeat(64), status: "FAILED" };
     const rpc = chain({ latest: 1020, landed: LANDED, listed: [failed, ours()] });
