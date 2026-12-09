@@ -143,6 +143,7 @@ describe("the playbook", () => {
     expect(units.map((m) => m[1]).sort()).toEqual([
       "x402-host-probe.timer",
       "x402-logrotate.timer",
+      `x402-router-watchdog@${SERVER_DIR}.timer`,
       `x402-watchdog@${TESTNET_DIR}.timer`,
     ]);
   });

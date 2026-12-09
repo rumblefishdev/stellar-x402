@@ -328,7 +328,7 @@ describe("the units' output", () => {
   test("the watchdog finds the facilitator by the directory its unit runs Compose in", () => {
     // Not by the project's name, which a directory renamed by network keeps (ADR 0016).
     const watchdog = read("libexec/x402-watchdog");
-    expect(watchdog).toContain('"label=com.docker.compose.project.working_dir=/srv/x402/$1"');
+    expect(watchdog).toContain('"label=com.docker.compose.project.working_dir=/srv/x402/$dir"');
     expect(watchdog).not.toContain("com.docker.compose.project=");
     expect(settings(unit("x402@.service"), "WorkingDirectory")).toEqual(["/srv/x402/%i"]);
   });
