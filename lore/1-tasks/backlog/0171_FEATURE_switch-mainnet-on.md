@@ -20,9 +20,10 @@ history:
 
 ## Summary
 
-0126 leaves everything for mainnet in place and switched off: its database server, key, channels,
-backups, alarms, facilitator and deploy. This task starts it and changes what a seller, a buyer or
-the hub sees from that moment.
+0126 leaves mainnet's unit in place and switched off: its database server (archiving WAL into a
+folder of its own), OpenBao socket, facilitator and deploy. Its backups, its host signals and
+their alarms come here (ADR 0016). This task starts it and changes what a seller, a buyer or the
+hub sees from that moment.
 
 ## Context
 
@@ -34,6 +35,21 @@ the hub sees from that moment.
 
 - The refusal of `stellar:pubnet` at start (`apps/facilitator/src/config.ts`) goes, with the test
   that names it.
+- Mainnet gets every operational piece testnet has (ADR 0016; 0126 left them here):
+  - first, a test in `deploy/test` that fails while a testnet unit, timer or alarm has no
+    mainnet counterpart and is not on its list of shared pieces, each with its reason (OpenBao's
+    snapshot is one): it keeps the two networks alike after this task too;
+  - pgBackRest for mainnet: its service in `deploy/pubnet/compose.yaml`, its `[pubnet]` stanza,
+    the push of `/var/lib/x402/wal/pubnet` (`x402-wal-pubnet@`) and the daily base backup
+    (`x402-backup-pubnet@`), as testnet's; the database is recreated first, so the folder starts
+    empty;
+  - the success stamps, the host probe's signals and the `wal-failing`, `wal-stale` and
+    `backup-age` alarms carry the network, so a healthy testnet can't hide a stalled mainnet
+    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`);
+  - `x402-watchdog@pubnet.timer` enabled with mainnet's units;
+  - OpenBao's daily snapshot checked to hold mainnet's key too;
+  - a restore drill of mainnet's backup, as the runbook asks of Postgres backups before mainnet;
+  - infra's mainnet RPC endpoints and the sellers' uptime check, where they name testnet only.
 - Mainnet's funded account and channels, and its secret files, on the server; its facilitator's
   first deploy.
 - The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and
@@ -56,6 +72,9 @@ the hub sees from that moment.
   decided first (carry them over, or let each holder take a new one; the count is re-measured then).
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
+- The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
+  explorer's API and the Prices API (the team lead, 2026-12-08). Their docs are updated with it,
+  and a repo skill holds the steps, so the next seller's move follows them.
 
 ## Acceptance Criteria
 
@@ -64,5 +83,8 @@ the hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] The keys the hub issued before launch work, or their holders were told to take new ones
 - [ ] Mainnet's alarms were each fired once
+- [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
+      alarms per network, watchdog, snapshot — each shown working once, and a restore drill
+- [ ] The parity test passes, and fails when a testnet unit is added without its mainnet one
 - [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
