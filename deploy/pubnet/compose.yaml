@@ -65,7 +65,8 @@ services:
     networks:
       edge:
       db:
-      # Shared with testnet's facilitator: each by a name of its own (ADR 0016).
+      # The metrics agent's and the router's networks to this facilitator alone, under the name
+      # both dial (ADR 0016).
       metrics:
         aliases: [facilitator-pubnet]
       search:
@@ -224,14 +225,16 @@ networks:
     ipam:
       config:
         - subnet: 172.31.200.112/28
-  # The metrics agent's (deploy/metrics/compose.yaml), which makes it.
+  # The metrics agent's network to this facilitator alone (deploy/metrics/compose.yaml), which
+  # makes it.
   metrics:
     external: true
-    name: x402-metrics
-  # The router's network, which the playbook makes (deploy/production/router.compose.yaml).
+    name: x402-metrics-pubnet
+  # The router's network to this facilitator alone, which the playbook makes
+  # (deploy/production/router.compose.yaml). Never one testnet's facilitator joins (ADR 0016).
   router:
     external: true
-    name: x402-router
+    name: x402-router-pubnet
 
 volumes:
   # Made by the playbook and never by Compose, so `compose down -v` can't remove the only copy.

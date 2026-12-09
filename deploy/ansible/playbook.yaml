@@ -450,6 +450,15 @@
       register: router_network
       changed_when: router_network.stdout != ""
 
+    # The same, to mainnet's facilitator: made with testnet's, so the router, which joins both,
+    # starts whether or not mainnet's unit ever has.
+    - name: The router's network to mainnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-router-pubnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.160/28 x402-router-pubnet
+      register: router_pubnet_network
+      changed_when: router_pubnet_network.stdout != ""
+
     # Where the tunnel reaches the router: no facilitator joins it, so none can call the router,
     # and through it another network's facilitator, as if from outside. Made here for the same
     # reason, and internal: the tunnel's route out is testnet's `edge`.
