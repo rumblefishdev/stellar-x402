@@ -623,10 +623,10 @@ describe("10. /supported merges every network's answer", () => {
   function expectUnavailable(answer: Answer): void {
     expect(answer.status).toBe(503);
     expect(answer.headers["retry-after"]).toBe("5");
-    expect(parse(answer)).toEqual({ error: "facilitators_unavailable" });
+    expect(parse(answer)).toEqual({ error: "facilitator_unavailable" });
   }
 
-  it("answers 503 facilitators_unavailable when one network can't be reached, never a partial list", async () => {
+  it("answers 503 facilitator_unavailable when one network can't be reached, never a partial list", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, supportedT));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
 
