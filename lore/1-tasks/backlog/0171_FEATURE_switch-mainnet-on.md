@@ -54,6 +54,19 @@ hub sees from that moment.
   first deploy.
 - The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and
   `/discovery/*` without a `network` answers mainnet's listings.
+  From the reviews of the router (#314, 2026-12-09):
+  - The table and the default network are constants in `apps/router/src/main.ts`, so the switch is
+    a router deploy: it interrupts both networks for the length of the router's stop. The router
+    refuses to start when the default network isn't in its table.
+  - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
+    that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
+    `networks`: give each network its own readiness signal before the default changes. The
+    conformance gate reads `commit` from the top of `/health` and pays on testnet: point it at
+    `networks["stellar:testnet"]`.
+  - A body the router can't read a network from goes to the default network's facilitator, so
+    from the switch on mainnet's process answers, and counts, malformed traffic.
+  - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
+    server that starts then answers its paid routes with an error until both answer.
 - `stellar:pubnet` in infra's `networks`, its fee account and its scrape target, with the alarms
   fired once; `budget-nearing` for `free` can fire only on mainnet, the one network that reads a
   key.

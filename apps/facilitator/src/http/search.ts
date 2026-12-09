@@ -120,7 +120,7 @@ export type SearchQuery =
 /**
  * Parses `/discovery/search`'s query string the way `parseDiscoveryQuery` parses the list's:
  * empty values count as absent, unknown params are ignored, misspelled known ones refused, and
- * `network` is a filter like any other, both networks searched without it (0155). `query` is
+ * `network` is a filter like any other, over the one network the catalog holds (ADR 0012). `query` is
  * required and must hold more than spaces. `limit` is clamped to 1..100, so a page always moves
  * the cursor on.
  */

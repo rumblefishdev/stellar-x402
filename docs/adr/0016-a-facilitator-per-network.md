@@ -47,25 +47,36 @@ path only.
     forwards the request, body and headers unchanged, to that network's facilitator. It waits
     for the answer; it never redirects the client.
   - It never retries a `/settle`, and when the client leaves it aborts the forwarded request, so
-    the facilitator sees the client leave as it does today. Its timeout is above the settle
-    budget (ADR 0011), so it never cuts a settle the facilitator still runs.
+    the facilitator sees the client leave as it does today. It sets no time limit of its own on
+    a forwarded answer, so it never cuts a settle the facilitator still runs within its budget
+    (ADR 0011).
   - It passes `CF-Connecting-IP` on unchanged, so the IP limiter keys on the client, not on the
     router (task 0023).
-  - `GET /supported` merges every network's answer into one list, with each network's fee
-    account under its own key (`stellar:testnet`, `stellar:pubnet`), and keeps each network's
-    last good answer for when its facilitator is down. `/discovery/*` with a `network` goes to
-    that network's facilitator; without one, to the default network: mainnet once it is on,
-    testnet until then.
+  - `GET /supported` asks every network on each request and merges the answers into one list,
+    with each network's fee account under its own key (`stellar:testnet`, `stellar:pubnet`). It
+    keeps no earlier answer: while any network's facilitator doesn't answer, it is a 503 with
+    `Retry-After`, never a list short of a network. A seller's server reads the list once and
+    would keep a short one as the truth; an error it asks again. The cost: while one network is
+    down, a seller's server that starts answers its paid routes with an error, whichever
+    network it sells on, until both answer.
+  - `/discovery/*` with a `network` goes to that network's facilitator; without one, or with a
+    network the router doesn't serve, to the default network: mainnet once it is on, testnet
+    until then.
   - `GET /health` asks every network's facilitator and answers one body: the default network's
     own fields on top, as one facilitator answers them (the uptime probe reads `ready` there),
     and each network's state under `networks`; it is 200 when the default network is ready and
     503 otherwise.
-  - A `/verify` or `/settle` body whose network it can't read, or a compressed one that expands
-    past 64 KiB, gets the router's own 400; a network it doesn't serve gets its own
-    `invalid_network`, shaped as a facilitator's; a network whose facilitator is down gets a 502
-    at once, never a retry or another network. `/supported` is a 503 with `Retry-After` until a
-    facilitator has answered.
-  - It holds no key; its only state is the last good `/supported` answers.
+  - A `/verify` or `/settle` body it can't read a network from (not JSON, compressed, naming
+    none) goes unchanged to the default network's facilitator, which answers it as it answers
+    any malformed request: the router has no answer of its own for it and decompresses nothing.
+    It reads at most the facilitator's body limit, 64 KiB, and answers a longer body with its
+    own 413. A network it doesn't serve gets its own `invalid_network`, shaped as a
+    facilitator's; a network whose facilitator is down gets a 502 at once, never a retry or
+    another network.
+  - It stops as a facilitator stops (ADR 0011): from the signal a new `/settle` gets a 503
+    `shutting_down`, the settles in flight get their answers, and then it closes.
+  - It refuses to start when the default network isn't in its table.
+  - It holds no key and no state.
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
   Testnet's server stays as it is. Every backup and WAL signal carries its network, so a healthy
@@ -84,7 +95,11 @@ path only.
   no network's unit mounts another's socket, secret or volume, or reuses its subnet or name.
 - **Deploy and roll back per network.** Each network has its own image digest, its own
   `digest.good` and its own run markers; a deploy of one network neither removes the other's
-  images nor rolls it back. One image serves both.
+  images nor rolls it back. One image serves both: each network puts a label of its own on an
+  image it uses (`x402-facilitator-<its directory's name>:<the digest's 64 hex>`) and starts from
+  that label. A deploy removes only its own network's labels, each with the name its image was
+  pulled under, and Docker deletes an image once no label is left on it. So no deploy reads
+  another network's files.
 - **Mainnet is ready and switched off when task 0126 ends.** Its directory, compose file, units,
   OpenBao socket, key, AppRole and deploy exist on the server; its database archives WAL into a
   folder of its own, but pgBackRest, its push and its backup units come with 0171, which creates
@@ -161,9 +176,8 @@ path only.
   marks a success before it answers, so an answer lost on the way back means paid but not
   served, as a dropped connection does today. Its tests cover a closed client, a reset, a large
   and a compressed body, and an unknown network.
-- **Deploy scripts must take a network first** (task 0126): today a deploy deletes every
-  facilitator image but its own two, so a second network's deploy would remove the other's, and
-  it names testnet's migration service and database URL.
+- **Deploy scripts must take a network first** (task 0126): today a deploy names testnet's
+  migration service and database URL.
 - **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
   minimum over all series, so a healthy testnet would hide a stalled mainnet.
 - **More to run:** a second facilitator and Postgres: 1.5 GiB more of memory limits on a server
