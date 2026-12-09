@@ -76,6 +76,15 @@ hub sees from that moment.
     one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
     names no unit. Make each of them one alarm per network, or word them for both, when
     `stellar:pubnet` joins `networks`.
+- From the review of mainnet's unit (#321, 2026-12-09), before its first start:
+  - OpenBao's unit reports ready once testnet's socket answers
+    (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
+    show that mainnet's socket is there. Wait for both.
+  - Mainnet's search model has `restart: unless-stopped`, as testnet's: after any start of the
+    unit it keeps running and comes back at every boot, also after a failed first deploy stopped
+    `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.
+  - The `production-pubnet` environment must exist, with its reviewers, before the `refuse` job
+    leaves `deploy-pubnet.yml`: GitHub creates a missing environment with no rule.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
