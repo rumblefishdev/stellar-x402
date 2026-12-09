@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: okarcz
 milestone: 3
-related_adr: ["0003", "0005", "0006"]
+related_adr: ["0003", "0005", "0006", "0013", "0015", "0017"]
 related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
@@ -80,6 +80,13 @@ history:
     status: active
     who: okarcz
     note: Started.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: >
+      Decision 1 recorded in ADR 0017 (proposed): the settlement code signs the fee account's
+      address-credential entry after the claim, expiring with the client's signature.
+      related_adr += 0013, 0015, 0017.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -135,6 +142,11 @@ since they touch the spec's "Receiver Authorizer Modes".
    account signs an address entry (as the pool still accepts), or another account consents and
    clients sign that address. Pick one, with what each means for the medium threshold (above)
    and for the address clients put in their payload.
+
+   **Recorded in ADR 0017 (proposed, 2026-12-09):** the fee account consents, as ADR 0015 already
+   chose. The settlement code signs its address-credential entry after it wins the claim, with the
+   client's `signatureExpirationLedger` as the entry's expiry, and adds it to `ContractCall.auth`;
+   the pool doesn't change.
 2. **How `/settle` knows the caller owns the offer's `payTo` in facilitator-delegated mode.** Today
    an API key's owner is a registry name only. Decide where the binding between a key and a
    seller's Stellar account lives (the key registry, the catalog's offer, or a signed proof), how

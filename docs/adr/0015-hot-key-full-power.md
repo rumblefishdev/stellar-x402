@@ -79,7 +79,8 @@ The options, compared in
   fee account's medium threshold rises above the hot key's weight (A, B0), the hot key alone no
   longer passes `receiver_authorizer.require_auth()`, and facilitator-delegated `upto` stops on the
   day of the change. That decision re-considers a separate receiver authorizer key, which the
-  threshold change wouldn't touch.
+  threshold change wouldn't touch. How the fee account gives that authorization at settlement is
+  ADR 0017.
 
 - **What a recovery needs is in place before mainnet** (task 0048):
   - a "lost access" section in `docs/runbook.md`: a new Transit key, a new fee account at its
