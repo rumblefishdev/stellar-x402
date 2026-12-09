@@ -43,7 +43,7 @@ them, one stage at a time, so every name on the server and in AWS says which net
 - From 0126's router work: once the switch of the public address to the router has held, the
   tunnel leaves testnet's `edge` network and the portal joins `x402-entry` in its place. Until
   then the tunnel is on both, so that the switch and its way back are one Terraform line; after
-  it, testnet's facilitator shares a network with neither. The tunnel then needs a network of its
+  it, testnet's facilitator shares `edge` with neither. The tunnel then needs a network of its
   own for its route out (`x402-entry` is internal), and the change restarts the tunnel and the
   portal. The portal still shares testnet's `db` network with its facilitator, for the registry.
 
