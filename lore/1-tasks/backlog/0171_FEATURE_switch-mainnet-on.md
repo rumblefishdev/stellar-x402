@@ -70,6 +70,12 @@ hub sees from that moment.
 - `stellar:pubnet` in infra's `networks`, its fee account and its scrape target, with the alarms
   fired once; `budget-nearing` for `free` can fire only on mainnet, the one network that reads a
   key.
+  - The alarm texts that aren't one network's (`uptime`, `facilitator-silent`, `facilitator-failed`,
+    `watchdog-restart`, the search ones) name the facilitator's unit and directory through
+    `facilitatorInstances` (`infra/src/lib/names.ts`), which joins the networks with " or ". With
+    one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
+    names no unit. Make each of them one alarm per network, or word them for both, when
+    `stellar:pubnet` joins `networks`.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
