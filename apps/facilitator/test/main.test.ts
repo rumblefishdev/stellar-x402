@@ -583,10 +583,11 @@ describe("main()", () => {
         LOG_LEVEL: "error",
       });
       // Ready means the lease is held: a /settle refused now is refused for its network, not
-      // for want of a lease (0025).
+      // for want of a lease (0025). The signer's own startup check signs once: it has to be over,
+      // or its signature lands between a test's two counts of signatures.
       await vi.waitFor(async () => {
         const response = await fetch(`http://127.0.0.1:${app.port}/health`);
-        expect(await response.json()).toMatchObject({ ready: true });
+        expect(await response.json()).toMatchObject({ ready: true, signer: "ok" });
       });
       await app.stores.apiKeys.issue({
         hash: apiKeyHash(apiKey),
