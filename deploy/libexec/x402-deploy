@@ -20,7 +20,7 @@ repo=ghcr.io/rumblefishdev/x402-facilitator
 label=x402-facilitator-$env
 run=$X402_RUN/$env
 # Named, so a stop can reach it: the container lives in dockerd's cgroup, not the unit's.
-migrate=x402-$env-migrate-testnet
+migrate=x402-$env-migrate-$env
 cd "$X402_SRV/$env"
 
 # StartLimitBurst counts every start, these included, so a deploy, a rollback and a crash or two
@@ -49,7 +49,7 @@ if [ "${2:-}" = stopped ]; then
 fi
 
 # x402@ keeps `digest` as it is while this is here; ExecStopPost removes it, and a reboot clears it.
-"$X402_LIBEXEC/x402-creds" "$env" database-url.testnet:1000
+"$X402_LIBEXEC/x402-creds" "$env" "database-url.$env:1000"
 touch "$run/deploying"
 
 new=$(cat digest.next)
@@ -64,7 +64,7 @@ if docker container inspect "$migrate" > /dev/null 2>&1; then
   exit 1
 fi
 touch "$run/migrating"
-FACILITATOR_IMAGE="$label:${new#sha256:}" docker compose run --rm --name "$migrate" migrate-testnet
+FACILITATOR_IMAGE="$label:${new#sha256:}" docker compose run --rm --name "$migrate" "migrate-$env"
 rm -f "$run/migrating"
 
 # The healthcheck's one-liner, reading the body.
