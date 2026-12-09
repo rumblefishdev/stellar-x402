@@ -2342,19 +2342,33 @@ x402-deploy-router-production -f deploy-router-production`, the public half comm
    condition skips until the first deploy, and restarts the CloudWatch agent, whose config gained
    two files. Until step 3 the agent's scrape of the facilitator fails, by its new name:
    `target-down`, then `facilitator-silent`, fire and resolve with step 3.
-3. **A testnet facilitator deploy** (Deploy, above), at once: it recreates the facilitator on the
-   networks `x402-router-testnet` and `x402-metrics-testnet`, as `facilitator-testnet` on both.
-   Until then the router can't reach it: its deploy still succeeds, but its `/health` answers 503
-   and `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The metrics agent).
-4. **A restart of the tunnel,** so that it joins `x402-entry`:
-   `sudo systemctl restart x402-tunnel@production`. Requests fail for the seconds until its
-   connections are back; `/health` from outside answers again after it.
+3. **A testnet facilitator deploy** (Deploy, above), at once: the promotion's **Deploy production**
+   run, which waits for approval. Approve it only now, after the playbook: approved before, it
+   deploys with the old compose file and this step is still to do. It recreates the facilitator
+   on the networks `x402-router-testnet` and `x402-metrics-testnet`, as `facilitator-testnet` on
+   both. Until then the router can't reach it: its deploy still succeeds, but its `/health`
+   answers 503 and `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The
+   metrics agent).
+4. **The tunnel joins `x402-entry`,** without a restart, so no request is cut:
+
+   ```sh
+   sudo docker network connect x402-entry x402-tunnel-production-cloudflared-1
+   sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+   # x402-tunnel-production-cloudflared-1, and the router's container once it is deployed
+   ```
+
+   The tunnel's compose file names both networks, so its next restart joins them by itself. When
+   this promotion lands in the same window as testnet's move (Moving testnet to
+   /srv/x402/testnet), the tunnel's start at T+11 already joins both, and this step is only its
+   second line, as a check; add **Deploy router production** to the runs that window leaves
+   waiting.
 
 ### The first deploy, and the switch
 
 The promotion that brought the router started **Deploy router production**, and its `deploy` job
 waits (Before its first deploy, step 1). Its image job pushed the first image; set the GHCR
-package `x402-router` to public, then approve the `deploy` job. The
+package `x402-router` to public, then approve the `deploy` job, after steps 2 to 4: before the
+playbook the router's key isn't on the server, and the deploy fails. The
 deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
 which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
 ready, which a router deploy neither causes nor fixes, and the
@@ -2367,7 +2381,13 @@ Then, on the server, the router answers as the facilitator does:
 sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
   node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
 # kinds of stellar:testnet, signers under "stellar:testnet"
+sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+# both: x402-tunnel-production-cloudflared-1 and x402-router-production-router-1
 ```
+
+The second is the gate for the switch: the first shows the router reaches the facilitator, not
+that the tunnel reaches the router. With the tunnel missing from `x402-entry` (Before its first
+deploy, step 4), the switch sends every request to a name the tunnel can't resolve.
 
 **The switch** is the tunnel's route for `x402-facilitator.sorobanscan.com`, from
 `http://facilitator:4021` to `http://router:4021`, in `soroban-infrastructure`'s
