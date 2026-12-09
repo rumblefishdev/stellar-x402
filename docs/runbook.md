@@ -2327,32 +2327,37 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
 
 ### Before its first deploy
 
-1. **The playbook**, from the commit that has the router's files (The playbook). It makes the
-   networks `x402-router-testnet` and `x402-entry`, gives the metrics agent its network to
-   testnet's facilitator (`x402-metrics-testnet`, with a restart of the agent), installs the compose file and the units, adds its sudo rule and its
-   deploy key once committed, held to `deploy-app.sh router`, enables `x402-router@production`, which its condition skips
-   until the first deploy, and restarts the CloudWatch agent, whose config gained two files.
-2. **A testnet facilitator deploy** (Deploy, above): it recreates the facilitator on the networks
-   `x402-router-testnet`, as `facilitator-testnet`, and `x402-metrics-testnet`. Until then the
-   router can't reach it: its deploy still succeeds, but its `/health` answers 503 and
-   `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The metrics agent).
-3. **A restart of the tunnel,** so that it joins `x402-entry`:
+1. **Before the promotion that brings the router merges:** the `production-router` environment,
+   as `production-portal` (the same reviewers, "Prevent self-review", no admin bypass,
+   `deploy/production` only, and `DEPLOY_HOST`), and the deploy key, as the portal's (The portal's
+   backend, step 7), with these names: `ssh-keygen -t ed25519 -N '' -C
+x402-deploy-router-production -f deploy-router-production`, the public half committed as
+   `deploy/ansible/files/deploy-router-production.pub`, the private half in the environment's
+   secret `DEPLOY_SSH_KEY`, then `shred -u deploy-router-production`. And a stub of
+   `deploy-router-production.yml` on `main`, as the portal's, or **Run workflow** doesn't find it.
+   The promotion starts **Deploy router production** at once, since it adds that workflow's own
+   file: with the environment in place its `deploy` job waits for approval; without it GitHub
+   creates the environment with no rule, and the job runs unapproved and fails on the missing key.
+2. **The playbook**, from that promotion's commit (The playbook). It creates the networks
+   `x402-router-testnet`, `x402-entry` and `x402-metrics-testnet`, restarts the metrics agent,
+   which joins the last, installs the compose file and the units, adds the router's sudo rule and
+   its deploy key, held to `deploy-app.sh router`, enables `x402-router@production`, which its
+   condition skips until the first deploy, and restarts the CloudWatch agent, whose config gained
+   two files. Until step 3 the agent's scrape of the facilitator fails, by its new name:
+   `target-down`, then `facilitator-silent`, fire and resolve with step 3.
+3. **A testnet facilitator deploy** (Deploy, above), at once: it recreates the facilitator on the
+   networks `x402-router-testnet` and `x402-metrics-testnet`, as `facilitator-testnet` on both.
+   Until then the router can't reach it: its deploy still succeeds, but its `/health` answers 503
+   and `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The metrics agent).
+4. **A restart of the tunnel,** so that it joins `x402-entry`:
    `sudo systemctl restart x402-tunnel@production`. Requests fail for the seconds until its
    connections are back; `/health` from outside answers again after it.
-4. **The deploy key and its environment**, as the portal's (The portal's backend, step 7), with
-   these names: `ssh-keygen -t ed25519 -N '' -C x402-deploy-router-production -f
-deploy-router-production`, the public half in
-   `deploy/ansible/files/deploy-router-production.pub` (then the playbook again), the private half
-   in the `production-router` environment's secret `DEPLOY_SSH_KEY`, then
-   `shred -u deploy-router-production`. The environment as `production-portal`: the same
-   reviewers, "Prevent self-review", no admin bypass, `deploy/production` only, and `DEPLOY_HOST`.
-5. **A stub of `deploy-router-production.yml` on `main`,** as the portal's, or **Run workflow**
-   doesn't find it.
 
 ### The first deploy, and the switch
 
-The promotion that brings the router starts **Deploy router production**. Its image job pushes
-the first image; make the GHCR package `x402-router` public, then approve the `deploy` job. The
+The promotion that brought the router started **Deploy router production**, and its `deploy` job
+waits (Before its first deploy, step 1). Its image job pushed the first image; set the GHCR
+package `x402-router` to public, then approve the `deploy` job. The
 deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
 which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
 ready, which a router deploy neither causes nor fixes, and the
@@ -2389,7 +2394,9 @@ push that changes only `apps/router` or its workflow starts no facilitator deplo
 push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
 update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
 gives requests in flight up to 125 s to finish, so a settle waiting for its ledger gets its
-answer; new requests in that time get a 502 from the tunnel, on every network.
+answer. In that time a new `/settle` on a connection the tunnel already holds gets the router's
+503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
+the tunnel, on every network.
 
 ## The metrics agent
 
@@ -2402,8 +2409,8 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
-facilitator too, at `facilitator:9464` on `x402-metrics-testnet`, the agent's network to testnet's
-facilitator alone:
+facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
+facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
@@ -2435,16 +2442,16 @@ On the VM, in Prometheus (`ssh -L 9090:localhost:9090 monitoring`), each of thes
 `node_textfile_scrape_error == 0`, and `time() - node_textfile_mtime_seconds < 120` for all three
 of the probe's files.
 
-**The facilitator needs the agent's network.** `x402-metrics-testnet` is the agent's project's
-network to testnet's facilitator, external to testnet's project, so the facilitator can't start where the agent's project never ran, or
-after a `docker compose down` of it (`systemctl stop` is `compose stop`, which keeps the network).
+**The facilitator needs the agent's network to it.** `x402-metrics-testnet` is external to
+testnet's project and to the agent's: the playbook creates it, so the facilitator can't start on a
+server where the playbook never ran, or after a `docker network rm` of it.
 `x402@testnet` then fails at once with `network x402-metrics-testnet declared as external, but could
 not be found` in `/var/log/x402/testnet/facilitator.err.log`, five times, and stays `failed`
-(`StartLimitBurst`): starting the agent later doesn't bring it back. The fix:
+(`StartLimitBurst`): creating the network later doesn't bring it back. The fix:
 
 ```sh
-sudo systemctl start x402-metrics
-sudo docker network inspect x402-metrics-testnet --format '{{.Name}}'   # x402-metrics-testnet
+sudo docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet   # the playbook's task
+sudo systemctl restart x402-metrics
 sudo systemctl reset-failed x402@testnet && sudo systemctl start x402@testnet
 ```
 
@@ -2983,26 +2990,25 @@ After the promotion that brings it, in this order:
 
 1. **The playbook** (The playbook). It makes `/srv/x402/pubnet`, its `creds`, its log files and
    its database volume, copies its compose file and `deploy.sh`, and adds mainnet's sudo rule and,
-   once committed, its deploy key. It enables nothing of mainnet's, and restarts only the metrics
-   agent, which then reads testnet's facilitator as `facilitator-testnet`.
-2. **Testnet's facilitator, recreated under that name:** a testnet deploy, or
-   `sudo systemctl restart x402@testnet`, at once. Docker gives a container its alias on the
-   metrics network only when it makes the container, so until then the agent reaches no
-   facilitator, and `target-down` and then `facilitator-silent` fire.
-3. **OpenBao's restart for the new listener:** `sudo systemctl restart x402-openbao`, in a quiet
+   once committed, its deploy key. It creates mainnet's two networks to the router and the
+   metrics agent (`x402-router-pubnet`, `x402-metrics-pubnet`). It enables nothing of mainnet's,
+   and restarts the metrics agent, which joins the second, and the CloudWatch agent, whose config
+   gained mainnet's files: a gap of seconds in each. The router joins `x402-router-pubnet` at its
+   next restart, which nothing needs before 0171.
+2. **OpenBao's restart for the new listener:** `sudo systemctl restart x402-openbao`, in a quiet
    minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
    without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
    `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
-4. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
+3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
    land in `/srv/x402/pubnet/creds`. The key's account holds nothing until 0171 funds it.
-5. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
+4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
    `rpc-urls.pubnet` and `postgres-password.pubnet`.
-6. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
+5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and
    `DEPLOY_HOST`.
-7. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
+6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
 No unit of mainnet's runs after these; 0171 enables them, after the rehearsal below.
