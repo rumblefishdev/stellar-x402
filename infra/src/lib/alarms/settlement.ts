@@ -1,6 +1,6 @@
 // G-alarm-list, "Settlement": the facilitator's EMF lines (#112), which reach CloudWatch with #113.
 import type { EnvironmentConfig } from "../config.js";
-import { networkSuffix } from "../names.js";
+import { facilitatorInstances, networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const SILENT_LEVEL = "Keeps its state; facilitator-silent covers a stopped process.";
@@ -47,7 +47,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     periods: 1,
     description: {
       what: "A Bazaar search was answered by words alone: the search model did not give the query's vector within the timeout, failed, or is down. A model container that restarts fires it for the searches of those seconds. An outage sends one message; one after a quiet minute sends another.",
-      next: `Check the search-model container's health and logs on the server (x402-compose ${c.envName} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
+      next: `Check the search-model container's health and logs on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
       noData: SILENT_EVENT,
     },
   });
@@ -65,7 +65,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     threshold: 1,
     description: {
       what: "The search model has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector.",
-      next: `Check the search-model container on the server (x402-compose ${c.envName} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
+      next: `Check the search-model container on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
       noData: "Keeps its state; facilitator-silent covers a stopped process.",
     },
   });
@@ -92,7 +92,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     periods: 1,
     description: {
       what: "The search model, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.",
-      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${c.envName} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${c.envName}.`,
+      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${facilitatorInstances(c.networks)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${c.envName}.`,
       noData: SILENT_EVENT,
     },
   });
@@ -209,7 +209,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
       description: {
         what: `A read or write to Postgres failed on ${network}: a settlement record or the spend store, an account's plan among its reads. Settle answers may be lost from the records, and the spend policy may be blind.`,
-        next: `Check x402-db-${networkSuffix(network)}@${c.envName} and its log, then settlement_record_failed and spend_store_failed in the app logs for the operation.`,
+        next: `Check x402-db-${networkSuffix(network)}@${networkSuffix(network)} and its log, then settlement_record_failed and spend_store_failed in the app logs for the operation.`,
         noData: SILENT_EVENT,
       },
     });
@@ -263,7 +263,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       threshold: 1,
       description: {
         what: `No reconciliation sweep on ${network} listed the open records for 5 minutes: sweeps fail or hang, so a stuck settlement stays stuck. A live process writes 0 here.`,
-        next: `Read reconcile_failed in the app logs; restart x402@${c.envName} if a sweep hangs.`,
+        next: `Read reconcile_failed in the app logs; restart x402@${networkSuffix(network)} if a sweep hangs.`,
         noData: SILENT_LEVEL,
       },
     });
