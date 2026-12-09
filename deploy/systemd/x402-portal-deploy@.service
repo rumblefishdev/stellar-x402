@@ -5,8 +5,9 @@
 [Unit]
 Description=x402 portal deploy (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
-Wants=x402-db-testnet@%i.service
-After=docker.service x402-db-testnet@%i.service
+# The registry is in testnet's database (x402-portal@).
+Wants=x402-db-testnet@testnet.service
+After=docker.service x402-db-testnet@testnet.service
 
 [Service]
 Type=oneshot

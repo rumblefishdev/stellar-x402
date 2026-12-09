@@ -1,5 +1,5 @@
-# Testnet's PostgreSQL in an environment (ADR 0011): x402-db-testnet@production. A template per
-# network, so %i is the environment as in every other unit. Deploys never restart it.
+# Testnet's PostgreSQL (ADR 0011): x402-db-testnet@testnet, %i the network as in testnet's other
+# units. Deploys never restart it.
 [Unit]
 Description=x402 testnet PostgreSQL (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0011-facilitator-hosting.md

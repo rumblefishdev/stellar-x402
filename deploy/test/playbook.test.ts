@@ -8,11 +8,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
-import { absolute, AWS_ENV, FILES, LOG_ROOT, SERVER_DIR } from "./files.js";
+import { absolute, AWS_ENV, FILES, LOG_ROOT, SERVER_DIR, TESTNET_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
-const PLAYBOOK = read("ansible/playbook.yaml").replaceAll("{{ x402_environment }}", SERVER_DIR);
+const PLAYBOOK = read("ansible/playbook.yaml")
+  .replaceAll("{{ x402_environment }}", SERVER_DIR)
+  .replaceAll("{{ x402_network }}", TESTNET_DIR);
 
 /** A top-level var's list, as the playbook writes it: `  name:` then `      - item` lines. */
 const listVar = (name: string) => {
@@ -141,7 +143,7 @@ describe("the playbook", () => {
     expect(units.map((m) => m[1]).sort()).toEqual([
       "x402-host-probe.timer",
       "x402-logrotate.timer",
-      `x402-watchdog@${SERVER_DIR}.timer`,
+      `x402-watchdog@${TESTNET_DIR}.timer`,
     ]);
   });
 
@@ -183,8 +185,8 @@ describe("the playbook", () => {
   // drop them.
   test("enables pgBackRest's push and backup without starting them", () => {
     const t = task("pgBackRest's push and backup, enabled at boot");
-    expect(t).toContain(`- "x402-wal-testnet@${SERVER_DIR}.path"`);
-    expect(t).toContain(`- "x402-backup-testnet@${SERVER_DIR}.timer"`);
+    expect(t).toContain(`- "x402-wal-testnet@${TESTNET_DIR}.path"`);
+    expect(t).toContain(`- "x402-backup-testnet@${TESTNET_DIR}.timer"`);
     expect(t).toContain("enabled: true");
     expect(t).not.toMatch(/state:/);
   });

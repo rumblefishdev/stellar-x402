@@ -105,6 +105,9 @@ a whole zone, to Cloudflare on the Free plan.
     `/srv/x402/production/`), with its compose file, deploy script, `digest` file and encrypted
     credentials, and is its own Compose project, `x402-<environment>`, separate from ClickHouse's
     `app` project. OpenBao has `/srv/x402/openbao/` and its own project, `x402-openbao`.
+    Since task 0126, testnet's files and units are named by its network, in `/srv/x402/testnet/`,
+    and `/srv/x402/production/` keeps only the shared portal, tunnel and CloudWatch agent: the
+    runbook's "Moving testnet to /srv/x402/testnet (task 0126)".
   - Nothing else is there apart from the data volumes.
 - **Per environment, a tunnel connector and a router; per network, a facilitator, a database
   and a migration service** (ADR 0016):

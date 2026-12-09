@@ -1,6 +1,6 @@
 # Pushes the WAL segments waiting in testnet's WAL folder to the Storage Box (ADR 0011, task 0026),
-# started by x402-wal-testnet@<environment>.path. Its output stays in the journal: `journalctl -u
-# x402-wal-testnet@production`. A successful push touches /var/lib/x402/last-ok/wal-push, which
+# started by x402-wal-testnet@testnet.path. Its output stays in the journal: `journalctl -u
+# x402-wal-testnet@testnet`. A successful push touches /var/lib/x402/last-ok/wal-push, which
 # wal-stale reads.
 [Unit]
 Description=x402 testnet WAL push to the Storage Box (%i)
