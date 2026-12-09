@@ -233,7 +233,7 @@ since they touch the spec's "Receiver Authorizer Modes".
       token other than the asset
 - [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
       whose simulated fee is between 250,000 and 500,000 stroops is accepted
-- [ ] Both "Decide before building" points are recorded before the code that depends on them
+- [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
 - [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
