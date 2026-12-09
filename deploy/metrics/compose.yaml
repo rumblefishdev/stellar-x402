@@ -28,6 +28,8 @@ services:
       - wal:/prometheus
     networks:
       - metrics
+      - metrics-testnet
+      - metrics-pubnet
 
   node-exporter:
     image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
@@ -54,12 +56,27 @@ volumes:
 
 networks:
   # Its subnet set, as production's are (compose.yaml of the production environment): Docker's
-  # pool on the server has none left. The facilitator joins it for its /metrics (0139).
+  # pool on the server has none left. The agent's and node_exporter's.
   metrics:
     name: x402-metrics
     ipam:
       config:
         - subnet: 172.31.200.32/28
+  # The agent's network to testnet's facilitator alone, which joins it for its /metrics (0139): a
+  # network per facilitator, so none reaches another's (ADR 0016). No route out.
+  metrics-testnet:
+    name: x402-metrics-testnet
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.200.144/28
+  # The same, to mainnet's facilitator.
+  metrics-pubnet:
+    name: x402-metrics-pubnet
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.200.176/28
 
 secrets:
   metrics-agent-key:

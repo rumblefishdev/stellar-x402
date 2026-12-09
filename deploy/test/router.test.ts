@@ -82,7 +82,8 @@ const workflow = (name: string) => {
 };
 const WORKFLOW = workflow("deploy-router-production.yml");
 const IMAGE = "ghcr.io/rumblefishdev/x402-router";
-const ROUTER_NETWORK = "x402-router";
+const ROUTER_NETWORK = "x402-router-testnet";
+const ENTRY_NETWORK = "x402-entry";
 const ALIAS = "facilitator-testnet";
 const SUBNET = "172.31.200.64/28";
 
@@ -132,13 +133,15 @@ describe("the router's compose project", () => {
     );
   });
 
-  test("joins exactly edge and the router network, both made elsewhere", () => {
-    expect(names(child(router, "networks", 4), 6).sort()).toEqual(["edge", "router"]);
+  test("joins exactly the entry network and each facilitator's router network, all made elsewhere", () => {
+    expect(child(router, "networks", 4)).toBe(
+      "      - entry\n      - router-testnet\n      - router-pubnet\n",
+    );
     const networks = block(COMPOSE, "networks");
-    expect(names(networks, 2).sort()).toEqual(["edge", "router"]);
+    expect(names(networks, 2).sort()).toEqual(["entry", "router-pubnet", "router-testnet"]);
     for (const [key, name] of [
-      ["edge", "x402-production-edge"],
-      ["router", ROUTER_NETWORK],
+      ["entry", ENTRY_NETWORK],
+      ["router-testnet", ROUTER_NETWORK],
     ] as const) {
       const entry = child(networks, key, 2);
       expect(entry, key).toMatch(/^ {4}external: true$/m);
@@ -206,6 +209,10 @@ describe("testnet's facilitator on the router network", () => {
     expect(names(joined("facilitator"), 6)).toContain("edge");
   });
 
+  test("no testnet service joins the entry network: none can call the router as if from outside", () => {
+    expect(TESTNET.replace(/^\s*#.*$/gm, "")).not.toContain(ENTRY_NETWORK);
+  });
+
   test("no other testnet service joins it", () => {
     const others = names(services, 2).filter((s) => s !== "facilitator");
     expect(others.length).toBeGreaterThan(0);
@@ -230,6 +237,21 @@ describe("the router network", () => {
     const made = tasks.filter((t) => t.includes(ROUTER_NETWORK) && t.includes(SUBNET));
     expect(made).toHaveLength(1);
     expect(made[0]).toMatch(/--internal\b|internal: true/);
+  });
+
+  test("the playbook makes the entry network too, internal, and the tunnel joins it beside edge", () => {
+    const made = tasks.filter(
+      (t) => t.includes("docker network create") && t.includes(ENTRY_NETWORK),
+    );
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatch(/--internal\b/);
+    const tunnel = readFileSync(join(DEPLOY, SERVER_DIR, "tunnel.compose.yaml"), "utf8");
+    expect(child(child(block(tunnel, "services"), "cloudflared", 2), "networks", 4).trimEnd()).toBe(
+      "      - edge\n      - entry",
+    );
+    const entry = child(block(tunnel, "networks"), "entry", 2);
+    expect(entry).toMatch(/^ {4}external: true$/m);
+    expect(entry).toMatch(new RegExp(`^ {4}name: ${ENTRY_NETWORK}$`, "m"));
   });
 
   test("the playbook makes it before it copies testnet's compose file, which takes it as external", () => {

@@ -71,8 +71,11 @@ const SRV = `/srv/x402/${PUBNET_DIR}`;
 const LOGS = `${LOG_ROOT}/${PUBNET_DIR}`;
 const PUBNET = read("pubnet/compose.yaml");
 const TESTNET = read("testnet/compose.yaml");
-/** The networks every network's facilitator joins, made by another project or the playbook. */
-const SHARED_NETWORKS = ["x402-metrics", "x402-router"];
+/** A facilitator's own networks to the router and to the metrics agent, made outside its project. */
+const MADE_ELSEWHERE = {
+  testnet: ["x402-metrics-testnet", "x402-router-testnet"],
+  pubnet: ["x402-metrics-pubnet", "x402-router-pubnet"],
+};
 
 const service = (text: string, name: string) => child(block(text, "services"), name, 2);
 const envValue = (svc: string, key: string) =>
@@ -281,9 +284,24 @@ describe("the two networks' compose files share nothing of their own", () => {
   test.each(pairs)("no network of %s's own, by its real name, appears in %s's", (a, b) => {
     const [mine, other] = [FILE[a], FILE[b]];
     expect(other).not.toBe("");
-    const own = realNames(mine, "networks").filter((n) => !SHARED_NETWORKS.includes(n));
+    const own = realNames(mine, "networks");
     expect(own.length).toBeGreaterThan(0);
     for (const name of own) expect(code(other), name).not.toContain(name);
+  });
+
+  test("no network holds both facilitators: neither can call the other past the router", () => {
+    const joined = (text: string) =>
+      names(child(service(text, "facilitator"), "networks", 4), 6).map(
+        (key) => child(block(text, "networks"), key, 2).match(/^ {4}name: (\S+)$/m)?.[1],
+      );
+    expect(joined(TESTNET)).toHaveLength(5);
+    expect(joined(PUBNET)).toHaveLength(5);
+    expect(joined(TESTNET).filter((name) => joined(PUBNET).includes(name))).toEqual([]);
+  });
+
+  test("no facilitator joins the network where the tunnel reaches the router", () => {
+    expect(code(TESTNET)).not.toContain("x402-entry");
+    expect(code(PUBNET)).not.toContain("x402-entry");
   });
 
   test.each(pairs)("no subnet of %s's appears in %s's", (a, b) => {
@@ -362,9 +380,9 @@ describe("mainnet's networks", () => {
   const networks = block(PUBNET, "networks");
   const entry = (name: string) => child(networks, keyNamed(PUBNET, "networks", name) ?? "", 2);
 
-  test("are exactly its edge, db and search, and the shared metrics and router ones", () => {
+  test("are exactly its edge, db and search, and its own to the metrics agent and the router", () => {
     expect(realNames(PUBNET, "networks").sort()).toEqual(
-      ["x402-pubnet-edge", "x402-pubnet-db", "x402-pubnet-search", ...SHARED_NETWORKS].sort(),
+      ["x402-pubnet-edge", "x402-pubnet-db", "x402-pubnet-search", ...MADE_ELSEWHERE.pubnet].sort(),
     );
   });
 
@@ -378,7 +396,7 @@ describe("mainnet's networks", () => {
     else expect(entry(name)).not.toMatch(/^ {4}internal: true$/m);
   });
 
-  test.each(SHARED_NETWORKS)("%s is external, made elsewhere", (name) => {
+  test.each(MADE_ELSEWHERE.pubnet)("%s is external, made elsewhere", (name) => {
     expect(entry(name)).toMatch(/^ {4}external: true$/m);
     expect(entry(name)).not.toMatch(/^ {4}(ipam|internal|driver):/m);
   });
@@ -390,19 +408,39 @@ describe("mainnet's networks", () => {
   });
 });
 
-describe("each facilitator's name on the shared networks", () => {
+describe("each facilitator's name on its networks to the router and the metrics agent", () => {
   const aliasOn = (text: string, network: string) => {
     const key = keyNamed(text, "networks", network) ?? "";
     return aliases(child(child(service(text, "facilitator"), "networks", 4), key, 6));
   };
 
   test.each([
-    ["testnet", "x402-router", "facilitator-testnet"],
-    ["testnet", "x402-metrics", "facilitator-testnet"],
-    ["pubnet", "x402-router", "facilitator-pubnet"],
-    ["pubnet", "x402-metrics", "facilitator-pubnet"],
-  ])("%s's facilitator joins %s as %s", (network, shared, alias) => {
-    expect(aliasOn(network === "testnet" ? TESTNET : PUBNET, shared)).toContain(alias);
+    ["testnet", "x402-router-testnet", "facilitator-testnet"],
+    ["testnet", "x402-metrics-testnet", "facilitator-testnet"],
+    ["pubnet", "x402-router-pubnet", "facilitator-pubnet"],
+    ["pubnet", "x402-metrics-pubnet", "facilitator-pubnet"],
+  ])("%s's facilitator joins %s as %s", (network, own, alias) => {
+    expect(aliasOn(network === "testnet" ? TESTNET : PUBNET, own)).toContain(alias);
+  });
+
+  test("the router and the metrics agent join each facilitator's network, and the playbook makes the router's", () => {
+    const router = read("production/router.compose.yaml");
+    const metrics = read("metrics/compose.yaml");
+    expect(realNames(router, "networks").sort()).toEqual(
+      ["x402-entry", "x402-router-pubnet", "x402-router-testnet"].sort(),
+    );
+    expect(child(service(router, "router"), "networks", 4).trimEnd()).toBe(
+      "      - entry\n      - router-testnet\n      - router-pubnet",
+    );
+    expect(child(service(metrics, "agent"), "networks", 4).trimEnd()).toBe(
+      "      - metrics\n      - metrics-testnet\n      - metrics-pubnet",
+    );
+    for (const name of ["x402-metrics-testnet", "x402-metrics-pubnet"])
+      expect(
+        child(block(metrics, "networks"), keyNamed(metrics, "networks", name) ?? "", 2),
+      ).toMatch(/^ {4}internal: true$/m);
+    expect(RAW).toMatch(/docker network create --internal --subnet \S+ x402-router-pubnet/);
+    expect(RAW).toMatch(/docker network create --internal --subnet \S+ x402-router-testnet/);
   });
 
   test("the metrics agent scrapes testnet's facilitator by its alias, and no mainnet target yet", () => {
