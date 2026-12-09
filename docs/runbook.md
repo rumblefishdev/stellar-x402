@@ -2433,16 +2433,16 @@ On the VM, in Prometheus (`ssh -L 9090:localhost:9090 monitoring`), each of thes
 `node_textfile_scrape_error == 0`, and `time() - node_textfile_mtime_seconds < 120` for all three
 of the probe's files.
 
-**The facilitator needs the agent's network.** `x402-metrics` is the agent's project's network,
-external to production's, so the facilitator can't start where the agent's project never ran, or
+**The facilitator needs the agent's network.** `x402-metrics-testnet` is the agent's project's
+network to testnet's facilitator, external to testnet's project, so the facilitator can't start where the agent's project never ran, or
 after a `docker compose down` of it (`systemctl stop` is `compose stop`, which keeps the network).
-`x402@testnet` then fails at once with `network x402-metrics declared as external, but could
+`x402@testnet` then fails at once with `network x402-metrics-testnet declared as external, but could
 not be found` in `/var/log/x402/testnet/facilitator.err.log`, five times, and stays `failed`
 (`StartLimitBurst`): starting the agent later doesn't bring it back. The fix:
 
 ```sh
 sudo systemctl start x402-metrics
-sudo docker network inspect x402-metrics --format '{{.Name}}'   # x402-metrics
+sudo docker network inspect x402-metrics-testnet --format '{{.Name}}'   # x402-metrics-testnet
 sudo systemctl reset-failed x402@testnet && sudo systemctl start x402@testnet
 ```
 
@@ -2947,8 +2947,9 @@ their rotations and the `emf/` symlink there can go.
 Mainnet's facilitator, ready and switched off until task 0171 (ADR 0016): a unit of its own beside
 testnet's, with nothing of testnet's. `deploy/pubnet/compose.yaml` is Compose project `x402-pubnet`
 in `/srv/x402/pubnet`: the facilitator, the search model, `migrate-pubnet` and `postgres-pubnet`,
-on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and on the shared `x402-router` and
-`x402-metrics` as `facilitator-pubnet`. Its database is `x402-pubnet-postgres-pubnet`, its OpenBao
+on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and, as `facilitator-pubnet`, on its
+own two to the router and the metrics agent (`x402-router-pubnet`, `x402-metrics-pubnet`); it
+shares no network with testnet's facilitator. Its database is `x402-pubnet-postgres-pubnet`, its OpenBao
 socket `/run/openbao/pubnet/bao.sock` in `x402-openbao-pubnet`, its credentials `*.pubnet` in
 `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`, `x402-db-pubnet@pubnet`,
 `x402-deploy@pubnet` and `x402-watchdog@pubnet.timer`; the playbook enables none of them, so a
