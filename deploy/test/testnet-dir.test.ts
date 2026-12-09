@@ -228,9 +228,7 @@ describe("5. secrets read from each unit's own /run/x402 directory", () => {
     const path = `${DEPLOY}/${SERVER_DIR}/tunnel.compose.yaml`;
     const text = existsSync(path) ? readFileSync(path, "utf8") : "";
     const files = [...block(text, "secrets").matchAll(/^\s+file: (.*)$/gm)];
-    expect(files.map((m) => m[1])).toEqual([
-      expect.stringMatching(/\/run\/x402\/production\/tunnel-token$/),
-    ]);
+    expect(files.map((m) => m[1])).toEqual(["${SECRETS_DIR:-/run/x402/production}/tunnel-token"]);
   });
 });
 
