@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: okarcz
 milestone: 3
-related_adr: ["0003", "0005", "0006", "0013", "0015", "0017"]
+related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
 related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
@@ -87,6 +87,13 @@ history:
       Decision 1 recorded in ADR 0017 (proposed): the settlement code signs the fee account's
       address-credential entry after the claim, expiring with the client's signature.
       related_adr += 0013, 0015, 0017.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: >
+      Decision 2 recorded in ADR 0018 (proposed): a stored owner → payTo link, proved once
+      (SEP-53 or home_domain stellar.toml for G, SEP-45 for C), needed on testnet too.
+      related_adr += 0018.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -151,6 +158,12 @@ since they touch the spec's "Receiver Authorizer Modes".
    an API key's owner is a registry name only. Decide where the binding between a key and a
    seller's Stellar account lives (the key registry, the catalog's offer, or a signed proof), how
    a seller proves it once, and what testnet does, where 0105 asks for no key.
+
+   **Recorded in ADR 0018 (proposed, 2026-12-09):** `/settle` needs an API key whose owner is
+   linked to the offer's payTo, checked before the claim. The facilitator stores one owner per
+   payTo, proved once by a challenge: SEP-53 or the `stellar.toml` at the payTo's `home_domain` for
+   a G account, SEP-45 for a C account. A new proof moves the link. Testnet asks for a key and a
+   link for facilitator-delegated `upto` only.
 
 ## Implementation
 
