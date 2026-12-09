@@ -114,10 +114,15 @@ path only.
   router, and stops each network once to show the other keeps settling. Run again in 0171 before
   mainnet starts. The server's units, playbook and deploy are covered by their tests with fakes,
   not by the rehearsal.
-- **Every service has a name of its own on every shared Docker network.** Compose names a
-  container after its service on each network it joins, so two services called `facilitator`
-  would answer one name: the router and the metrics agent dial `facilitator-testnet` and
-  `facilitator-pubnet`, and the CI test checks it.
+- **No Docker network holds two facilitators, and none holds a facilitator with the router's
+  public side.** The router reaches each facilitator on a network of that facilitator's own
+  (`x402-router-testnet`, `x402-router-pubnet`), the metrics agent likewise
+  (`x402-metrics-testnet`, `x402-metrics-pubnet`), and the tunnel reaches the router on
+  `x402-entry`, which no facilitator joins. A facilitator listens on every network it joins and
+  trusts the client address the router passes on (`CF-Connecting-IP`), so on a shared network a
+  break-in on testnet's facilitator could call mainnet's past the router, as any client. The
+  router and the metrics agent dial `facilitator-testnet` and `facilitator-pubnet`, each
+  facilitator's name on its own two networks. A CI test checks all of it.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 
