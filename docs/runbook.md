@@ -3062,7 +3062,8 @@ No unit of mainnet's runs after these; 0171 enables them, after the rehearsal be
 Docker, never on the server (ADR 0016): OpenBao from its own compose file and config, each
 network's database, Transit key, AppRole, fee account and channels (friendbot), each facilitator
 from its own compose file, mainnet's on testnet's values, and the router. It checks that each
-facilitator is ready, listed and signing, that a payment settles through the router and one
+facilitator is ready, listed and signing, that neither facilitator's container reaches the
+other's port or the router's, that a payment settles through the router and one
 through mainnet's unit, each fee paid by its own key's account, that with testnet's facilitator
 stopped the router's `/health` is 503 and mainnet's unit still settles, and that with mainnet's
 stopped the router still settles. It ends on `ok` and removes every container, volume, network

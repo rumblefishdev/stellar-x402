@@ -467,6 +467,9 @@ describe("mainnet's database", () => {
     expect(archive(postgres)).toBeDefined();
     expect(archive(postgres)).toBe(archive(testnet));
     expect(postgres).toContain("- ${WAL_DIR_PUBNET:-/var/lib/x402/wal/pubnet}:/pgbackrest-wal");
+    // The playbook makes that folder as Postgres's user: left to Docker it would be root's, and
+    // Postgres couldn't archive into it.
+    expect(RAW).toContain('- { path: /var/lib/x402/wal/pubnet, owner: x402-pg, mode: "0700" }');
     expect(postgres).not.toContain("wal/testnet");
   });
 

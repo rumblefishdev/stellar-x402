@@ -1,5 +1,6 @@
 # Mainnet's PostgreSQL (ADR 0016): x402-db-pubnet@pubnet, as testnet's x402-db-testnet@testnet
-# with mainnet's names. Not enabled until task 0171; the rehearsal starts it by hand.
+# with mainnet's names. Not enabled until task 0171: until then only a deploy of mainnet's unit,
+# which wants it, starts it.
 [Unit]
 Description=x402 mainnet PostgreSQL (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0011-facilitator-hosting.md
