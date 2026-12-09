@@ -2422,6 +2422,22 @@ answer. In that time a new `/settle` on a connection the tunnel already holds ge
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
 the tunnel, on every network.
 
+**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+`/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
+`/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
+router that can't forward answers 502 itself. To the facilitator's public address, as the checks
+after the switch (The first deploy, and the switch):
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
+  -d '{"paymentRequirements":{"network":"stellar:testnet"}}' "$FACILITATOR_URL/verify"
+# 400: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
+# the last good digest (above)
+```
+
+Before the switch the public address doesn't reach the router yet: send the same request inside
+the router's container, to the address its `/supported` check uses, for the same 400.
+
 ## The metrics agent
 
 `x402-metrics.service` runs `/srv/x402/metrics`: Prometheus in agent mode and node_exporter (ADR
