@@ -28,7 +28,7 @@ import { addProtocolAlarms } from "./alarms/protocol.js";
 import { addSettlementAlarms } from "./alarms/settlement.js";
 import { addUpstreamAlarms } from "./alarms/upstream.js";
 import type { AlarmGroup, EnvironmentConfig } from "./config.js";
-import { networkSuffix } from "./names.js";
+import { facilitatorInstances, networkSuffix } from "./names.js";
 
 export interface Rule {
   readonly alert: string;
@@ -379,7 +379,7 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     `absent(${started})`,
     {
       what: "The facilitator's liveness series has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. It fires beside uptime when the process is down.",
-      next: `Check uptime first; then x402@${c.envName} on the server, and server-silent and target-down for the agent.`,
+      next: `Check uptime first; then x402@${facilitatorInstances(c.networks)} on the server, and server-silent and target-down for the agent.`,
       noData: "Absence is what this rule is for.",
     },
     10,

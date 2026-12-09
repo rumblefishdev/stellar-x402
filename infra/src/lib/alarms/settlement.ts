@@ -92,7 +92,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     periods: 1,
     description: {
       what: "The search model, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.",
-      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${facilitatorInstances(c.networks)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${c.envName}.`,
+      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${facilitatorInstances(c.networks)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${facilitatorInstances(c.networks)}.`,
       noData: SILENT_EVENT,
     },
   });

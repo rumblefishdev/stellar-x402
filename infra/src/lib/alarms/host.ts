@@ -107,7 +107,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     threshold: 1,
     description: {
       what: "More than 10 WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server.",
-      next: "Check systemctl status x402-wal-testnet@testnet.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@production), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable.",
+      next: "Check systemctl status x402-wal-testnet@testnet.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@testnet), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable.",
       noData: PROBE_SILENT,
     },
   });
