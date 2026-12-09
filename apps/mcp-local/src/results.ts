@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { SentPayment } from "@stellar-x402/sdk/buyer";
 import { SellerFetchError, type SellerFetchCode } from "@stellar-x402/seller-fetch";
 /** Closed set of error codes; an agent branches on `error.code`, never on the message. */
 export type ErrorCode =
@@ -24,13 +25,15 @@ export type ErrorCode =
 
 /**
  * A failure with its code. `message` is safe to show the agent; `detail` (a library or seller error)
- * goes only to the server log.
+ * goes only to the server log. `payment` is the payment that was sent, with `payment_unknown` and
+ * `payment_rejected`: the agent passes it to `check_payment`.
  */
 export class ToolError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
     readonly detail?: string,
+    readonly payment?: SentPayment,
   ) {
     super(message);
   }
@@ -66,12 +69,14 @@ export function asToolError(error: unknown): ToolError | undefined {
 
 /**
  * An error is text only: MCP clients check `structuredContent` against the tool's output schema even
- * on an error, so the code travels as JSON in the text, `{"error":{"code":…,"message":…}}`.
+ * on an error, so the code travels as JSON in the text, `{"error":{"code":…,"message":…}}`, with
+ * the sent `payment` beside them when there is one.
  */
-export function toolError(code: ErrorCode, message: string): CallToolResult {
+export function toolError(code: ErrorCode, message: string, payment?: SentPayment): CallToolResult {
+  const error = payment ? { code, message, payment } : { code, message };
   return {
     isError: true,
-    content: [{ type: "text", text: JSON.stringify({ error: { code, message } }) }],
+    content: [{ type: "text", text: JSON.stringify({ error }) }],
   };
 }
 

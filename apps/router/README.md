@@ -26,6 +26,8 @@ their answers, and then the router closes; requests still open get 15 s before t
 are cut.
 
 The networks and the default network are in `src/main.ts`; the router refuses to start when the
-default network isn't in the table. Its log lines go to stdout as JSON with `time`, `level` and `event`,
+default network isn't in the table. `LISTEN_HOST` names where it listens: on the server its name
+on the tunnel's network alone, so a facilitator, which shares a network with the router, can't
+call it as a client; unset, every interface. Its log lines go to stdout as JSON with `time`, `level` and `event`,
 as the facilitator's, and with `network` and the failure's cause where a line is about one network. `pnpm test` runs the router against
 fake facilitators.
