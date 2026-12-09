@@ -16,6 +16,10 @@ history:
     status: mature
     who: bstruzyk
     note: "Second run, with checkPayment asked at each read."
+  - date: "2026-12-09"
+    status: mature
+    who: bstruzyk
+    note: "The second run's read at B's expiry ledger set against decision 26."
 ---
 
 # A payer's nonce around its auth entry's expiry, on testnet
@@ -73,10 +77,15 @@ The same script, with `checkPayment` asked about both payments at each read. A l
 | Read (latest ledger) | A | B |
 | --- | --- | --- |
 | after A landed (6138447) | `settled`, A's hash | `pending`, 66 s |
-| B's expiry ledger (6138457) | `settled`, A's hash | `pending`, 6 s |
+| B's expiry ledger (6138457) | `settled`, A's hash | `pending`, 6 s (now `not_settled`, below) |
 | one after (6138458) | `settled`, A's hash | `not_settled` |
 | after B was sent and refused (6138458) | `settled`, A's hash | `not_settled` |
 | thirteen after (6138470) | `settled`, A's hash | `not_settled` |
+
+This run predates the task's decision 26 (review, 2026-12-08): the code it ran answered `pending`
+while `latest <= expiry`. Today's `checkPayment` reads `not_settled` from `latest == expiry`,
+since the entries are read as of a ledger that has closed without the payment; at B's expiry
+ledger it would answer `not_settled`. The rest of the table is the same either way.
 
 The real RPC's shapes hold: the state-archival setting reads as one `configSetting` entry beside
 the nonce key, and `getTransactions` from the entry's ledger finds the third party's transaction.

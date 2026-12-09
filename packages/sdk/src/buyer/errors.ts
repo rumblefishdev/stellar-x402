@@ -20,7 +20,8 @@ export type PaymentErrorCode =
  * Whether money may have moved. `none`: nothing was signed or sent, and a counted amount went back
  * to the budget. `not_settled`: the payment was sent and the seller says it did not settle; it
  * still counts as spent, since the signed authorization stays valid until it expires. `unknown`:
- * the payment was sent and its outcome is not known; it counts as spent.
+ * the payment was sent and its outcome is not known; it counts as spent. Not `checkPayment`'s
+ * `status`: there `not_settled` is the chain's final answer, and paying again is safe.
  */
 export type Paid = "none" | "not_settled" | "unknown";
 

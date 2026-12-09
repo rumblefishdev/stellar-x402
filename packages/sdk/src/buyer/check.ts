@@ -19,6 +19,9 @@ export type CheckRpc = Pick<rpc.Server, "getLedgerEntries" | "getTransactions" |
  *   land. Final.
  * - `unknown`: the nonce is unused, but so long after signing that a used nonce's entry could have
  *   expired too: the chain can no longer tell.
+ *
+ * Not `PaymentError.paid`: there `not_settled` is the seller's word and the payment counts as
+ * spent; here it is the chain's final answer, and paying again is safe.
  */
 export type PaymentCheck =
   | { status: "settled"; latestLedger: number; ledger: number | null; transaction: string | null }

@@ -173,6 +173,12 @@ whoever sent it. A failed read of the RPC throws, also of that ledger's transact
 still keeps them: ask again. Pass `rpc` (a network to an `rpc.Server`) for
 mainnet, which upstream's client has no default URL for.
 
+`not_settled` and `unknown` are also values of `PaymentError.paid`, where they mean the opposite
+for paying again. `error.paid === "not_settled"` is the seller's word that the payment did not
+settle: it counts as spent and may still land, so check it before paying again. `check.status ===
+"not_settled"` is the chain's final answer: it never landed, and paying again is safe. Only the
+check's `status` decides whether to pay again.
+
 ## Sell a resource
 
 `/seller` holds four small things around upstream's own server (`@x402/express`,

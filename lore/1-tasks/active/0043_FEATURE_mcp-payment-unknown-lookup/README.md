@@ -139,6 +139,8 @@ to check.
 | 26 | The answer is final once the expiry ledger has closed: `pending` while `latest < expiry`, `not_settled` from `latest == expiry`. The entries are read as of `latestLedger`, so that ledger has closed without the payment | review, 2026-12-08 | sharpens the table |
 | 27 | `check_payment` takes a contract payer (`C…`) as well as an account: the SDK's `payer` is the auth entry's address (decision 14), which a contract account signs as. Narrows decision 19 | review, 2026-12-08 | emerged |
 | 28 | Only Stellar `exact` payments are sent (decision 13 refuses any other shape); the SDK README says so beside `schemes` | review, 2026-12-08 | emerged |
+| 29 | `not_settled` and `unknown` keep both meanings, `PaymentError.paid` (the seller's word; counts as spent) and `checkPayment`'s `status` (the chain's; `not_settled` is safe to pay again): renaming either breaks the SDK's callers. The SDK README and both types' comments say only the check's `status` decides paying again | review, 2026-12-09 | emerged |
+| 30 | The second testnet run in [R-nonce-after-expiry](notes/R-nonce-after-expiry.md) stays as it ran, `pending` at B's expiry ledger, with a note that decision 26 now answers `not_settled` there | review, 2026-12-09 | emerged |
 
 ## The answer, from the facts
 
@@ -212,7 +214,11 @@ ledger itself, a read past the TTL, mainnet.
 - `dd8363a6`: `apps/mcp-local/e2e/test/check-payment.ts` (E-27, E-28); a fake route gets the
   payment header (`fakes.ts`); the e2e README (group, what it spends: four payments). Testnet run
   2026-12-08: 31 tests, 145 of 145 rows; E-28 settled `e582ba…45ad` and `check_payment` named it.
-- `3123a4bd`: the review fixes (decisions 24-28): `checkConfig` refuses a network with no RPC,
+- `523591ea`: the review fixes (decisions 24-28): `checkConfig` refuses a network with no RPC,
   `findTransaction` asks `getHealth` before a null hash, the answer is final at the expiry ledger,
   `check_payment` takes a `C…` payer, the SDK README on `schemes`. Tests: SDK 113 (+2), MCP 207
   (+1).
+- Second review, after merging `develop` (2026-12-09): decisions 29-30, in the SDK README, the
+  comments on `PaymentCheck` and `Paid`, and the note. The e2e results name the run's commit as
+  `43798f9b`, the same tree as `4c0f334c` before the last three commits were redated. Tests: SDK
+  113, MCP 207, unchanged.
