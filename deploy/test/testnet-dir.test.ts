@@ -301,6 +301,18 @@ describe("8. units across the two name each other's instance explicitly", () => 
     },
   );
 
+  test("x402@testnet and x402-deploy@testnet name testnet's database unit and credentials", () => {
+    const facilitator = instance("x402@.service", "testnet");
+    const deploy = instance("x402-deploy@.service", "testnet");
+    for (const u of [facilitator, deploy]) {
+      expect(settings(u, "Wants")).toContain("x402-db-testnet@testnet.service");
+      expect(settings(u, "After")).toContain("x402-db-testnet@testnet.service");
+    }
+    expect(facilitator).toContain(
+      "x402-creds testnet database-url.testnet:1000 rpc-urls.testnet:1000 approle-role-id.testnet:1000 approle-secret-id.testnet:1000",
+    );
+  });
+
   test("x402@ follows the shared tunnel x402-tunnel@production.service", () => {
     const u = unit("x402@.service");
     expect(settings(u, "After")).toContain("x402-tunnel@production.service");
