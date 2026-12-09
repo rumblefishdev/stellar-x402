@@ -37,7 +37,7 @@ for v in $volumes; do
   if docker volume inspect "$v" > /dev/null 2>&1; then fail "$v exists; this check makes and removes its own"; fi
 done
 networks=
-for n in x402-metrics x402-router; do
+for n in x402-metrics-testnet x402-metrics-pubnet x402-router-testnet x402-router-pubnet x402-entry; do
   if docker network inspect "$n" > /dev/null 2>&1; then fail "$n exists; this check makes and removes its own"; fi
 done
 
@@ -158,9 +158,20 @@ export FACILITATOR_ADDRESS_PUBNET=$pubnet_address CHANNELS_PUBNET=$(channels "$p
 export OPENBAO_KEY_TESTNET=stellar-testnet OPENBAO_KEY_PUBNET=stellar-rehearsal
 [ "$CHANNELS_TESTNET" != "$CHANNELS_PUBNET" ] || fail "both networks got the same channels"
 
-echo "== the shared networks, as the metrics agent's project and the playbook make them"
-docker network create --subnet 172.31.200.32/28 x402-metrics > /dev/null && networks="$networks x402-metrics"
-docker network create --internal --subnet 172.31.200.64/28 x402-router > /dev/null && networks="$networks x402-router"
+echo "== each facilitator's networks to the metrics agent and the router, as the agent's project and the playbook make them"
+net() {
+  name=$1
+  shift
+  docker network create "$@" "$name" > /dev/null && networks="$networks $name"
+}
+net x402-metrics-testnet --internal --subnet 172.31.200.144/28
+net x402-metrics-pubnet --internal --subnet 172.31.200.176/28
+net x402-router-testnet --internal --subnet 172.31.200.64/28
+net x402-router-pubnet --internal --subnet 172.31.200.160/28
+# Internal on the server, where only the tunnel reaches the router on it. Not here: Docker
+# publishes no port of a container that is on internal networks alone, and the payments reach
+# the router on its published port.
+net x402-entry --subnet 172.31.200.128/28
 
 # A network's database, migrated by the facilitator's image, then its facilitator, ready.
 start() {
