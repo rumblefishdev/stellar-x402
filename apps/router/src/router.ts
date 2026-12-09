@@ -162,7 +162,7 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
       // A seller's server asks once, at its start, and refuses to start without a network it sells
       // on: a list short of one network would stand there as the truth, an error is asked again.
       res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
-      return sendJson(res, 503, { error: "facilitators_unavailable" });
+      return sendJson(res, 503, { error: "facilitator_unavailable" });
     }
     const kinds: unknown[] = [];
     const extensions = new Set<string>();
