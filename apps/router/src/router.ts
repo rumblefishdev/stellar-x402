@@ -125,7 +125,7 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
     }
   });
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
-  server.headersTimeout = KEEP_ALIVE_TIMEOUT_MS + 5_000;
+  server.headersTimeout = KEEP_ALIVE_TIMEOUT_MS + 1_000;
 
   async function health(res: http.ServerResponse): Promise<void> {
     const answers = await Promise.all(
