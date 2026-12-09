@@ -26,8 +26,7 @@ networks:
     external: true
     name: x402-production-edge
 
-# A bind mount outside swarm: the file keeps the owner and mode `x402-creds` gives it. No
-# SECRETS_DIR, as the other compose files have: no check runs the tunnel off the server.
+# A bind mount outside swarm: the file keeps the owner and mode `x402-creds` gives it.
 secrets:
   tunnel-token:
-    file: /run/x402/production/tunnel-token
+    file: ${SECRETS_DIR:-/run/x402/production}/tunnel-token
