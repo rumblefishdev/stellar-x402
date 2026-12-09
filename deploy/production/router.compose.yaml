@@ -37,9 +37,11 @@ services:
         - CMD
         - node
         - -e
-        - fetch('http://router-entry:4021/health',{signal:AbortSignal.timeout(5000)}).then(()=>process.exit(0),()=>process.exit(1))
+        - fetch('http://router-entry:4021/health',{signal:AbortSignal.timeout(8000)}).then(()=>process.exit(0),()=>process.exit(1))
       interval: 10s
-      timeout: 5s
+      # Above the 5 s the router waits for a facilitator's /health (`src/router.ts`): a facilitator
+      # that hangs must still leave the router healthy, since it answers, with a 503.
+      timeout: 10s
       start_period: 15s
       retries: 3
 

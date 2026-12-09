@@ -310,7 +310,7 @@ describe("the units' output", () => {
     expect(model).toMatch(/interval: 10s\n\s+timeout: 5s\n\s+start_period: 30s\n\s+retries: 3\n/);
     // The facilitator alone reaches it, over a network with no way out.
     const facilitator = compose.match(/^ {2}facilitator:\n((?: {4}.*\n|\n)*)/m)?.[1] ?? "";
-    expect(facilitator).toMatch(/networks:\n(?: {6}\w+:\n)* {6}search:\n/);
+    expect(facilitator).toMatch(/networks:\n(?: {6,}.*\n)* {6}search:\n/);
     expect(compose).toMatch(
       /^ {2}search:\n {4}name: x402-production-search\n {4}internal: true\n/m,
     );

@@ -62,13 +62,11 @@ networks:
       config:
         - subnet: 172.31.200.32/28
   # The agent's network to testnet's facilitator alone, which joins it for its /metrics (0139): a
-  # network per facilitator, so none reaches another's (ADR 0016). No route out.
+  # network per facilitator, so none reaches another's (ADR 0016). The playbook makes it, so
+  # neither this project nor the facilitator's has to run first.
   metrics-testnet:
+    external: true
     name: x402-metrics-testnet
-    internal: true
-    ipam:
-      config:
-        - subnet: 172.31.200.144/28
 
 secrets:
   metrics-agent-key:

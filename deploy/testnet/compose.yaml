@@ -67,7 +67,9 @@ services:
     networks:
       edge:
       db:
+      # The metrics agent's network to this facilitator, under the name the agent scrapes.
       metrics:
+        aliases: [facilitator-testnet]
       search:
       # The router's network to this facilitator (deploy/production/router.compose.yaml), under
       # the name the router dials (ADR 0016).
@@ -261,8 +263,8 @@ networks:
       config:
         - subnet: 172.31.200.48/28
   # The metrics agent's network to this facilitator alone (deploy/metrics/compose.yaml), which
-  # makes it; the facilitator joins it so the agent scrapes /metrics with no port published. The
-  # agent's project must be up first.
+  # the playbook makes; the facilitator joins it so the agent scrapes /metrics with no port
+  # published.
   metrics:
     external: true
     name: x402-metrics-testnet
