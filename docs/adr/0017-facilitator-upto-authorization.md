@@ -46,7 +46,7 @@ What the facilitator checks before it signs:
   the seller signs, and the facilitator adds no entry.
 - `actual_amount` is between 0 and the ceiling, and the call it signs is, byte for byte as XDR, the
   call it sends.
-- The caller may set the amount for that payTo (task 0015, decision 2).
+- The caller may set the amount for that payTo (ADR 0018).
 - The enforcing simulation passes with both entries in place.
 
 Each entry gets a new random nonce, so the host refuses the same entry twice.
