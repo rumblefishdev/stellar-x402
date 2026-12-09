@@ -3012,8 +3012,7 @@ it refuses in its first job until 0171 removes that job; its deploy is the share
 `deploy-app.yml`, as the portal's and the router's are.
 
 Not here until 0171: pgBackRest and the push of its WAL folder (`/var/lib/x402/wal/pubnet`, empty
-while its database never runs), its signals and
-alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
+while its database never runs), its signals and alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
 code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
 failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
 
@@ -3055,8 +3054,25 @@ After the promotion that brings it, in this order:
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
-No unit of mainnet's runs after these; 0171 enables them. The unit is rehearsed off the server,
-never on it (ADR 0016).
+No unit of mainnet's runs after these; 0171 enables them, after the rehearsal below.
+
+### The rehearsal
+
+`deploy/scripts/check-pubnet-unit.sh` runs mainnet's unit beside testnet's on any machine with
+Docker, never on the server (ADR 0016): OpenBao from its own compose file and config, each
+network's database, Transit key, AppRole, fee account and channels (friendbot), each facilitator
+from its own compose file, mainnet's on testnet's values, and the router. It checks that each
+facilitator is ready, listed and signing, that neither facilitator's container reaches the
+other's port or the router's, that a payment settles through the router and one
+through mainnet's unit, each fee paid by its own key's account, that with testnet's facilitator
+stopped the router's `/health` is 503 and mainnet's unit still settles, and that with mainnet's
+stopped the router still settles. It ends on `ok` and removes every container, volume, network
+and secret it made; it keeps the two images it built, `x402-facilitator:check` and
+`x402-router:check`. Run it before a
+change to either unit is promoted, and in 0171 before mainnet is switched on.
+
+Not covered: the units and the deploy on a real systemd (`deploy/test` runs their scripts with
+fakes), the playbook, the server's Docker, Cloudflare, mainnet itself.
 
 ## Not here yet
 
