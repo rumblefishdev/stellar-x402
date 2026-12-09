@@ -1,0 +1,20 @@
+import { createRouter, log } from "./router.js";
+
+/**
+ * Each network's facilitator on the server's Docker network (ADR 0016). Testnet's only until task
+ * 0171 starts mainnet's and adds `"stellar:pubnet": "http://facilitator-pubnet:4021"`; until then
+ * a mainnet request gets the router's own `invalid_network`, as any network it doesn't serve.
+ */
+const NETWORKS = {
+  "stellar:testnet": "http://facilitator-testnet:4021",
+};
+/** Where `/discovery/*` without a network goes and whose readiness `/health` reports: 0171 makes it pubnet. */
+const DEFAULT_NETWORK = "stellar:testnet";
+/** The port the tunnel forwards the facilitator's hostname to (ADR 0011). */
+const PORT = 4021;
+
+const { server, stop } = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
+server.listen(PORT, () => log("info", "listening", { port: PORT }));
+
+// A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.
+process.once("SIGTERM", () => void stop());
