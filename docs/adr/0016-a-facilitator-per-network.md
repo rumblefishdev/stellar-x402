@@ -118,7 +118,8 @@ path only.
   public side.** The router reaches each facilitator on a network of that facilitator's own
   (`x402-router-testnet`, `x402-router-pubnet`), the metrics agent likewise
   (`x402-metrics-testnet`, `x402-metrics-pubnet`), and the tunnel reaches the router on
-  `x402-entry`, which no facilitator joins. A facilitator listens on every network it joins and
+  `x402-entry`, which no facilitator joins, and the router listens on that network alone: it
+  shares a network with each facilitator and would otherwise answer it there. A facilitator listens on every network it joins and
   trusts the client address the router passes on (`CF-Connecting-IP`), so on a shared network a
   break-in on testnet's facilitator could call mainnet's past the router, as any client. The
   router and the metrics agent dial `facilitator-testnet` and `facilitator-pubnet`, each
