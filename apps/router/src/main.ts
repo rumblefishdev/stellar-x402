@@ -12,9 +12,15 @@ const NETWORKS = {
 const DEFAULT_NETWORK = "stellar:testnet";
 /** The port the tunnel forwards the facilitator's hostname to (ADR 0011). */
 const PORT = 4021;
+/**
+ * The name or address to listen on. On the server it is the router's name on the tunnel's network
+ * alone: the router shares a network with each facilitator to reach it, and a facilitator must not
+ * be able to call the router there as a client would (ADR 0016). Unset, every interface.
+ */
+const HOST = process.env.LISTEN_HOST;
 
 const { server, stop } = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
-server.listen(PORT, () => log("info", "listening", { port: PORT }));
+server.listen(PORT, HOST, () => log("info", "listening", { port: PORT, host: HOST }));
 
 // A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.
 process.once("SIGTERM", () => void stop());
