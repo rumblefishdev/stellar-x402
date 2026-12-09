@@ -4,18 +4,19 @@ import { getRpcClient } from "@x402/stellar";
 import type { SentPayment } from "./sent.js";
 
 /** What `checkPayment` reads from a network's RPC: an `rpc.Server` has it. */
-export type CheckRpc = Pick<rpc.Server, "getLedgerEntries" | "getTransactions">;
+export type CheckRpc = Pick<rpc.Server, "getLedgerEntries" | "getTransactions" | "getHealth">;
 
 /**
  * What the chain says about a sent payment, read at `latestLedger`:
  *
  * - `settled`: the payer's nonce is used, so the payment landed, in `ledger`. `transaction` is the
- *   transaction that carried it, whoever sent it, or null when the RPC no longer has that ledger
- *   or none of its transactions carries this nonce. `ledger` is null from an RPC that does not
+ *   transaction that carried it, whoever sent it, or null when the RPC no longer keeps that ledger
+ *   (its `oldestLedger` is past it) or none of its transactions carries this nonce. `ledger` is null from an RPC that does not
  *   say which ledger wrote the entry.
- * - `pending`: the nonce is unused and the payment can still land, up to `expirationLedger`.
- *   `seconds` estimates when that ledger has closed; ask again then.
- * - `not_settled`: the nonce is unused and the payment can no longer land. Final.
+ * - `pending`: the nonce is unused and the payment can still land, in a ledger up to
+ *   `expirationLedger`, which has not closed yet. `seconds` estimates when it will; ask again then.
+ * - `not_settled`: the nonce is unused and the expiry ledger has closed: the payment can no longer
+ *   land. Final.
  * - `unknown`: the nonce is unused, but so long after signing that a used nonce's entry could have
  *   expired too: the chain can no longer tell.
  */
@@ -98,29 +99,32 @@ async function findTransaction(
   let page;
   try {
     page = await server.getTransactions({ startLedger: ledger, pagination: { limit: PAGE } });
-    for (let pages = 1; ; pages += 1) {
-      for (const tx of page.transactions) {
-        if (tx.ledger !== ledger) return null;
-        if (
-          tx.status === rpc.Api.GetTransactionStatus.SUCCESS &&
-          carries(tx.envelopeXdr, payment.payer, payment.nonce)
-        ) {
-          return tx.txHash;
-        }
+  } catch (error) {
+    // A ledger the RPC no longer keeps can't be read again later: the payment landed all the same.
+    // Any other failure may pass, so it throws and the caller asks again.
+    if (ledger < (await server.getHealth()).oldestLedger) return null;
+    throw error;
+  }
+  for (let pages = 1; ; pages += 1) {
+    for (const tx of page.transactions) {
+      if (tx.ledger !== ledger) return null;
+      if (
+        tx.status === rpc.Api.GetTransactionStatus.SUCCESS &&
+        carries(tx.envelopeXdr, payment.payer, payment.nonce)
+      ) {
+        return tx.txHash;
       }
-      if (page.transactions.length < PAGE || pages >= MAX_PAGES) return null;
-      page = await server.getTransactions({ pagination: { cursor: page.cursor, limit: PAGE } });
     }
-  } catch {
-    // A ledger past the RPC's history, or a failed read: the payment landed all the same.
-    return null;
+    if (page.transactions.length < PAGE || pages >= MAX_PAGES) return null;
+    page = await server.getTransactions({ pagination: { cursor: page.cursor, limit: PAGE } });
   }
 }
 
 /**
  * Asks the chain what became of a payment that left: the `payment` a `payment_unknown` or
  * `payment_rejected` carries. The payer's nonce entry and the network's minimum life of a temporary
- * entry are read in one RPC answer, so both are as of the same ledger. A failed read throws.
+ * entry are read in one RPC answer, so both are as of the same ledger. A failed read throws, also
+ * one of the transactions, unless the RPC no longer keeps their ledger.
  */
 export async function checkPayment(
   payment: SentPayment,
@@ -146,13 +150,15 @@ export async function checkPayment(
       transaction: await findTransaction(server, ledger, payment),
     };
   }
-  // A signature is refused only in a ledger above its expiry (`rs-soroban-env`).
-  if (latestLedger <= payment.expirationLedger) {
+  // The payment can land up to its expiry ledger itself (`rs-soroban-env` refuses only above it).
+  // The entries are as of `latestLedger`: once that is the expiry ledger, it has closed without
+  // the payment, and no later ledger can take it.
+  if (latestLedger < payment.expirationLedger) {
     return {
       status: "pending",
       latestLedger,
       expirationLedger: payment.expirationLedger,
-      seconds: (payment.expirationLedger + 1 - latestLedger) * LEDGER_SECONDS,
+      seconds: (payment.expirationLedger - latestLedger) * LEDGER_SECONDS,
     };
   }
   if (!archival) throw new Error("The network's state-archival settings could not be read.");

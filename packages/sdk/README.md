@@ -114,7 +114,10 @@ latest ledger read before signing: the payment cannot land in it or before it) a
 `expirationLedger` (the last ledger it can land in). The chain knows the payment by the payer's
 nonce. Before sending, the SDK reads these from the signed payment and refuses one valid for more
 than 66 ledgers past `signedLedger` (`MAX_AUTHORIZATION_LEDGERS`, our facilitator's limit): upstream
-counts the seller's seconds in ledgers from its own estimate of a ledger's time.
+counts the seller's seconds in ledgers from its own estimate of a ledger's time. A signed payment
+these can't be read from (not one `invokeHostFunction` with exactly one address-signed auth entry,
+as the exact Stellar scheme signs) is not sent either: `unsupported_payment`, the amount back. So
+only Stellar `exact` payments are paid, whatever `schemes` holds.
 
 A missing trustline is found before anything is signed: `@x402/stellar` simulates the payment
 first. The SDK reports it and does not add the trustline: that takes XLM for the reserve and the
@@ -128,15 +131,15 @@ A failure of the underlying `fetch` before any payment was sent is thrown as it 
 
 ## Options
 
-| Option    | Meaning                                                                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schemes` | scheme clients holding the buyer's key, such as `ExactStellarScheme` for a network                                                               |
-| `payer`   | the buyer's public address, the one those schemes sign for; it keys the budget                                                                   |
-| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                                                        |
-| `budget`  | where the day's spending is kept; required with a `daily`                                                                                        |
-| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose                          |
-| `now`     | the clock that decides the day                                                                                                                   |
-| `rpc`     | where a network's latest ledger is read before each payment is signed; by default upstream's client, which has no mainnet URL, so pass one there |
+| Option    | Meaning                                                                                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemes` | scheme clients holding the buyer's key, such as `ExactStellarScheme` for a network; only Stellar `exact` payments are sent                                                                                      |
+| `payer`   | the buyer's public address, the one those schemes sign for; it keys the budget                                                                                                                                  |
+| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                                                                                                                       |
+| `budget`  | where the day's spending is kept; required with a `daily`                                                                                                                                                       |
+| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose                                                                                         |
+| `now`     | the clock that decides the day                                                                                                                                                                                  |
+| `rpc`     | where a network's latest ledger is read before each payment is signed; by default upstream's client, which has no mainnet URL: without `rpc`, a mainnet `schemes` entry throws when `createPayingFetch` is made |
 
 A request's `signal` is honored before the payment leaves: a payment signed after it aborted is not
 sent, its amount goes back, and the signal's reason is thrown.
@@ -158,15 +161,16 @@ if (error instanceof PaymentError && error.payment) {
 It reads the payer's nonce entry and the network's minimum life of a temporary entry in one RPC
 answer, as of `latestLedger`:
 
-| `status`      | When                                                                                                                             | Then                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `settled`     | the nonce is used: the payment landed in `ledger`                                                                                | `transaction` is its hash, or null when the RPC no longer has that ledger |
-| `pending`     | the nonce is unused and `latestLedger` is at most `expirationLedger`: it can still land                                          | ask again in about `seconds`                                              |
-| `not_settled` | the nonce is unused and the expiry ledger has closed                                                                             | final: it never will                                                      |
-| `unknown`     | the nonce is unused, but a used nonce's entry could have expired since (720 ledgers on testnet, 17,280 on mainnet, from signing) | the chain can no longer tell                                              |
+| `status`      | When                                                                                                                             | Then                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settled`     | the nonce is used: the payment landed in `ledger`                                                                                | `transaction` is its hash, or null when the RPC no longer keeps that ledger (past its `oldestLedger`) or none of its transactions carries the nonce |
+| `pending`     | the nonce is unused and `latestLedger` is below `expirationLedger`: it can still land, in a ledger up to that one                | ask again in about `seconds`                                                                                                                        |
+| `not_settled` | the nonce is unused and the expiry ledger has closed (`latestLedger` is at least `expirationLedger`)                             | final: it never will                                                                                                                                |
+| `unknown`     | the nonce is unused, but a used nonce's entry could have expired since (720 ledgers on testnet, 17,280 on mainnet, from signing) | the chain can no longer tell                                                                                                                        |
 
 The transaction is the one in `ledger` that carries the payer's auth entry with this nonce,
-whoever sent it. A failed read of the RPC throws. Pass `rpc` (a network to an `rpc.Server`) for
+whoever sent it. A failed read of the RPC throws, also of that ledger's transactions while the RPC
+still keeps them: ask again. Pass `rpc` (a network to an `rpc.Server`) for
 mainnet, which upstream's client has no default URL for.
 
 ## Sell a resource

@@ -10,7 +10,8 @@ export const CHECK_PAYMENT_INPUT = z
     payment: z
       .object({
         network: z.string(),
-        payer: z.string().regex(/^G[A-Z2-7]{55}$/),
+        // An account or a contract: the auth entry's address, as the SDK reads it.
+        payer: z.string().regex(/^[GC][A-Z2-7]{55}$/),
         payTo: z.string(),
         asset: z.string(),
         amount: z.string(),

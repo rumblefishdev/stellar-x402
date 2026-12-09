@@ -60,9 +60,9 @@ describe("check_payment (0043)", () => {
     }
     row(
       "E-27",
-      `after its expiry ledger ${String(payment?.expirationLedger)}: not_settled`,
+      `once its expiry ledger ${String(payment?.expirationLedger)} closed: not_settled`,
       ["not_settled", true],
-      [last.status, last.latestLedger > Number(payment?.expirationLedger)],
+      [last.status, last.latestLedger >= Number(payment?.expirationLedger)],
     );
     await server.close();
     await fake.close();

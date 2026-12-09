@@ -94,6 +94,8 @@ function chain(options: {
   minTtl?: number;
   listed?: Listed[] | Error;
   noLedger?: boolean;
+  /** The oldest ledger the RPC keeps transactions for. */
+  oldest?: number;
 }): CheckRpc & { reads: xdr.LedgerKey[][] } {
   const { latest, landed, minTtl = 720, listed = [] } = options;
   const reads: xdr.LedgerKey[][] = [];
@@ -125,6 +127,9 @@ function chain(options: {
         ];
       });
       return { entries, latestLedger: latest };
+    },
+    async getHealth() {
+      return { status: "healthy", oldestLedger: options.oldest ?? 1, latestLedger: latest };
     },
     async getTransactions(request: { startLedger?: number; pagination?: { cursor?: string } }) {
       return page(request.pagination?.cursor ? Number(request.pagination.cursor) : 0);
@@ -186,16 +191,30 @@ describe("checkPayment", () => {
   });
 
   it.each([
-    ["the RPC no longer has the ledger", new Error("startLedger must be after the oldest ledger")],
-    ["no transaction in the ledger carries the nonce", [...others(2), ...others(1, LANDED + 1)]],
-  ])("says settled without a transaction when %s", async (_, listed) => {
-    const rpc = chain({ latest: 1020, landed: LANDED, listed });
+    [
+      "the RPC no longer keeps the ledger",
+      new Error("startLedger must be after the oldest ledger"),
+      LANDED + 1,
+    ],
+    [
+      "no transaction in the ledger carries the nonce",
+      [...others(2), ...others(1, LANDED + 1)],
+      undefined,
+    ],
+  ])("says settled without a transaction when %s", async (_, listed, oldest) => {
+    const rpc = chain({ latest: 1020, landed: LANDED, listed, oldest });
     expect(await check(rpc)).toEqual({
       status: "settled",
       latestLedger: 1020,
       ledger: LANDED,
       transaction: null,
     });
+  });
+
+  it("throws, to be asked again, when the transactions of a ledger it keeps cannot be read", async () => {
+    const down = new Error("timeout");
+    const rpc = chain({ latest: 1020, landed: LANDED, listed: down, oldest: LANDED });
+    await expect(check(rpc)).rejects.toBe(down);
   });
 
   it("says settled without a ledger from an RPC that leaves it out", async () => {
@@ -209,9 +228,9 @@ describe("checkPayment", () => {
   });
 
   it.each([
-    [1005, 48],
-    [1012, 6],
-  ])("says pending up to the expiry ledger itself: at %i", async (latest, seconds) => {
+    [1005, 42],
+    [1011, 6],
+  ])("says pending until the expiry ledger closes: at %i", async (latest, seconds) => {
     expect(await check(chain({ latest }))).toEqual({
       status: "pending",
       latestLedger: latest,
@@ -228,7 +247,8 @@ describe("checkPayment", () => {
     async (network, minTtl) => {
       const sent = { ...payment, network };
       const at = async (latest: number) => (await check(chain({ latest, minTtl }), sent)).status;
-      expect(await at(1013)).toBe("not_settled");
+      // Read as of the expiry ledger itself: it closed without the payment.
+      expect(await at(1012)).toBe("not_settled");
       expect(await at(1000 + minTtl - 1)).toBe("not_settled");
       expect(await at(1000 + minTtl)).toBe("unknown");
     },

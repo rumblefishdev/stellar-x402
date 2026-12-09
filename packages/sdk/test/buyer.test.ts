@@ -543,6 +543,17 @@ describe("the payment a PaymentError carries (0043)", () => {
     expect(shop.paid).toBe(0);
   });
 
+  it("refuses, when it is made, a network with no RPC to read its ledger from", () => {
+    const shop = seller();
+    const pubnet = { schemes: [{ network: "stellar:pubnet" as const, client: scheme() }] };
+    expect(() => createPayingFetch(config(shop, { ...pubnet, rpc: undefined }))).toThrow(
+      /stellar:pubnet has no default RPC .* pass `rpc`/,
+    );
+    expect(() => createPayingFetch(config(shop, pubnet))).not.toThrow();
+    // Testnet has upstream's public RPC.
+    expect(() => createPayingFetch(config(shop, { rpc: undefined }))).not.toThrow();
+  });
+
   it("signs nothing and counts nothing when the latest ledger cannot be read", async () => {
     const shop = seller();
     const signer = scheme();

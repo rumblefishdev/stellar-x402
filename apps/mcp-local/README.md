@@ -253,8 +253,8 @@ given that `payment` as it is, says `not_settled`. It reads the payer's nonce on
 | `status`      | Meaning                                                                                                        | Pay again?   |
 | ------------- | -------------------------------------------------------------------------------------------------------------- | ------------ |
 | `settled`     | the payment landed in `ledger`; `transaction` is its hash, null when the RPC no longer has it, whoever sent it | no           |
-| `pending`     | not landed, and it still can, up to `expirationLedger`; ask again after about `seconds`                        | not yet      |
-| `not_settled` | not landed, and the authorization has expired: it never will                                                   | yes          |
+| `pending`     | not landed, and it still can, up to `expirationLedger`, which has not closed; ask again after about `seconds`  | not yet      |
+| `not_settled` | not landed, and the expiry ledger has closed: it never will                                                    | yes          |
 | `unknown`     | so long after signing (720 ledgers on testnet, ~1 h) that a used nonce's record could be gone too              | ask the user |
 
 The purchased response is not recovered either way: a seller does not answer the same payment

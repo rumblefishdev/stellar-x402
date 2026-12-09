@@ -527,7 +527,7 @@ describe("check_payment (0043)", () => {
       status: "pending",
       latestLedger: LATEST,
       expirationLedger: LATEST + 12,
-      seconds: 78,
+      seconds: 72,
     });
     chain.used.set("1", { ledger: LATEST + 2, hash: "b".repeat(64) });
     chain.latest = LATEST + 3;
@@ -539,7 +539,7 @@ describe("check_payment (0043)", () => {
   });
 
   it("says not_settled once the expiry ledger closed with the nonce unused, unknown past its life", async () => {
-    chain.latest = LATEST + 13;
+    chain.latest = LATEST + 12;
     expect((await check(sent)).status).toBe("not_settled");
     chain.latest = LATEST + 720;
     expect((await check(sent)).status).toBe("unknown");
@@ -553,6 +553,11 @@ describe("check_payment (0043)", () => {
     expect(error.message).not.toContain("check_payment");
   });
 
+  it("takes a contract account as the payer", async () => {
+    const contract = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    expect((await check({ ...sent, payer: contract })).status).toBe("pending");
+  });
+
   it("refuses a payment on a network this server does not pay on", async () => {
     const result = await check({ ...sent, network: "stellar:pubnet" });
     expect([result.isError, result.error.code]).toEqual([true, "invalid_input"]);
@@ -561,7 +566,7 @@ describe("check_payment (0043)", () => {
   it.each([
     ["a nonce that is not a number", { nonce: "seven" }],
     ["a nonce past 64 bits", { nonce: "9223372036854775808" }],
-    ["a payer that is not an account", { payer: "alice" }],
+    ["a payer that is not an account or a contract", { payer: "alice" }],
     ["a field of its own", { note: "x" }],
   ])("refuses %s before reading the chain", async (_, change) => {
     chain.down = true;

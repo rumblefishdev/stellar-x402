@@ -261,6 +261,10 @@ export function fakeChain(): FakeChain {
       });
       return { entries, latestLedger: chain.latest };
     },
+    async getHealth() {
+      read();
+      return { status: "healthy", oldestLedger: 1, latestLedger: chain.latest };
+    },
     async getTransactions({ startLedger }: { startLedger: number }) {
       read();
       const transactions = [...chain.used]

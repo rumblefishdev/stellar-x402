@@ -142,8 +142,25 @@ export interface PaymentCall {
   giveBack(): Promise<void>;
 }
 
-/** A config that could not hold its limits is refused when the helper is made, not at a payment. */
+/**
+ * A config that could not hold its limits, or that has no RPC to read a network's ledger from, is
+ * refused when the helper is made, not at a payment.
+ */
 export function checkConfig(config: BuyerConfig): void {
+  if (!config.rpc) {
+    // A wildcard registration names no network yet: its ledger read fails at the payment instead.
+    for (const { network } of config.schemes.filter(({ network }) => !network.includes("*"))) {
+      try {
+        defaultRpc(network);
+      } catch (error) {
+        throw new Error(
+          `${network} has no default RPC to read its latest ledger from before signing: pass ` +
+            `\`rpc\`, such as () => new rpc.Server(url). (${String(error)})`,
+          { cause: error },
+        );
+      }
+    }
+  }
   for (const [asset, { maxPerCall, daily }] of Object.entries(config.assets)) {
     if (maxPerCall < 0n || (daily !== undefined && daily < 0n)) {
       throw new Error(`The limits of ${asset} must not be negative.`);
