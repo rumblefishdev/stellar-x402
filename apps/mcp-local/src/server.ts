@@ -199,7 +199,7 @@ export function createServer(config: ServerConfig): McpServer {
           "Ask the Stellar network what became of a payment call_paid_http sent: pass the payment " +
           "object from its payment_unknown or payment_rejected error, as it is. Nothing is paid. " +
           "settled: the payment landed (transaction is its hash, null when the network no longer " +
-          "has it); do not pay again. pending: it may still land; ask again after about seconds, " +
+          "keeps that ledger or the transaction could not be found in it); do not pay again. pending: it may still land; ask again after about seconds, " +
           "and do not pay again meanwhile. not_settled: it never landed and never will; paying " +
           "again is safe. unknown: too long ago for the network to tell; do not pay again without " +
           "asking the user.",

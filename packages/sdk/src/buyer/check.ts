@@ -167,7 +167,9 @@ export async function checkPayment(
   if (!archival) throw new Error("The network's state-archival settings could not be read.");
   const minTtl = archival.val.configSetting().stateArchivalSettings().minTemporaryTtl();
   // The payment could only land after `signedLedger`, and its entry would live `minTtl` ledgers
-  // from there: until then, no entry means it never landed.
+  // from there: until then, no entry means it never landed. A known gap: an entry keeps the TTL it
+  // was written with, so after a vote that raises the minimum, an entry written under the old one
+  // may be gone while this still answers `not_settled`. Such votes are rare.
   return latestLedger < payment.signedLedger + minTtl
     ? { status: "not_settled", latestLedger }
     : { status: "unknown", latestLedger };

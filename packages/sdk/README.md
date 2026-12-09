@@ -165,7 +165,7 @@ answer, as of `latestLedger`:
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `settled`     | the nonce is used: the payment landed in `ledger`                                                                                | `transaction` is its hash, or null when the RPC no longer keeps that ledger (past its `oldestLedger`) or none of its transactions carries the nonce |
 | `pending`     | the nonce is unused and `latestLedger` is below `expirationLedger`: it can still land, in a ledger up to that one                | ask again in about `seconds`                                                                                                                        |
-| `not_settled` | the nonce is unused and the expiry ledger has closed (`latestLedger` is at least `expirationLedger`)                             | final: it never will                                                                                                                                |
+| `not_settled` | the nonce is unused and the expiry ledger has closed (`latestLedger` is at least `expirationLedger`)                             | final: it never will. Known gap: after a network vote that raises the minimum temporary TTL, an entry written under the old one may already be gone |
 | `unknown`     | the nonce is unused, but a used nonce's entry could have expired since (720 ledgers on testnet, 17,280 on mainnet, from signing) | the chain can no longer tell                                                                                                                        |
 
 The transaction is the one in `ledger` that carries the payer's auth entry with this nonce,
@@ -178,6 +178,10 @@ for paying again. `error.paid === "not_settled"` is the seller's word that the p
 settle: it counts as spent and may still land, so check it before paying again. `check.status ===
 "not_settled"` is the chain's final answer: it never landed, and paying again is safe. Only the
 check's `status` decides whether to pay again.
+
+The amount of a `payment_unknown` or `payment_rejected` stays counted in the day's budget, also
+after `checkPayment` answers `not_settled`. Paying again for the same thing counts it a second
+time, so the daily limit is reached sooner: it errs on the side of spending less.
 
 ## Sell a resource
 
