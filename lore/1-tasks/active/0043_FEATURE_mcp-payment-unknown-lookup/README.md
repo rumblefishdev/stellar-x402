@@ -78,6 +78,10 @@ to check.
 
 ## Where it stands on `develop` (2026-12-07, `355d1de1`)
 
+> The starting point, as found before the work. Steps 3-6 changed most of it: the error carries
+> the payment, the SDK checks the signed ledgers and exports `checkPayment`, and MCP has
+> `check_payment` (see Implementation Notes).
+
 - **Payment moved into the SDK (0102).** `call_paid_http` calls `createPayingFetch`
   (`@stellar-x402/sdk/buyer`). `payment_unknown` is `outcomeUnknown()` in
   `packages/sdk/src/buyer/fetch.ts:43`; the payload is built at `fetch.ts:106`. `PaymentError`
@@ -130,6 +134,11 @@ to check.
 | 21 | `payment_unknown` and `payment_rejected` add to their message "do not pay again before check_payment, with this error's payment, says not_settled"; the `payment` rides in the error JSON beside `code` and `message`. `unknown` tells the agent to ask the user | implementation, 2026-12-08 | emerged |
 | 22 | MCP's `rpc` option serves both the ledger read before signing and `check_payment`; the tests' `fakeChain` (in `fake-seller.ts`) holds the latest ledger and the used nonces, per test in `pay.test.ts`. E-03 in the e2e expects five tools | implementation, 2026-12-08 | emerged |
 | 23 | The testnet check runs in the MCP e2e with its fake sellers, not against the Prices API: a fake that never forwards the payment gives the unsettled case (E-27, a 15 s offer so it expires within a minute), and a fake that settles it through the run's facilitator and then answers 500 gives the settled one (E-28). The Prices API is someone else's service, and a successful call carries no `payment` to check: only a `payment_unknown` that settled does | implementation, 2026-12-08 | changes the criterion |
+| 24 | `createPayingFetch` throws when it is made for a network with no `rpc` and no default one (mainnet without `rpc`); wildcard networks are skipped. Before, every mainnet payment would have failed as `payment_failed` at the ledger read | review, 2026-12-08 | emerged |
+| 25 | A failed `getTransactions` gives `transaction: null` only for a ledger below the RPC's `oldestLedger` (`getHealth`); any other failure throws, to be asked again. Narrows decision 16: a passing RPC fault no longer hides a hash that can still be found | review, 2026-12-08 | emerged |
+| 26 | The answer is final once the expiry ledger has closed: `pending` while `latest < expiry`, `not_settled` from `latest == expiry`. The entries are read as of `latestLedger`, so that ledger has closed without the payment | review, 2026-12-08 | sharpens the table |
+| 27 | `check_payment` takes a contract payer (`C…`) as well as an account: the SDK's `payer` is the auth entry's address (decision 14), which a contract account signs as. Narrows decision 19 | review, 2026-12-08 | emerged |
+| 28 | Only Stellar `exact` payments are sent (decision 13 refuses any other shape); the SDK README says so beside `schemes` | review, 2026-12-08 | emerged |
 
 ## The answer, from the facts
 
@@ -139,8 +148,8 @@ minimum temporary TTL, read in one RPC answer with its `latestLedger`:
 | Nonce entry | Ledger | Answer |
 | --- | --- | --- |
 | present | any | `settled`: the transaction from the entry's `lastModifiedLedgerSeq` (decision 10) |
-| absent | `latest <= expiry` | `pending` until `expiry`: it may still land in that ledger (`rs-soroban-env` refuses only above it) |
-| absent | `expiry < latest < signed + minTtl` | `not_settled`, final: any entry written after `signed` would still be live |
+| absent | `latest < expiry` | `pending` until `expiry` closes: it may still land in that ledger (`rs-soroban-env` refuses only above it) |
+| absent | `expiry <= latest < signed + minTtl` | `not_settled`, final: the expiry ledger has closed (decision 26), and any entry written after `signed` would still be live |
 | absent | `latest >= signed + minTtl` | `unknown`: an entry might have lived and gone |
 
 Measured on testnet (2026-12-07, [R-nonce-after-expiry](notes/R-nonce-after-expiry.md)): a paid
@@ -203,3 +212,7 @@ ledger itself, a read past the TTL, mainnet.
 - `dd8363a6`: `apps/mcp-local/e2e/test/check-payment.ts` (E-27, E-28); a fake route gets the
   payment header (`fakes.ts`); the e2e README (group, what it spends: four payments). Testnet run
   2026-12-08: 31 tests, 145 of 145 rows; E-28 settled `e582ba…45ad` and `check_payment` named it.
+- `3123a4bd`: the review fixes (decisions 24-28): `checkConfig` refuses a network with no RPC,
+  `findTransaction` asks `getHealth` before a null hash, the answer is final at the expiry ledger,
+  `check_payment` takes a `C…` payer, the SDK README on `schemes`. Tests: SDK 113 (+2), MCP 207
+  (+1).
