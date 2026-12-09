@@ -3021,10 +3021,10 @@ Its `/srv/x402/pubnet/.env` names its network, with no default: Compose refuses 
 its services while one of these is empty.
 
 ```sh
-NETWORK_PUBNET=              # stellar:pubnet from 0171; stellar:testnet for the rehearsal
+NETWORK_PUBNET=              # stellar:pubnet, from 0171
 FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
-OPENBAO_KEY_PUBNET=          # stellar-rehearsal for the rehearsal; stellar-pubnet from 0171
+OPENBAO_KEY_PUBNET=stellar-pubnet
 OPENBAO_KEY_VERSION_PUBNET=1
 ```
 
@@ -3043,11 +3043,8 @@ After the promotion that brings it, in this order:
    minute. Until it has unsealed itself, a few seconds, testnet's `/settle` can't sign and fails
    without paying; `/verify` goes on. Then, as root in `/srv/x402/openbao`:
    `docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock && echo ok`.
-3. **Its AppRole, with a throwaway key:** OpenBao, step 4, with `n=pubnet` but the key named
-   `stellar-rehearsal` in its `transit/keys/…` line and in the policy's path: the rehearsal signs
-   with it, never with mainnet's key (ADR 0016). The two AppRole credentials land in
-   `/srv/x402/pubnet/creds`. Task 0171 creates `stellar-pubnet`, points the policy at it and
-   deletes the throwaway key.
+3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
+   land in `/srv/x402/pubnet/creds`. The key's account holds nothing until 0171 funds it.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
    `rpc-urls.pubnet` and `postgres-password.pubnet`.
@@ -3058,8 +3055,8 @@ After the promotion that brings it, in this order:
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
-No unit of mainnet's runs after these. The rehearsal (task 0126) runs it once on testnet's values;
-0171 enables it.
+No unit of mainnet's runs after these; 0171 enables them. The unit is rehearsed off the server,
+never on it (ADR 0016).
 
 ## Not here yet
 
