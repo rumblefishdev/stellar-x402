@@ -13,8 +13,9 @@ name: Deploy production
 on:
   push:
     branches: [deploy/production]
-    # The portal's backend and page have a deploy of their own (deploy-portal-production.yml): a
-    # push that changes nothing else starts none here, so the facilitator doesn't drain for it.
+    # The portal's backend and page, and the router, have a deploy of their own
+    # (deploy-portal-production.yml, deploy-router-production.yml): a push that changes nothing
+    # else starts none here, so the facilitator doesn't drain for it.
     paths-ignore:
       - lore/**
       - docs/**
@@ -22,6 +23,8 @@ on:
       - apps/portal/**
       - apps/portal-web/**
       - .github/workflows/deploy-portal-production.yml
+      - apps/router/**
+      - .github/workflows/deploy-router-production.yml
       - .github/workflows/deploy-app.yml
   workflow_dispatch:
     inputs:

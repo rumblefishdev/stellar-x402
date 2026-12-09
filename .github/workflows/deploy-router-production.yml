@@ -1,0 +1,95 @@
+# Builds the router's image and deploys it to the production environment (ADR 0016), as
+# deploy-portal-production.yml does the portal's: on a push to deploy/production that changes
+# what the image is built from, and by hand, where an earlier digest is a rollback. Apart from
+# deploy-production.yml, so a change to the router never restarts a facilitator. The image goes
+# to GHCR tagged with the commit; the shared deploy job (deploy-app.yml) sends its digest over SSH
+# to the router deploy key's forced command (deploy/production/deploy-app.sh router), which waits
+# for the server's deploy unit.
+#
+# The `production-router` environment holds the rules (deploy/production only) and:
+#   secrets.DEPLOY_SSH_KEY  the router deploy key's private half (its public half is
+#                           deploy/ansible/files/deploy-router-production.pub); not the
+#                           facilitator's or the portal's key, which can't start this deploy
+#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
+#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+name: Deploy router production
+
+on:
+  push:
+    branches: [deploy/production]
+    # The router's own files only: every restart of the router is a moment without the address for
+    # every network, so a promotion that only bumps the repo's dependencies doesn't restart it. A
+    # change to its own dependencies changes apps/router/package.json; a lockfile-only update
+    # reaches it with its next change, or by hand.
+    paths:
+      - apps/router/**
+      - .github/workflows/deploy-router-production.yml
+      - "!**/*.md"
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "An image digest to deploy instead of this commit's image, for a rollback (sha256:…)"
+        required: false
+        default: ""
+
+permissions: {}
+
+# One router deploy at a time: a newer push waits instead of cancelling one in progress. Its own
+# group: in the facilitator's, a waiting run of one workflow would cancel the other's.
+concurrency:
+  group: deploy-router-production
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/rumblefishdev/x402-router
+
+jobs:
+  # The digest is this build's own: a tag can be overwritten by any workflow that may write
+  # packages, so the deploy never reads one back.
+  image:
+    if: ${{ github.ref == 'refs/heads/deploy/production' && !inputs.digest }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/router/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+  deploy:
+    needs: image
+    # After the image job, or without it for a rollback's digest.
+    if: ${{ !cancelled() && (needs.image.result == 'success' || (needs.image.result == 'skipped' && inputs.digest != '')) }}
+    # The called job's GITHUB_TOKEN can't have more than this.
+    permissions:
+      deployments: write
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: production-router
+      url: https://x402-facilitator.sorobanscan.com/health
+      digest: ${{ inputs.digest || needs.image.outputs.digest }}
+      # Above the deploy unit's 10 min cap.
+      timeout: 15
+    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    secrets: inherit

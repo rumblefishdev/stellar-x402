@@ -428,7 +428,7 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 ## The facilitator
 
 Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
-own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics` network only, and the agent on
+own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics-testnet` network only, and the agent on
 the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
 ([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
 gauge is read at each scrape. A stopped process is scraped as down, so
@@ -453,7 +453,7 @@ fires beside [uptime](#uptime) when the process is down.
 1. If `uptime` fires too, follow it: the process is down.
 2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
    names a scrape that fails (on the server, `systemctl status x402@testnet`, and the
-   facilitator on the `x402-metrics` network); `server-silent` or `agent-behind`, the agent.
+   facilitator on the `x402-metrics-testnet` network); `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
@@ -898,10 +898,11 @@ start limit, so this is what shows it. A planned stop doesn't fire it: the unit 
 
 ### watchdog-restart
 
-The watchdog stopped an unhealthy facilitator and restarted its unit. A stopped watchdog sends
-nothing here: a hung facilitator is then left to [uptime](#uptime).
+The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. A stopped
+watchdog sends nothing here: a hung facilitator or router is then left to [uptime](#uptime).
 
-1. The app log before the restart, and `journalctl -u x402-watchdog@testnet`
+1. Which one, in `journalctl -u x402-watchdog@testnet` and `-u x402-router-watchdog@production`,
+   then that unit's log before the restart
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### probe-silent

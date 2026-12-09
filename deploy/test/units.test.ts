@@ -310,7 +310,7 @@ describe("the units' output", () => {
     expect(model).toMatch(/interval: 10s\n\s+timeout: 5s\n\s+start_period: 30s\n\s+retries: 3\n/);
     // The facilitator alone reaches it, over a network with no way out.
     const facilitator = compose.match(/^ {2}facilitator:\n((?: {4}.*\n|\n)*)/m)?.[1] ?? "";
-    expect(facilitator).toMatch(/networks:\n(?:\s+- \w+\n)*\s+- search\n/);
+    expect(facilitator).toMatch(/networks:\n(?: {6,}.*\n)* {6}search:\n/);
     expect(compose).toMatch(
       /^ {2}search:\n {4}name: x402-production-search\n {4}internal: true\n/m,
     );
@@ -320,7 +320,7 @@ describe("the units' output", () => {
   test("the watchdog finds the facilitator by the directory its unit runs Compose in", () => {
     // Not by the project's name, which a directory renamed by network keeps (ADR 0016).
     const watchdog = read("libexec/x402-watchdog");
-    expect(watchdog).toContain('"label=com.docker.compose.project.working_dir=/srv/x402/$1"');
+    expect(watchdog).toContain('"label=com.docker.compose.project.working_dir=/srv/x402/$dir"');
     expect(watchdog).not.toContain("com.docker.compose.project=");
     expect(settings(unit("x402@.service"), "WorkingDirectory")).toEqual(["/srv/x402/%i"]);
   });

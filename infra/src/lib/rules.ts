@@ -445,7 +445,7 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     `up{${PROJECT}} == 0`,
     {
       what: "The metrics agent on ch-prod-01 has failed to scrape {{ $labels.job }} for 5 minutes, so its rules see nothing new.",
-      next: "On the server: the target's container in /srv/x402/metrics, or the facilitator's /metrics on the x402-metrics network.",
+      next: "On the server: the target's container in /srv/x402/metrics, or the facilitator's /metrics on its x402-metrics-<network> network.",
       noData: "A stopped agent sends nothing; server-silent fires instead.",
     },
     5,

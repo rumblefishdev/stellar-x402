@@ -38,4 +38,9 @@ so neither restarts for the other: `production/portal.compose.yaml` (a Compose p
 own on the facilitator's two networks), `production/deploy-app.sh` (its deploy key's forced
 command), `libexec/x402-app-compose` and `x402-app-deploy` (with `portal`), the units
 `x402-portal@` and `x402-portal-deploy@`, and the workflow **Deploy portal production**
-([runbook](../docs/runbook.md#the-portals-backend)).
+([runbook](../docs/runbook.md#the-portals-backend)). The router (`apps/router`, ADR 0016), the
+one public address of every network's facilitator, the same way: `production/router.compose.yaml`,
+`production/deploy-app.sh` (with `router` in its key's line), the same two scripts, the shared
+deploy job `deploy-app.yml`, the units `x402-router@` and
+`x402-router-deploy@`, and the workflow **Deploy router production**
+([runbook](../docs/runbook.md#the-router)).

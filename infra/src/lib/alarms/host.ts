@@ -202,9 +202,10 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     group: "host",
     signal: { catalog: "watchdog_restarts_total" },
     description: {
-      what: "The watchdog stopped an unhealthy facilitator and restarted its unit.",
-      next: `Read the app log before the restart and journalctl -u x402-watchdog@${facilitatorInstances(c.networks)} (docs/runbook.md, The watchdog).`,
-      noData: "Nothing restarted; a stopped watchdog leaves a hung facilitator to uptime.",
+      what: "The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit.",
+      next: `Read which in journalctl -u x402-watchdog@${facilitatorInstances(c.networks)} and -u x402-router-watchdog@${c.envName}, then that unit's log before the restart (docs/runbook.md, The watchdog).`,
+      noData:
+        "Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime.",
     },
   });
 }

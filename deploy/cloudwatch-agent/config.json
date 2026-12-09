@@ -56,6 +56,16 @@
             "log_stream_name": "portal-deploy"
           },
           {
+            "file_path": "/var/log/x402/production/router.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "router"
+          },
+          {
+            "file_path": "/var/log/x402/production/router-deploy.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "router-deploy"
+          },
+          {
             "file_path": "/var/log/x402/openbao/openbao.log",
             "log_group_name": "/x402/production/app",
             "log_stream_name": "openbao"

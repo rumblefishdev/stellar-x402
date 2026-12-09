@@ -20,6 +20,7 @@ portal's backend, below).
 | `/run/x402/testnet/`                       | testnet's credentials decrypted for the containers (tmpfs)                                                 |
 | `/srv/x402/production/`                    | the shared unit, one for every network: the portal, the tunnel, the CloudWatch agent's key and certificate |
 | `/srv/x402/production/portal.*`            | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's         |
+| `/srv/x402/production/router.*`            | the router's: `router.compose.yaml`, and `router.digest`, `.good` and `.next` as the portal's              |
 | `/srv/x402/production/tunnel.compose.yaml` | the tunnel's Compose project `x402-tunnel-production`                                                      |
 | `/srv/x402/production/creds/*.cred`        | the shared unit's credentials: the tunnel token, the portal's, the CloudWatch agent's key                  |
 | `/run/x402/production/`                    | the shared unit's credentials decrypted for the containers (tmpfs)                                         |
@@ -42,7 +43,9 @@ portal's backend, below).
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
-| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh`)        |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh portal`) |
+| `x402-router@production`            | the router, the public address of every network           |
+| `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
 | `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
@@ -432,6 +435,13 @@ timeout and restarts the unit; it leaves a deploy, a reboot or a drain alone. It
 fires `watchdog-restart`. Five starts in 300 s, a crash loop's, leave `x402@testnet` `failed`;
 the deploy and the watchdog reset that count before their own restarts. After fixing the cause:
 `sudo systemctl reset-failed x402@testnet` and start it.
+
+The router has the same watchdog, `x402-router-watchdog@production.timer`, for
+`x402-router@production`: every network's requests pass through it, and nothing else restarts a
+router that hangs without exiting. Its restarts are in
+`journalctl -u x402-router-watchdog@production` and count `watchdog_restarts_total` too. A
+facilitator that is down or hangs doesn't trip it: the router still answers its healthcheck, with
+a 503.
 
 A crash after `ready` in cycles of a minute or more never reaches that limit, so every end of
 `x402@testnet` but a success counts `facilitator_failures_total`, which fires
@@ -2286,6 +2296,148 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 - A gate on the backend's hostname: there is none, on purpose. Every route but `/health` needs
   the hub's token (0106 decisions 22 and 33).
 
+## The router
+
+The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
+reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
+that network's facilitator; `/discovery/*` goes to the network the query names or the default
+one (testnet until task 0171); `/health` and `/supported` answer for every network. It holds no
+key and no database, and it never retries.
+
+It is `x402-router@production`, one container in a Compose project of its own,
+`x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on the network
+`x402-entry`, which no facilitator joins; the router reaches each facilitator on a network of that
+facilitator's own (`x402-router-testnet`, later `x402-router-pubnet`), by its alias there
+(`facilitator-testnet`, later `facilitator-pubnet`). The playbook makes these networks. No network
+holds two facilitators, and none holds a facilitator with the router's public side. The router
+listens only on its name on `x402-entry`, `router-entry` (`LISTEN_HOST`), and on none of the
+networks it shares with a facilitator, so inside its container it answers on that name and not on
+127.0.0.1. One network's facilitator can't call another's, directly or through the router. It has its own image, deploy
+key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
+`x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
+
+```sh
+systemctl status x402-router@production
+sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
+  node -e "fetch('http://router-entry:4021/health').then((r) => r.text()).then(console.log)"
+sudo tail -F /var/log/x402/production/router.log
+```
+
+`/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
+holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
+each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
+holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
+
+### Before its first deploy
+
+1. **Before the promotion that brings the router merges:** the `production-router` environment,
+   as `production-portal` (the same reviewers, "Prevent self-review", no admin bypass,
+   `deploy/production` only, and `DEPLOY_HOST`), and the deploy key, as the portal's (The portal's
+   backend, step 7), with these names: `ssh-keygen -t ed25519 -N '' -C
+x402-deploy-router-production -f deploy-router-production`, the public half committed as
+   `deploy/ansible/files/deploy-router-production.pub`, the private half in the environment's
+   secret `DEPLOY_SSH_KEY`, then `shred -u deploy-router-production`. And a stub of
+   `deploy-router-production.yml` on `main`, as the portal's, or **Run workflow** doesn't find it.
+   The promotion starts **Deploy router production** at once, since it adds that workflow's own
+   file: with the environment in place its `deploy` job waits for approval; without it GitHub
+   creates the environment with no rule, and the job runs unapproved and fails on the missing key.
+2. **The playbook**, from that promotion's commit (The playbook). It creates the networks
+   `x402-router-testnet`, `x402-entry` and `x402-metrics-testnet`, restarts the metrics agent,
+   which joins the last, installs the compose file and the units, adds the router's sudo rule and
+   its deploy key, held to `deploy-app.sh router`, enables `x402-router@production`, which its
+   condition skips until the first deploy, and restarts the CloudWatch agent, whose config gained
+   two files. Until step 3 the agent's scrape of the facilitator fails, by its new name:
+   `target-down`, then `facilitator-silent`, fire and resolve with step 3.
+3. **A testnet facilitator deploy** (Deploy, above), at once: the promotion's **Deploy production**
+   run, which waits for approval. Approve it only now, after the playbook: approved before, it
+   deploys with the old compose file and this step is still to do. It recreates the facilitator
+   on the networks `x402-router-testnet` and `x402-metrics-testnet`, as `facilitator-testnet` on
+   both. Until then the router can't reach it: its deploy still succeeds, but its `/health`
+   answers 503 and `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The
+   metrics agent).
+4. **The tunnel joins `x402-entry`,** without a restart, so no request is cut:
+
+   ```sh
+   sudo docker network connect x402-entry x402-tunnel-production-cloudflared-1
+   sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+   # x402-tunnel-production-cloudflared-1, and the router's container once it is deployed
+   ```
+
+   The tunnel's compose file names both networks, so its next restart joins them by itself. When
+   this promotion lands in the same window as testnet's move (Moving testnet to
+   /srv/x402/testnet), the tunnel's start at T+11 already joins both, and this step is only its
+   second line, as a check; add **Deploy router production** to the runs that window leaves
+   waiting.
+
+### The first deploy, and the switch
+
+The promotion that brought the router started **Deploy router production**, and its `deploy` job
+waits (Before its first deploy, step 1). Its image job pushed the first image; set the GHCR
+package `x402-router` to public, then approve the `deploy` job, after steps 2 to 4: before the
+playbook the router's key isn't on the server, and the deploy fails. The
+deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
+which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
+ready, which a router deploy neither causes nor fixes, and the
+check below shows. If it fails there is no good image to go back to: the router stays down, and
+nothing sends it traffic yet.
+
+Then, on the server, the router answers as the facilitator does:
+
+```sh
+sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
+  node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
+# kinds of stellar:testnet, signers under "stellar:testnet"
+sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+# both: x402-tunnel-production-cloudflared-1 and x402-router-production-router-1
+```
+
+The second is the gate for the switch: the first shows the router reaches the facilitator, not
+that the tunnel reaches the router. With the tunnel missing from `x402-entry` (Before its first
+deploy, step 4), the switch sends every request to a name the tunnel can't resolve.
+
+**The switch** is the tunnel's route for `x402-facilitator.sorobanscan.com`, from
+`http://facilitator:4021` to `http://router:4021`, in `soroban-infrastructure`'s
+`cloudflare/x402.tf`, applied with Terraform. It takes effect within seconds and restarts
+nothing; requests in flight on the old route finish there. After it, from anywhere:
+
+```sh
+curl -s -w ' %{http_code}\n' https://x402-facilitator.sorobanscan.com/health
+# {"ready":true,…,"network":"stellar:testnet","networks":{…}} 200
+curl -s https://x402-facilitator.sorobanscan.com/supported
+```
+
+A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
+`http://facilitator:4021` again: the facilitator stays on `edge` under its old name for this.
+
+### Deploy and rollback
+
+As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh router`,
+`router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
+push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
+push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
+update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
+gives requests in flight up to 125 s to finish, so a settle waiting for its ledger gets its
+answer. In that time a new `/settle` on a connection the tunnel already holds gets the router's
+503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
+the tunnel, on every network.
+
+**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+`/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
+`/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
+router that can't forward answers 502 itself. To the facilitator's public address, as the checks
+after the switch (The first deploy, and the switch):
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
+  -d '{"paymentRequirements":{"network":"stellar:testnet"}}' "$FACILITATOR_URL/verify"
+# 400: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
+# the last good digest (above)
+```
+
+Before the switch the public address doesn't reach the router yet: send the same request inside
+the router's container, to the address its `/supported` check uses, for the same 400.
+
 ## The metrics agent
 
 `x402-metrics.service` runs `/srv/x402/metrics`: Prometheus in agent mode and node_exporter (ADR
@@ -2297,7 +2449,8 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
-facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
+facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
+facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
@@ -2329,16 +2482,16 @@ On the VM, in Prometheus (`ssh -L 9090:localhost:9090 monitoring`), each of thes
 `node_textfile_scrape_error == 0`, and `time() - node_textfile_mtime_seconds < 120` for all three
 of the probe's files.
 
-**The facilitator needs the agent's network.** `x402-metrics` is the agent's project's network,
-external to production's, so the facilitator can't start where the agent's project never ran, or
-after a `docker compose down` of it (`systemctl stop` is `compose stop`, which keeps the network).
-`x402@testnet` then fails at once with `network x402-metrics declared as external, but could
+**The facilitator needs the agent's network to it.** `x402-metrics-testnet` is external to
+testnet's project and to the agent's: the playbook creates it, so the facilitator can't start on a
+server where the playbook never ran, or after a `docker network rm` of it.
+`x402@testnet` then fails at once with `network x402-metrics-testnet declared as external, but could
 not be found` in `/var/log/x402/testnet/facilitator.err.log`, five times, and stays `failed`
-(`StartLimitBurst`): starting the agent later doesn't bring it back. The fix:
+(`StartLimitBurst`): creating the network later doesn't bring it back. The fix:
 
 ```sh
-sudo systemctl start x402-metrics
-sudo docker network inspect x402-metrics --format '{{.Name}}'   # x402-metrics
+sudo docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet   # the playbook's task
+sudo systemctl restart x402-metrics
 sudo systemctl reset-failed x402@testnet && sudo systemctl start x402@testnet
 ```
 
