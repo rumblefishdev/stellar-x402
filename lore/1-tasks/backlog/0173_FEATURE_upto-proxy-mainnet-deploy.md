@@ -23,6 +23,12 @@ history:
     note: >
       From 0176 (Stan's review on #337): a quiet proxy's rent is paid by hand when 0109's alarm
       fires, so the alarm watches the mainnet proxy before upto opens there.
+  - date: "2026-12-09"
+    status: backlog
+    who: okarcz
+    note: >
+      From Stan's review on #337: `deploy-contract.sh` deploys and extends on testnet only, so the
+      mainnet deployment needs another way, chosen when this task starts.
 ---
 
 # Deploy UptoProxy on mainnet after its audit, and measure a settlement's fee there
@@ -42,6 +48,11 @@ the auditor saw and within the fee ceiling.
   `deploy/scripts/deploy-contract.sh upto-proxy` uses the WASM hash as the salt and extends the
   instance and code to the network's maximum TTL. On testnet that extension cost 108.6 XLM for the
   first self-extending deployment; on mainnet it is paid in real XLM.
+- `deploy-contract.sh` can't deploy on mainnet as it is (Stan, review on #337). It sets
+  `network=testnet` and has no network option, funds the deployer with friendbot, and builds the
+  WASM again, so the ID follows from the local deployer key and build: another key or stellar-cli
+  version gives another contract. Rerun against a live contract, it extends whatever ID it derives
+  and still exits 0.
 - 0133 calculated the fee at mainnet's rent rate on 2026-12-07: the worst stacked settlement comes
   to about 123,000 stroops, 49% of the default 250,000-stroop ceiling (0133, Findings). This task
   replaces that calculation with a measurement.
@@ -51,8 +62,10 @@ the auditor saw and within the fee ceiling.
 ## Implementation
 
 - Wait for the audit's findings on `UptoProxy` to be resolved (0121).
-- Deploy the audited commit with `deploy-contract.sh` on mainnet and check that the WASM hash
-  matches the one the audit names.
+- Deploy the audited commit on mainnet and check that the WASM hash matches the one the audit
+  names. Choose the way first: give `deploy-contract.sh` a network option and a funded mainnet
+  deployer, or run `stellar contract deploy` by hand with the audited WASM file. Either way, check
+  the hash before deploying, not after a fresh build.
 - Measure settlements on mainnet: a normal one, one that extends the proxy by 720 ledgers, and one
   stacked with a token's instance extension, as the testnet report did.
 - Record the contract ID and WASM hash in `contracts/upto-proxy/README.md` (Deployments). The
