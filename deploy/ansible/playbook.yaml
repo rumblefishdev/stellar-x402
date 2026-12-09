@@ -469,6 +469,25 @@
       register: entry_network
       changed_when: entry_network.stdout != ""
 
+    # The metrics agent's network to testnet's facilitator alone (ADR 0016), made here for the
+    # same reason: testnet's compose file and the agent's both take it as external, so a
+    # facilitator restart never finds its file naming a network the agent hasn't made yet.
+    - name: The metrics agent's network to testnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-metrics-testnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet
+      register: metrics_testnet_network
+      changed_when: metrics_testnet_network.stdout != ""
+
+    # The same, to mainnet's facilitator: the agent joins both, so it starts whether or not
+    # mainnet's unit ever has.
+    - name: The metrics agent's network to mainnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-metrics-pubnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.176/28 x402-metrics-pubnet
+      register: metrics_pubnet_network
+      changed_when: metrics_pubnet_network.stdout != ""
+
     # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
       ansible.builtin.copy:

@@ -239,8 +239,8 @@ services:
 # daemon.json) is taken whole by another project's network. These sit outside it and outside
 # docker0's 172.17.0.0/16; each /28 leaves 13 addresses for containers after Docker's gateway
 # (.1, .17), room for mainnet's services. A network added here needs one too, or it fails the
-# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.80/28
-# (172.31.200.64/28 is the router's, which the playbook makes).
+# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.192/28
+# (the playbook's, the metrics agent's and mainnet's take .64 to .176).
 networks:
   edge:
     name: x402-production-edge
@@ -262,8 +262,8 @@ networks:
       config:
         - subnet: 172.31.200.48/28
   # The metrics agent's network to this facilitator alone (deploy/metrics/compose.yaml), which
-  # makes it; the facilitator joins it so the agent scrapes /metrics with no port published. The
-  # agent's project must be up first.
+  # the playbook makes; the facilitator joins it so the agent scrapes /metrics with no port
+  # published.
   metrics:
     external: true
     name: x402-metrics-testnet

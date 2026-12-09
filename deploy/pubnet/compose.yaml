@@ -226,7 +226,7 @@ networks:
       config:
         - subnet: 172.31.200.112/28
   # The metrics agent's network to this facilitator alone (deploy/metrics/compose.yaml), which
-  # makes it.
+  # the playbook makes.
   metrics:
     external: true
     name: x402-metrics-pubnet

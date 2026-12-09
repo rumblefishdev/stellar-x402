@@ -437,10 +437,12 @@ describe("each facilitator's name on its networks to the router and the metrics 
     expect(child(service(metrics, "agent"), "networks", 4).trimEnd()).toBe(
       "      - metrics\n      - metrics-testnet\n      - metrics-pubnet",
     );
-    for (const name of ["x402-metrics-testnet", "x402-metrics-pubnet"])
+    for (const name of ["x402-metrics-testnet", "x402-metrics-pubnet"]) {
       expect(
         child(block(metrics, "networks"), keyNamed(metrics, "networks", name) ?? "", 2),
-      ).toMatch(/^ {4}internal: true$/m);
+      ).toMatch(/^ {4}external: true$/m);
+      expect(RAW).toMatch(new RegExp(`docker network create --internal --subnet \\S+ ${name}`));
+    }
     expect(RAW).toMatch(/docker network create --internal --subnet \S+ x402-router-pubnet/);
     expect(RAW).toMatch(/docker network create --internal --subnet \S+ x402-router-testnet/);
   });

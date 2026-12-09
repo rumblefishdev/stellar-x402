@@ -173,6 +173,14 @@ describe("the router's compose project", () => {
       expect(readFileSync(urls, "utf8").trim()).toBe("http://router-entry:4021/health");
     });
 
+    test("waits longer than the router waits for a facilitator, so a hung facilitator leaves the router healthy", () => {
+      const source = readFileSync(join(REPO, "apps/router/src/router.ts"), "utf8");
+      const ask = Number(source.match(/const ASK_TIMEOUT_MS = ([\d_]+);/)![1]!.replaceAll("_", ""));
+      const healthcheck = child(router, "healthcheck", 4);
+      expect(Number(probe.match(/AbortSignal\.timeout\((\d+)\)/)![1])).toBeGreaterThan(ask);
+      expect(seconds(healthcheck.match(/^ {6}timeout: (\S+)$/m)?.[1]) * 1000).toBeGreaterThan(ask);
+    });
+
     test("the router listens on its name on the entry network alone, which no other network gives it", () => {
       expect(child(router, "environment", 4)).toBe("      LISTEN_HOST: router-entry\n");
       const main = readFileSync(join(REPO, "apps/router/src/main.ts"), "utf8");

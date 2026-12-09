@@ -16,8 +16,8 @@ scrape_configs:
     static_configs:
       - targets: [node-exporter:9100]
   # The facilitator's /metrics (METRICS_PORT in deploy/testnet/compose.yaml), over the agent's
-  # network to that facilitator alone, by its name there (ADR 0016). Its series
-  # carry `network` themselves. Mainnet's, facilitator-pubnet:9464, comes with task 0171.
+  # network to that facilitator alone, by its name there (ADR 0016). Its series carry `network`
+  # themselves. Mainnet's, facilitator-pubnet:9464, comes with task 0171.
   - job_name: facilitator
     static_configs:
       - targets: [facilitator-testnet:9464]
