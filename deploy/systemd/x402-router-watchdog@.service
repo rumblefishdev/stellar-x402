@@ -1,0 +1,13 @@
+# One pass of the router's watchdog (ADR 0016), started by x402-router-watchdog@<environment>.timer:
+# the facilitator's watchdog script, for the unit every network's requests pass through.
+[Unit]
+Description=x402 router watchdog (%i)
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0016-a-facilitator-per-network.md
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/x402/x402-watchdog x402-router@%i %i router
+# Above its 10 s stop and x402-router@'s start, so a wedged docker or systemctl ends the pass
+# instead of every later one waiting behind it.
+TimeoutStartSec=5min

@@ -439,6 +439,13 @@ fires `watchdog-restart`. Five starts in 300 s, a crash loop's, leave `x402@test
 the deploy and the watchdog reset that count before their own restarts. After fixing the cause:
 `sudo systemctl reset-failed x402@testnet` and start it.
 
+The router has the same watchdog, `x402-router-watchdog@production.timer`, for
+`x402-router@production`: every network's requests pass through it, and nothing else restarts a
+router that hangs without exiting. Its restarts are in
+`journalctl -u x402-router-watchdog@production` and count `watchdog_restarts_total` too. A
+facilitator that is down or hangs doesn't trip it: the router still answers its healthcheck, with
+a 503.
+
 A crash after `ready` in cycles of a minute or more never reaches that limit, so every end of
 `x402@testnet` but a success counts `facilitator_failures_total`, which fires
 `facilitator-failed`: a crash, a failed start, a drain cut short, a `dockerd` crash, and the
