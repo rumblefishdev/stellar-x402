@@ -119,7 +119,7 @@ to check.
 | 6 | The code takes the network from the payment and works for testnet and mainnet; tests run on testnet. Turning mainnet on in MCP stays with 0044 | owner, 2026-12-08 | widens it |
 | 7 | `payment_rejected` gets the same payment and the same check: it counts as spent while the authorization is valid, and the chain decides, not the seller (W444) | owner, 2026-12-08 | widens it |
 | 8 | No nonce while the authorization is valid: `check_payment` answers at once, pending until the expiry ledger (with an estimate in seconds), and the agent calls again; no wait inside the tool | owner, 2026-12-08 | sharpens it |
-| 9 | The minimum temporary TTL is read from the chain (the network's state-archival setting), not kept per network: a vote that changes it can't turn the answer into a wrong "not settled" | owner, 2026-12-08 | sharpens it |
+| 9 | The minimum temporary TTL is read from the chain (the network's state-archival setting), not kept per network: a vote that lowers it can't turn the answer into a wrong "not settled". A vote that raises it can: an entry keeps the TTL it was written with, so one written under 720 is gone by L+720 while `signed + minTtl` already counts the new value. Kept as a known gap (decision 31) | owner, 2026-12-08 | sharpens it |
 | 10 | A used nonce whose transaction can't be found (the RPC no longer has the ledger, or nothing in it carries this payer's entry with this nonce) is settled with `transaction: null` and the ledger it landed in | owner, 2026-12-08 | sharpens it |
 | 11 | The buyer does not send a payment whose expiry is more than 66 ledgers past the latest ledger read before signing: `unsupported_payment`, the amount goes back. 66 is our facilitator's `MAX_VALIDITY_LEDGERS` (~330 s), above the 300 s cap | owner, 2026-12-08 | sets decision 2's limit |
 | 12 | The SDK gets an `rpc` option (a network to an object with `getLatestLedger`), by default upstream's `getRpcClient`; it has no mainnet URL, so mainnet needs one. MCP's `PaymentConfig` passes its own through. The ledger is read in the hook before signing, before the budget is counted: a failed read is `payment_failed` with nothing signed or counted | implementation, 2026-12-08 | emerged |
@@ -141,6 +141,10 @@ to check.
 | 28 | Only Stellar `exact` payments are sent (decision 13 refuses any other shape); the SDK README says so beside `schemes` | review, 2026-12-08 | emerged |
 | 29 | `not_settled` and `unknown` keep both meanings, `PaymentError.paid` (the seller's word; counts as spent) and `checkPayment`'s `status` (the chain's; `not_settled` is safe to pay again): renaming either breaks the SDK's callers. The SDK README and both types' comments say only the check's `status` decides paying again | review, 2026-12-09 | emerged |
 | 30 | The second testnet run in [R-nonce-after-expiry](notes/R-nonce-after-expiry.md) stays as it ran, `pending` at B's expiry ledger, with a note that decision 26 now answers `not_settled` there | review, 2026-12-09 | emerged |
+| 31 | A vote that raises the minimum temporary TTL after a payment landed can make `checkPayment` answer `not_settled` for an entry already gone: the code stays, since such votes are rare, and the gap is written in decision 9, "Not covered", `check.ts` and the SDK README's `not_settled` row | review (karczuRF), 2026-12-09 | narrows decision 9 |
+| 32 | The amount of a `payment_unknown` or `payment_rejected` stays counted in the day's budget after `not_settled`: paying again counts the purchase twice. Kept, as erring on spending less; both READMEs say so | review (karczuRF), 2026-12-09 | emerged |
+| 33 | `check_payment` refuses as `invalid_input` what the SDK could not have produced: a payer whose checksum fails (`StrKey`), and an `expirationLedger` not above `signedLedger` or more than `MAX_AUTHORIZATION_LEDGERS` past it. Before, a bad checksum failed in the read as `upstream_error`, "ask again", forever, and a mistyped `signedLedger` stretched the `not_settled` window | review (karczuRF), 2026-12-09 | narrows decision 19 |
+| 34 | The e2e fake seller answers 500 with the cause when an async paid route throws, instead of leaving the request open until the client's time limit | review (karczuRF), 2026-12-09 | emerged |
 
 ## The answer, from the facts
 
@@ -158,7 +162,9 @@ Measured on testnet (2026-12-07, [R-nonce-after-expiry](notes/R-nonce-after-expi
 nonce lives 720 ledgers from the ledger that wrote it; an unsent one never appears and is refused
 after its expiry ledger closed (`Error(Auth, InvalidInput)`); the entry's ledger and
 `getTransactions` found the transaction; the RPC keeps 7 days. Not covered: landing in the expiry
-ledger itself, a read past the TTL, mainnet.
+ledger itself, a read past the TTL, mainnet, and a vote that raises the minimum temporary TTL
+after the payment landed: its entry keeps the old TTL and may be gone while the check still
+answers `not_settled` (decision 31).
 
 ## Not yet decided
 
@@ -222,3 +228,9 @@ ledger itself, a read past the TTL, mainnet.
   comments on `PaymentCheck` and `Paid`, and the note. The e2e results name the run's commit as
   `43798f9b`, the same tree as `4c0f334c` before the last three commits were redated. Tests: SDK
   113, MCP 207, unchanged.
+- PR #339 review (karczuRF, 11 comments, 2026-12-09): decisions 31-34; the MCP README's error
+  table (`payment_failed` and `unsupported_payment` reasons, `check_payment`'s own `upstream_error`
+  row, `unknown` in Retry) and the `transaction: null` wording in the tool, its schema and the
+  README. Tests: SDK 114 (+1 nonce, the wildcard skip in an existing test), MCP 212 (+5: `refused`
+  carries the payment, the time limit, three refused inputs). Each fixed line was removed once to
+  see a test fail.
