@@ -752,6 +752,14 @@
         enabled: true
         state: started
 
+    # The router's, as the facilitator's: it acts only while x402-router@ is active, so before the
+    # router's first deploy it does nothing.
+    - name: The router's watchdog timer, enabled and started
+      ansible.builtin.systemd_service:
+        name: "x402-router-watchdog@{{ x402_environment }}.timer"
+        enabled: true
+        state: started
+
     # Enabled, not started: the runbook's admin step starts them once the certificate is on the
     # server. At boot the agent starts the helper itself. Not under --check while this run would
     # add their units: the module fails on a unit it can't find.

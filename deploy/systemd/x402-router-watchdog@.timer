@@ -1,0 +1,12 @@
+# Restarts an unhealthy router, every 30 s (ADR 0016): x402-router-watchdog@production.timer.
+[Unit]
+Description=x402 router watchdog (%i), every 30 s
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0016-a-facilitator-per-network.md
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

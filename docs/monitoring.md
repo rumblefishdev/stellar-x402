@@ -898,10 +898,11 @@ start limit, so this is what shows it. A planned stop doesn't fire it: the unit 
 
 ### watchdog-restart
 
-The watchdog stopped an unhealthy facilitator and restarted its unit. A stopped watchdog sends
-nothing here: a hung facilitator is then left to [uptime](#uptime).
+The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. A stopped
+watchdog sends nothing here: a hung facilitator or router is then left to [uptime](#uptime).
 
-1. The app log before the restart, and `journalctl -u x402-watchdog@testnet`
+1. Which one, in `journalctl -u x402-watchdog@testnet` and `-u x402-router-watchdog@production`,
+   then that unit's log before the restart
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### probe-silent
