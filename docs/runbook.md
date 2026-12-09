@@ -2786,8 +2786,10 @@ sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 
 
 They hold no state: the data is on the external volume. A stopped container keeps its old secret
 mounts, which point into `/run/x402/production`, and the tunnel's now belongs to another project,
-so the new units start new ones. The search model keeps running: its settings didn't change, so
-`x402@testnet`'s `up` keeps it. Rollback: none needed; the old units make their containers again.
+so the new units start new ones. The search model's container stays, and `x402@testnet`'s `up`
+makes it again: the promotion also changes the image name it starts from, to testnet's label. Until
+the model has loaded, search answers by words alone. Rollback: none needed; the old units make
+their containers again.
 
 If the server rebooted between T+0 and T+6, the old units started again at boot: repeat T+0 and
 T+5 before the playbook.
@@ -2858,7 +2860,8 @@ sudo tail -n 3 /var/log/x402/testnet/deploy.log   # deployed sha256:…
 
 Expected alarms, each resolved once its series is back: `uptime` (about 7 minutes after T+0),
 `target-down` for the facilitator's target, `facilitator-silent` (10 minutes), `wal-stale` (no
-push for 10 minutes), and `portal-uptime` while its group is on. Any other alarm is not the move's.
+push for 10 minutes), `portal-uptime` while its group is on, and `search-words-only` or
+`search-model-down` while the search model loads again. Any other alarm is not the move's.
 
 **Rollback after the playbook ran.** The old commit's playbook puts the old layout back, but the
 old units read testnet's `.env`, digests and credentials in `/srv/x402/production` as they were
