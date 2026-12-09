@@ -2,7 +2,7 @@
 id: "0043"
 title: "Find the settlement on chain when a paid MCP call ends as payment_unknown"
 type: FEATURE
-status: active
+status: completed
 owner: bstruzyk
 milestone: 2
 related_adr: []
@@ -55,6 +55,15 @@ history:
     note: >
       Work restarts. Payment now goes through the SDK (0102) and 0141 added a nonce read on the
       facilitator side; first refresh the description, then the nonce test on testnet.
+  - date: "2026-12-09"
+    status: completed
+    who: bstruzyk
+    note: >
+      PR #339 merged. The SDK carries the sent payment on payment_unknown and payment_rejected,
+      refuses one valid past 66 ledgers and exports checkPayment; MCP has check_payment. Testnet:
+      nonce test (two runs) and mcp:e2e E-27, E-28, 145 of 145 rows. Tests: SDK 114, MCP 212.
+      Decisions 1-34, the last four from karczuRF's review. Known gap: a vote that raises the
+      minimum temporary TTL (decision 31). Mainnet in MCP stays with 0044.
 ---
 
 # Find the settlement on chain when a paid MCP call ends as payment_unknown
@@ -168,7 +177,9 @@ answers `not_settled` (decision 31).
 
 ## Not yet decided
 
-- **Order with 0044**, which brings MCP to mainnet: decision 6 leaves the switch to it.
+- **Order with 0044**, which brings MCP to mainnet: decision 6 leaves the switch to it. Closed
+  without it: 0044 (backlog) turns mainnet on, and `check_payment` already works there with an
+  `rpc`.
 
 ## Plan
 
