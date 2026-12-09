@@ -313,7 +313,15 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy
 
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
-`ready`, `listed` and `signer` ok. A failed migration changes nothing. Follow it with
+`ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
+it pulls `x402-facilitator-testnet:<the digest's 64 hex>`, the facilitator starts from that label, and a good
+deploy removes this network's labels other than the new and the previous good one's; Docker
+deletes an image once no label is left on it. An image that never got a label keeps only
+the name it was pulled under and no deploy removes it: one pulled before the labels existed, or for
+a migration by hand. After the first deploy with labels, and after such a migration, remove each
+once (`sudo docker image ls --digests ghcr.io/rumblefishdev/x402-facilitator`, then
+`sudo docker image rm ghcr.io/rumblefishdev/x402-facilitator@<digest>` for a digest that no
+directory's `digest` or `digest.good` names). Follow a deploy with
 `sudo tail -F /var/log/x402/testnet/deploy.log`; `journalctl -u x402-deploy@testnet` has only
 its start and end.
 
@@ -2880,6 +2888,10 @@ OK): testnet's leftovers in the shared unit's directories.
 ```sh
 sudo rm /srv/x402/production/.env /srv/x402/production/digest /srv/x402/production/digest.good \
   /srv/x402/production/digest.next
+# Labels a deploy put on images under the old directory's name, if one ran before the move: no
+# deploy lists them again, and they would keep their images on the disk.
+sudo docker image ls --format '{{.Repository}}:{{.Tag}}' x402-facilitator-production |
+  xargs -r sudo docker image rm
 sudo sh -c 'cd /srv/x402/production/creds && rm database-url.testnet* rpc-urls.testnet* \
   approle-role-id.testnet* approle-secret-id.testnet* postgres-password.testnet* \
   storage-box-ssh-key* pgbackrest-cipher.conf*'
