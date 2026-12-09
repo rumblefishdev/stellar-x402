@@ -62,30 +62,24 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
   const proxy = createProxyServer({
     agent: new http.Agent({ keepAlive: true, timeout: UPSTREAM_IDLE_MS }),
   });
-  // The network each request in flight was forwarded to, for the log line of a failed forward.
-  const forwardedTo = new WeakMap<http.IncomingMessage, string>();
-
-  proxy.on("error", (error, req, res) => {
-    log("error", "forward_failed", {
-      network: req && forwardedTo.get(req),
-      error: error.message,
-    });
-    if (res instanceof http.ServerResponse && !res.headersSent)
-      sendJson(res, 502, { error: "facilitator_unavailable" });
-    else if (res instanceof http.ServerResponse) res.destroy();
-  });
-
-  const forward = (
+  // With no `error` listener the library rejects, so a failed forward is answered here, where
+  // its network is known.
+  const forward = async (
     req: http.IncomingMessage,
     res: http.ServerResponse,
     network: string,
     body?: Buffer,
   ) => {
-    forwardedTo.set(req, network);
-    return proxy.web(req, res, {
-      target: networks[network]!,
-      ...(body && { buffer: Readable.from([body]) }),
-    });
+    try {
+      await proxy.web(req, res, {
+        target: networks[network]!,
+        ...(body && { buffer: Readable.from([body]) }),
+      });
+    } catch (error) {
+      log("error", "forward_failed", { network, error: withCause(error) });
+      if (!res.headersSent) sendJson(res, 502, { error: "facilitator_unavailable" });
+      else res.destroy();
+    }
   };
 
   let stopping = false;
@@ -96,19 +90,20 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
     try {
       const url = new URL(req.url ?? "/", "http://router");
       if (url.pathname === "/verify" || url.pathname === "/settle") {
-        if (url.pathname === "/settle") {
-          if (stopping) {
-            res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
-            return sendJson(res, 503, { error: "shutting_down" });
-          }
+        const settle = url.pathname === "/settle";
+        if (settle && stopping) return shuttingDown(res);
+        const body = await readBody(req);
+        if (body === undefined) return sendJson(res, 413, { error: "payload_too_large" });
+        if (settle) {
+          // A stop waits for the settles a facilitator may hold, not for a body still on its way:
+          // one that arrives whole only after the stop began is refused as a new one.
+          if (stopping) return shuttingDown(res);
           settlesInFlight += 1;
           res.once("close", () => {
             settlesInFlight -= 1;
             if (settlesInFlight === 0) settlesDone();
           });
         }
-        const body = await readBody(req);
-        if (body === undefined) return sendJson(res, 413, { error: "payload_too_large" });
         const network = paymentNetwork(body);
         // Not JSON, compressed, or naming no network: the default network's facilitator answers
         // it, as it answers any malformed request.
@@ -125,7 +120,7 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
       if (url.pathname === "/supported") return await mergedSupported(res);
       return sendJson(res, 404, { error: "not_found" });
     } catch (error) {
-      log("error", "router_error", { url: req.url, error: String(error) });
+      log("error", "router_error", { url: req.url, error: withCause(error) });
       if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
     }
   });
@@ -139,7 +134,7 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
           return [network, await ask(`${base}/health`)] as const;
         } catch (error) {
           // The cause names the facilitator's address on the server's network: the log keeps it.
-          log("warn", "health_unavailable", { network, error: String(error) });
+          log("warn", "health_unavailable", { network, error: withCause(error) });
           return [network, { ready: false, error: "unreachable" }] as const;
         }
       }),
@@ -159,7 +154,7 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
         try {
           supported.set(network, (await ask(`${base}/supported`)) as Supported);
         } catch (error) {
-          log("warn", "supported_unavailable", { network, error: String(error) });
+          log("warn", "supported_unavailable", { network, error: withCause(error) });
         }
       }),
     );
@@ -249,9 +244,20 @@ async function ask(url: string): Promise<unknown> {
   return response.json();
 }
 
+function shuttingDown(res: http.ServerResponse): void {
+  res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
+  sendJson(res, 503, { error: "shutting_down" });
+}
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
+}
+
+/** An error with its cause: a failed `fetch` says only "fetch failed", and its cause says why. */
+function withCause(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause === undefined ? String(error) : `${String(error)}: ${String(cause)}`;
 }
 
 /** One JSON line on stdout, in the facilitator's and the portal's shape. */

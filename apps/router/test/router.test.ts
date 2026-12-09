@@ -914,6 +914,34 @@ describe("stopping", () => {
     expect(Date.now() - started).toBeLessThan(1000);
     keptAlive.destroy();
   });
+
+  // A stop waits for the settles a facilitator may hold. A client that stalls in the middle of
+  // sending a /settle holds none: the router closes at once, and that client only has the grace
+  // every open request has.
+  it("closes without waiting for a /settle whose body never finishes arriving", async () => {
+    const { fake } = await startSlowSettle();
+    const router = await startStoppableRouter({ [TESTNET]: fake.url });
+    const stalled = http.request(`${router.url}/settle`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "100" },
+    });
+    stalled.on("error", () => {});
+    stalled.write("{");
+    await sleep(50);
+
+    const stopped = router.stop();
+    await sleep(100);
+
+    // The server no longer listens: the stop is past its wait for settles.
+    await expect(send(router.url, "GET", "/health")).rejects.toMatchObject({
+      code: "ECONNREFUSED",
+    });
+    // Once the stalled client lets go, nothing is left open.
+    stalled.destroy();
+    const result = await Promise.race([stopped.then(() => "stopped"), sleep(1000)]);
+    expect(result).toBe("stopped");
+    expect(fake.seen).toHaveLength(0);
+  });
 });
 
 // The default network answers /discovery/* and tops /health; a table without it is a
@@ -996,6 +1024,8 @@ describe("log lines", () => {
     expect(lines[0]).toMatchObject({ level: "warn", network: PUBNET });
     expect(typeof lines[0]!.error).toBe("string");
     expect(lines[0]!.error).not.toBe("");
+    // A facilitator that is down fails the ask with "fetch failed": the line must say why.
+    expect(lines[0]!.error).toContain("ECONNREFUSED");
   });
 
   it("logs supported_unavailable as a warning with the network and its cause", async () => {
