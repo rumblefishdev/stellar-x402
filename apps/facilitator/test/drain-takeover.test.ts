@@ -136,6 +136,7 @@ async function composed(rpc: SorobanRpc, lease: boolean) {
     SETTLE_BUDGET_MS: "1000",
     LEASE_TTL_MS: "1000",
     PORT: "0",
+    HOST: "127.0.0.1",
   });
   const { deps } = compose(config, {
     logger: jsonLogger("error", () => {}),

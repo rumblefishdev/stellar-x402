@@ -128,6 +128,7 @@ function composed(rpc: SorobanRpc, lines: string[] = []) {
     SETTLE_BUDGET_MS: "1000",
     LEASE_TTL_MS: "1000",
     PORT: "0",
+    HOST: "127.0.0.1",
   });
   return compose(config, {
     logger: jsonLogger("info", (line) => lines.push(line)),

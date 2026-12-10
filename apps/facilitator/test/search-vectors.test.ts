@@ -592,6 +592,7 @@ describe("main() and the vector runs (0120 C, F)", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
+      HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       SEARCH_MODEL_URL: modelUrl,
     });

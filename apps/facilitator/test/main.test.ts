@@ -86,7 +86,7 @@ describe("facilitator boot", () => {
   let url: string;
 
   beforeAll(async () => {
-    const config = parseConfig({ ...env, PORT: "0" });
+    const config = parseConfig({ ...env, PORT: "0", HOST: "127.0.0.1" });
     const logger = jsonLogger("debug", (line) => lines.push(line));
     const verify = async () => ({ isValid: true });
     const settle = async () => ({
@@ -192,7 +192,7 @@ describe("the startup channel check", () => {
   async function serve(extra: Record<string, string>) {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", ...extra },
+      env: { ...env, PORT: "0", HOST: "127.0.0.1", ...extra },
     });
     let stdout = "";
     let stderr = "";
@@ -262,7 +262,13 @@ describe("main()", () => {
       return true;
     });
     const url = `${rpc.url}/K/`;
-    const app = await main({ ...env, RPC_URLS: url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: url,
+      PORT: "0",
+      HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       app.logger.error("http_error", { error: new Error(`request to ${url}rpc failed`) });
       console.error(`request to ${url}rpc failed`);
@@ -285,6 +291,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
+      HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -309,6 +316,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
+      HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       GIT_COMMIT: "e577fe6a",
     });
@@ -326,6 +334,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
+      HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -374,7 +383,13 @@ describe("main()", () => {
     const fresh = `${db.schema}_behind`;
     await db.pool.query(`CREATE SCHEMA ${fresh}`);
     const pool = db.poolFor(fresh, 2);
-    const freshEnv = { ...env, DATABASE_URL: db.urlFor(fresh), RPC_URLS: rpc.url, PORT: "0" };
+    const freshEnv = {
+      ...env,
+      DATABASE_URL: db.urlFor(fresh),
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      HOST: "127.0.0.1",
+    };
     try {
       await migrate(pool, 0, MIGRATIONS.slice(0, 1));
       const error = await main({ ...freshEnv, LOG_LEVEL: "error" }, { write: () => {} }).catch(
@@ -395,7 +410,14 @@ describe("main()", () => {
 
   it("serves /metrics on METRICS_PORT, with the liveness series once started, until close() (0139)", async () => {
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", METRICS_PORT: "0", LOG_LEVEL: "error" },
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        HOST: "127.0.0.1",
+        METRICS_PORT: "0",
+        LOG_LEVEL: "error",
+      },
       { write: () => {} },
     );
     const metricsUrl = `http://127.0.0.1:${app.metricsPort}/metrics`;
@@ -418,9 +440,40 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
+  it("listens on HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+    const app = await main(
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        HOST: "127.0.0.1",
+        METRICS_PORT: "0",
+        LOG_LEVEL: "error",
+      },
+      { write: () => {} },
+    );
+    // On every interface, macOS lets another process bind 127.0.0.1 on the same port and hands it
+    // the test's connections: a 404 `not found` from someone else's server (0175).
+    const bindTaken = async (port: number) => {
+      const other = createServer().listen(port, "127.0.0.1");
+      const [result] = await Promise.race([
+        once(other, "error").then(([e]) => [(e as NodeJS.ErrnoException).code]),
+        once(other, "listening").then(() => ["listening"]),
+      ]);
+      other.close();
+      return result;
+    };
+    try {
+      expect(await bindTaken(app.port)).toBe("EADDRINUSE");
+      expect(await bindTaken(app.metricsPort!)).toBe("EADDRINUSE");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("listens for /metrics only when METRICS_PORT is set (0139)", async () => {
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", HOST: "127.0.0.1", LOG_LEVEL: "error" },
       { write: () => {} },
     );
     await app.close();
@@ -431,7 +484,7 @@ describe("main()", () => {
     prom.writers.length = 0;
     prom.listeners = 0;
     // A port known in advance: `main()` rejects, so it never reports the one it took.
-    const probe = createServer().listen(0);
+    const probe = createServer().listen(0, "127.0.0.1");
     await once(probe, "listening");
     const port = (probe.address() as AddressInfo).port;
     await new Promise((resolve) => probe.close(resolve));
@@ -441,6 +494,7 @@ describe("main()", () => {
         CHANNELS: `${env.CHANNELS},${masterActive}`,
         RPC_URLS: rpc.url,
         PORT: "0",
+        HOST: "127.0.0.1",
         METRICS_PORT: String(port),
         LOG_LEVEL: "error",
       },
@@ -459,7 +513,7 @@ describe("main()", () => {
     prom.options.length = 0;
     const lines: string[] = [];
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "warn" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", HOST: "127.0.0.1", LOG_LEVEL: "warn" },
       { write: (line) => void lines.push(line) },
     );
     try {
@@ -488,7 +542,13 @@ describe("main()", () => {
   });
 
   it("serves /supported for the key it checked the channels against", async () => {
-    const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       const response = await fetch(`http://127.0.0.1:${app.port}/supported`, {
         headers: { origin: "https://other.example" },
@@ -503,7 +563,13 @@ describe("main()", () => {
   });
 
   it("asks a stellar:pubnet request for a key from its registry, and passes a registered one on to the verifier (0105)", async () => {
-    const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       const requirements = {
         scheme: "exact",
@@ -580,6 +646,7 @@ describe("main()", () => {
         ...signerEnv(facilitator, openbao.socketPath),
         RPC_URLS: rpc.url,
         PORT: "0",
+        HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       });
       // Ready means the lease is held: a /settle refused now is refused for its network, not
@@ -704,6 +771,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
+      HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       SPEND_WINDOW_MS: String(5 * day),
       RATE_LIMIT_WINDOW_MS: String(hour),
@@ -751,7 +819,13 @@ describe("main()", () => {
   it("prunes on its timer until it closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+      const app = await main({
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        HOST: "127.0.0.1",
+        LOG_LEVEL: "error",
+      });
       const prune = vi.spyOn(app.stores.spend, "prune");
       // What stops the timer is the pruner's own test; here, that `main()`'s close calls it (0157).
       const close = vi.spyOn(app.pruner, "close");
@@ -779,7 +853,13 @@ describe("main()", () => {
     const lines: string[] = [];
     try {
       const app = await main(
-        { ...env, RPC_URLS: rpc.url, PORT: "0", SPEND_BALANCE_INTERVAL_MS: "1000" },
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          HOST: "127.0.0.1",
+          SPEND_BALANCE_INTERVAL_MS: "1000",
+        },
         { write: (line) => lines.push(line) },
       );
       const reads = () => rpc.reads.filter((account) => account === facilitator).length;
@@ -809,7 +889,7 @@ describe("main()", () => {
   it("answers /verify with the real verifier, then exits 0 on SIGTERM", async () => {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", RPC_URLS: rpc.url },
+      env: { ...env, PORT: "0", HOST: "127.0.0.1", RPC_URLS: rpc.url },
     });
     // A payment for a network this process doesn't serve: the real verifier rejects it before any
     // RPC call; a stub wouldn't. Not pubnet, whose requests need an API key first (0105).
@@ -891,7 +971,12 @@ describe("upstream's console.error in main()", () => {
     const base = `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`;
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", RPC_URLS: `${base}/apikey-S3CR3T,${base}/apikey-0TH3R` },
+      env: {
+        ...env,
+        PORT: "0",
+        HOST: "127.0.0.1",
+        RPC_URLS: `${base}/apikey-S3CR3T,${base}/apikey-0TH3R`,
+      },
     });
     // A transfer that passes upstream's checks up to the simulation.
     const asset = StrKey.encodeContract(Buffer.alloc(32, 7));

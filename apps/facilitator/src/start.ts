@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createApp, type AppDeps } from "./http/app.js";
 
@@ -34,7 +35,11 @@ export async function start(
 ): Promise<Started> {
   const { shutdownDeadlineMs = SHUTDOWN_DEADLINE_MS, shutdownGraceMs = SHUTDOWN_GRACE_MS } = opts;
   let closing = false;
-  const server = createApp({ ...deps, closing: () => closing }).listen(deps.config.port);
+  // `host` unset is every interface; Express's own `listen` takes no unset host.
+  const server = createServer(createApp({ ...deps, closing: () => closing })).listen({
+    port: deps.config.port,
+    host: deps.config.host,
+  });
   server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
   server.headersTimeout = KEEP_ALIVE_TIMEOUT_MS + 1_000;
   await once(server, "listening");

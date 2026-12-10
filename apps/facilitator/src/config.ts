@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { FEE_STATS_MIN_STROOPS } from "@stellar-x402/signer-pool";
@@ -144,6 +145,15 @@ const envSchema = z
     NETWORK: network.default(STELLAR_NETWORKS.testnet),
     /** 0 lets the system pick a free port; the `listening` log line names it. */
     PORT: int(0, 65_535).default("4021"),
+    /**
+     * The address both listeners take, the public one and `/metrics`. Unset, they listen on every
+     * interface, as the container needs. The tests set `127.0.0.1`: on macOS a process that binds
+     * `127.0.0.1:P` takes the connections to it from a listener on every interface (0175).
+     */
+    HOST: z
+      .string()
+      .refine((value) => isIP(value) !== 0, "must be an IP address")
+      .optional(),
     /**
      * `GET /metrics` for the metrics agent, on its own listener off the public port (ADR 0011,
      * "Metrics"). Unset, nothing listens: the tests and a local run need none. 0 picks a free port.
@@ -470,6 +480,8 @@ const SEARCH_MODEL_TIMEOUT_MS = 2_000;
 export interface Config {
   network: (typeof STELLAR_NETWORKS)[keyof typeof STELLAR_NETWORKS];
   port: number;
+  /** Unset: every interface. */
+  host?: string;
   metricsPort?: number;
   logLevel: "debug" | "info" | "warn" | "error";
   gitCommit?: string;
@@ -610,6 +622,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
   return {
     network: e.NETWORK,
     port: e.PORT,
+    ...(e.HOST !== undefined && { host: e.HOST }),
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,

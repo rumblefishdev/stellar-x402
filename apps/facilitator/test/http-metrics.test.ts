@@ -61,6 +61,7 @@ async function serve(deps: { verify?: Verify; lease?: LeaseKeeper; stores?: Stor
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: Keypair.random().publicKey(),
     PORT: "0",
+    HOST: "127.0.0.1",
     RATE_LIMIT_VERIFY: "10",
     RATE_LIMIT_SETTLE: "10",
     RATE_LIMIT_DISCOVERY: "2",
