@@ -43,9 +43,9 @@
    upstream then can't get the fee account's signature on another call, such as a SAC `transfer`.
    Signing an entry for a settlement stays within ADR 0013's "the OpenBao key signs settlements
    only".
-2. **The entry and the transaction share one bound: `min(client's signatureExpirationLedger,
-   latest ledger + MAX_VALIDITY_LEDGERS)`,** taken from a fresh ledger read when the facilitator
-   signs, right after the claim. The entry's last valid ledger is that bound, and the pool gets it
+2. **The entry and the transaction share one bound,** the lower of the client's
+   `signatureExpirationLedger` and the latest ledger plus `MAX_VALIDITY_LEDGERS`, taken from a
+   fresh ledger read when the facilitator signs, right after the claim. The entry's last valid ledger is that bound, and the pool gets it
    as the transaction's `maxLedger` (AD-22), so the entry lives no longer than the transaction can
    and a transaction that doesn't land holds its channel no longer than an `exact` one. The
    `/verify` cap of `MAX_VALIDITY_LEDGERS` on the client's signature doesn't apply to `upto`: its
