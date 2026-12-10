@@ -56,5 +56,53 @@ cause and fix it in the tests, or show that the code answers wrongly under load.
 
 ## Acceptance Criteria
 
-- [ ] The cause of the 404 `not found` and of the 5 s timeout is named, with the run that shows it
+- [x] The cause of the 404 `not found` and of the 5 s timeout is named, with the run that shows it
+      (Cause, below; the 0084 runs' logs were not kept, so the timeout's listener is inferred)
 - [ ] `rate-limit.test.ts` and `api-key-route.test.ts` pass 50 runs in a row under 0084's load
+
+## Cause
+
+The test's request reached another process's server. `start()` listened on every interface
+(`listen(port)`, dual-stack `[::]:P`) while the tests connect to `127.0.0.1:P`. On macOS a process
+may bind `127.0.0.1:P` while `[::]:P` is held, and connections to `127.0.0.1:P` then go to the more
+specific bind (2026-12-10, a script in the session's scratchpad):
+
+| Ours | Then another binds | `127.0.0.1:P` reaches | `[::1]:P` reaches |
+| --- | --- | --- | --- |
+| `[::]:P` | `127.0.0.1:P` explicitly: binds | the other | ours |
+| `127.0.0.1:P` | `127.0.0.1:P`: `EADDRINUSE` | ours | - |
+| `127.0.0.1:P` | `[::]:P`: binds | ours | - |
+
+With both sides on port 0 the kernel picks apart: 0 shared ports in 8,000 tries, either order.
+So the other process binds its port explicitly, after ours; which one does, and when, is not known.
+
+- **The 404 `not found`:** two `claude` processes on this Mac (127.0.0.1:51952 and :58174)
+  answer `POST /settle` with exactly `404 not found`, plain text; our app's 404 is JSON
+  `{"error":"not_found"}`, and no server in the suite answers `not found`. Runs 13 and 27.
+- **The 5 s timeout:** inferred, the same path to a listener that takes the connection and never
+  answers HTTP (a `java` one on 127.0.0.1:64079 does: no reply in 2 s). Run 14.
+- **Under load:** a run takes longer, so the window for another bind is wider.
+
+## Design Decisions
+
+### Emerged
+
+1. **`HOST` in the config, both listeners** (owner, 2026-12-10): the address `start()` and
+   `/metrics` listen on, an IP address; unset is every interface, as the container needs, so
+   `deploy/` doesn't change. Every test that starts a server sets `127.0.0.1`, the address the
+   suite's helpers already take. Rejected: connecting to `[::1]` in the tests (breaks the
+   `127.0.0.1` convention, and a specific `::1` bind would do the same), a `host` argument to
+   `start()` (its arguments are injected parts, not settings).
+2. **Only IP literals:** a name such as `localhost` may resolve to `::1` or `127.0.0.1`; refused as
+   "HOST must be an IP address".
+3. **`start()` builds its server with `http.createServer`:** Express 5's `listen` types take no
+   unset host; `listen({ port, host })` with `host` undefined is every interface.
+
+## Implementation Notes
+
+- `src/config.ts` (`HOST`, `host`), `src/start.ts` and `src/main.ts` (`listen({ port, host })`);
+  `HOST: "127.0.0.1"` beside each `PORT: "0"` in 16 test files, `host` beside `port: 0`; the two
+  bare `listen(0)` (`rate-limit.test.ts`, the probe in `main.test.ts`) take `127.0.0.1`.
+- Tests: "listens on HOST alone… (0175)" in `main.test.ts` binds `127.0.0.1` on both ports and
+  expects `EADDRINUSE`; without the `start`/`main` change it got `listening`. Config: `HOST`
+  parsed, `localhost` refused. Suite 1,619 passed, 3 skipped (+2).
