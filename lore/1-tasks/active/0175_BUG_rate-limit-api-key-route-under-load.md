@@ -2,7 +2,8 @@
 id: "0175"
 title: "Find why rate-limit and api-key-route tests fail under load"
 type: BUG
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 1
 related_adr: []
 related_tasks: ["0084", "0074"]
@@ -15,6 +16,10 @@ history:
     note: >
       Spawned from 0084: its run of 50 under load had failures in these two files, outside its
       scope (0084 decision 5).
+  - date: "2026-12-10"
+    status: active
+    who: bstruzyk
+    note: Work started.
 ---
 
 # Find why rate-limit and api-key-route tests fail under load
