@@ -104,15 +104,15 @@ Add `upto` to the facilitator's settlement path built in 0009 for `exact`, and a
 `/supported`. In T1, `upto` is only the contract and its design (0004, 0005). This task comes
 after T1.
 
-**The pool refuses `upto` as the harness builds it.** `settle_upto` calls
-`facilitator.require_auth()`. The `upto` e2e suite and `testnet-smoke.ts` give that consent with a
-source-account entry, which the pool has refused since `d85b041`, so they can't settle (neither
-runs in CI). Since 0093 the pool also sets no operation source; it still accepts an address entry
-signed by the facilitator. Choose how the facilitator gives consent here (see "Decide before
-building"). Both ways need the consenting account's medium threshold (`soroban-env-host` 30.0.0
-`account_contract.rs:245`). 0048 kept the hot key's full power (ADR 0015), so the fee account can
-still consent; if a later threshold change raises its medium threshold (ADR 0015's trigger, 0133),
-consent must come from another account, and clients sign that address.
+**The facilitator must consent to every `upto` settlement.** `settle_upto` calls
+`facilitator.require_auth()`. The pool has refused a source-account entry since `d85b041`, and since
+0093 it sets no operation source; it accepts an address entry signed by the facilitator, which the
+`upto` e2e suite and `testnet-smoke.ts` already build (neither runs in CI). Choose how the
+facilitator gives consent here (see "Decide before building"). Both ways need the consenting
+account's medium threshold (`soroban-env-host` 30.0.0 `account_contract.rs:245`). 0048 kept the hot
+key's full power (ADR 0015), so the fee account can still consent; if a later threshold change
+raises its medium threshold (ADR 0015's trigger, 0133), consent must come from another account, and
+clients sign that address.
 
 ## Context
 
@@ -151,19 +151,23 @@ since they touch the spec's "Receiver Authorizer Modes".
    and for the address clients put in their payload.
 
    **Recorded in ADR 0017 (proposed, 2026-12-09):** the fee account consents, as ADR 0015 already
-   chose. The settlement code signs its address-credential entry after it wins the claim, with the
-   client's `signatureExpirationLedger` as the entry's expiry, and adds it to `ContractCall.auth`;
-   the pool doesn't change.
+   chose. The settlement code signs its address-credential entry after it wins the claim, through a
+   `signAuthEntry` that checks the entry's shape, and adds it to `ContractCall.auth`; the pool
+   doesn't change. The entry and the transaction share the bound `min(client's expiry, latest +
+   MAX_VALIDITY_LEDGERS)`, and a planned rotation waits one window before merging (Stan's review
+   of #340, 2026-12-10).
 2. **How `/settle` knows the caller owns the offer's `payTo` in facilitator-delegated mode.** Today
    an API key's owner is a registry name only. Decide where the binding between a key and a
    seller's Stellar account lives (the key registry, the catalog's offer, or a signed proof), how
    a seller proves it once, and what testnet does, where 0105 asks for no key.
 
-   **Recorded in ADR 0018 (proposed, 2026-12-09):** `/settle` needs an API key whose owner is
-   linked to the offer's payTo, checked before the claim. The facilitator stores one owner per
-   payTo, proved once by a challenge: SEP-53 or the `stellar.toml` at the payTo's `home_domain` for
-   a G account, SEP-45 for a C account. A new proof moves the link. Testnet asks for a key and a
-   link for facilitator-delegated `upto` only.
+   **Recorded in ADR 0018 (proposed, 2026-12-09):** `/settle` needs an API key whose owner is linked
+   to the offer's payTo, checked before the claim. The facilitator stores one owner per payTo,
+   proved once by a challenge: SEP-53 or the `stellar.toml` at the payTo's `home_domain` for a G
+   account, a SEP-45-like proof for a C account. A new proof moves the link. Testnet asks for a key
+   and a link for facilitator-delegated `upto` only, until 0171; a `stellar.toml` proof can create a
+   link but not move one, and SEP-53 counts only when the master key meets medium (Stan's review of
+   #340).
 
 ## Implementation
 
