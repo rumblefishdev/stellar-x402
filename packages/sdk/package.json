@@ -30,16 +30,16 @@
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.4.1",
-    "@x402/extensions": "~2.31.0",
+    "@x402/extensions": "~2.33.0",
     "zod": "^3.25.76"
   },
   "peerDependencies": {
-    "@x402/core": "~2.31.0",
-    "@x402/stellar": "~2.31.0"
+    "@x402/core": "~2.33.0",
+    "@x402/stellar": "~2.33.0"
   },
   "devDependencies": {
     "@stellar-x402/bazaar": "workspace:*",
-    "@x402/core": "~2.31.0",
-    "@x402/stellar": "~2.31.0"
+    "@x402/core": "~2.33.0",
+    "@x402/stellar": "~2.33.0"
   }
 }

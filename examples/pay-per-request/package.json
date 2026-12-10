@@ -14,6 +14,6 @@
   },
   "dependencies": {
     "@stellar-x402/sdk": "workspace:*",
-    "@x402/stellar": "~2.31.0"
+    "@x402/stellar": "~2.33.0"
   }
 }

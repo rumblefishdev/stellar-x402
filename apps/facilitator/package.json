@@ -29,9 +29,9 @@
     "@stellar-x402/seller-fetch": "workspace:*",
     "@stellar-x402/signer-pool": "workspace:*",
     "@stellar/stellar-sdk": "^16.4.1",
-    "@x402/core": "~2.31.0",
-    "@x402/extensions": "~2.31.0",
-    "@x402/stellar": "~2.31.0",
+    "@x402/core": "~2.33.0",
+    "@x402/extensions": "~2.33.0",
+    "@x402/stellar": "~2.33.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.0",
     "pg": "^8.23.1",
@@ -44,7 +44,7 @@
     "@stellar-x402/sdk": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/pg": "^8.23.1",
-    "@x402/express": "~2.31.0",
-    "@x402/fetch": "~2.31.0"
+    "@x402/express": "~2.33.0",
+    "@x402/fetch": "~2.33.0"
   }
 }
