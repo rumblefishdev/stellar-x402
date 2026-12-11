@@ -63,6 +63,7 @@ import {
   LeaseLostError,
   PayerNotAuthorizedError,
   REFUSAL_HORIZON_LEDGERS,
+  UPTO_NOT_SETTLED_REASON,
   createSettler,
   expectTransfer,
   fingerprintOf,
@@ -1245,6 +1246,32 @@ describe("createSettler", () => {
     expect(answer.record).toBeUndefined();
     expect(await store.get(key)).toBeUndefined();
     expect(await store.get(`${pubnet}:${payer}:${nonce}`)).toBeUndefined();
+  });
+
+  it("refuses an upto payment before any check or record, until it settles upto (0015)", async () => {
+    const check = vi.fn(passing);
+    const { settle, store, submit, hooks, metrics } = setup(landing(), { check });
+    const answer = await settle(payload(), { ...requirements, scheme: "upto" });
+    expect(answer.response).toEqual({
+      success: false,
+      errorReason: UPTO_NOT_SETTLED_REASON,
+      errorMessage: "this facilitator doesn't settle upto payments yet",
+      transaction: "",
+      network,
+    });
+    expect(check).not.toHaveBeenCalled();
+    expect(hooks.beforeSubmit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    // Nothing recorded, so the same payment can settle once upto does.
+    expect(answer.record).toBeUndefined();
+    expect(await store.get(key)).toBeUndefined();
+    expect(
+      metrics.value("settlement_outcomes_total", {
+        result: "error",
+        reason: UPTO_NOT_SETTLED_REASON,
+        replay: "false",
+      }),
+    ).toBe(1);
   });
 
   it("warns and counts a fee or ledger refusal, which means the pool disagreed with /verify", async () => {

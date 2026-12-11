@@ -1,0 +1,538 @@
+import {
+  Address,
+  Keypair,
+  StrKey,
+  hash,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
+import type { SorobanRpc } from "@stellar-x402/signer-pool";
+import { getNetworkPassphrase } from "@x402/stellar";
+import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
+import type { IsNonceUsed } from "./nonce-used.js";
+
+/**
+ * `/verify` for `upto` (task 0015), the rules in the spec's "Facilitator Verification Rules": the
+ * protocol fields, the client's one auth entry and its tree, the time bounds, the facilitator's
+ * safety and the nonce. The simulation (the spec's §6) is the next slice, with the settlement that
+ * builds the same call, so a `C…` client's signature is not checked here yet. `createChecker`
+ * reaches this only while `UPTO_VERIFY` is on, and `/settle` refuses `upto` until then.
+ */
+
+/** The canonical UptoProxy per network (spec, "Canonical UptoProxy Deployments"). */
+export const UPTO_PROXY: Partial<Record<StellarNetwork, string>> = {
+  [STELLAR_NETWORKS.testnet]: "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+};
+
+/** The contract's cap on an allowance's life (ADR 0010, D11; `MAX_ALLOWANCE_LEDGERS`). */
+export const MAX_ALLOWANCE_LEDGERS = 17_280;
+
+/**
+ * The spec's "small margin" on both window bounds, for the ledger close-time estimate: about a
+ * minute at 5 s a ledger.
+ */
+export const UPTO_WINDOW_MARGIN_LEDGERS = 12;
+
+export const UPTO_REASONS = {
+  malformed: "invalid_upto_stellar_payload_malformed",
+  unsupportedCredential: "invalid_upto_stellar_payload_unsupported_credential_type",
+  wrongContract: "invalid_upto_stellar_payload_wrong_contract",
+  authMismatch: "invalid_upto_stellar_payload_auth_mismatch",
+  missingSignature: "invalid_upto_stellar_payload_missing_payer_signature",
+  tooFar: "invalid_upto_stellar_signature_expiration_too_far",
+  notYetValid: "invalid_upto_stellar_payload_not_yet_valid",
+  expired: "invalid_upto_stellar_payload_expired",
+  nonceUsed: "invalid_upto_stellar_payload_nonce_used",
+  facilitatorIsPayer: "invalid_upto_stellar_payload_facilitator_is_payer",
+  receiverAuthorization: "invalid_upto_stellar_payload_receiver_authorization",
+  invalidRecipient: "invalid_upto_stellar_payload_invalid_recipient",
+} as const;
+
+/** The latest closed ledger: its sequence and its close time in unix seconds. */
+export interface LatestLedger {
+  sequence: number;
+  closeTime: number;
+}
+
+export interface UptoVerifyDeps {
+  /** The canonical UptoProxy of the network this process serves. */
+  proxy: string;
+  /**
+   * The receiver authorizers this facilitator treats as its own: the fee account, and a retired
+   * one within its window (ADR 0017 decision 6). A payment for one of them is facilitator-delegated.
+   */
+  receiverAuthorizers: readonly string[];
+  /** The latest closed ledger. Its close time is "now": the contract checks the ledger's. */
+  latest: () => Promise<LatestLedger>;
+  /** The network's target ledger close time in seconds (CAP-0070), which the spec says to read. */
+  ledgerCloseSeconds: () => Promise<number>;
+  /** A `G…` account's entry, for its signers and thresholds; `undefined` when it doesn't exist. */
+  account: (address: string) => Promise<xdr.AccountEntry | undefined>;
+}
+
+/** What the `upto` checks need from `createChecker`'s dependencies. */
+export interface UptoCheckDeps {
+  network: StellarNetwork;
+  facilitator: string;
+  channels: readonly string[];
+  nonceUsed: IsNonceUsed;
+  upto: UptoVerifyDeps;
+}
+
+/** The arguments the client signed, read from its entry. */
+export interface UptoTerms {
+  token: string;
+  from: string;
+  to: string;
+  receiverAuthorizer: string;
+  maxAmount: bigint;
+  /** The payment ID, 32 bytes. */
+  paymentId: Buffer;
+  validAfter: bigint;
+  deadline: bigint;
+  allowanceExpirationLedger: number;
+}
+
+/** An `upto` payment that passed every check of this slice, for the settlement slice. */
+export interface VerifiedUpto {
+  entry: xdr.SorobanAuthorizationEntry;
+  terms: UptoTerms;
+  payer: string;
+  /** The int64 nonce of the client's auth entry, as a decimal string. */
+  nonce: string;
+  /** Whether the facilitator authorizes the amount (ADR 0017), or the seller does. */
+  delegated: boolean;
+  /** The ledger the time checks read. */
+  currentLedger: number;
+}
+
+export type UptoChecked = { response: VerifyResponse; upto?: VerifiedUpto };
+
+/** The `upto` checks in the spec's order; the first refusal is the answer. */
+export async function checkUpto(
+  deps: UptoCheckDeps,
+  payload: PaymentPayload,
+  requirements: PaymentRequirements,
+): Promise<UptoChecked> {
+  const { upto } = deps;
+  // §1 Protocol.
+  if (requirements.network !== deps.network) {
+    return refuse("invalid_network", undefined, `this facilitator serves ${deps.network}`);
+  }
+  if (payload.x402Version !== 2) {
+    return refuse(UPTO_REASONS.malformed, undefined, "x402Version must be 2");
+  }
+  if (payload.accepted?.scheme !== "upto" || requirements.scheme !== "upto") {
+    return refuse(UPTO_REASONS.malformed, undefined, "the scheme must be upto");
+  }
+  if (payload.accepted.network !== requirements.network) {
+    return refuse(UPTO_REASONS.malformed, undefined, "the payload's network differs");
+  }
+  if (!/^[1-9][0-9]*$/.test(requirements.amount)) {
+    return refuse(UPTO_REASONS.malformed, undefined, "the maximum must be a positive integer");
+  }
+  const extra = (requirements.extra ?? {}) as Record<string, unknown>;
+  if (extra.areFeesSponsored !== true) {
+    return refuse(UPTO_REASONS.malformed, undefined, "extra.areFeesSponsored must be true");
+  }
+  const receiverAuthorizer = extra.receiverAuthorizer;
+  if (typeof receiverAuthorizer !== "string" || !isAddress(receiverAuthorizer)) {
+    return refuse(UPTO_REASONS.malformed, undefined, "extra.receiverAuthorizer must be an address");
+  }
+  const body = (payload.payload ?? {}) as Record<string, unknown>;
+  if (body.receiverAuthorization !== undefined) {
+    return refuse(
+      UPTO_REASONS.receiverAuthorization,
+      undefined,
+      "payload.receiverAuthorization must be absent at /verify",
+    );
+  }
+
+  // §2 The authorization entry.
+  const entry = decodeEntry(body.authorization);
+  if (!entry) {
+    return refuse(
+      UPTO_REASONS.malformed,
+      undefined,
+      "payload.authorization must be one SorobanAuthorizationEntry",
+    );
+  }
+  const credentials = addressCredentials(entry);
+  if (!credentials) {
+    return refuse(
+      UPTO_REASONS.unsupportedCredential,
+      undefined,
+      "the credentials must be Address or AddressV2",
+    );
+  }
+  const payer = Address.fromScAddress(credentials.address()).toString();
+  const root = entry.rootInvocation().function();
+  if (
+    root.switch() !== xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn() ||
+    Address.fromScAddress(root.contractFn().contractAddress()).toString() !== upto.proxy ||
+    root.contractFn().functionName().toString() !== "settle_upto"
+  ) {
+    return refuse(
+      UPTO_REASONS.wrongContract,
+      payer,
+      `the entry must authorize settle_upto on ${upto.proxy}`,
+    );
+  }
+  const signed = readTerms(entry, payer);
+  if (!signed) {
+    return refuse(UPTO_REASONS.authMismatch, payer, "the entry's tree isn't settle_upto's");
+  }
+  const terms: UptoTerms = {
+    ...signed,
+    token: requirements.asset,
+    to: requirements.payTo,
+    receiverAuthorizer,
+    maxAmount: BigInt(requirements.amount),
+  };
+  // Byte for byte: the tree from the requirements and the entry's own values must be the one signed.
+  const expected = clientInvocation(upto.proxy, terms).toXDR("base64");
+  if (entry.rootInvocation().toXDR("base64") !== expected) {
+    return refuse(
+      UPTO_REASONS.authMismatch,
+      payer,
+      "the entry doesn't match the requirements (token, payTo, receiver authorizer, maximum or approve)",
+    );
+  }
+
+  // §5 Safety, before any read.
+  const own = new Set([deps.facilitator, ...deps.channels, ...upto.receiverAuthorizers]);
+  if (own.has(payer) || payer === receiverAuthorizer) {
+    return refuse(
+      UPTO_REASONS.facilitatorIsPayer,
+      payer,
+      "the payer is the receiver authorizer or a facilitator account",
+    );
+  }
+  if (terms.to === upto.proxy || terms.to === payer) {
+    return refuse(UPTO_REASONS.invalidRecipient, payer, "payTo is the proxy or the payer");
+  }
+
+  // §3 Time bounds. The equality bounds the host's nonce entry, whose rent the facilitator pays.
+  const allowance = terms.allowanceExpirationLedger;
+  if (credentials.signatureExpirationLedger() !== allowance) {
+    return refuse(
+      UPTO_REASONS.tooFar,
+      payer,
+      `signatureExpirationLedger ${credentials.signatureExpirationLedger()} differs from ` +
+        `allowance_expiration_ledger ${allowance}`,
+    );
+  }
+  const isAccount = StrKey.isValidEd25519PublicKey(payer);
+  const [latest, closeSeconds, account] = await Promise.all([
+    upto.latest(),
+    upto.ledgerCloseSeconds(),
+    isAccount ? upto.account(payer) : undefined,
+  ]);
+  // §2 A G client's signature, as the host checks it, against the account's signers and medium
+  // threshold. A C client's `__check_auth` is the simulation's (the next slice).
+  if (isAccount && !(account && accountSigned(entry, credentials, deps.network, account))) {
+    return refuse(
+      UPTO_REASONS.missingSignature,
+      payer,
+      account
+        ? "the payer's signers don't reach its medium threshold, or a signature is invalid"
+        : "the payer's account doesn't exist",
+    );
+  }
+  const now = BigInt(latest.closeTime);
+  const windowLedgers = Math.ceil(requirements.maxTimeoutSeconds / closeSeconds);
+  if (windowLedgers > MAX_ALLOWANCE_LEDGERS) {
+    return refuse(
+      UPTO_REASONS.tooFar,
+      payer,
+      `maxTimeoutSeconds ${requirements.maxTimeoutSeconds} is about ${windowLedgers} ledgers; ` +
+        `the contract allows at most ${MAX_ALLOWANCE_LEDGERS}`,
+    );
+  }
+  if (now < terms.validAfter) {
+    return refuse(
+      UPTO_REASONS.notYetValid,
+      payer,
+      `valid_after ${terms.validAfter} is after ${now}`,
+    );
+  }
+  if (now > terms.deadline || latest.sequence > allowance) {
+    return refuse(UPTO_REASONS.expired, payer, "the payment's deadline or allowance has passed");
+  }
+  if (terms.deadline > now + BigInt(requirements.maxTimeoutSeconds)) {
+    return refuse(
+      UPTO_REASONS.tooFar,
+      payer,
+      `deadline ${terms.deadline} is more than maxTimeoutSeconds after ${now}`,
+    );
+  }
+  const furthest = latest.sequence + windowLedgers + UPTO_WINDOW_MARGIN_LEDGERS;
+  if (allowance > furthest) {
+    return refuse(
+      UPTO_REASONS.tooFar,
+      payer,
+      `allowance_expiration_ledger ${allowance} is past ledger ${furthest}, the window's end`,
+    );
+  }
+  const untilDeadline = Math.ceil(Number(terms.deadline - now) / closeSeconds);
+  const earliest = latest.sequence + untilDeadline - UPTO_WINDOW_MARGIN_LEDGERS;
+  if (allowance < earliest) {
+    return refuse(
+      UPTO_REASONS.tooFar,
+      payer,
+      `allowance_expiration_ledger ${allowance} ends before the deadline (ledger ${earliest} or later)`,
+    );
+  }
+
+  // §4 Single use, on chain. The settlement record's half is `/settle`'s.
+  const nonce = credentials.nonce().toString();
+  if (await deps.nonceUsed(payer, nonce)) {
+    return refuse(UPTO_REASONS.nonceUsed, payer, "the entry's nonce is already used on chain");
+  }
+  return {
+    response: { isValid: true, payer },
+    upto: {
+      entry,
+      terms,
+      payer,
+      nonce,
+      delegated: upto.receiverAuthorizers.includes(receiverAuthorizer),
+      currentLedger: latest.sequence,
+    },
+  };
+}
+
+/** The tree a client signs (spec, "Authorization Entry"). */
+export function clientInvocation(proxy: string, t: UptoTerms): xdr.SorobanAuthorizedInvocation {
+  return contractFn(
+    proxy,
+    "settle_upto",
+    [
+      address(t.token),
+      address(t.to),
+      address(t.receiverAuthorizer),
+      nativeToScVal(t.maxAmount, { type: "i128" }),
+      xdr.ScVal.scvBytes(t.paymentId),
+      nativeToScVal(t.validAfter, { type: "u64" }),
+      nativeToScVal(t.deadline, { type: "u64" }),
+    ],
+    [
+      contractFn(t.token, "approve", [
+        address(t.from),
+        address(proxy),
+        nativeToScVal(t.maxAmount, { type: "i128" }),
+        nativeToScVal(t.allowanceExpirationLedger, { type: "u32" }),
+      ]),
+    ],
+  );
+}
+
+/**
+ * Reads the network's target ledger close time (CAP-0070's `ConfigSettingSCPTiming`) and keeps it
+ * for `ttlMs`, an hour by default: it changes only by a validator vote. A failed read throws, so the
+ * payment gets no verdict, as for any other RPC read.
+ */
+export function createCloseTimeReader(
+  rpc: Pick<SorobanRpc, "getLedgerEntries">,
+  ttlMs = 3_600_000,
+  now: () => number = Date.now,
+): () => Promise<number> {
+  let cached: { seconds: number; at: number } | undefined;
+  return async () => {
+    if (cached && now() - cached.at < ttlMs) return cached.seconds;
+    const key = xdr.LedgerKey.configSetting(
+      new xdr.LedgerKeyConfigSetting({
+        configSettingId: xdr.ConfigSettingId.configSettingScpTiming(),
+      }),
+    );
+    const { entries } = await rpc.getLedgerEntries(key);
+    const entry = entries[0];
+    if (!entry) throw new Error("the network's SCP timing setting wasn't found");
+    const ms = entry.val.configSetting().contractScpTiming().ledgerTargetCloseTimeMilliseconds();
+    const seconds = ms / 1000;
+    if (!(seconds > 0)) throw new Error(`the network's ledger close time is ${ms} ms`);
+    cached = { seconds, at: now() };
+    return seconds;
+  };
+}
+
+function decodeEntry(value: unknown): xdr.SorobanAuthorizationEntry | undefined {
+  if (typeof value !== "string" || value.length === 0) return undefined;
+  try {
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(value, "base64");
+    // Trailing bytes would mean more than one entry, or garbage after it.
+    return entry.toXDR("base64") === value ? entry : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function addressCredentials(
+  entry: xdr.SorobanAuthorizationEntry,
+): xdr.SorobanAddressCredentials | undefined {
+  const credentials = entry.credentials();
+  switch (credentials.switch()) {
+    case xdr.SorobanCredentialsType.sorobanCredentialsAddress():
+      return credentials.address();
+    case xdr.SorobanCredentialsType.sorobanCredentialsAddressV2():
+      return credentials.addressV2();
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The client's own choices from its entry: the payment ID, `valid_after` and `deadline` from the
+ * root, the allowance expiry from `approve`. The rest comes from the requirements, and the byte
+ * comparison then checks the whole tree. `undefined` when the shape isn't `settle_upto`'s.
+ */
+function readTerms(
+  entry: xdr.SorobanAuthorizationEntry,
+  from: string,
+):
+  | Pick<UptoTerms, "from" | "paymentId" | "validAfter" | "deadline" | "allowanceExpirationLedger">
+  | undefined {
+  try {
+    const root = entry.rootInvocation();
+    const args = root.function().contractFn().args();
+    const subs = root.subInvocations();
+    if (args.length !== 7 || subs.length !== 1) return undefined;
+    const sub = subs[0]!.function();
+    if (
+      sub.switch() !== xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn()
+    ) {
+      return undefined;
+    }
+    const approve = sub.contractFn().args();
+    if (approve.length !== 4) return undefined;
+    const id = args[4]!;
+    const [validAfter, deadline, allowance] = [args[5]!, args[6]!, approve[3]!];
+    if (
+      id.switch() !== xdr.ScValType.scvBytes() ||
+      id.bytes().length !== 32 ||
+      validAfter.switch() !== xdr.ScValType.scvU64() ||
+      deadline.switch() !== xdr.ScValType.scvU64() ||
+      allowance.switch() !== xdr.ScValType.scvU32()
+    ) {
+      return undefined;
+    }
+    return {
+      from,
+      paymentId: Buffer.from(id.bytes()),
+      validAfter: scValToNative(validAfter) as bigint,
+      deadline: scValToNative(deadline) as bigint,
+      allowanceExpirationLedger: allowance.u32(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The host's cap on an account's signatures (`MAX_ACCOUNT_SIGNATURES`). */
+const MAX_ACCOUNT_SIGNATURES = 20;
+
+/**
+ * Whether a G account's entry is signed as the host requires (`check_account_authentication` in
+ * soroban-env-host): 1 to 20 signatures over the entry's preimage (the two preimages of
+ * `scheme_exact_stellar.md` §3), keys in strictly ascending order, each valid and each a signer of
+ * the account with a weight above 0 (the master key's is `thresholds[0]`), together reaching the
+ * account's medium threshold.
+ */
+function accountSigned(
+  entry: xdr.SorobanAuthorizationEntry,
+  credentials: xdr.SorobanAddressCredentials,
+  network: StellarNetwork,
+  account: xdr.AccountEntry,
+): boolean {
+  try {
+    const networkId = hash(Buffer.from(getNetworkPassphrase(network)));
+    const v2 =
+      entry.credentials().switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddressV2();
+    const preimage = v2
+      ? xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress(
+          new xdr.HashIdPreimageSorobanAuthorizationWithAddress({
+            networkId,
+            nonce: credentials.nonce(),
+            signatureExpirationLedger: credentials.signatureExpirationLedger(),
+            address: credentials.address(),
+            invocation: entry.rootInvocation(),
+          }),
+        )
+      : xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+          new xdr.HashIdPreimageSorobanAuthorization({
+            networkId,
+            nonce: credentials.nonce(),
+            signatureExpirationLedger: credentials.signatureExpirationLedger(),
+            invocation: entry.rootInvocation(),
+          }),
+        );
+    const payload = hash(preimage.toXDR());
+    const signature = credentials.signature();
+    if (signature.switch() !== xdr.ScValType.scvVec()) return false;
+    const signatures = signature.vec() ?? [];
+    if (signatures.length === 0 || signatures.length > MAX_ACCOUNT_SIGNATURES) return false;
+    const thresholds = account.thresholds();
+    const master = Buffer.from(account.accountId().ed25519());
+    const weights = new Map<string, number>([[master.toString("hex"), thresholds[0]!]]);
+    for (const signer of account.signers()) {
+      const key = signer.key();
+      if (key.switch() === xdr.SignerKeyType.signerKeyTypeEd25519()) {
+        weights.set(Buffer.from(key.ed25519()).toString("hex"), signer.weight());
+      }
+    }
+    let previous: Buffer | undefined;
+    let weight = 0;
+    for (const item of signatures) {
+      const fields = new Map(
+        (item.map() ?? []).map((field) => [field.key().sym().toString(), field.val().bytes()]),
+      );
+      const publicKey = fields.get("public_key");
+      const bytes = fields.get("signature");
+      if (!publicKey || !bytes || publicKey.length !== 32) return false;
+      if (previous && Buffer.compare(previous, publicKey) >= 0) return false;
+      const signer = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(publicKey));
+      if (!signer.verify(payload, bytes)) return false;
+      const signerWeight = weights.get(Buffer.from(publicKey).toString("hex")) ?? 0;
+      if (signerWeight === 0) return false;
+      weight += signerWeight;
+      previous = Buffer.from(publicKey);
+    }
+    return weight >= thresholds[2]!;
+  } catch {
+    return false;
+  }
+}
+
+function contractFn(
+  contract: string,
+  functionName: string,
+  args: xdr.ScVal[],
+  subInvocations: xdr.SorobanAuthorizedInvocation[] = [],
+): xdr.SorobanAuthorizedInvocation {
+  return new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+      new xdr.InvokeContractArgs({
+        contractAddress: new Address(contract).toScAddress(),
+        functionName,
+        args,
+      }),
+    ),
+    subInvocations,
+  });
+}
+
+function address(value: string): xdr.ScVal {
+  return new Address(value).toScVal();
+}
+
+function isAddress(value: string): boolean {
+  return StrKey.isValidEd25519PublicKey(value) || StrKey.isValidContract(value);
+}
+
+function refuse(invalidReason: string, payer: string | undefined, invalidMessage: string) {
+  return {
+    response: { isValid: false, invalidReason, invalidMessage, payer } satisfies VerifyResponse,
+  };
+}
