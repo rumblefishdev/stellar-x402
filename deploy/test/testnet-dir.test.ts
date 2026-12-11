@@ -217,10 +217,11 @@ describe("4. testnet's Compose file keeps the Docker names", () => {
 });
 
 describe("5. secrets read from each unit's own /run/x402 directory", () => {
+  // But the RPC URL list: not a credential, it sits beside compose.yaml (0117).
   test("every secret of testnet's compose file reads from /run/x402/testnet", () => {
     const files = [...block(read("testnet/compose.yaml"), "secrets").matchAll(/^\s+file: (.*)$/gm)];
-    expect(files.length).toBeGreaterThan(0);
-    for (const [, file] of files)
+    expect(files.length).toBeGreaterThan(1);
+    for (const [, file] of files.filter(([, file]) => file !== "./rpc-urls.testnet"))
       expect(file).toMatch(/^\$\{SECRETS_DIR:-\/run\/x402\/testnet\}\//);
   });
 
