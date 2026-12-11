@@ -130,6 +130,7 @@ const facilitatorServer = await main(
     CLIENT_IP: "socket",
     CHANNELS: channelKeys.map((keypair) => keypair.publicKey()).join(","),
     PORT: "0",
+    LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
     DATABASE_URL: process.env.DATABASE_URL,
   },

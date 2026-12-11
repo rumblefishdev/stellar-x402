@@ -44,6 +44,7 @@ export async function startFacilitator(databaseUrl: string) {
       CHANNELS: channel.publicKey(),
       SEARCH_MODEL_URL: searchModel.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       // The example seller runs on this machine; without it the catalog drops its listing (0054).
       CATALOG_LIST_LOCAL: "true",
     },
