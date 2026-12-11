@@ -1,6 +1,6 @@
 #!/bin/sh
 # pgBackRest end to end on this machine (task 0026): the real postgres-testnet and
-# pgbackrest-testnet services from deploy/production/compose.yaml, an SFTP server for the Storage
+# pgbackrest-testnet services from deploy/testnet/compose.yaml, an SFTP server for the Storage
 # Box, and x402-pgbackrest-push, the script the server's .path unit runs. It passes only when a
 # restore gives back a row written before the backup (A) and one written after it (B), which only
 # the WAL pushed after the backup holds. Then `check` and `verify`. Run by hand; it cleans up after
@@ -27,7 +27,7 @@ export X402_KNOWN_HOSTS="$RIG/known_hosts" X402_LAST_OK="$RIG/last-ok"
 # Read by Compose for services this run never starts.
 export FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused
 export OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused
-X402_COMPOSE="docker compose -p x402-pgbtest -f $root/deploy/production/compose.yaml -f $here/compose.override.yaml"
+X402_COMPOSE="docker compose -p x402-pgbtest -f $root/deploy/testnet/compose.yaml -f $here/compose.override.yaml"
 export X402_COMPOSE
 compose() { $X402_COMPOSE "$@"; }
 pgb() { compose run --rm --no-deps pgbackrest-testnet --stanza=testnet "$@"; }

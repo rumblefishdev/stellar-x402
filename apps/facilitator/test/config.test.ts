@@ -10,6 +10,7 @@ import {
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
+  parseSeedConfig,
 } from "../src/config.js";
 import { signerEnv } from "./fake-openbao.js";
 
@@ -238,6 +239,15 @@ describe("parseConfig", () => {
 
   it("accepts PORT 0, which lets the system pick a free port", () => {
     expect(parseConfig({ ...minimal, PORT: "0" }).port).toBe(0);
+  });
+
+  it("takes LISTEN_HOST as an IP address, and leaves it unset for every interface (0175)", () => {
+    expect(parseConfig(minimal).host).toBeUndefined();
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "::1" }).host).toBe("::1");
+    expect(problems({ ...minimal, LISTEN_HOST: "localhost" })).toEqual([
+      "LISTEN_HOST must be an IP address",
+    ]);
   });
 
   it("keeps the settle budget below the seller's 90 s and the repeat wait within the budget", () => {
@@ -557,6 +567,21 @@ describe("parseMigrateConfig", () => {
   });
 });
 
+describe("parseSeedConfig (0126)", () => {
+  it("takes pubnet, which the facilitator itself refuses before launch", () => {
+    expect(
+      parseSeedConfig({ DATABASE_URL: "postgres://db/x402", NETWORK: "stellar:pubnet" }),
+    ).toEqual({
+      databaseUrl: "postgres://db/x402",
+      network: "stellar:pubnet",
+    });
+  });
+
+  it("refuses to run without NETWORK, so no run writes a network nobody named", () => {
+    expect(() => parseSeedConfig({ DATABASE_URL: "postgres://db/x402" })).toThrow(/NETWORK/);
+  });
+});
+
 describe("settings read from files", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-config-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -580,6 +605,15 @@ describe("settings read from files", () => {
     expect(
       parseMigrateConfig({ DATABASE_URL_FILE: file("migrate-url", "postgres://db/x402\n") }),
     ).toEqual({ databaseUrl: "postgres://db/x402" });
+  });
+
+  it("reads RPC_URLS_FILE kept one URL per line, each ending with a comma, in its order", () => {
+    // deploy/<network>/rpc-urls.<network> (0117): every image reads it as a comma list.
+    const config = parseConfig({
+      ...minimal,
+      RPC_URLS_FILE: file("rpc-urls-lines", "https://rpc-1.example,\nhttps://rpc-0.example,\n"),
+    });
+    expect(config.rpcUrls).toEqual(["https://rpc-1.example", "https://rpc-0.example"]);
   });
 
   it("falls back to the plain values when no _FILE is set", () => {

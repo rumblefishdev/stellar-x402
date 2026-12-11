@@ -1,0 +1,258 @@
+---
+id: "0015"
+title: "Wire upto settlement into the facilitator's /settle (post-T1)"
+type: FEATURE
+status: active
+owner: okarcz
+milestone: 3
+related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
+tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
+links:
+  - ../../../docs/architecture/m1-spine.md
+history:
+  - date: "2026-10-07"
+    status: backlog
+    who: claude
+    note: "Split from 0009 by the 0012 M1 architecture spine: upto settlement in /settle comes after T1."
+  - date: "2026-10-07"
+    status: backlog
+    who: claude
+    note: "Tagged Payments lane by 0012 (outside T1)."
+  - date: "2026-10-09"
+    status: backlog
+    who: claude
+    note: >
+      Added the upto /verify rules from the 0035 security review: the allowance window bound
+      (fee inflation by rent), the signature-expiry match, from != facilitator, the token from
+      the requirements. related_tasks += 0035.
+  - date: "2026-10-09"
+    status: backlog
+    who: claude
+    note: >
+      Added the stacked-rent measures from 0035 (330,032 stroops measured on testnet): a separate,
+      higher upto fee ceiling and a keeper for the accepted tokens' instances.
+  - date: "2026-10-28"
+    status: backlog
+    who: okarcz
+    note: >
+      Moved to milestone 2 and waits on 0034: work starts only once the x402 Foundation
+      accepts the Stellar upto spec. Context fixed: the record, budgets and lease come from 0019,
+      0024 and 0025, not 0009.
+  - date: "2026-11-16"
+    status: backlog
+    who: okarcz
+    note: >
+      Added the seller check for facilitator-delegated mode: the facilitator signs the amount
+      itself, so `/settle` must check that the caller owns the offer's payTo (an API key alone
+      is not enough). related_tasks += 0105.
+  - date: "2026-11-16"
+    status: backlog
+    who: okarcz
+    note: >
+      Moved to milestone 3. The Panel Review budget gives Tranche #2 only the spec, submitted to
+      the TSC (0034). Tranche #3 holds the upstream merge, the conformance suite with a settled
+      transaction per scheme, and the buffer for TSC turnaround, and all of them need this task.
+      It can still start early if upstream accepts the spec during M2.
+  - date: "2026-12-03"
+    status: backlog
+    who: okarcz
+    note: >
+      Took in 0058 (the upto e2e harness's account reads) in the Payments-lane cleanup before M3.
+      related_tasks += 0058.
+  - date: "2026-12-07"
+    status: backlog
+    who: okarcz
+    note: >
+      Split out the parts that don't depend on the upto spec upstream (#3781): the token instance
+      keeper (0176), the e2e harness's account reads (0177) and the catalog's schemes column
+      (0178). Context brought up to date: 0024, 0025, 0105 and 0048 are done. Added "Decide before
+      building" for the facilitator's consent and the seller check in delegated mode.
+      related_tasks += 0048, 0176, 0177, 0178.
+  - date: "2026-12-08"
+    status: backlog
+    who: okarcz
+    note: >
+      0176 not built: USDC's instance is prepaid for months and anyone's transfer tops it up, so
+      the stacked rent needs only the higher upto ceiling. Measure 2 and the criteria no longer
+      wait on 0176.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: Started.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: >
+      Decision 1 recorded in ADR 0017 (proposed): the settlement code signs the fee account's
+      address-credential entry after the claim, expiring with the client's signature.
+      related_adr += 0013, 0015, 0017.
+  - date: "2026-12-09"
+    status: active
+    who: okarcz
+    note: >
+      Decision 2 recorded in ADR 0018 (proposed): a stored owner → payTo link, proved once
+      (SEP-53 or home_domain stellar.toml for G, SEP-45 for C), needed on testnet too.
+      related_adr += 0018.
+  - date: "2026-12-11"
+    status: active
+    who: okarcz
+    note: >
+      Stan's approval of #340 applied: ADR 0017 decisions 5 (a missed bound reopens once the
+      client's nonce is unused) and 6 (a retired receiver authorizer accepted for one window,
+      ADR 0013 and 0015 amended), ADR 0018's verifier contract for C accounts, text fixes.
+---
+
+# Wire upto settlement into the facilitator's /settle (post-T1)
+
+## Summary
+
+Add `upto` to the facilitator's settlement path built in 0009 for `exact`, and advertise it in
+`/supported`. In T1, `upto` is only the contract and its design (0004, 0005). This task comes
+after T1.
+
+**The facilitator must consent to every `upto` settlement.** `settle_upto` calls
+`receiver_authorizer.require_auth()`, which in facilitator-delegated mode is the fee account. The
+pool has refused a source-account entry since `d85b041`, and since 0093 it sets no operation
+source; it accepts an address entry signed by the facilitator, which the
+`upto` e2e suite and `testnet-smoke.ts` already build (neither runs in CI). Choose how the
+facilitator gives consent here (see "Decide before building"). Both ways need the consenting
+account's medium threshold (`soroban-env-host` 30.0.0 `account_contract.rs:245`). 0048 kept the hot
+key's full power (ADR 0015), so the fee account can still consent; if a later threshold change
+raises its medium threshold (ADR 0015's trigger, 0133), consent must come from another account, and
+clients sign that address.
+
+## Context
+
+- **Waits on 0034** (okarcz, 2026-10-28): start only once the x402 Foundation accepts the
+  Stellar `upto` spec (#3781). Until then the design can still change, so nothing is built here.
+  After that, this task is the source of 0034's upstream facilitator class.
+- 0009 built `/settle` for `exact` on the pool. The rest of the path that `upto` reuses (AD-2,
+  AD-6, AD-16, AD-18) comes from three other tasks, all done:
+  - **0019** (done): the settlement record, its attempt states and the startup and periodic
+    reconciliation of records that aren't final. An `upto` attempt goes through the same
+    records.
+  - **0024** (done): the spend budgets and breakers. `upto`'s higher fee ceiling (below)
+    counts against them, and pubnet stays refused until 0024 lands.
+  - **0025** (done): the channel lease and the shutdown drain. `upto` settles only while the
+    process holds the lease, and an unsent `upto` call is refused on shutdown like an `exact`
+    one.
+- **0105** (done) requires an API key on pubnet's `/verify` and `/settle`; the caller reaches the
+  settlement hooks as `Caller.owner` (`settlement/hooks.ts`), a registry name such as
+  `operator:acme-weather`, with no link to a Stellar account yet.
+- The `upto` client classes and `scheme_upto_stellar.md` go upstream later (ADR 0001); until
+  then we depend on a local build.
+- **Split out on 2026-12-07,** because they don't depend on the spec and can be built before
+  this task starts: the token instance keeper (**0176**, not built: see "Stacked rent"), the e2e
+  harness's account reads (**0177**, from 0058) and the catalog's schemes column (**0178**, from
+  0032).
+
+## Decide before building
+
+Write both down (task note or ADR) while waiting on #3781, and build them only after it merges,
+since they touch the spec's "Receiver Authorizer Modes".
+
+1. **How the facilitator consents to `settle_upto`.** `settle_upto` calls
+   `receiver_authorizer.require_auth()`. The pool refuses a source-account entry, so either the fee
+   account signs an address entry (as the pool still accepts), or another account consents and
+   clients sign that address. Pick one, with what each means for the medium threshold (above)
+   and for the address clients put in their payload.
+
+   **Recorded in ADR 0017 (proposed, 2026-12-09):** the fee account consents, as ADR 0015 already
+   chose. The settlement code signs its address-credential entry after it wins the claim, through a
+   `signAuthEntry` that checks the entry's shape, and adds it to `ContractCall.auth`; the pool
+   doesn't change. The entry and the transaction share the bound `min(client's expiry, latest +
+   MAX_VALIDITY_LEDGERS)`, and a planned rotation waits one window before merging (Stan's review
+   of #340, 2026-12-10). A sent envelope that misses that bound reopens the payment once the
+   client's nonce is shown unused, and a retired receiver authorizer stays accepted and signed
+   for during that window (Stan's approval of #340, 2026-12-10).
+2. **How `/settle` knows the caller owns the offer's `payTo` in facilitator-delegated mode.** Today
+   an API key's owner is a registry name only. Decide where the binding between a key and a
+   seller's Stellar account lives (the key registry, the catalog's offer, or a signed proof), how
+   a seller proves it once, and what testnet does, where 0105 asks for no key.
+
+   **Recorded in ADR 0018 (proposed, 2026-12-09):** `/settle` needs an API key whose owner is linked
+   to the offer's payTo, checked before the claim. The facilitator stores one owner per payTo,
+   proved once by a challenge: SEP-53 or the `stellar.toml` at the payTo's `home_domain` for a G
+   account, a SEP-45-like proof for a C account. A new proof moves the link. Testnet asks for a key
+   and a link for facilitator-delegated `upto` only, until 0171; a `stellar.toml` proof can create a
+   link but not move one, and SEP-53 counts only when the master key meets medium (Stan's review of
+   #340). A C account proves through a small verifier contract of ours, simulated only; a
+   multisig seller whose owner left waits for a SEP-53 proof or an operator's unlink.
+
+## Implementation
+
+- **`/verify` for `upto`**, the rules in the contract README's "Facilitator guide › Verify".
+  The 0035 security review found that today only the e2e suite's `checkClientAuth` enforces
+  them, and the threat model relies on them. Refuse:
+  - `allowance_expiration_ledger` past `latestLedger + ceil(maxTimeoutSeconds / closeTime)` plus a
+    small margin. The payer picks it and the facilitator pays temporary rent on the nonce and the
+    allowance until then, about 1.3 stroops per ledger on testnet; the furthest the network
+    allows is 3.9 million stroops, refused by the fee ceiling after the seller has served. The
+    contract caps it at 17,280 ledgers (ADR 0010, D11) only as a backstop.
+  - **MUST:** a `signatureExpirationLedger` that differs from `allowance_expiration_ledger`. The
+    host keeps a nonce entry for the client's signature until then and the contract never sees
+    it, so this check is its only bound (PR #14 review);
+  - **MUST:** `allowance_expiration_ledger` before the deadline's ledger, less a margin. It would
+    pass verify and then fail the settlement with `Expired` after the seller has served (PR #14
+    review);
+  - `from` equal to the facilitator's address (the host refuses it on chain anyway);
+  - a `token` other than the requirements' asset; take it from the requirements, never the
+    payload, and check balance changes in the simulation, not only events (a no-op token
+    "settles" with an event and no transfer).
+  - Estimate ledgers from a fresh `getLatestLedger()`, never a stale anchor (PR #14 review).
+  - Port `checkClientAuth` and its e2e scenarios ("facilitator refuses an allowance that outlives
+    the window", "... a signature expiry that differs") as unit tests.
+- **Stacked rent: don't refuse valid payments over rent** (measured in 0035, testnet report
+  "The stacked worst case, measured"). A settlement where the proxy extends itself (+720) and the
+  SAC extends its own instance (+54,689 ledgers), with an expiry at the cap, cost 330,032 stroops,
+  over the default 250,000 ceiling; up to about 480,000 is possible for a SAC instance close to
+  expiry. **A separate, higher `maxFeeStroops` for `upto`,** about 500,000 by default, or sized
+  per token from its instance TTL. The facilitator pays it only on the rare settlement that
+  extends; ADR 0007's spend budgets still bound the total. No keeper (0176, 2026-12-08): the
+  measured case used a bench token with 3.84 days left, while USDC's instance is prepaid for
+  months (134 days on mainnet, 180 on testnet, on 2026-12-08) and anyone's transfer tops it up.
+- Build the `settle_upto` call from the payload and submit it through the pool (AD-2, AD-4).
+- **Facilitator-delegated mode: only the seller may set the amount.** Here the facilitator signs
+  the receiver authorization itself, so the chain proves nothing about who asked for the amount.
+  The spec leaves it to the facilitator to authenticate the resource server's `/settle` "out of
+  band" (`scheme_upto_stellar.md`, "Receiver Authorizer Modes"). Without that check:
+  1. The client, who holds its own payload, calls `/settle` with amount 0 before the seller does.
+     The facilitator records `(from, authorization nonce)` as settled, and the seller's own
+     `/settle` is refused: served, never paid.
+  2. Anyone who sees the payload (logs, a proxy) calls `/settle` with amount = the ceiling, and the
+     client pays the maximum for what it didn't use.
+
+  An API key alone (0105) is not enough, since a client can have one too. `/settle` for a
+  facilitator-delegated `upto` payment must check that the caller owns the offer's `payTo` (the
+  key bound to that seller's account), and refuse others before recording anything. Decide how
+  that binding is kept and what testnet does, where 0105 asks for no key. Self-managed mode needs
+  none of this: the seller's own signature over `actual_amount` is the proof, checked by the
+  enforcing simulation and on chain.
+- **Zero-amount `upto`:** submit nothing and return `transaction: ""`, as the spec allows.
+  Document that the client's nonce stays unused until its deadline. This was 0007 step 5
+  (0007 Emerged 2).
+- The transaction's `maxLedger` (AD-22) and the fee account's entry share ADR 0017's bound,
+  `min(client's signatureExpirationLedger, latest + MAX_VALIDITY_LEDGERS)`, with AD-22's
+  minimum-validity check. A sent envelope that misses it reopens the payment once the client's
+  nonce is shown unused (ADR 0017 decision 5).
+- Advertise `upto` in `/supported` (AD-13) once it works end to end.
+- The catalog's `scheme` filter (from 0032) is now **0178**: it must be done before `upto`
+  settlements are cataloged.
+- The `upto` e2e harness's account reads (from 0058) are now **0177**.
+
+## Acceptance Criteria
+
+- [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
+- [ ] A zero-amount `upto` settlement submits nothing
+- [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
+      deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
+      token other than the asset
+- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
+      whose simulated fee is between 250,000 and 500,000 stroops is accepted
+- [x] Both "Decide before building" points are recorded before the code that depends on them
+- [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
+      paid by hand when 0109's alarm fires (0176)
+- [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
+      `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
+      stranger's `/settle` at the ceiling

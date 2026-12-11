@@ -85,8 +85,8 @@ export type DiscoveryQuery =
  * version knows, and a 400 would fail every call it makes once upstream adds a filter. An empty
  * value counts as absent, since that client sends `?type=` for `type: ""`. A misspelled known
  * param (`type[]`, `payto`) is refused whatever its value, naming it as sent. `network` is a filter
- * like `payTo`: the catalog holds both Stellar networks whatever network this facilitator settles
- * on (0155), and another network's id matches nothing. `extensions=bazaar` is not passed on: every entry has it, and its GIN lookup scans the
+ * like `payTo`: the catalog holds this facilitator's network only (ADR 0012), and another
+ * network's id matches nothing. `extensions=bazaar` is not passed on: every entry has it, and its GIN lookup scans the
  * whole table.
  */
 export function parseDiscoveryQuery(raw: Record<string, unknown>): DiscoveryQuery {

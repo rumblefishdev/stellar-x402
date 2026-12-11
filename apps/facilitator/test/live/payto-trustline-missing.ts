@@ -185,7 +185,7 @@ async function startSeller(name: string, payTo: string, facilitatorUrl: string) 
   app.get("/weather", (req, res) => {
     res.json({ city: req.query.city, tempC: 14 });
   });
-  const listening = app.listen(0);
+  const listening = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => listening.once("listening", resolve));
   const { port } = listening.address() as AddressInfo;
   return { url: `http://127.0.0.1:${port}/weather?city=Warsaw`, close: () => listening.close() };
@@ -223,6 +223,7 @@ const facilitator = await main(
     CLIENT_IP: "socket",
     CHANNELS: channel.publicKey(),
     PORT: "0",
+    LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "info",
     DATABASE_URL: process.env.DATABASE_URL,
   },

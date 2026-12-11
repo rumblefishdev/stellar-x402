@@ -60,6 +60,13 @@ history:
       b7f08ac0 (soroban-infrastructure#20, #21), #242's alarms deploy deleting 31. Every rule
       drilled the same day; the heartbeat drilled again after Amazon Q's Slack token, inactive
       since 2026-11-20, was authorized again. AC 2 to 4 met; the cost check starts 2026-11-26.
+  - date: "2026-12-03"
+    status: active
+    who: stkrolikiewicz
+    note: >
+      AC 1 measured by inventory, as in 0138: ~$8.30 a month (20 metrics, 22 alarms) against
+      $8, the invoice flat from 26.11 to 30.11
+      ([R-cost-check-2026-12-03](notes/R-cost-check-2026-12-03.md)). Not met yet.
 ---
 
 # Carry out the monitoring decision for the facilitator, with every alarm fired again

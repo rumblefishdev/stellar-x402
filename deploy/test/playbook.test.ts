@@ -8,11 +8,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
-import { absolute, ENV, FILES, LOG_ROOT } from "./files.js";
+import { absolute, AWS_ENV, FILES, LOG_ROOT, SERVER_DIR, TESTNET_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
-const PLAYBOOK = read("ansible/playbook.yaml").replaceAll("{{ x402_environment }}", ENV);
+const PLAYBOOK = read("ansible/playbook.yaml")
+  .replaceAll("{{ x402_environment }}", SERVER_DIR)
+  .replaceAll("{{ x402_network }}", TESTNET_DIR);
 
 /** A top-level var's list, as the playbook writes it: `  name:` then `      - item` lines. */
 const listVar = (name: string) => {
@@ -95,7 +97,7 @@ describe("the playbook", () => {
     expect(task("The rotation of our logs")).toContain("dest: /etc/x402/logrotate.conf");
     expect(read("systemd/x402-logrotate.service")).toContain(" /etc/x402/logrotate.conf");
     expect(task("The agent's certificate")).toContain(
-      `dest: "/srv/x402/${ENV}/cloudwatch-agent.crt"`,
+      `dest: "/srv/x402/${SERVER_DIR}/cloudwatch-agent.crt"`,
     );
     expect(task("The agent's credentials setting")).toContain(
       'dest: "{{ cwagent_etc }}/common-config.toml"',
@@ -105,7 +107,7 @@ describe("the playbook", () => {
 
   test("builds the role's ARN from the anchor's account and decision 24's name", () => {
     expect(task("The logging role's ARNs, for the signing helper")).toContain(
-      `ROLE_ARN=arn:aws:iam::{{ logging_trust_anchor_arn.split(':')[4] }}:role/x402-${ENV}-logging`,
+      `ROLE_ARN=arn:aws:iam::{{ logging_trust_anchor_arn.split(':')[4] }}:role/x402-${AWS_ENV}-logging`,
     );
   });
 
@@ -141,7 +143,8 @@ describe("the playbook", () => {
     expect(units.map((m) => m[1]).sort()).toEqual([
       "x402-host-probe.timer",
       "x402-logrotate.timer",
-      `x402-watchdog@${ENV}.timer`,
+      `x402-router-watchdog@${SERVER_DIR}.timer`,
+      `x402-watchdog@${TESTNET_DIR}.timer`,
     ]);
   });
 
@@ -165,7 +168,7 @@ describe("the playbook", () => {
     const dirs = task("Directories");
     expect(dirs).toContain('- { path: /var/lib/x402/wal, owner: root, mode: "0700" }');
     expect(dirs).toContain('- { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }');
-    expect(read("production/compose.yaml")).toContain(
+    expect(read("testnet/compose.yaml")).toContain(
       "${WAL_DIR_TESTNET:-/var/lib/x402/wal/testnet}:/pgbackrest-wal",
     );
   });
@@ -174,17 +177,73 @@ describe("the playbook", () => {
     expect(task("The compose files and the deploy keys' forced commands")).toContain(
       '- { name: pgbackrest.conf, mode: "0644" }',
     );
-    expect(read("production/compose.yaml")).toContain(
+    expect(read("testnet/compose.yaml")).toContain(
       "./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro",
     );
+  });
+
+  // The RPC URL list is in the repo, not a credential (0117, ADR 0011): one public URL per line,
+  // each ending with a comma, so that an image from before the list's move reads it too.
+  test("keeps testnet's RPC URL list in the repo, a comma list one URL per line", () => {
+    const lines = read("testnet/rpc-urls.testnet").split("\n");
+    expect(lines.pop(), "ends with a newline").toBe("");
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.length).toBeLessThanOrEqual(3); // config.ts's MAX_RPC_URLS
+    for (const line of lines) expect(line).toMatch(/^https:\/\/[^\s,@${}]+,$/);
+    expect(new Set(lines).size, "no URL twice").toBe(lines.length);
+  });
+
+  test("mounts the repo's list where the facilitator reads it, and decrypts it no more", () => {
+    const compose = read("testnet/compose.yaml");
+    expect(compose).toContain("      RPC_URLS_FILE: /run/secrets/rpc-urls.testnet\n");
+    expect(compose).toMatch(/^ {2}rpc-urls\.testnet:\n {4}file: \.\/rpc-urls\.testnet\n/m);
+    expect(read("systemd/x402@.service")).not.toContain("rpc-urls");
+    const copy = task("The RPC URL list");
+    expect(copy).toContain('src: "{{ repo_deploy }}/testnet/rpc-urls.testnet"');
+    expect(copy).toContain(`dest: "/srv/x402/${TESTNET_DIR}/rpc-urls.testnet"`);
+    expect(copy).toContain('mode: "0644"');
+  });
+
+  // The runbook's emergency swap edits the server's copy; a later run must not put the failed
+  // order back unasked.
+  test("stops on a hand-edited list the repo lacks before it changes anything, and stamps the copy", () => {
+    const guard = task("The RPC URL list on the server has no hand edit the repo lacks");
+    for (const passes of [
+      "not x402_rpc_urls_server.stat.exists",
+      "x402_rpc_urls_server.stat.checksum == x402_rpc_urls_repo.stat.checksum",
+      "x402_rpc_urls_server.stat.checksum == (x402_rpc_urls_stamp.content | b64decode | trim)",
+      "(rpc_urls_override | default(false) | bool)",
+    ])
+      expect(guard).toContain(passes);
+    const steps = [
+      "Read the RPC URL list in the repo",
+      "Read the RPC URL list on the server",
+      "Read the stamp of the RPC URL list the last run copied",
+      "Read the stamp's checksum",
+      "The RPC URL list on the server has no hand edit the repo lacks",
+      "The RPC URL list",
+      "The stamp of the RPC URL list copied",
+    ];
+    expect(steps.map(order)).toEqual([...steps.map(order)].sort((a, b) => a - b));
+    expect(steps.map(order)).not.toContain(-1);
+    // A stop changes nothing, and the list is there before a compose.yaml that names it.
+    expect(order(steps.at(-1)!)).toBeLessThan(
+      order("The compose files and the deploy keys' forced commands"),
+    );
+    // An overridden hand edit keeps its URL on the server, for its fingerprint.
+    expect(task("The RPC URL list")).toContain("backup: true");
+    expect(task("Read the RPC URL list in the repo")).toContain("delegate_to: localhost");
+    const stamp = task("The stamp of the RPC URL list copied");
+    expect(stamp).toContain('content: "{{ x402_rpc_urls_repo.stat.checksum }}\\n"');
+    expect(stamp).toContain(`dest: "/srv/x402/${TESTNET_DIR}/rpc-urls.testnet.sha256"`);
   });
 
   // Started by the runbook's admin step after stanza-create; without the enable, a reboot would
   // drop them.
   test("enables pgBackRest's push and backup without starting them", () => {
     const t = task("pgBackRest's push and backup, enabled at boot");
-    expect(t).toContain(`- "x402-wal-testnet@${ENV}.path"`);
-    expect(t).toContain(`- "x402-backup-testnet@${ENV}.timer"`);
+    expect(t).toContain(`- "x402-wal-testnet@${TESTNET_DIR}.path"`);
+    expect(t).toContain(`- "x402-backup-testnet@${TESTNET_DIR}.timer"`);
     expect(t).toContain("enabled: true");
     expect(t).not.toMatch(/state:/);
   });
@@ -200,7 +259,7 @@ describe("the playbook", () => {
 
 describe("check-agent-certificate.sh", () => {
   const CHECK = `${DEPLOY}/scripts/check-agent-certificate.sh`;
-  const CN = `x402-cloudwatch-agent-${ENV}`;
+  const CN = `x402-cloudwatch-agent-${AWS_ENV}`;
   const dir = mkdtempSync(join(tmpdir(), "x402-cert-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cert = (name: string, cn: string, ext: string[], days = 365) => {
@@ -273,15 +332,15 @@ describe("check-agent-certificate.sh", () => {
     expect(r.stderr).toMatch(/expires/);
   });
 
-  const committed = `${DEPLOY}/ansible/files/cloudwatch-agent-${ENV}.crt`;
+  const committed = `${DEPLOY}/ansible/files/cloudwatch-agent-${AWS_ENV}.crt`;
   test.skipIf(!existsSync(committed))("passes the committed certificate", () => {
     const r = run(committed);
     expect([r.status, r.stderr]).toEqual([0, ""]);
   });
 
-  const metrics = `${DEPLOY}/ansible/files/metrics-agent-${ENV}.crt`;
+  const metrics = `${DEPLOY}/ansible/files/metrics-agent-${AWS_ENV}.crt`;
   test.skipIf(!existsSync(metrics))("passes the committed metrics agent's certificate", () => {
-    const r = run(metrics, `x402-metrics-agent-${ENV}`);
+    const r = run(metrics, `x402-metrics-agent-${AWS_ENV}`);
     expect([r.status, r.stderr]).toEqual([0, ""]);
   });
 });

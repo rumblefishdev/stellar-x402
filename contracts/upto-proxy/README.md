@@ -295,8 +295,8 @@ Two things keep them alive (task 0035):
   while the TTL is above about 30 days, so for months after a deployment it costs only the check
   (23 stroops).
 
-**Why with limits.** Rent is about 198.8 stroops per ledger extended, almost all for the WASM
-code, plus about 5,800 per extension (measured in the
+**Why with limits.** Rent was about 198.8 stroops per ledger extended on testnet in October 2026,
+almost all for the WASM code, plus about 5,800 per extension (measured in the
 [testnet report](../../docs/upto-proxy-testnet-report.md#keeping-the-contract-alive)). A plain
 `extend_ttl(threshold, extend_to)` would make one settlement refill the whole gap after a quiet
 period: 7 days of rent is about 24 million stroops, a hundred times the facilitator's default
@@ -305,8 +305,8 @@ costliest settlement near 215,000 stroops (86% of the ceiling), counting an allo
 17,280-ledger cap. Rent the token charges in the same settlement comes on top. Measured on testnet
 with a SAC instance extending itself by 54,689 ledgers, the stack cost 330,032 stroops, over the
 ceiling, and a facilitator with default settings would refuse that valid payment. Up to about
-480,000 is possible (extrapolated). The facilitator's `upto` ceiling and a keeper for the accepted
-tokens' instances are in task 0015
+480,000 is possible (extrapolated). The facilitator's `upto` ceiling for it is in task 0015; no keeper
+extends the token's instance, since USDC's was prepaid for months on 2026-12-08 (task 0176)
 ([testnet report](../../docs/upto-proxy-testnet-report.md#keeping-the-contract-alive)). Below the target every
 settlement extends by 720; once the TTL is at the target, the minimum keeps extensions to about
 one per 10 minutes under steady traffic, so the fixed cost per extension isn't paid on every
@@ -317,9 +317,11 @@ an hour and the TTL still runs down. The deploy-time extension covers that for a
 deployment nobody settles on for longer must be extended again by its operator, or restored
 (anyone can, and since protocol 23 a settlement restores it by itself, at extra cost). The
 constants are in ledgers, so a faster ledger close time shortens them in time but keeps the fee
-bound. The rent rate rises with the network's total state, so the cap's margin should be checked
-again before mainnet. `extend_ttl_with_limits` needs protocol 26 or later (testnet runs 29);
-confirm mainnet's version before deploying there.
+bound. The rent rate rises with the network's total state, so the cap's margin was checked again
+before mainnet: at mainnet's rate on 2026-12-07 the costliest stacked settlement comes to about
+123,000 stroops, 49% of the ceiling, and this code's rent on testnet is 60.4 stroops per ledger
+today (calculated from reads and simulations, task 0133). `extend_ttl_with_limits` needs protocol
+26 or later; testnet and mainnet both ran protocol 30 on 2026-12-07.
 
 ## Build and test
 

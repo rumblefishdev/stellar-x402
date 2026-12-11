@@ -289,6 +289,7 @@ const facilitatorServer = await main(
     SEARCH_MODEL_URL: searchModel.url,
     CHANNELS: channelKeys.map((keypair) => keypair.publicKey()).join(","),
     PORT: "0",
+    LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
     DATABASE_URL: databaseUrl,
     CLIENT_IP: "socket",

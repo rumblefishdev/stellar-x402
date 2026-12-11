@@ -1,7 +1,7 @@
 # Builds the facilitator's image and deploys it to the production environment (ADR 0011): on a
 # push to deploy/production, and by hand, where an earlier digest is a rollback. The image goes to
 # GHCR tagged with the commit; the deploy sends its digest over SSH to the deploy key's forced
-# command (deploy/production/deploy.sh), which waits for the server's deploy unit.
+# command (deploy/testnet/deploy.sh), which waits for the server's deploy unit.
 #
 # The `production` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
@@ -13,8 +13,9 @@ name: Deploy production
 on:
   push:
     branches: [deploy/production]
-    # The portal's backend and page have a deploy of their own (deploy-portal-production.yml): a
-    # push that changes nothing else starts none here, so the facilitator doesn't drain for it.
+    # The portal's backend and page, and the router, have a deploy of their own
+    # (deploy-portal-production.yml, deploy-router-production.yml): a push that changes nothing
+    # else starts none here, so the facilitator doesn't drain for it.
     paths-ignore:
       - lore/**
       - docs/**
@@ -22,6 +23,9 @@ on:
       - apps/portal/**
       - apps/portal-web/**
       - .github/workflows/deploy-portal-production.yml
+      - apps/router/**
+      - .github/workflows/deploy-router-production.yml
+      - .github/workflows/deploy-app.yml
   workflow_dispatch:
     inputs:
       digest:

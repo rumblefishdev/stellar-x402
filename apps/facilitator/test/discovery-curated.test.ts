@@ -140,7 +140,7 @@ describe("GET /discovery/resources and /discovery/search: curated", () => {
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       RATE_LIMIT_DISCOVERY: "1000000",
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const stores = db.stores();
     await seed(stores, db.pool);
     app = await start({

@@ -173,7 +173,8 @@ allowance expiry.
   UPTOE2E: both in 5,105,465 · TEST: both in 5,105,479, each on the first attempt. Each went
   through its own channel account.
 - **Replays are refused twice over.** Reusing a signed entry fails in Soroban's own auth
-  (`ExistingValue`). Re-signing the same payment nonce fails in the contract (`NonceUsed`).
+  (`ExistingValue`). Re-signing the same payment nonce fails in the contract (`NonceUsed`). The
+  2026-11-12 WASM drops that contract check; see [Latest run](#latest-run-2026-11-12-task-0034).
 - **The proxy stays alive.** After the run its instance and code had 3,110,351 and 3,110,353
   ledgers left, the network maximum set at deployment.
 - **The proxy extends itself.** On a fresh instance, which starts at the network's minimum TTL,
@@ -258,8 +259,8 @@ raised so the first could go through:
   measurement.
 - **It isn't specific to `upto`.** Any call into a SAC pays its instance extension, `exact`
   included; the proxy's extension is what takes the total over. Busy tokens rarely hit it:
-  Circle's testnet USDC instance had 120 days left. Task 0015 sizes the `upto` fee ceiling for it
-  and keeps the accepted tokens' instances alive outside settlements.
+  Circle's testnet USDC instance had 120 days left. Task 0015 sizes the `upto` fee ceiling for it;
+  task 0176 found USDC's instance prepaid for months on both networks on 2026-12-08 and built no keeper.
 
 ## Throughput and limits
 

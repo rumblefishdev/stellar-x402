@@ -2,6 +2,7 @@
 // `x402-host`. A failed check, or a job that never ran, writes a value past its threshold, so a
 // broken check alarms rather than reading as healthy (decision 10).
 import type { EnvironmentConfig } from "../config.js";
+import { facilitatorInstances } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const PROBE_SILENT = "Keeps its state; probe-silent covers a stopped host probe.";
@@ -106,7 +107,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     threshold: 1,
     description: {
       what: "More than 10 WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server.",
-      next: "Check systemctl status x402-wal-testnet@production.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@production), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable.",
+      next: "Check systemctl status x402-wal-testnet@testnet.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@testnet), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable.",
       noData: PROBE_SILENT,
     },
   });
@@ -121,7 +122,7 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     threshold: t.walStaleSeconds,
     description: {
       what: `No push has finished for ${t.walStaleSeconds / 60} minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written.`,
-      next: "Check wal-failing, systemctl status x402-wal-testnet@production.path and the stanza marker /var/lib/x402/pgbackrest-stanza.testnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).",
+      next: "Check wal-failing, systemctl status x402-wal-testnet@testnet.path and the stanza marker /var/lib/x402/pgbackrest-stanza.testnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).",
       noData: PROBE_SILENT,
     },
   });
@@ -191,8 +192,8 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     group: "host",
     signal: { catalog: "facilitator_failures_total" },
     description: {
-      what: `x402@${c.envName} ended other than in success: a crash, a failed start, a drain cut short, a dockerd crash, or the watchdog's kill of a hung process (watchdog-restart fires beside it). A crash after ready in cycles of a minute or more never reaches the unit's start limit, so this is what shows it.`,
-      next: `Read result and exit_status in its line in /var/log/x402/host/metrics.log, then the end of /var/log/x402/${c.envName}/facilitator.log and facilitator.err.log before it (docs/runbook.md, The watchdog).`,
+      what: `x402@${facilitatorInstances(c.networks)} ended other than in success: a crash, a failed start, a drain cut short, a dockerd crash, or the watchdog's kill of a hung process (watchdog-restart fires beside it). A crash after ready in cycles of a minute or more never reaches the unit's start limit, so this is what shows it.`,
+      next: `Read result and exit_status in its line in /var/log/x402/host/metrics.log, then the end of /var/log/x402/${facilitatorInstances(c.networks)}/facilitator.log and facilitator.err.log before it (docs/runbook.md, The watchdog).`,
       noData: "Nothing ended in failure; a stopped agent is telemetry-silent's.",
     },
   });
@@ -201,9 +202,10 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     group: "host",
     signal: { catalog: "watchdog_restarts_total" },
     description: {
-      what: "The watchdog stopped an unhealthy facilitator and restarted its unit.",
-      next: `Read the app log before the restart and journalctl -u x402-watchdog@${c.envName} (docs/runbook.md, The watchdog).`,
-      noData: "Nothing restarted; a stopped watchdog leaves a hung facilitator to uptime.",
+      what: "The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit.",
+      next: `Read which in journalctl -u x402-watchdog@${facilitatorInstances(c.networks)} and -u x402-router-watchdog@${c.envName}, then that unit's log before the restart (docs/runbook.md, The watchdog).`,
+      noData:
+        "Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime.",
     },
   });
 }

@@ -1,0 +1,37 @@
+# The Cloudflare Tunnel connector (ADR 0011), shared by testnet's facilitator and the portal's
+# backend, so it lives with the shared unit, in a Compose project of its own (task 0126). Its unit
+# is x402-tunnel@production (`deploy/systemd`), so it has no restart policy, and it publishes no
+# port. On the server this is /srv/x402/production/tunnel.compose.yaml.
+name: x402-tunnel-production
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.1@sha256:a15a3b50b8dabd57ac2090e9484c0247dba9dfa1f0df4d298d4317f9d69eb2d5
+    command: [tunnel, run, --token-file, /run/secrets/tunnel-token]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    secrets:
+      - tunnel-token
+    networks:
+      - edge
+      - entry
+
+# `edge` is testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its
+# subnet: the tunnel's route out, and where it reaches portal:4022, and facilitator:4021 until the
+# switch to the router (runbook, The router). `entry` the playbook makes: the tunnel reaches
+# router:4021 on it, and no facilitator joins it. External: this project neither makes nor
+# removes them, and cloudflared starts only once both exist.
+networks:
+  edge:
+    external: true
+    name: x402-production-edge
+  entry:
+    external: true
+    name: x402-entry
+
+# A bind mount outside swarm: the file keeps the owner and mode `x402-creds` gives it.
+secrets:
+  tunnel-token:
+    file: ${SECRETS_DIR:-/run/x402/production}/tunnel-token

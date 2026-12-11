@@ -399,6 +399,7 @@ async function facilitatorOn(databaseUrl: string, env: Record<string, string> = 
       DATABASE_URL: databaseUrl,
       CLIENT_IP: "socket",
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "warn",
       RPC_URLS: process.env.RPC_URLS,
       ...env,

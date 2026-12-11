@@ -4,10 +4,11 @@
 Description=x402 portal backend (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/apps/portal/README.md
 PartOf=docker.service
-# The registry is in testnet's database until pubnet has one (0126). Wants, not Requires: a
-# restart of the database doesn't stop the backend, whose pool connects again.
-Wants=x402-db-testnet@%i.service
-After=docker.service x402-tunnel@%i.service x402-db-testnet@%i.service
+# The registry is in testnet's database until pubnet has one (0126), so its instance is named
+# here. Wants, not Requires: a restart of the database doesn't stop the backend, whose pool
+# connects again.
+Wants=x402-db-testnet@testnet.service
+After=docker.service x402-tunnel@%i.service x402-db-testnet@testnet.service
 # No image to run before the first deploy, which writes this file: skipped at boot, not failed.
 ConditionPathExists=/srv/x402/%i/portal.digest
 StartLimitIntervalSec=300
@@ -24,8 +25,8 @@ ExecStartPre=/usr/local/libexec/x402/x402-creds %i portal-database-url:1000 port
 # The last image that answered /health, unless a deploy is starting this one.
 ExecStartPre=/bin/sh -c '[ -e /run/x402/%i/portal.deploying ] || cp portal.digest.good portal.digest'
 # --exit-code-from: a plain `up` exits 0 whatever the container's code.
-ExecStart=/usr/local/libexec/x402/x402-portal-compose %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal
-ExecStop=/usr/local/libexec/x402/x402-portal-compose %i stop portal
+ExecStart=/usr/local/libexec/x402/x402-app-compose portal %i up --no-log-prefix --no-color --no-deps --pull never --exit-code-from portal portal
+ExecStop=/usr/local/libexec/x402/x402-app-compose portal %i stop portal
 # A planned stop: Compose answers the signal systemd sends the exiting `up` with 130 (x402@).
 SuccessExitStatus=130
 Restart=on-failure

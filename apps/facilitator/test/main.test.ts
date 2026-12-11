@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import {
   Account,
   Keypair,
@@ -85,7 +86,7 @@ describe("facilitator boot", () => {
   let url: string;
 
   beforeAll(async () => {
-    const config = parseConfig({ ...env, PORT: "0" });
+    const config = parseConfig({ ...env, PORT: "0", LISTEN_HOST: "127.0.0.1" });
     const logger = jsonLogger("debug", (line) => lines.push(line));
     const verify = async () => ({ isValid: true });
     const settle = async () => ({
@@ -191,7 +192,7 @@ describe("the startup channel check", () => {
   async function serve(extra: Record<string, string>) {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", ...extra },
+      env: { ...env, PORT: "0", LISTEN_HOST: "127.0.0.1", ...extra },
     });
     let stdout = "";
     let stderr = "";
@@ -261,7 +262,13 @@ describe("main()", () => {
       return true;
     });
     const url = `${rpc.url}/K/`;
-    const app = await main({ ...env, RPC_URLS: url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       app.logger.error("http_error", { error: new Error(`request to ${url}rpc failed`) });
       console.error(`request to ${url}rpc failed`);
@@ -284,6 +291,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -308,6 +316,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       GIT_COMMIT: "e577fe6a",
     });
@@ -325,6 +334,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -373,7 +383,13 @@ describe("main()", () => {
     const fresh = `${db.schema}_behind`;
     await db.pool.query(`CREATE SCHEMA ${fresh}`);
     const pool = db.poolFor(fresh, 2);
-    const freshEnv = { ...env, DATABASE_URL: db.urlFor(fresh), RPC_URLS: rpc.url, PORT: "0" };
+    const freshEnv = {
+      ...env,
+      DATABASE_URL: db.urlFor(fresh),
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+    };
     try {
       await migrate(pool, 0, MIGRATIONS.slice(0, 1));
       const error = await main({ ...freshEnv, LOG_LEVEL: "error" }, { write: () => {} }).catch(
@@ -394,7 +410,14 @@ describe("main()", () => {
 
   it("serves /metrics on METRICS_PORT, with the liveness series once started, until close() (0139)", async () => {
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", METRICS_PORT: "0", LOG_LEVEL: "error" },
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        METRICS_PORT: "0",
+        LOG_LEVEL: "error",
+      },
       { write: () => {} },
     );
     const metricsUrl = `http://127.0.0.1:${app.metricsPort}/metrics`;
@@ -417,9 +440,59 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
+  it("listens on LISTEN_HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+    const app = await main(
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        METRICS_PORT: "0",
+        LOG_LEVEL: "error",
+      },
+      { write: () => {} },
+    );
+    // On every interface, macOS lets another process bind 127.0.0.1 on the same port and hands it
+    // the test's connections: a 404 `not found` from someone else's server (0175).
+    const bindTaken = async (port: number) => {
+      const other = createServer().listen(port, "127.0.0.1");
+      const [result] = await Promise.race([
+        once(other, "error").then(([e]) => [(e as NodeJS.ErrnoException).code]),
+        once(other, "listening").then(() => ["listening"]),
+      ]);
+      await new Promise((resolve) => other.close(resolve));
+      return result;
+    };
+    try {
+      // macOS only: Linux refuses this bind beside one on every interface as well.
+      expect(await bindTaken(app.port)).toBe("EADDRINUSE");
+      expect(await bindTaken(app.metricsPort!)).toBe("EADDRINUSE");
+      // Both systems: a listener on every interface would answer on ::1.
+      await expect(fetch(`http://[::1]:${app.port}/supported`)).rejects.toThrow();
+      await expect(fetch(`http://[::1]:${app.metricsPort}/metrics`)).rejects.toThrow();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("listens on every interface, both listeners, with LISTEN_HOST unset, as the container needs (0175)", async () => {
+    const lines: string[] = [];
+    const app = await main(
+      { ...env, RPC_URLS: rpc.url, PORT: "0", METRICS_PORT: "0", LOG_LEVEL: "info" },
+      { write: (line) => void lines.push(line) },
+    );
+    // Nothing connects: the ports are on every interface, where 0175's hijack can reach them.
+    await app.close();
+    const events = lines.map((line) => JSON.parse(line));
+    const hosts = ["listening", "metrics_listening"].map(
+      (event) => events.find((e) => e.event === event)?.host,
+    );
+    for (const host of hosts) expect(["::", "0.0.0.0"]).toContain(host);
+  });
+
   it("listens for /metrics only when METRICS_PORT is set (0139)", async () => {
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", LISTEN_HOST: "127.0.0.1", LOG_LEVEL: "error" },
       { write: () => {} },
     );
     await app.close();
@@ -430,7 +503,7 @@ describe("main()", () => {
     prom.writers.length = 0;
     prom.listeners = 0;
     // A port known in advance: `main()` rejects, so it never reports the one it took.
-    const probe = createServer().listen(0);
+    const probe = createServer().listen(0, "127.0.0.1");
     await once(probe, "listening");
     const port = (probe.address() as AddressInfo).port;
     await new Promise((resolve) => probe.close(resolve));
@@ -440,6 +513,7 @@ describe("main()", () => {
         CHANNELS: `${env.CHANNELS},${masterActive}`,
         RPC_URLS: rpc.url,
         PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: String(port),
         LOG_LEVEL: "error",
       },
@@ -458,7 +532,7 @@ describe("main()", () => {
     prom.options.length = 0;
     const lines: string[] = [];
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "warn" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", LISTEN_HOST: "127.0.0.1", LOG_LEVEL: "warn" },
       { write: (line) => void lines.push(line) },
     );
     try {
@@ -487,7 +561,13 @@ describe("main()", () => {
   });
 
   it("serves /supported for the key it checked the channels against", async () => {
-    const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       const response = await fetch(`http://127.0.0.1:${app.port}/supported`, {
         headers: { origin: "https://other.example" },
@@ -502,7 +582,13 @@ describe("main()", () => {
   });
 
   it("asks a stellar:pubnet request for a key from its registry, and passes a registered one on to the verifier (0105)", async () => {
-    const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
     try {
       const requirements = {
         scheme: "exact",
@@ -563,6 +649,140 @@ describe("main()", () => {
     }
   });
 
+  // A facilitator per network sits behind one router (ADR 0016). Should the router ever send a
+  // payment to the wrong network's process, that process refuses it itself: nothing verified as
+  // valid, nothing settled, nothing signed.
+  describe("a payment for a network this process doesn't serve (0126)", () => {
+    let app: Awaited<ReturnType<typeof main>>;
+    let openbao: Awaited<ReturnType<typeof fakeOpenBao>>;
+    const apiKey = newApiKey();
+    const authorization = `Bearer ${apiKey}`;
+
+    beforeAll(async () => {
+      openbao = await fakeOpenBao(key);
+      app = await main({
+        ...env,
+        ...signerEnv(facilitator, openbao.socketPath),
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        LOG_LEVEL: "error",
+      });
+      // Ready means the lease is held: a /settle refused now is refused for its network, not
+      // for want of a lease (0025). The signer's own startup check signs once: it has to be over,
+      // or its signature lands between a test's two counts of signatures.
+      await vi.waitFor(async () => {
+        const response = await fetch(`http://127.0.0.1:${app.port}/health`);
+        expect(await response.json()).toMatchObject({ ready: true, signer: "ok" });
+      });
+      await app.stores.apiKeys.issue({
+        hash: apiKeyHash(apiKey),
+        owner: "operator:acme",
+        now: Date.now(),
+      });
+    });
+    afterAll(async () => {
+      await app.close();
+      openbao.close();
+      await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
+    });
+
+    const bodyFor = (network: string) => {
+      const requirements = {
+        scheme: "exact",
+        network,
+        asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        amount: "1000",
+        payTo: Keypair.random().publicKey(),
+        maxTimeoutSeconds: 60,
+        extra: {},
+      };
+      return JSON.stringify({
+        x402Version: 2,
+        paymentPayload: { x402Version: 2, accepted: requirements, payload: { transaction: "AA" } },
+        paymentRequirements: requirements,
+      });
+    };
+    const post = async (
+      path: "/verify" | "/settle",
+      body: string | Buffer,
+      headers: Record<string, string> = {},
+    ) => {
+      const response = await fetch(`http://127.0.0.1:${app.port}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body,
+      });
+      return [response.status, await response.json()];
+    };
+    /** What a payment leaves once anything is claimed, signed or sent. */
+    const traces = async () => ({
+      signs: openbao.signs.length,
+      settlements: (await db.pool.query("SELECT count(*)::int AS n FROM settlements")).rows[0].n,
+      inFlight: (await db.pool.query("SELECT count(*)::int AS n FROM settlement_in_flight")).rows[0]
+        .n,
+    });
+    const refusedVerify = {
+      isValid: false,
+      invalidReason: "invalid_network",
+      invalidMessage: "this facilitator serves stellar:testnet",
+    };
+    // Today the refusal names the process's own network, not the one the payment asked for.
+    const refusedSettle = {
+      success: false,
+      errorReason: "invalid_network",
+      errorMessage: "this facilitator serves stellar:testnet",
+      transaction: "",
+      network: "stellar:testnet",
+    };
+
+    it("refuses a stellar:pubnet /settle on testnet's process, 401 without a key and invalid_network with one, and signs or records nothing", async () => {
+      const before = await traces();
+      // The API-key rule reads the body's network first: a mainnet payment without a key never
+      // reaches the settler (0105).
+      expect(await post("/settle", bodyFor("stellar:pubnet"))).toEqual([
+        401,
+        { error: "missing_api_key" },
+      ]);
+      const [status, answer] = await post("/settle", bodyFor("stellar:pubnet"), { authorization });
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
+
+    it("refuses a gzip-compressed stellar:pubnet body on /verify and /settle as it refuses a plain one", async () => {
+      const before = await traces();
+      // The router passes the body on unchanged, compressed or not; the facilitator inflates it.
+      const gzip = { "content-encoding": "gzip" };
+      for (const path of ["/verify", "/settle"] as const) {
+        expect(await post(path, gzipSync(bodyFor("stellar:pubnet")), gzip)).toEqual([
+          401,
+          { error: "missing_api_key" },
+        ]);
+      }
+      expect(
+        await post("/verify", gzipSync(bodyFor("stellar:pubnet")), { ...gzip, authorization }),
+      ).toEqual([200, refusedVerify]);
+      const [status, answer] = await post("/settle", gzipSync(bodyFor("stellar:pubnet")), {
+        ...gzip,
+        authorization,
+      });
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
+
+    it("refuses a payment on a network that isn't Stellar's on /verify and /settle with invalid_network, and signs or records nothing", async () => {
+      const before = await traces();
+      // Base mainnet: no Stellar process serves it, and no key rule names it.
+      expect(await post("/verify", bodyFor("eip155:8453"))).toEqual([200, refusedVerify]);
+      const [status, answer] = await post("/settle", bodyFor("eip155:8453"));
+      expect(status).toBe(200);
+      expect(answer).toEqual(refusedSettle);
+      expect(await traces()).toEqual(before);
+    });
+  });
+
   it("prunes the stores with the config's windows", async () => {
     const day = 86_400_000;
     const hour = 3_600_000;
@@ -570,6 +790,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       SPEND_WINDOW_MS: String(5 * day),
       RATE_LIMIT_WINDOW_MS: String(hour),
@@ -617,7 +838,13 @@ describe("main()", () => {
   it("prunes on its timer until it closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const app = await main({ ...env, RPC_URLS: rpc.url, PORT: "0", LOG_LEVEL: "error" });
+      const app = await main({
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        LOG_LEVEL: "error",
+      });
       const prune = vi.spyOn(app.stores.spend, "prune");
       // What stops the timer is the pruner's own test; here, that `main()`'s close calls it (0157).
       const close = vi.spyOn(app.pruner, "close");
@@ -645,7 +872,13 @@ describe("main()", () => {
     const lines: string[] = [];
     try {
       const app = await main(
-        { ...env, RPC_URLS: rpc.url, PORT: "0", SPEND_BALANCE_INTERVAL_MS: "1000" },
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "127.0.0.1",
+          SPEND_BALANCE_INTERVAL_MS: "1000",
+        },
         { write: (line) => lines.push(line) },
       );
       const reads = () => rpc.reads.filter((account) => account === facilitator).length;
@@ -675,7 +908,7 @@ describe("main()", () => {
   it("answers /verify with the real verifier, then exits 0 on SIGTERM", async () => {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", RPC_URLS: rpc.url },
+      env: { ...env, PORT: "0", LISTEN_HOST: "127.0.0.1", RPC_URLS: rpc.url },
     });
     // A payment for a network this process doesn't serve: the real verifier rejects it before any
     // RPC call; a stub wouldn't. Not pubnet, whose requests need an API key first (0105).
@@ -757,7 +990,12 @@ describe("upstream's console.error in main()", () => {
     const base = `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`;
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", RPC_URLS: `${base}/apikey-S3CR3T,${base}/apikey-0TH3R` },
+      env: {
+        ...env,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        RPC_URLS: `${base}/apikey-S3CR3T,${base}/apikey-0TH3R`,
+      },
     });
     // A transfer that passes upstream's checks up to the simulation.
     const asset = StrKey.encodeContract(Buffer.alloc(32, 7));

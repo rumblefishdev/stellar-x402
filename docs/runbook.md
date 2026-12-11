@@ -9,36 +9,45 @@ portal's backend, below).
 
 ## What is where
 
-| Where                               | What                                                                                                |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `/srv/x402/production/compose.yaml` | the Compose project `x402-production`                                                               |
-| `/srv/x402/production/deploy.sh`    | the deploy key's forced command                                                                     |
-| `/srv/x402/production/digest`       | the image `x402@production` runs; `digest.good` the last ready one                                  |
-| `/srv/x402/production/digest.next`  | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files          |
-| `/srv/x402/production/portal.*`     | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's  |
-| `/srv/x402/production/creds/*.cred` | the credentials, encrypted with the host key                                                        |
-| `/run/x402/production/`             | the credentials decrypted for the containers (tmpfs)                                                |
-| `/srv/x402/openbao/`                | OpenBao's Compose project `x402-openbao`, its config and seal key                                   |
-| `/run/x402/openbao/`                | the decrypted seal key; the recovery key for a moment (tmpfs)                                       |
-| `/usr/local/libexec/x402/`          | the units' scripts (`deploy/libexec`)                                                               |
-| `/etc/systemd/system/x402*`         | the units (`deploy/systemd`)                                                                        |
-| `/etc/x402/`                        | the CloudWatch agent's config, the rotation's, the helper's ARNs, the Storage Box's pinned host key |
-| `/srv/x402/backup/creds/*.cred`     | the backup jobs' credentials, decrypted by the snapshot script on the host, not for a container     |
-| `/run/x402/backup/`                 | the snapshot job's decrypted files (tmpfs), removed when it ends, or by the next run after a kill   |
-| `/var/lib/x402/borg/`               | Borg's cache and the repository's last-seen state                                                   |
-| `/var/log/x402/`                    | the files the CloudWatch agent ships (The CloudWatch agent)                                         |
-| `/var/lib/x402/last-ok/`            | the stamps a backup or snapshot job touches after it succeeds                                       |
+| Where                                      | What                                                                                                       |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `/srv/x402/testnet/compose.yaml`           | testnet's Compose project, still named `x402-production` (task 0172)                                       |
+| `/srv/x402/testnet/.env`                   | testnet's public settings: the Transit key's name and version, its address and channels                    |
+| `/srv/x402/testnet/deploy.sh`              | the deploy key's forced command                                                                            |
+| `/srv/x402/testnet/rpc-urls.*`             | testnet's RPC URL list from the repo, and `.sha256`, the stamp of the copy the playbook made               |
+| `/srv/x402/testnet/digest`                 | the image `x402@testnet` runs; `digest.good` the last ready one                                            |
+| `/srv/x402/testnet/digest.next`            | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files                 |
+| `/srv/x402/testnet/creds/*.cred`           | testnet's credentials, encrypted with the host key                                                         |
+| `/run/x402/testnet/`                       | testnet's credentials decrypted for the containers (tmpfs)                                                 |
+| `/srv/x402/production/`                    | the shared unit, one for every network: the portal, the tunnel, the CloudWatch agent's key and certificate |
+| `/srv/x402/production/portal.*`            | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's         |
+| `/srv/x402/production/router.*`            | the router's: `router.compose.yaml`, and `router.digest`, `.good` and `.next` as the portal's              |
+| `/srv/x402/production/tunnel.compose.yaml` | the tunnel's Compose project `x402-tunnel-production`                                                      |
+| `/srv/x402/production/creds/*.cred`        | the shared unit's credentials: the tunnel token, the portal's, the CloudWatch agent's key                  |
+| `/run/x402/production/`                    | the shared unit's credentials decrypted for the containers (tmpfs)                                         |
+| `/srv/x402/openbao/`                       | OpenBao's Compose project `x402-openbao`, its config and seal key                                          |
+| `/run/x402/openbao/`                       | the decrypted seal key; the recovery key for a moment (tmpfs)                                              |
+| `/usr/local/libexec/x402/`                 | the units' scripts (`deploy/libexec`)                                                                      |
+| `/etc/systemd/system/x402*`                | the units (`deploy/systemd`)                                                                               |
+| `/etc/x402/`                               | the CloudWatch agent's config, the rotation's, the helper's ARNs, the Storage Box's pinned host key        |
+| `/srv/x402/backup/creds/*.cred`            | the backup jobs' credentials, decrypted by the snapshot script on the host, not for a container            |
+| `/run/x402/backup/`                        | the snapshot job's decrypted files (tmpfs), removed when it ends, or by the next run after a kill          |
+| `/var/lib/x402/borg/`                      | Borg's cache and the repository's last-seen state                                                          |
+| `/var/log/x402/`                           | the files the CloudWatch agent ships (The CloudWatch agent)                                                |
+| `/var/lib/x402/last-ok/`                   | the stamps a backup or snapshot job touches after it succeeds                                              |
 
 | Unit                                | Runs                                                      |
 | ----------------------------------- | --------------------------------------------------------- |
-| `x402@production`                   | the facilitator                                           |
-| `x402-db-testnet@production`        | testnet's PostgreSQL                                      |
-| `x402-tunnel@production`            | `cloudflared`                                             |
+| `x402@testnet`                      | the facilitator                                           |
+| `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
+| `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
-| `x402-deploy@production`            | a deploy (a oneshot, started by `deploy.sh`)              |
+| `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
-| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-portal.sh`)     |
-| `x402-watchdog@production.timer`    | every 30 s, restarts an `unhealthy` facilitator           |
+| `x402-portal-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh portal`) |
+| `x402-router@production`            | the router, the public address of every network           |
+| `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
+| `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
 | `x402-host-probe.timer`             | every minute, the host's signals as metrics               |
@@ -49,7 +58,7 @@ Status at a glance:
 
 ```sh
 systemctl list-units 'x402*'
-sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
+sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
   node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-facilitator.sorobanscan.com/supported
 ```
@@ -72,8 +81,13 @@ ansible-playbook -i inventory.ini playbook.yaml
 ```
 
 It enables the units and starts only the watchdog's timer. A changed unit or compose file takes
-effect at that unit's next restart; a restart of `x402@production` drains it, so plan it like a
+effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
 deploy.
+
+**A run that stops part way** leaves some files new and some old, and systemd may still hold the
+old units: a unit and the compose file or script it names can then disagree until the next run.
+Run it again at once, to the end. A promotion that renames something a unit and its files share
+(task 0126's) runs its first playbook in a planned break, with the services it touches stopped.
 
 **A change under `deploy/`** reaches the server in this order:
 
@@ -95,7 +109,7 @@ deploy.
    the pgvector image, which a deploy never restarts (the tenth deploy, 0026). The approval is
    someone else's than whoever merged the promotion (Prevent self-review: the merge starts the
    run), so one of the other reviewers approves.
-   After the deploy, wait for the workflow run, not the unit: `x402-deploy@production` starts
+   After the deploy, wait for the workflow run, not the unit: `x402-deploy@testnet` starts
    only after the image job and the SSH step, so right after the merge it is still inactive and
    looks ended. The run can take as long as a migration:
 
@@ -104,23 +118,24 @@ deploy.
    gh run watch <run id> --exit-status
    ```
 
-3. A restart of each unit whose files changed. The production compose file is the facilitator's,
-   the databases' and the tunnel's: stop the facilitator first, which drains, so no settlement
-   loses its database or the tunnel mid-request, then restart the others and start it again.
+3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
+   its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
+   first, which drains, so no settlement loses its database or the tunnel mid-request, then
+   restart the others and start it again.
    OpenBao's compose file and `config.hcl` are `x402-openbao`'s alone. Run it while `/settle` is
    idle: the drain then ends in seconds, and the whole window takes 30 to 60 s. With every unit
    at its cap it can take about 8 minutes, past `uptime`'s 7; once that alarm is on, post in the
    channel first.
 
    ```sh
-   sudo systemctl stop x402@production
+   sudo systemctl stop x402@testnet
    sudo systemctl restart x402-openbao   # only when its files changed; /settle is down anyway
-   sudo systemctl restart x402-db-testnet@production
+   sudo systemctl restart x402-db-testnet@testnet
    sudo systemctl restart x402-tunnel@production
-   sudo systemctl start x402@production
+   sudo systemctl start x402@testnet
    ```
 
-   `x402@production` starts `digest.good`, so the new image isn't running yet. If step 2 ran
+   `x402@testnet` starts `digest.good`, so the new image isn't running yet. If step 2 ran
    before the approval, approve the waiting `deploy` job now. When the new compose file runs a
    service only the new image holds, as the search model does (ADR 0014), that service fails on
    `digest.good` while the facilitator runs: search ranks by words alone until the deploy starts
@@ -130,11 +145,11 @@ deploy.
 Then check that each container kept what its compose file drops (task 0091):
 
 ```sh
-for p in x402-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
+for p in x402-production x402-tunnel-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
   sudo docker ps -q --filter label=com.docker.compose.project=$p
 done | xargs -r sudo docker inspect --format \
   '{{.Name}} user={{.Config.User}} drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}'
-sudo /usr/local/libexec/x402/x402-compose production --profile migrate config migrate-testnet \
+sudo /usr/local/libexec/x402/x402-compose testnet --profile migrate config migrate-testnet \
   | grep -A1 -E 'cap_drop|security_opt'
 ```
 
@@ -145,8 +160,9 @@ so the second command reads its settings from the compose file instead: `ALL` an
 
 ## Credentials
 
-Encrypted systemd credentials in `/srv/x402/production/creds/` (OpenBao's in
-`/srv/x402/openbao/creds/`), one per file, each decrypted by the unit whose container reads it
+Encrypted systemd credentials in `/srv/x402/testnet/creds/` for testnet's units and in
+`/srv/x402/production/creds/` for the shared unit's (the tunnel, the portal, the CloudWatch agent;
+OpenBao's in `/srv/x402/openbao/creds/`), one per file, each decrypted by the unit whose container reads it
 ([ADR 0011](adr/0011-facilitator-hosting.md)). The backup jobs' are in `/srv/x402/backup/creds/`
 and go to no container: the snapshot script decrypts its own on the host, into
 `/run/x402/backup/`, and removes them when it ends (OpenBao snapshots):
@@ -154,7 +170,6 @@ and go to no container: the snapshot script decrypts its own on the host, into
 | Credential                  | Read by                        | Decrypted by         |
 | --------------------------- | ------------------------------ | -------------------- |
 | `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy  |
-| `rpc-urls.testnet`          | facilitator                    | `x402@`              |
 | `approle-role-id.testnet`   | facilitator                    | `x402@`              |
 | `approle-secret-id.testnet` | facilitator                    | `x402@`              |
 | `postgres-password.testnet` | `postgres-testnet` (5432)      | `x402-db-testnet@`   |
@@ -175,9 +190,12 @@ Write one without the value reaching the disk, the shell history or the screen:
 
 ```sh
 read -rs value   # paste, Enter
-(umask 077; printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/production/creds/NAME.cred)
+(umask 077; printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=NAME - /srv/x402/DIR/creds/NAME.cred)
 unset value
 ```
+
+`DIR` is `testnet` for a credential testnet's units read, `production` for the tunnel's, the
+portal's and the CloudWatch agent's (the table's "Decrypted by").
 
 `systemd-creds` warns that `/var/lib/systemd/credential.secret` "is not located on encrypted media,
 using anyway". That is `host` mode: the key it encrypts with sits on the server's disk. A TPM is
@@ -194,33 +212,84 @@ below that don't yet, set it first. Credentials written before then:
 sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
 ```
 
-- **The database password**, once, before `x402-db-testnet@production` first starts: Postgres
+- **The database password**, once, before `x402-db-testnet@testnet` first starts: Postgres
   takes it only when it creates the database.
 
   ```sh
   pw=$(openssl rand -hex 24)
   printf %s "$pw" | sudo systemd-creds encrypt --with-key=host --name=postgres-password.testnet - \
-    /srv/x402/production/creds/postgres-password.testnet.cred
+    /srv/x402/testnet/creds/postgres-password.testnet.cred
   printf 'postgres://postgres:%s@postgres-testnet:5432/x402' "$pw" |
     sudo systemd-creds encrypt --with-key=host --name=database-url.testnet - \
-      /srv/x402/production/creds/database-url.testnet.cred
+      /srv/x402/testnet/creds/database-url.testnet.cred
   unset pw
   ```
 
-- **The RPC URLs** keep every version, so a log line's `RPC_URLS[i]#<fingerprint>` maps back to
-  its URL: a new file per change, never an edit, and the symlink names the active one.
-
-  ```sh
-  d=$(date +%F)
-  read -rs value   # the comma-separated URLs
-  printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=rpc-urls.testnet - \
-    "/srv/x402/production/creds/rpc-urls.testnet.$d.cred"
-  unset value
-  sudo ln -sfn "rpc-urls.testnet.$d.cred" /srv/x402/production/creds/rpc-urls.testnet.cred
-  sudo systemctl restart x402@production   # a drain
-  ```
+- **The RPC URLs** are no longer a credential: they are in the repo (The RPC URL list, 0117).
+  Keep the old `rpc-urls.testnet.<date>.cred` files and their symlink: they are the only way to
+  map a `RPC_URLS[i]#<fingerprint>` logged before the list moved back to its URL.
 
 - **The tunnel token**: below.
+
+## The RPC URL list
+
+Each network's RPC URLs are a file in the repo, `deploy/testnet/rpc-urls.testnet`, one public URL
+per line, each ending with a comma; the order is the priority (ADR 0011, 0117). The comma lets
+every image read the file as `RPC_URLS`'s comma list, the ones from before the move too, so a
+rollback still starts. The playbook copies it to `/srv/x402/testnet/rpc-urls.testnet`, and the
+facilitator reads it through `RPC_URLS_FILE` at its start only.
+
+**A change** is a pull request that edits the file: the diff shows the order, the review and the
+reason stay in git. Once it reaches `deploy/production` (A change under `deploy/`), run the
+playbook, then restart the facilitator, a drain:
+
+```sh
+sudo systemctl restart x402@testnet
+```
+
+**An RPC that fails at night.** Change the order in the server's copy, then restart:
+
+```sh
+sudoedit /srv/x402/testnet/rpc-urls.testnet   # keep one URL per line, each with its comma
+f=/srv/x402/testnet/rpc-urls.testnet
+n=$(grep -c '' "$f")
+if grep -vnxE 'https://[^[:space:],@]+,' "$f"; then echo "fix the lines above"
+elif [ "$n" -lt 1 ] || [ "$n" -gt 3 ]; then echo "$n URLs: the facilitator takes 1 to 3"
+else echo ok; fi
+sudo systemctl restart x402@testnet   # only once the check above printed just "ok"
+```
+
+The check prints any line that isn't one URL with its comma: a dropped comma would glue two URLs
+into one. It also counts the lines, so an empty file or more than 3 URLs (`MAX_RPC_URLS`) stops it
+too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. The facilitator
+refuses all three at its start, and `Restart=on-failure` would keep restarting it.
+
+Then open the pull request with the same file, and merge it before the next playbook run. The
+playbook stops when the server's copy is neither what it copied last (its stamp,
+`rpc-urls.testnet.sha256`) nor already the repo's, so a run can't quietly bring the failed order
+back. To replace a hand edit on purpose, run it with `-e rpc_urls_override=true`. Each copy the
+playbook replaces stays beside it as `rpc-urls.testnet.<number>.<date>~`, so a hand edit that
+added a URL and never reached a pull request still maps back.
+
+**A log line's `RPC_URLS[i]#<fingerprint>`** maps back to its URL through the file's history:
+
+```sh
+# every version's URLs with their fingerprints, newest first: commit, fingerprint, URL
+f=deploy/testnet/rpc-urls.testnet
+git log --format=%h -- "$f" | while read -r c; do
+  git show "$c:$f" 2>/dev/null | tr -d , | while read -r url; do
+    printf '%s %s %s\n' "$c" "$(printf %s "$url" | sha256sum | cut -c1-8)" "$url"
+  done
+done
+```
+
+A line logged before 0117 maps through the old `.cred` files instead (Credentials), and one from
+a hand edit through the playbook's `~` copies above.
+
+**The move from the credential,** once: the playbook from the pull request that brings the file
+copies it, the compose file and the unit, and the restart above switches the facilitator to the
+file. `/run/x402/testnet/rpc-urls.testnet`, the last decrypted copy, goes at the next reboot,
+or remove it after the restart.
 
 ## Before the first deploy
 
@@ -240,13 +309,14 @@ sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
 - The repo's Actions settings: default workflow permissions read-only, and "Allow GitHub Actions
   to create and approve pull requests" off, so no workflow can approve its own way onto
   `deploy/production` (both were the other way on 2026-10-29).
-- The playbook, then the credentials, then
-  `sudo systemctl start x402-db-testnet@production x402-tunnel@production`.
+- The playbook, then the credentials, then `sudo systemctl start x402-db-testnet@testnet`. The
+  tunnel joins testnet's `edge` network, which only the facilitator's or pgBackRest's start makes,
+  so start it after the first deploy: `sudo systemctl start x402-tunnel@production`.
 - OpenBao set up, with testnet's key, policy and AppRole in it (OpenBao, below).
 - Outbound 7844 over UDP and TCP allowed on the server (`cloudflared`).
 - Cloudflare: Browser Integrity Check off for the hostname, Bot Fight Mode off (0026).
 - The signer (0036), and the key's account and channels (OpenBao, step 6).
-- `/srv/x402/production/.env` with the Transit key's name and version, its address and its
+- `/srv/x402/testnet/.env` with the Transit key's name and version, its address and its
   channels, from OpenBao's steps 4 and 6: public values, so a plain file, owned by `x402`,
   mode 0644, which the playbook leaves alone. They change together, so they live together, and a
   new key needs no pull request (ADR 0015). `compose.yaml` requires all four: without them `x402@`,
@@ -255,7 +325,7 @@ sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
   ```sh
   printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
     KEY_NAME KEY_VERSION ADDRESS CHANNELS |
-    ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/production/.env'
+    ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/testnet/.env'
   ```
 
   `KEY_NAME` and `KEY_VERSION` are the Transit key's, from OpenBao's step 4: `stellar-testnet`
@@ -270,7 +340,7 @@ sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
   command adds the lines once, after a newline if the file doesn't end with one:
 
   ```sh
-  ssh SERVER 'sudo sh -euc '\''f=/srv/x402/production/.env
+  ssh SERVER 'sudo sh -euc '\''f=/srv/x402/testnet/.env
     grep -q "^OPENBAO_KEY_TESTNET=" "$f" && exit 0
     [ -z "$(tail -c1 "$f")" ] || echo >> "$f"
     printf "OPENBAO_KEY_TESTNET=stellar-testnet\nOPENBAO_KEY_VERSION_TESTNET=1\n" >> "$f"'\'''
@@ -289,13 +359,21 @@ A pull request from `develop` to `deploy/production`, approved and merged; the w
 **Run workflow** on `deploy/production`. On the server, through the same lock:
 
 ```sh
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/production/deploy.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy.sh
 ```
 
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
-facilitator serves, then restarts `x402@production` on the new image and waits up to 120 s for
-`ready`, `listed` and `signer` ok. A failed migration changes nothing. Follow it with
-`sudo tail -F /var/log/x402/production/deploy.log`; `journalctl -u x402-deploy@production` has only
+facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
+`ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
+it pulls `x402-facilitator-testnet:<the digest's 64 hex>`, the facilitator starts from that label, and a good
+deploy removes this network's labels other than the new and the previous good one's; Docker
+deletes an image once no label is left on it. An image that never got a label keeps only
+the name it was pulled under and no deploy removes it: one pulled before the labels existed, or for
+a migration by hand. After the first deploy with labels, and after such a migration, remove each
+once (`sudo docker image ls --digests ghcr.io/rumblefishdev/x402-facilitator`, then
+`sudo docker image rm ghcr.io/rumblefishdev/x402-facilitator@<digest>` for a digest that no
+directory's `digest` or `digest.good` names). Follow a deploy with
+`sudo tail -F /var/log/x402/testnet/deploy.log`; `journalctl -u x402-deploy@testnet` has only
 its start and end.
 
 A deploy that lowers `SETTLE_BUDGET_MS` makes the new process close the old process's live claims
@@ -355,7 +433,7 @@ undoing.
   before stopping it:
 
   ```sh
-  cd /srv/x402/production
+  cd /srv/x402/testnet
   sudo FACILITATOR_IMAGE=unused docker compose exec postgres-testnet psql -U postgres -d x402 -c \
     "select pid, application_name, state, wait_event_type, wait_event,
             now() - query_start as running, left(query, 80)
@@ -366,23 +444,23 @@ undoing.
   `pg_stat_progress_create_index`; a run waiting for another's lock is an idle session polling
   `pg_try_advisory_lock`, with no wait event.
 
-- **Stopping a run:** `sudo systemctl stop x402-deploy@production`. The lock on `digest.next` is
+- **Stopping a run:** `sudo systemctl stop x402-deploy@testnet`. The lock on `digest.next` is
   released with it.
 - **Longer than the cap:** run it ahead of the deploy, from the new image, in a unit of its own
   so a dropped SSH session doesn't stop it; the deploy then finds it applied.
 
   ```sh
-  sudo /usr/local/libexec/x402/x402-creds production database-url.testnet:1000
-  sudo systemd-run --unit=x402-migrate --collect --working-directory=/srv/x402/production \
-    -p StandardOutput=append:/var/log/x402/production/deploy.log -p StandardError=inherit \
+  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000
+  sudo systemd-run --unit=x402-migrate --collect --working-directory=/srv/x402/testnet \
+    -p StandardOutput=append:/var/log/x402/testnet/deploy.log -p StandardError=inherit \
     --setenv=FACILITATOR_IMAGE=ghcr.io/rumblefishdev/x402-facilitator@sha256:… \
-    docker compose run --rm --name x402-production-migrate-testnet migrate-testnet
-  sudo tail -F /var/log/x402/production/deploy.log   # shipped with the deploys' lines
+    docker compose run --rm --name x402-testnet-migrate-testnet migrate-testnet
+  sudo tail -F /var/log/x402/testnet/deploy.log   # shipped with the deploys' lines
   ```
 
   Deploy once `systemctl is-active x402-migrate` says `inactive`; a deploy meanwhile fails on the
   container's name before anything stops. To stop it, `sudo systemctl stop x402-migrate`, then
-  `sudo docker stop x402-production-migrate-testnet` in case the container outlived the unit.
+  `sudo docker stop x402-testnet-migrate-testnet` in case the container outlived the unit.
 
 ## Reboots and Docker upgrades
 
@@ -402,15 +480,22 @@ cd /srv/x402/openbao && sudo docker compose exec -T openbao bao status
 
 ## The watchdog
 
-Every 30 s, while `x402@production` is active, it stops an `unhealthy` facilitator with a 10 s
+Every 30 s, while `x402@testnet` is active, it stops an `unhealthy` facilitator with a 10 s
 timeout and restarts the unit; it leaves a deploy, a reboot or a drain alone. Its restarts are in
-`journalctl -u x402-watchdog@production`, and each one counts `watchdog_restarts_total`, which
-fires `watchdog-restart`. Five starts in 300 s, a crash loop's, leave `x402@production` `failed`;
+`journalctl -u x402-watchdog@testnet`, and each one counts `watchdog_restarts_total`, which
+fires `watchdog-restart`. Five starts in 300 s, a crash loop's, leave `x402@testnet` `failed`;
 the deploy and the watchdog reset that count before their own restarts. After fixing the cause:
-`sudo systemctl reset-failed x402@production` and start it.
+`sudo systemctl reset-failed x402@testnet` and start it.
+
+The router has the same watchdog, `x402-router-watchdog@production.timer`, for
+`x402-router@production`: every network's requests pass through it, and nothing else restarts a
+router that hangs without exiting. Its restarts are in
+`journalctl -u x402-router-watchdog@production` and count `watchdog_restarts_total` too. A
+facilitator that is down or hangs doesn't trip it: the router still answers its healthcheck, with
+a 503.
 
 A crash after `ready` in cycles of a minute or more never reaches that limit, so every end of
-`x402@production` but a success counts `facilitator_failures_total`, which fires
+`x402@testnet` but a success counts `facilitator_failures_total`, which fires
 `facilitator-failed`: a crash, a failed start, a drain cut short, a `dockerd` crash, and the
 watchdog's kill of a hung process, which fires `watchdog-restart` beside it. A planned stop (a
 deploy, a drain, `systemctl stop`) is a success: Compose's 130 after the stop signal is listed in
@@ -587,10 +672,10 @@ Then step 1 again, which writes a new `seal-key.cred`.
      token_ttl=1h token_max_ttl=1h secret_id_ttl=0
    v=$(bao read -field=role_id auth/approle/role/x402-$n/role-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-role-id.$n - \
-       /srv/x402/production/creds/approle-role-id.$n.cred
+       /srv/x402/testnet/creds/approle-role-id.$n.cred
    v=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/production/creds/approle-secret-id.$n.cred
+       /srv/x402/testnet/creds/approle-secret-id.$n.cred
    unset v
    bao read -format=json transit/keys/stellar-$n   # .data.keys["1"].public_key
    ```
@@ -1155,17 +1240,17 @@ not here yet).
 1. **Stop the facilitator** and note the time:
 
    ```sh
-   sudo systemctl stop x402@production
+   sudo systemctl stop x402@testnet
    ```
 
 2. **Decide whether this server stays.** A new key in an OpenBao that someone else can read is
    stolen the same way.
 
-   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-   | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step 3's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step 3's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@production` again: step 1 stopped it, and it reads a new secret ID only at a start. |
-   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy" and OpenBao's steps 1–6 with the two changes below, and every secret the server held rotated ([Credentials](#credentials)). Then steps 6 and 7 below.                                                                                                                                                                                                                                                                                                      |
-   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step 3.                                                                                                                                                                                        |
+   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+   | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step 3's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step 3's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@testnet` again: step 1 stopped it, and it reads a new secret ID only at a start. |
+   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy" and OpenBao's steps 1–6 with the two changes below, and every secret the server held rotated ([Credentials](#credentials)). Then steps 6 and 7 below.                                                                                                                                                                                                                                                                                                   |
+   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step 3.                                                                                                                                                                                     |
 
    The backup secret lives in AWS, so it outlives any server: in the last two rows it already
    exists, and two of OpenBao's steps change:
@@ -1217,9 +1302,9 @@ not here yet).
    done
    s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
      printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/production/creds/approle-secret-id.$n.cred
+       /srv/x402/testnet/creds/approle-secret-id.$n.cred
    [ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
-     /srv/x402/production/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+     /srv/x402/testnet/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
    unset s
    bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
    bao token revoke -self; unset BAO_TOKEN
@@ -1249,8 +1334,8 @@ not here yet).
    ```sh
    printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
      stellar-testnet VERSION ADDRESS CHANNELS |
-     ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/production/.env.new'
-   ssh SERVER 'sudo cat -A /srv/x402/production/.env.new'
+     ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/testnet/.env.new'
+   ssh SERVER 'sudo cat -A /srv/x402/testnet/.env.new'
    ```
 
    `cat -A` ends every line in `$` and shows nothing else. Only then, the move, which keeps the
@@ -1258,7 +1343,7 @@ not here yet).
    the four values as Compose reads them:
 
    ```sh
-   ssh SERVER 'cd /srv/x402/production && sudo grep -q "^CHANNELS_TESTNET=G" .env.new && sudo cp -p .env .env.old && sudo mv .env.new .env && sudo /usr/local/libexec/x402/x402-compose production config facilitator | grep -E "OPENBAO_KEY|FACILITATOR_ADDRESS|CHANNELS" | cut -c1-90'
+   ssh SERVER 'cd /srv/x402/testnet && sudo grep -q "^CHANNELS_TESTNET=G" .env.new && sudo cp -p .env .env.old && sudo mv .env.new .env && sudo /usr/local/libexec/x402/x402-compose testnet config facilitator | grep -E "OPENBAO_KEY|FACILITATOR_ADDRESS|CHANNELS" | cut -c1-90'
    ```
 
 6. **Start it, and check the signer.** A well-formed version, or an address the channels accept,
@@ -1269,8 +1354,8 @@ not here yet).
    is fixed.
 
    ```sh
-   sudo systemctl start x402@production
-   sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
+   sudo systemctl start x402@testnet
+   sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
      node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
    curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
    ```
@@ -1284,8 +1369,8 @@ not here yet).
    restarts until systemd gives up (5 starts in 5 minutes). The journal has only systemd's
    `status=1/FAILURE`; the reason (`startup_failed`, `facilitator-not-signer`) is in the
    facilitator's own log, as in [The watchdog](#the-watchdog):
-   `sudo tail -n 20 /var/log/x402/production/facilitator.log`. Fix `.env`, then
-   `sudo systemctl reset-failed x402@production` and start it again. An empty credential needs
+   `sudo tail -n 20 /var/log/x402/testnet/facilitator.log`. Fix `.env`, then
+   `sudo systemctl reset-failed x402@testnet` and start it again. An empty credential needs
    no change to `.env`: a new root token, step 3's `ids=` and `for` lines (they destroy the
    secret ID that step made), its `s=` line and the check after it, then `reset-failed` and the
    start. In the drill that took 4 minutes.
@@ -1452,26 +1537,25 @@ hand.
    record `operator:unknown` as who set it.
 
    ```sh
-   sudo /usr/local/libexec/x402/x402-compose production exec -T -e USER="$USER" facilitator \
+   sudo /usr/local/libexec/x402/x402-compose testnet exec -T -e USER="$USER" facilitator \
      node dist/keys.js plan discord:412345678901234567 basic asked on Discord
-   sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator node dist/keys.js plans
+   sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator node dist/keys.js plans
    ```
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. Until pubnet has its database and services (0126) the only container
-   is testnet's, where no settlement carries a key: a plan set there shows only in the hub's tab,
-   which reads testnet's database until then.
+   plan is the same command. Until mainnet is switched on (0171) the only running container is
+   testnet's, where no settlement reads a key: a plan set there shows only in the hub's tab, which
+   reads testnet's database until then.
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
-the quota from it. Each takes it at its start. Today neither `deploy/production/compose.yaml` nor
+the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
 `portal.compose.yaml` passes it, nor `SPEND_FREE_STROOPS` or `SPEND_GLOBAL_STROOPS`: each lists
 its variables by name, so both services run on the defaults built into their images, which are
-the same. Until 0126 a change is a pull request that adds the variable to both files with the
-same value, deployed together. 0126 takes the three from the server's `.env` through `${…}`, as
-`FACILITATOR_ADDRESS` is today, so both services get one value and a change needs no pull
-request. Before removing a plan, move its accounts to another one: a row naming a plan the config
+the same. Until 0171 a change is a pull request that adds the variable to both files with the
+same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
+`FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
 lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
@@ -1547,21 +1631,22 @@ the probe's lines, and `make check-series GROUP=host` in `infra/` the series.
 
 **Where the logs are.** Each unit appends its output to a file the agent ships, so its history
 outlives the server (0027 decision 1); `journalctl -u` keeps only a unit's own start and stop
-lines. The watchdog, the host probe, the helper and the agent itself stay in the journal (the
+lines. Testnet's units write under `testnet/`, the shared unit's under `production/`; both ship to
+the same `/x402/production/` groups (task 0172 renames those). The watchdog, the host probe, the helper and the agent itself stay in the journal (the
 agent's own log is `/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`).
 
-| `/var/log/x402/`                  | Written by                                    | Stream, group                 |
-| --------------------------------- | --------------------------------------------- | ----------------------------- |
-| `production/facilitator.log`      | `x402@production`, stdout                     | `facilitator` in `app`        |
-| `production/facilitator.err.log`  | `x402@production`, stderr                     | `facilitator-stderr` in `app` |
-| `production/postgres-testnet.log` | `x402-db-testnet@production`                  | `postgres-testnet` in `app`   |
-| `production/cloudflared.log`      | `x402-tunnel@production`                      | `cloudflared` in `app`        |
-| `production/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`             |
-| `production/portal.log`           | `x402-portal@production`                      | `portal` in `app`             |
-| `production/portal-deploy.log`    | the portal's deploys                          | `portal-deploy` in `app`      |
-| `openbao/openbao.log`             | `x402-openbao`                                | `openbao` in `app`            |
-| `host/metrics.log`                | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`           |
-| `metrics/agent.log`               | `x402-metrics`                                | `metrics-agent` in `app`      |
+| `/var/log/x402/`               | Written by                                    | Stream, group                 |
+| ------------------------------ | --------------------------------------------- | ----------------------------- |
+| `testnet/facilitator.log`      | `x402@testnet`, stdout                        | `facilitator` in `app`        |
+| `testnet/facilitator.err.log`  | `x402@testnet`, stderr                        | `facilitator-stderr` in `app` |
+| `testnet/postgres-testnet.log` | `x402-db-testnet@testnet`                     | `postgres-testnet` in `app`   |
+| `production/cloudflared.log`   | `x402-tunnel@production`                      | `cloudflared` in `app`        |
+| `testnet/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`             |
+| `production/portal.log`        | `x402-portal@production`                      | `portal` in `app`             |
+| `production/portal-deploy.log` | the portal's deploys                          | `portal-deploy` in `app`      |
+| `openbao/openbao.log`          | `x402-openbao`                                | `openbao` in `app`            |
+| `host/metrics.log`             | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`           |
+| `metrics/agent.log`            | `x402-metrics`                                | `metrics-agent` in `app`      |
 
 `x402-logrotate.timer` runs every 10 minutes and rotates each file once a day, empty or not, or
 sooner once past 100 MB; it keeps 10, `*.log.1` as it was and the older ones compressed, and
@@ -1571,12 +1656,12 @@ hadn't sent yet from CloudWatch, never from the server: they are in `*.log.1` (A
 
 **The units' first move to files** (0027), after the admin step, in the window of The playbook's
 step 3 with all four units restarted: the facilitator, OpenBao, the database and the tunnel.
-`x402-deploy@production` takes its new unit at the next deploy. Then `/health` says `ready`, the
+`x402-deploy@testnet` takes its new unit at the next deploy. Then `/health` says `ready`, the
 files above grow, and their streams arrive in both groups.
 
 **Renewing the certificate,** yearly; the `certificate` alarm fires 30 days ahead. A new key each
-time, kept as a dated version behind `cloudwatch-agent-key.cred`, as `rpc-urls.testnet` is
-(Credentials). The decrypted key goes through a pipe only:
+time, kept as a dated version behind `cloudwatch-agent-key.cred`: a new file per change, never an
+edit, and the symlink names the active one. The decrypted key goes through a pipe only:
 
 ```sh
 d=$(date +%F); c=/srv/x402/production/creds
@@ -1643,7 +1728,7 @@ testnet's, where no request reads a key: the keys it issues today are for testin
 
 ```sh
 systemctl status x402-portal@production
-sudo /usr/local/libexec/x402/x402-portal-compose production exec -T portal \
+sudo /usr/local/libexec/x402/x402-app-compose portal production exec -T portal \
   node -e "fetch('http://127.0.0.1:4022/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-portal.sorobanscan.com/health   # {"ready":true}
 sudo tail -F /var/log/x402/production/portal.log
@@ -1661,13 +1746,13 @@ doesn't start.
    `startup_failed`, naming the table, and exits. The table is there when this prints its name:
 
    ```sh
-   cd /srv/x402/production
+   cd /srv/x402/testnet
    sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
      psql -U postgres -d x402 -tAc "SELECT to_regclass('api_key_copies')"   # api_key_copies
    ```
 
 2. **The playbook**, from the commit that has the portal's files (The playbook). It installs the
-   compose file, the units, `deploy-portal.sh`, the portal's deploy key and its sudo rule, enables
+   compose file, the units, `deploy-app.sh`, the portal's deploy key and its sudo rule, enables
    `x402-portal@production`, which its condition skips until the first deploy, and restarts the
    CloudWatch agent, whose config gained two files. Nothing else restarts.
 3. **The database role.** The backend reads and writes the registry's two tables, and reads two
@@ -1682,7 +1767,7 @@ doesn't start.
 
    ```sh
    (
-     cd /srv/x402/production || exit 1
+     cd /srv/x402/testnet || exit 1
      pw=$(openssl rand -hex 24) || { echo "stopped: openssl failed; nothing was changed" >&2; exit 1; }
      if sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
        psql -U postgres -d x402 -v ON_ERROR_STOP=1 <<SQL
@@ -1825,7 +1910,7 @@ doesn't start.
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
    "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
    and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
-   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-portal.sh`. A new
+   port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh portal`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
    in `soroban-infrastructure`'s `cloudflare/x402.tf` (#11, applied 2026-11-18). It answers 502
@@ -1874,8 +1959,8 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 
 A push to `deploy/production` that changes what the image is built from (`apps/portal`,
 `packages/api-keys`, the root `package.json`, the lockfile, `pnpm-workspace.yaml`,
-`tsconfig.base.json`, `.dockerignore` or the workflow itself, Markdown aside) starts **Deploy
-portal production**, which builds the image and waits for the `production-portal` environment's
+`tsconfig.base.json`, `.dockerignore`, the workflow itself or the shared deploy job
+`deploy-app.yml`, Markdown aside) starts **Deploy portal production**, which builds the image and waits for the `production-portal` environment's
 approval. A push that changes only the portal's app, its page (`apps/portal-web`) or its workflow
 starts no facilitator deploy; one that changes `packages/api-keys` starts both. By hand: **Run
 workflow** on `deploy/production` (once `main` has its stub, step 9 above), or on the server,
@@ -1883,13 +1968,16 @@ through the same lock:
 
 ```sh
 DIGEST=   # the image to deploy: sha256: and 64 hex digits
-sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-portal.sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$DIGEST" /srv/x402/production/deploy-app.sh portal
 sudo tail -F /var/log/x402/production/portal-deploy.log
 ```
 
-`deploy-portal.sh` refuses anything but a digest. The deploy unit pulls the image, restarts
-`x402-portal@production` on it and waits up to 60 s for `/health`, which answers once the
-database does. An image that doesn't is replaced by `portal.digest.good`, and the deploy fails.
+`deploy-app.sh` refuses anything but a digest; the key's line names the app. Two gates hold it to
+the apps the playbook set up: the deploy user can write only the digest files the playbook made, and
+its sudo rules start only the listed units. The deploy unit pulls the image, restarts
+`x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
+healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
+is replaced by `portal.digest.good`, and the deploy fails.
 The restart takes seconds: open requests get 10 s to finish, and a call from the hub in that
 moment fails, so its member tries again.
 
@@ -2110,7 +2198,7 @@ call.
 
   ```sh
   sudo systemctl stop x402-portal@production
-  cd /srv/x402/production
+  cd /srv/x402/testnet
   sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet \
     psql -U postgres -d x402 -v ON_ERROR_STOP=1 <<'SQL'
   BEGIN;
@@ -2210,7 +2298,7 @@ the hub's names the account, this one the key. The account of a `key_id`:
 
 ```sh
 KEY_ID=   # the 12 hex digits from the log line
-cd /srv/x402/production
+cd /srv/x402/testnet
 sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet psql -U postgres -d x402 \
   -c "SELECT owner, state, revoked_at FROM api_keys WHERE key_hash LIKE '${KEY_ID:?}%'"
 ```
@@ -2259,6 +2347,148 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 - A gate on the backend's hostname: there is none, on purpose. Every route but `/health` needs
   the hub's token (0106 decisions 22 and 33).
 
+## The router
+
+The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
+reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
+that network's facilitator; `/discovery/*` goes to the network the query names or the default
+one (testnet until task 0171); `/health` and `/supported` answer for every network. It holds no
+key and no database, and it never retries.
+
+It is `x402-router@production`, one container in a Compose project of its own,
+`x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on the network
+`x402-entry`, which no facilitator joins; the router reaches each facilitator on a network of that
+facilitator's own (`x402-router-testnet`, later `x402-router-pubnet`), by its alias there
+(`facilitator-testnet`, later `facilitator-pubnet`). The playbook makes these networks. No network
+holds two facilitators, and none holds a facilitator with the router's public side. The router
+listens only on its name on `x402-entry`, `router-entry` (`LISTEN_HOST`), and on none of the
+networks it shares with a facilitator, so inside its container it answers on that name and not on
+127.0.0.1. One network's facilitator can't call another's, directly or through the router. It has its own image, deploy
+key, workflow and digest files, and the portal's deploy scripts and job (`deploy-app.sh router`,
+`x402-app-deploy router`, `deploy-app.yml`), so a router deploy restarts no facilitator, and no facilitator deploy restarts it.
+
+```sh
+systemctl status x402-router@production
+sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
+  node -e "fetch('http://router-entry:4021/health').then((r) => r.text()).then(console.log)"
+sudo tail -F /var/log/x402/production/router.log
+```
+
+`/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
+holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
+each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
+holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
+
+### Before its first deploy
+
+1. **Before the promotion that brings the router merges:** the `production-router` environment,
+   as `production-portal` (the same reviewers, "Prevent self-review", no admin bypass,
+   `deploy/production` only, and `DEPLOY_HOST`), and the deploy key, as the portal's (The portal's
+   backend, step 7), with these names: `ssh-keygen -t ed25519 -N '' -C
+x402-deploy-router-production -f deploy-router-production`, the public half committed as
+   `deploy/ansible/files/deploy-router-production.pub`, the private half in the environment's
+   secret `DEPLOY_SSH_KEY`, then `shred -u deploy-router-production`. And a stub of
+   `deploy-router-production.yml` on `main`, as the portal's, or **Run workflow** doesn't find it.
+   The promotion starts **Deploy router production** at once, since it adds that workflow's own
+   file: with the environment in place its `deploy` job waits for approval; without it GitHub
+   creates the environment with no rule, and the job runs unapproved and fails on the missing key.
+2. **The playbook**, from that promotion's commit (The playbook). It creates the networks
+   `x402-router-testnet`, `x402-entry` and `x402-metrics-testnet`, restarts the metrics agent,
+   which joins the last, installs the compose file and the units, adds the router's sudo rule and
+   its deploy key, held to `deploy-app.sh router`, enables `x402-router@production`, which its
+   condition skips until the first deploy, and restarts the CloudWatch agent, whose config gained
+   two files. Until step 3 the agent's scrape of the facilitator fails, by its new name:
+   `target-down`, then `facilitator-silent`, fire and resolve with step 3.
+3. **A testnet facilitator deploy** (Deploy, above), at once: the promotion's **Deploy production**
+   run, which waits for approval. Approve it only now, after the playbook: approved before, it
+   deploys with the old compose file and this step is still to do. It recreates the facilitator
+   on the networks `x402-router-testnet` and `x402-metrics-testnet`, as `facilitator-testnet` on
+   both. Until then the router can't reach it: its deploy still succeeds, but its `/health`
+   answers 503 and `/supported` 503. Then `up{job="facilitator"} == 1` on the VM again (The
+   metrics agent).
+4. **The tunnel joins `x402-entry`,** without a restart, so no request is cut:
+
+   ```sh
+   sudo docker network connect x402-entry x402-tunnel-production-cloudflared-1
+   sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+   # x402-tunnel-production-cloudflared-1, and the router's container once it is deployed
+   ```
+
+   The tunnel's compose file names both networks, so its next restart joins them by itself. When
+   this promotion lands in the same window as testnet's move (Moving testnet to
+   /srv/x402/testnet), the tunnel's start at T+11 already joins both, and this step is only its
+   second line, as a check; add **Deploy router production** to the runs that window leaves
+   waiting.
+
+### The first deploy, and the switch
+
+The promotion that brought the router started **Deploy router production**, and its `deploy` job
+waits (Before its first deploy, step 1). Its image job pushed the first image; set the GHCR
+package `x402-router` to public, then approve the `deploy` job, after steps 2 to 4: before the
+playbook the router's key isn't on the server, and the deploy fails. The
+deploy waits up to 60 s for Docker to report the router healthy, by its compose file's healthcheck,
+which takes any answer on `/health`, 200 or 503: a 503 is the default network's facilitator not
+ready, which a router deploy neither causes nor fixes, and the
+check below shows. If it fails there is no good image to go back to: the router stays down, and
+nothing sends it traffic yet.
+
+Then, on the server, the router answers as the facilitator does:
+
+```sh
+sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
+  node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
+# kinds of stellar:testnet, signers under "stellar:testnet"
+sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
+# both: x402-tunnel-production-cloudflared-1 and x402-router-production-router-1
+```
+
+The second is the gate for the switch: the first shows the router reaches the facilitator, not
+that the tunnel reaches the router. With the tunnel missing from `x402-entry` (Before its first
+deploy, step 4), the switch sends every request to a name the tunnel can't resolve.
+
+**The switch** is the tunnel's route for `x402-facilitator.sorobanscan.com`, from
+`http://facilitator:4021` to `http://router:4021`, in `soroban-infrastructure`'s
+`cloudflare/x402.tf`, applied with Terraform. It takes effect within seconds and restarts
+nothing; requests in flight on the old route finish there. After it, from anywhere:
+
+```sh
+curl -s -w ' %{http_code}\n' https://x402-facilitator.sorobanscan.com/health
+# {"ready":true,…,"network":"stellar:testnet","networks":{…}} 200
+curl -s https://x402-facilitator.sorobanscan.com/supported
+```
+
+A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
+`http://facilitator:4021` again: the facilitator stays on `edge` under its old name for this.
+
+### Deploy and rollback
+
+As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh router`,
+`router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
+push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
+push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
+update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
+gives requests in flight up to 125 s to finish, so a settle waiting for its ledger gets its
+answer. In that time a new `/settle` on a connection the tunnel already holds gets the router's
+503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
+the tunnel, on every network.
+
+**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+`/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
+`/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
+router that can't forward answers 502 itself. To the facilitator's public address, as the checks
+after the switch (The first deploy, and the switch):
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
+  -d '{"paymentRequirements":{"network":"stellar:testnet"}}' "$FACILITATOR_URL/verify"
+# 400: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
+# the last good digest (above)
+```
+
+Before the switch the public address doesn't reach the router yet: send the same request inside
+the router's container, to the address its `/supported` check uses, for the same 400.
+
 ## The metrics agent
 
 `x402-metrics.service` runs `/srv/x402/metrics`: Prometheus in agent mode and node_exporter (ADR
@@ -2270,9 +2500,11 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), the total since the file was made, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
-facilitator too, at `facilitator:9464` on the `x402-metrics` network the facilitator joins:
-`METRICS_PORT` in `deploy/production/compose.yaml` sets the port, and unset, the facilitator
-serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
+facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
+facilitator alone (`deploy/metrics/prometheus.yml`):
+`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
+serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
+included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
 `docker exec` or a scraper in that container's network namespace can. The VM lets only the CNs in
@@ -2302,37 +2534,37 @@ On the VM, in Prometheus (`ssh -L 9090:localhost:9090 monitoring`), each of thes
 `node_textfile_scrape_error == 0`, and `time() - node_textfile_mtime_seconds < 120` for all three
 of the probe's files.
 
-**The facilitator needs the agent's network.** `x402-metrics` is the agent's project's network,
-external to production's, so the facilitator can't start where the agent's project never ran, or
-after a `docker compose down` of it (`systemctl stop` is `compose stop`, which keeps the network).
-`x402@production` then fails at once with `network x402-metrics declared as external, but could
-not be found` in `/var/log/x402/production/facilitator.err.log`, five times, and stays `failed`
-(`StartLimitBurst`): starting the agent later doesn't bring it back. The fix:
+**The facilitator needs the agent's network to it.** `x402-metrics-testnet` is external to
+testnet's project and to the agent's: the playbook creates it, so the facilitator can't start on a
+server where the playbook never ran, or after a `docker network rm` of it.
+`x402@testnet` then fails at once with `network x402-metrics-testnet declared as external, but could
+not be found` in `/var/log/x402/testnet/facilitator.err.log`, five times, and stays `failed`
+(`StartLimitBurst`): creating the network later doesn't bring it back. The fix:
 
 ```sh
-sudo systemctl start x402-metrics
-sudo docker network inspect x402-metrics --format '{{.Name}}'   # x402-metrics
-sudo systemctl reset-failed x402@production && sudo systemctl start x402@production
+sudo docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet   # the playbook's task
+sudo systemctl restart x402-metrics
+sudo systemctl reset-failed x402@testnet && sudo systemctl start x402@testnet
 ```
 
 ## pgBackRest
 
 Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
 amended 2026-11-30). Postgres copies each finished WAL segment (about one a minute) into
-`/var/lib/x402/wal/testnet`; `x402-wal-testnet@production.path` starts the push whenever a
+`/var/lib/x402/wal/testnet`; `x402-wal-testnet@testnet.path` starts the push whenever a
 segment waits, which sends them oldest first to the repository on the Storage Box, deletes each
-after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@production.timer`
+after its push and touches `/var/lib/x402/last-ok/wal-push`. `x402-backup-testnet@testnet.timer`
 takes a full backup at 02:30 UTC and touches `/var/lib/x402/last-ok/pgbackrest-backup`; 14 days of
 backups and their WAL are kept. Both run `pgbackrest-testnet`, a one-off container of the image
-below, as 5432, with `deploy/production/pgbackrest.conf`. Their output is in
-`journalctl -u x402-wal-testnet@production` and `-u x402-backup-testnet@production`.
+below, as 5432, with `deploy/testnet/pgbackrest.conf`. Their output is in
+`journalctl -u x402-wal-testnet@testnet` and `-u x402-backup-testnet@testnet`.
 
 pgBackRest's own commands, with the units' credentials and settings (the units decrypt them;
 after a reboot, start one unit first or run the `x402-creds` line):
 
 ```sh
-cd /srv/x402/production
-sudo /usr/local/libexec/x402/x402-creds production storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
+cd /srv/x402/testnet
+sudo /usr/local/libexec/x402/x402-creds testnet storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
 sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_TESTNET=unused CHANNELS_TESTNET=unused \
   OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused \
   docker compose run --rm --no-deps pgbackrest-testnet --stanza=testnet info
@@ -2351,7 +2583,7 @@ The backup retries twice, 20 minutes apart, like OpenBao's snapshot job (clear i
 behind the backlog, and a few hundred waiting segments take longer than `archive-timeout`
 (5 minutes): that night's backup fails until the push has caught up, and a retry usually passes.
 
-To stop the push, stop `x402-wal-testnet@production.path` before removing the marker
+To stop the push, stop `x402-wal-testnet@testnet.path` before removing the marker
 `/var/lib/x402/pgbackrest-stanza.testnet`: with the path unit running and the marker gone, each
 start is skipped at once and the path unit stops at its trigger limit.
 
@@ -2382,7 +2614,7 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
    ```sh
    umask 077; t=$(mktemp -d /run/x402-keygen.XXXXXX)
    ssh-keygen -q -t ed25519 -N '' -C "x402-pgbackrest@ch-prod-01 (SUB)" -f "$t/key"
-   systemd-creds encrypt --with-key=host --name=storage-box-ssh-key "$t/key" /srv/x402/production/creds/storage-box-ssh-key.cred
+   systemd-creds encrypt --with-key=host --name=storage-box-ssh-key "$t/key" /srv/x402/testnet/creds/storage-box-ssh-key.cred
    cat "$t/key.pub"; shred -u "$t/key"; rm -rf "$t"
    ```
 
@@ -2403,7 +2635,7 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
    strip='del(.pgbackrest_cipher_pass, .updated)'
    [ "$(printf %s "$cur" | jq -S "$strip")" = "$(printf %s "$new" | jq -S "$strip")" ] || { echo "other fields changed"; exit 1; }
    printf '[global]\nrepo1-cipher-pass=%s\n' "$pass" | ssh SERVER \
-     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/testnet/creds/pgbackrest-cipher.conf.cred'
    printf %s "$new" | aws secretsmanager put-secret-value --secret-id $id --secret-string file:///dev/stdin --query VersionId --output text
    )
    ```
@@ -2415,7 +2647,7 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
    AWS_PROFILE=soroban-admin AWS_REGION=eu-central-1 aws secretsmanager get-secret-value \
      --secret-id x402/production/openbao-backup --query SecretString --output text |
      jq -r '"[global]\nrepo1-cipher-pass=" + .pgbackrest_cipher_pass' | ssh SERVER \
-     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/production/creds/pgbackrest-cipher.conf.cred'
+     'umask 077; sudo systemd-creds encrypt --with-key=host --name=pgbackrest-cipher.conf - /srv/x402/testnet/creds/pgbackrest-cipher.conf.cred'
    ```
 
 2. **The playbook** from the reviewed commit (Provisioning): the `x402-pg` user, the WAL folders,
@@ -2433,7 +2665,7 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
 
    ```sh
    v=x402-production-postgres-testnet
-   img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/production/compose.yaml); echo "$img"
+   img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/testnet/compose.yaml); echo "$img"
    sudo docker volume create $v-rehearsal
    sudo docker run --rm --user 0 --entrypoint sh -v $v:/from:ro -v $v-rehearsal:/to $img \
      -c 'cp -a /from/. /to/ && find /to -mindepth 1 -exec chown -h 5432:5432 {} + && chown 5432:5432 /to'
@@ -2446,15 +2678,13 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
 
    The copy is of a running database, so Postgres recovers it first; what this looks for is a
    start refused for permissions. Then the restart, the window of "A change under `deploy/`"
-   (step 3), each line once the one before has ended without an error; the tunnel restarts too,
-   since the playbook changed the compose file it runs from:
+   (step 3), each line once the one before has ended without an error:
 
    ```sh
-   sudo systemctl stop x402@production
-   sudo systemctl restart x402-db-testnet@production
-   sudo systemctl restart x402-tunnel@production
-   sudo systemctl start x402@production
-   sudo grep x402-pg-owner /var/log/x402/production/postgres-testnet.log   # … chowning it to 5432:5432
+   sudo systemctl stop x402@testnet
+   sudo systemctl restart x402-db-testnet@testnet
+   sudo systemctl start x402@testnet
+   sudo grep x402-pg-owner /var/log/x402/testnet/postgres-testnet.log   # … chowning it to 5432:5432
    ```
 
    Segments start to wait in `/var/lib/x402/wal/testnet`, about one a minute, until step 5.
@@ -2477,8 +2707,8 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
 
    ```sh
    sudo touch /var/lib/x402/pgbackrest-stanza.testnet
-   sudo systemctl start x402-wal-testnet@production.path x402-backup-testnet@production.timer
-   systemctl is-active x402-wal-testnet@production   # wait for inactive: the first push ended
+   sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer
+   systemctl is-active x402-wal-testnet@testnet   # wait for inactive: the first push ended
    sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empty; touched
    … pgbackrest-testnet --stanza=testnet check
    ```
@@ -2489,7 +2719,7 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
 6. **The first backup,** by hand, then `info` lists it and `verify` passes:
 
    ```sh
-   sudo systemctl start x402-backup-testnet@production
+   sudo systemctl start x402-backup-testnet@testnet
    … pgbackrest-testnet --stanza=testnet info
    … pgbackrest-testnet --stanza=testnet verify
    ```
@@ -2512,9 +2742,9 @@ down from step 1 to step 6, and anything after the last pushed segment is lost.
    empties its volume:
 
    ```sh
-   sudo systemctl stop x402@production x402-portal@production x402-db-testnet@production \
-     x402-wal-testnet@production.path x402-backup-testnet@production.timer
-   systemctl is-active x402-db-testnet@production   # inactive
+   sudo systemctl stop x402@testnet x402-portal@production x402-db-testnet@testnet \
+     x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer
+   systemctl is-active x402-db-testnet@testnet   # inactive
    ```
 
 2. Keep the old data until the restore is checked, then empty the volume (any small image will
@@ -2524,7 +2754,7 @@ down from step 1 to step 6, and anything after the last pushed segment is lost.
    v=x402-production-postgres-testnet
    docker volume create $v-old
    docker run --rm --user 0 --entrypoint sh -v $v:/from -v $v-old:/to IMAGE -c 'cp -a /from/. /to/ && rm -rf /from/*'
-   sudo /usr/local/libexec/x402/x402-pg-owner production testnet   # the empty volume to 5432
+   sudo /usr/local/libexec/x402/x402-pg-owner $v   # the empty volume to 5432
    ```
 
 3. Pick the backup (`info`: its label and its `wal start`) and restore it, the volume mounted at
@@ -2576,7 +2806,7 @@ every pull request (`deploy/scripts/check-pgbackrest-image.sh`: the version, the
 log directory). `.github/workflows/pgbackrest-image.yml` builds, checks and pushes it to
 `ghcr.io/rumblefishdev/x402-pgbackrest`, tagged with the commit, on a push to `develop` that
 changes it, and by hand. It deploys nothing: its job summary prints the digest, and a reviewed
-change pins that digest in `deploy/production/compose.yaml`.
+change pins that digest in `deploy/testnet/compose.yaml`.
 
 - After the first push: the GHCR package `x402-pgbackrest` made public, so the server pulls
   without a login.
@@ -2592,6 +2822,227 @@ change pins that digest in `deploy/production/compose.yaml`.
   `debian:trixie-slim` (`.github/dependabot.yml`), which carries Debian's security fixes. Merge
   it, then pin the digest the image workflow prints, as above. By hand:
   `docker buildx imagetools inspect debian:trixie-slim` for the digest.
+
+## Moving testnet to /srv/x402/testnet (task 0126)
+
+Once, on the server that ran testnet's units as `@production` in `/srv/x402/production`. After it,
+testnet's compose file, deploy script, pgBackRest config, `.env`, digests and credentials live in
+`/srv/x402/testnet`, its units run as `@testnet`, and its log files are under
+`/var/log/x402/testnet`. The shared unit stays in `/srv/x402/production`: the portal, the tunnel
+(now its own project, `tunnel.compose.yaml`) and the CloudWatch agent's key and certificate. The
+Compose project, its networks and its data volume keep their `production` names: Docker can't
+rename a volume, and renaming the rest would lengthen this break; task 0172 renames them, one at a
+time, and the log groups and other AWS names with them.
+
+`/settle` and the portal are down from T+0 until the tunnel is back, about T+14 when the drain and
+Postgres take their whole stop limits (200 s and 150 s). Each step names its rollback; nothing moves, everything is copied,
+so until the cleanup the old files are still where the old units read them.
+
+**Before.**
+
+1. Post the window in the team's channel. The alarms below fire and resolve on their own: nothing
+   here silences them, as in the drills' stop windows (monitoring.md, Drills).
+2. Freeze `deploy/production`: no merge into it and no run of **Deploy production** or **Deploy
+   portal production** until the end, beyond the promotion that carries this change. Leave the
+   runs that promotion starts waiting for approval: run now, **Deploy production** would deploy
+   through the old directory, and a portal deploy would start the portal mid-move. T+14 approves
+   them. Agree who approves: the `production` and `production-portal` environments refuse the
+   approval of whoever pushed the promotion, so the operator who pushed it needs a second reviewer at T+14, and no
+   other reviewer approves before then.
+3. A fresh backup, and a push that works:
+
+   ```sh
+   sudo systemctl start x402-backup-testnet@production   # waits until the backup ends
+   echo $(( $(date +%s) - $(stat -c %Y /var/lib/x402/last-ok/wal-push) ))   # under 120
+   ```
+
+4. Copy, never move, testnet's files into the new directory. The credentials keep their dated
+   versions and the symlinks to the active ones (`cp -a`); they decrypt anywhere, since
+   `systemd-creds` binds a credential to its name and the host key, not its path:
+
+   ```sh
+   sudo install -d -o x402 -g x402 -m 0755 /srv/x402/testnet
+   sudo install -d -o root -g root -m 0700 /srv/x402/testnet/creds
+   sudo cp -p /srv/x402/production/.env /srv/x402/testnet/
+   sudo sh -c 'cd /srv/x402/production/creds && cp -a database-url.testnet* rpc-urls.testnet* \
+     approle-role-id.testnet* approle-secret-id.testnet* postgres-password.testnet* \
+     storage-box-ssh-key* pgbackrest-cipher.conf* /srv/x402/testnet/creds/'
+   sudo ls -la /srv/x402/production/creds /srv/x402/testnet/creds   # the same names, sizes, links
+   # No link with an absolute target: it would still point into the old directory, and break at
+   # the first restart after the cleanup. Prints nothing.
+   sudo find /srv/x402/testnet/creds -type l -lname '/*'
+   # Each one decrypts from the new directory, the two that only a WAL push reads too. Prints nothing.
+   for n in database-url.testnet rpc-urls.testnet approle-role-id.testnet approle-secret-id.testnet \
+     postgres-password.testnet storage-box-ssh-key pgbackrest-cipher.conf; do
+     sudo systemd-creds decrypt --name="$n" "/srv/x402/testnet/creds/$n.cred" - >/dev/null || echo "failed: $n"
+   done
+   ```
+
+   The digests are copied at T+0, once nothing can change them.
+
+   Rollback: `sudo rm -r /srv/x402/testnet`. Nothing else changed.
+
+**T+0, stop testnet's units,** each line once the one before has ended:
+
+```sh
+sudo systemctl stop x402-watchdog@production.timer
+sudo systemctl stop x402-portal@production
+sudo systemctl stop x402@production   # the drain, up to 200 s
+sudo systemctl stop x402-wal-testnet@production.path x402-backup-testnet@production.timer
+sudo systemctl stop x402-db-testnet@production   # up to 150 s
+sudo systemctl stop x402-tunnel@production
+sudo cp -p /srv/x402/production/digest /srv/x402/production/digest.good /srv/x402/testnet/
+ls -l /srv/x402/testnet/digest /srv/x402/testnet/digest.good   # both there: the playbook doesn't check them
+```
+
+The digests are copied here and not in Before: a deploy approved between the two would leave the
+copies naming an older image than the one that migrated the database.
+
+The portal stops too: no one reaches it while the tunnel is down, and its old unit wants testnet's
+database as `x402-db-testnet@production`, so a restart of it would start that again.
+
+Rollback: start them again in the other order: `x402-db-testnet@production`, `x402@production`,
+`x402-tunnel@production`, `x402-portal@production`, then the path, the backup timer and the
+watchdog timer.
+
+**T+5, remove the stopped containers.** First, nothing uses the data volume:
+
+```sh
+sudo docker ps --filter volume=x402-production-postgres-testnet   # the header line only
+# A `pgbackrest-testnet` container here is a WAL push still running: wait for it to end.
+# `docker rm` refusing a running container means one of T+0's units still runs: go back to T+0.
+sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
+  x402-production-cloudflared-1
+```
+
+They hold no state: the data is on the external volume. A stopped container keeps its old secret
+mounts, which point into `/run/x402/production`, and the tunnel's now belongs to another project,
+so the new units start new ones. The search model's container stays, and `x402@testnet`'s `up`
+makes it again: the promotion also changes the image name it starts from, to testnet's label. Until
+the model has loaded, search answers by words alone. Rollback: none needed; the old units make
+their containers again.
+
+If the server rebooted between T+0 and T+6, the old units started again at boot: repeat T+0 and
+T+5 before the playbook.
+
+**T+6, the playbook** from the promotion's commit on `deploy/production` (The playbook). It
+stops at its first task, changing nothing, while `x402@production` or `x402-db-testnet@production`
+still runs or before testnet's `.env` is copied: then finish T+0 or the copy and run it again. It
+copies testnet's files into `/srv/x402/testnet` and the tunnel's compose file into
+`/srv/x402/production`, removes `compose.yaml`, `deploy.sh` and `pgbackrest.conf` from
+`/srv/x402/production`, points the deploy key and its sudo rule at `x402-deploy@testnet`, disables
+the `@production` instances of testnet's units, enables the `@testnet` ones, starts
+`x402-watchdog@testnet.timer` (it does nothing while `x402@testnet` is down), and restarts the
+CloudWatch agent on its new file paths.
+
+**T+11, start the new units,** each line once the one before has ended:
+
+```sh
+sudo systemctl start x402-db-testnet@testnet   # up to 60 s, until Postgres accepts connections
+sudo systemctl start x402@testnet
+# ready, listed and signer ok within 120 s: repeat until it says so
+sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
+  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+sudo systemctl start x402-tunnel@production
+sudo systemctl start x402-portal@production   # its new unit names testnet's database
+sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer \
+  x402-watchdog@testnet.timer
+```
+
+**T+14, check it.**
+
+```sh
+curl -s https://x402-facilitator.sorobanscan.com/health   # ready, listed, signer ok
+curl -s https://x402-portal.sorobanscan.com/health        # {"ready":true}
+systemctl list-units 'x402*'   # no @production instance of testnet's units, every @testnet one active
+sudo /usr/local/libexec/x402/x402-host-probe   # no warning on stderr
+sudo ls /var/lib/x402/wal/testnet; ls -l /var/lib/x402/last-ok/wal-push   # empty within minutes; fresh
+sudo tail -n 3 /var/log/x402/testnet/facilitator.log   # the new file grows
+sudo docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
+  x402-production-facilitator-1   # /srv/x402/testnet
+sudo docker inspect --format '{{ range .Mounts }}{{ println .Source }}{{ end }}' \
+  x402-production-postgres-testnet-1 | grep /run/x402/   # each under /run/x402/testnet
+```
+
+If either of the last two is wrong, the units reused the old containers: stop `x402@testnet` and
+`x402-db-testnet@testnet`, then repeat T+5's `docker rm` and T+11's starts.
+
+Then approve the promotion's waiting **Deploy production** run, and its **Deploy portal
+production** run if it started one. The deploy key's forced command is now
+`/srv/x402/testnet/deploy.sh`, so the run deploys the promoted image through the new directory
+and the deploy user's new sudo rule, and GitHub records the deployment. It restarts the
+facilitator, a drain of seconds while `/settle` is idle:
+
+```sh
+sudo grep -c 'command="/srv/x402/testnet/deploy.sh"' /var/lib/x402-deploy/.ssh/authorized_keys   # 1
+sudo tail -n 3 /var/log/x402/testnet/deploy.log   # once the run ends: deployed sha256:…
+```
+
+Only if the run can't be approved (it was rejected, or it waited past GitHub's 30 days), deploy
+the running image by hand through the forced command's script instead, the same check of the
+sudo rule and the directory; the promoted image then waits for a **Deploy production** run started
+by hand on `deploy/production`:
+
+```sh
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$(sudo cat /srv/x402/testnet/digest.good)" \
+  /srv/x402/testnet/deploy.sh
+sudo tail -n 3 /var/log/x402/testnet/deploy.log   # deployed sha256:…
+```
+
+Expected alarms, each resolved once its series is back: `uptime` (about 7 minutes after T+0),
+`target-down` for the facilitator's target, `facilitator-silent` (10 minutes), `wal-stale` (no
+push for 10 minutes), `portal-uptime` while its group is on, and `search-words-only` or
+`search-model-down` while the search model loads again. Any other alarm is not the move's.
+
+**Rollback after the playbook ran.** The old commit's playbook puts the old layout back, but the
+old units read testnet's `.env`, digests and credentials in `/srv/x402/production` as they were
+at the copy in Before; a deploy or a new credential since then is only in `/srv/x402/testnet`. So
+first stop the new units and copy those back, the credentials with their dated versions and
+links. Once the cleanup ran, this copy-back is the only rollback: the old files are gone.
+
+```sh
+sudo systemctl disable --now x402-watchdog@testnet.timer x402-wal-testnet@testnet.path \
+  x402-backup-testnet@testnet.timer x402@testnet x402-db-testnet@testnet
+sudo systemctl stop x402-portal@production x402-tunnel@production
+sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
+  x402-tunnel-production-cloudflared-1
+sudo cp -p /srv/x402/testnet/.env /srv/x402/testnet/digest /srv/x402/testnet/digest.good \
+  /srv/x402/production/
+sudo sh -c 'cd /srv/x402/testnet/creds && cp -a ./* /srv/x402/production/creds/'
+```
+
+Then the playbook from `deploy/production`'s commit before the promotion
+(`git switch --detach origin/deploy/production^1`, the rest as in The playbook): it copies the old
+files back, re-enables the `@production` instances and the old agent config. Start them as in T+0's
+rollback.
+
+**Cleanup, a day later,** once testnet ran a night's backup from the new directory (`backup-age`
+OK): testnet's leftovers in the shared unit's directories.
+
+```sh
+sudo rm /srv/x402/production/.env /srv/x402/production/digest /srv/x402/production/digest.good \
+  /srv/x402/production/digest.next
+# Labels a deploy put on images under the old directory's name, if one ran before the move: no
+# deploy lists them again, and they would keep their images on the disk.
+sudo docker image ls --format '{{.Repository}}:{{.Tag}}' x402-facilitator-production |
+  xargs -r sudo docker image rm
+# An image a deploy before the move kept has no label of testnet's, so no deploy removes it. Of the
+# facilitator's images, remove each whose digest is in neither of testnet's digest files.
+sudo docker image ls --digests ghcr.io/rumblefishdev/x402-facilitator
+cat /srv/x402/testnet/digest /srv/x402/testnet/digest.good
+sudo docker image rm ghcr.io/rumblefishdev/x402-facilitator@sha256:…   # once for each such digest
+sudo sh -c 'cd /srv/x402/production/creds && rm database-url.testnet* rpc-urls.testnet* \
+  approle-role-id.testnet* approle-secret-id.testnet* postgres-password.testnet* \
+  storage-box-ssh-key* pgbackrest-cipher.conf*'
+sudo sh -c 'cd /run/x402/production && rm -f database-url.testnet rpc-urls.testnet \
+  approle-role-id.testnet approle-secret-id.testnet postgres-password.testnet \
+  storage-box-ssh-key pgbackrest-cipher.conf deploying migrating'
+sudo ls -la /srv/x402/production /srv/x402/production/creds /run/x402/production   # the shared unit's only
+```
+
+The old log files in `/var/log/x402/production` stop growing; the rotation empties them within 30
+days, after which `facilitator.log`, `facilitator.err.log`, `postgres-testnet.log`, `deploy.log`,
+their rotations and the `emf/` symlink there can go.
 
 ## Not here yet
 

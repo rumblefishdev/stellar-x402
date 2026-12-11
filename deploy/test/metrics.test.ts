@@ -10,7 +10,7 @@ const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
 const UNIT = read("systemd/x402-metrics.service");
 const COMPOSE = read("metrics/compose.yaml");
 const CONFIG = read("metrics/prometheus.yml");
-const PRODUCTION = read("production/compose.yaml");
+const PRODUCTION = read("testnet/compose.yaml");
 
 describe("the metrics agent's key", () => {
   test("is the one secret the unit decrypts, Compose mounts and prometheus.yml reads", () => {
@@ -40,12 +40,34 @@ describe("the facilitator's /metrics", () => {
     const port = PRODUCTION.match(/^ {6}METRICS_PORT: "(\d+)"$/m)![1];
     expect(CONFIG).toMatch(
       new RegExp(
-        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator:${port}\\]`,
+        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet:${port}\\]`,
       ),
     );
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
-    expect(facilitator).toMatch(/^ {4}networks:\n(?: {6}- .*\n)* {6}- metrics\n/m);
-    expect(PRODUCTION).toMatch(/^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics\n/m);
-    expect(COMPOSE).toMatch(/^ {2}metrics:\n {4}name: x402-metrics\n/m);
+    // By the name the agent scrapes, which is this facilitator's alone once mainnet's joins its own network.
+    expect(facilitator).toMatch(
+      /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet\]\n/m,
+    );
+    // A network per facilitator: the agent is on it, node_exporter is not.
+    expect(PRODUCTION).toMatch(
+      /^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,
+    );
+    // The playbook makes it, before it copies testnet's compose file, which takes it as external
+    // too: a facilitator restart must never find its file naming a network that isn't there.
+    expect(COMPOSE).toMatch(
+      /^ {2}metrics-testnet:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,
+    );
+    const playbook = read("ansible/playbook.yaml");
+    const made = playbook.indexOf(
+      "docker network create --internal --subnet 172.31.200.144/28 x402-metrics-testnet",
+    );
+    expect(made).toBeGreaterThan(0);
+    expect(made).toBeLessThan(
+      playbook.indexOf("- name: The compose files and the deploy keys' forced commands"),
+    );
+    expect(COMPOSE).toMatch(
+      /^ {2}agent:\n(?: {4}.*\n)* {4}networks:\n {6}- metrics\n {6}- metrics-testnet\n/m,
+    );
+    expect(COMPOSE).toMatch(/^ {2}node-exporter:\n(?: {4}.*\n)* {4}networks:\n {6}- metrics\n\n/m);
   });
 });

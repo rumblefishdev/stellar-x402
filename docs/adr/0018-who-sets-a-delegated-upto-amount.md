@@ -1,0 +1,122 @@
+# ADR 0018: Who may set the amount of a facilitator-delegated `upto` settlement
+
+- Status: proposed
+- Date: 2026-12-09 (task 0015)
+
+## Context
+
+- In facilitator-delegated mode the facilitator signs the receiver authorization itself (ADR 0017),
+  so the chain proves nothing about who asked for `actual_amount`. The spec leaves it to the
+  facilitator to authenticate the resource server's `/settle` out of band
+  (`scheme_upto_stellar.md`, "Receiver Authorizer Modes").
+- Anyone with a copy of the payment can call `/settle`. Without a check:
+  1. the client, who holds its own payment, settles it for 0 before the seller does; the record is
+     final, the seller's own `/settle` is refused, and the seller served for nothing;
+  2. anyone who sees the payment (a log, a proxy) settles it at the ceiling, and the client pays
+     the most for what it didn't use.
+- An API key (0105) says only who calls. On pubnet every `/verify` and `/settle` needs one
+  (`apps/facilitator/src/http/admit.ts:40`); its owner is a registry name such as `discord:<id>`
+  or `operator:<name>`, one active key per owner (`api_keys_one_active`), with no link to a
+  Stellar account. Anyone can get a key through the portal (0106), a client too. Testnet reads no
+  key.
+- A `stellar.toml` proves only that its writer controls the domain. For a G account the chain
+  closes the loop: only the account's key can set its `home_domain`. A C (contract) account has no
+  ledger entry and no `home_domain`; only its own `__check_auth` can speak for it.
+
+## Decision
+
+1. **`/settle` for a facilitator-delegated `upto` payment needs an API key whose owner is linked
+   to the offer's payTo.** The check runs before the settlement record's claim; a call that fails
+   it is refused with its own error code and records nothing. `exact` and self-managed `upto` don't
+   change: in `exact` the client's signature fixes the amount, and in self-managed `upto` the
+   seller's signature, checked on chain, does.
+2. **The facilitator stores the link,** in a new table next to `api_keys`: `owner → payTo`. Each
+   network's facilitator keeps its own links (ADR 0016). The link belongs to the owner, not the key,
+   so it survives a revoked and reissued key, and `/settle` needs one database read and no network
+   call.
+3. **One owner per payTo.** An owner may link several payTo accounts; a payTo has at most one owner.
+4. **The seller proves once that it controls the payTo,** by answering a challenge the facilitator
+   issues. The challenge names the facilitator's domain, what the signature is for ("link payTo X
+   to owner Y on facilitator Z"), the network and a random nonce, and expires after a few minutes,
+   so a wallet shows what is being signed and a phishing page can't pass it off as a sign-in. The
+   proof depends on the account:
+   - **G account, SEP-53:** the payTo signs the challenge as a SEP-53 message in its wallet. The
+     message prefix means the signature can never also authorize a transaction. SEP-53 checks the
+     master key only, so the facilitator reads the account and accepts the proof only when the
+     master key's weight meets its medium threshold. A retired master key (weight 0), or one
+     below medium in a multisig, proves nothing.
+   - **G account, `stellar.toml`:** the domain in the payTo's on-chain `home_domain` lists the
+     owner for that payTo. A `stellar.toml` at any other domain counts for nothing. The
+     facilitator fetches it through `guardedFetch`, since the account owner chooses the domain.
+   - **C account, a SEP-45-like proof:** the contract authorizes the challenge through its own
+     `__check_auth`, checked by an enforcing simulation; a recording simulation checks no signature
+     and would accept anything. The host runs `__check_auth` only when a contract calls
+     `payTo.require_auth`, so the challenge goes through a small verifier contract of ours, one on
+     each network, whose one function `prove(payTo, challenge)` calls `payTo.require_auth_for_args`
+     with the challenge as its one argument. The wallet shows that call with the challenge's text.
+     The facilitator only simulates it and never sends it, so the contract keeps no state. It is our
+     own simpler flow, not full SEP-45.
+5. **A new valid SEP-53 or SEP-45-like proof moves the link.** It replaces the payTo's current
+   owner without that owner's consent: whoever controls the payTo decides who settles for it. A
+   `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
+   whoever controls the domain later (re-registered after it lapsed, shared hosting, a CDN) doesn't
+   control the account.
+6. **Testnet does the same for facilitator-delegated `upto`:** a key and a link. `exact` and
+   self-managed `upto` stay keyless (0105), so `admit` reads the key on testnet only for this case.
+   Sellers can try the whole flow, and the check runs for real, before mainnet. **This holds until
+   0171** moves the portal to mainnet's database: testnet's facilitator then has no portal-issued
+   keys and no claim flow, so delegated `upto` on testnet becomes keyless too, like `exact`. 0171
+   makes that change with the portal's move. On testnet the two attacks above cost only test
+   money.
+
+## Consequences
+
+- **The portal gets a claim flow** (challenge, proof, link, unlink), and the operator's key script
+  the same steps for `operator:` owners.
+- **Revoking a key stops its owner's delegated settlements** from the next request, since `admit`
+  reads the registry on every request. A seller that loses its key gets a new one and keeps its
+  links.
+- **Whoever holds the payTo's key can move its link,** and with it the right to set amounts. That
+  party can already move the payTo's money.
+- **A team shares one key per payTo.** A second team member can't link the same payTo; their proof
+  would move the link away from the first.
+- **A seller without a link gets a refusal it can act on,** before anything is recorded; the
+  payment stays settleable once the link exists.
+- **The C-account proof is new code:** the verifier contract, deployed on each network, and on the
+  facilitator side building the challenge, simulating `prove` in enforcing mode and checking its
+  result. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
+  a server key that can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our
+  flow.
+- **A multisig G seller whose master key is below medium** can't use SEP-53; it proves through
+  its `home_domain`, which can create a link but not take one over. If its linked owner leaves,
+  the link stays until the seller gives the master key medium weight for a SEP-53 proof or an
+  operator unlinks it by hand: the "first owner must release" case below, accepted for these
+  sellers only.
+- **After 0171, testnet doesn't exercise the check;** it stays covered by unit tests and by mainnet.
+
+## Alternatives considered
+
+- **The payTo signs every `/settle`.** No table, but the seller keeps the payTo key on its server,
+  which is self-managed mode in practice.
+- **Read the payTo's `home_domain` and fetch its `stellar.toml` on every `/settle`.** No table and
+  nothing to register, but a network call at settle time, settlements that fail while the seller's
+  site is down, and no answer for C accounts.
+- **A link through the catalog** (`catalog_curation`'s host → payTo). It still needs an owner → host
+  link, and the catalog's proof is about the host, not the caller.
+- **Several owners per payTo.** Convenient for teams, but any linked owner can settle every payment
+  to that payTo, and each leaver's key must be revoked.
+- **The first owner must release the link before another can claim it.** Safe, but stuck when that
+  owner has left or lost its account.
+- **An operator links C accounts by hand.** Simple while C sellers are rare, but manual and based on
+  trust.
+- **After 0171, the portal writes both registries,** so testnet keeps the check. A second
+  `DATABASE_URL` and claim flow in the portal, and a seller claims each payTo once per network.
+- **A `stellar.toml` proof moves a link too.** Simpler, but a domain's next controller takes the
+  link without the account's key.
+- **Full SEP-45 for C accounts.** Standard wallets would work, but it needs a second server key and
+  a server-signed entry on top of its contract.
+- **A SAC call of amount 0 for C accounts, with the challenge in the entry's nonce.** No contract
+  to deploy, but the wallet shows a zero transfer instead of what is being signed.
+- **No check on testnet:** accepted after 0171 (decision 6). Before it, testnet would behave
+  differently from mainnet and leave the check to unit tests.
+- **Only self-managed `upto` on testnet.** Nobody could try delegated mode before mainnet.

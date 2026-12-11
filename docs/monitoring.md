@@ -63,9 +63,9 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                               |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                 |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                              |
-| `x402-wal-failing`                | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
-| `x402-wal-stale`                  | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
-| `x402-backup-age`                 | `backups`           | Not yet: 0026 fires it once the rule is on the VM                                                                                        |
+| `x402-wal-failing`                | `backups`           | 2026-12-03, the push stopped ([Drills](#2026-12-03-the-backups-alarms)): firing 10:20, resolved 10:25 UTC, seen in Slack                 |
+| `x402-wal-stale`                  | `backups`           | 2026-12-03, the push stopped: firing 10:20, resolved 10:25 UTC, seen in Slack                                                            |
+| `x402-backup-age`                 | `backups`           | 2026-12-03, the stamp set 27 h back ([Drills](#2026-12-03-the-backups-alarms)): firing 10:12, resolved 10:17 UTC, seen in Slack          |
 | `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop)                                                        |
 | `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                          |
 | `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC                                                                |
@@ -103,7 +103,7 @@ once, by the task that turns it on.
 **The logs.** The facilitator, the tunnel, Postgres, OpenBao and the deploy write their output to
 files under `/var/log/x402/` on the server, and the CloudWatch agent ships them ([runbook, The CloudWatch agent](runbook.md#the-cloudwatch-agent)):
 the facilitator's lines are the stream `facilitator` in `/x402/production/app`, one JSON object
-each, named by its `event`. `journalctl -u x402@production` keeps only the unit's start and stop.
+each, named by its `event`. `journalctl -u x402@testnet` keeps only the unit's start and stop.
 The watchdog, the host probe, the credentials helper and the snapshot job still log to the
 journal (`journalctl -u <unit>`).
 To find an event in Logs Insights, on `/x402/production/app`:
@@ -113,9 +113,9 @@ fields @timestamp, @message | filter event = "rpc_failover" | sort @timestamp de
 ```
 
 On the server, the same lines, the rotated files included (10, each a day or up to 100 MB, none
-past 30 days, compressed after the first): `sudo zgrep -h '"event":"rpc_failover"' /var/log/x402/production/facilitator.log*`. The
+past 30 days, compressed after the first): `sudo zgrep -h '"event":"rpc_failover"' /var/log/x402/testnet/facilitator.log*`. The
 file also holds the metric lines, which the agent ships apart; leave them out of a `tail` with
-`sudo grep -v '^{"_aws":' /var/log/x402/production/facilitator.log | tail -n 50`.
+`sudo grep -v '^{"_aws":' /var/log/x402/testnet/facilitator.log | tail -n 50`.
 
 ## Telemetry
 
@@ -224,9 +224,9 @@ under that. Missing points count as down, so a probe that stops publishing fires
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
    `"ready": false` points at the facilitator (no lease, or the signer or the RPC check failing).
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
-   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/production/facilitator.log`
+   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`
    without its metric lines (The logs, above) and `facilitator.err.log`.
-3. A failed or looping `x402@production`: the [watchdog](runbook.md#the-watchdog) and
+3. A failed or looping `x402@testnet`: the [watchdog](runbook.md#the-watchdog) and
    [facilitator-failed](#facilitator-failed) say how it ended. The tunnel:
    `/var/log/x402/production/cloudflared.log`.
 4. If the facilitator answers ready and the probe still reads 0, read the probe's log.
@@ -428,7 +428,7 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 ## The facilitator
 
 Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
-own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics` network only, and the agent on
+own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics-testnet` network only, and the agent on
 the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
 ([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
 gauge is read at each scrape. A stopped process is scraped as down, so
@@ -452,8 +452,8 @@ fires beside [uptime](#uptime) when the process is down.
 
 1. If `uptime` fires too, follow it: the process is down.
 2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
-   names a scrape that fails (on the server, `systemctl status x402@production`, and the
-   facilitator on the `x402-metrics` network); `server-silent` or `agent-behind`, the agent.
+   names a scrape that fails (on the server, `systemctl status x402@testnet`, and the
+   facilitator on the `x402-metrics-testnet` network); `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
@@ -485,7 +485,7 @@ are refused. A burst sends one message.
 2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves: check Horizon
    (`horizon.stellar.org` or `horizon-testnet.stellar.org`). Upstream's verify reads it on every
    payment, with no timeout of its own, so a hung Horizon times out every RPC URL.
-3. Otherwise fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+3. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### search-words-only
 
@@ -503,8 +503,8 @@ can. That is expected; a fallback outside a restart is not.
    facilitator's lines only.
 
    ```sh
-   sudo /usr/local/libexec/x402/x402-compose production ps search-model
-   sudo /usr/local/libexec/x402/x402-compose production logs --since 30m search-model
+   sudo /usr/local/libexec/x402/x402-compose testnet ps search-model
+   sudo /usr/local/libexec/x402/x402-compose testnet logs --since 30m search-model
    ```
 
 2. In Logs Insights on `/x402/production/app`, the `search_words_only` lines around that time:
@@ -516,7 +516,7 @@ can. That is expected; a fallback outside a restart is not.
    alone, which leaves the facilitator and `/settle` up.
 
    ```sh
-   sudo /usr/local/libexec/x402/x402-compose production restart search-model
+   sudo /usr/local/libexec/x402/x402-compose testnet restart search-model
    ```
 
 ### search-model-down
@@ -526,7 +526,7 @@ checks it every 30 s whether anyone searches or not ([ADR 0014](adr/0014-bazaar-
 this fires with no traffic, when `search-words-only` and `search-vector-failed` can't. Search runs
 on words alone meanwhile, and no listing gets a vector.
 
-1. The model container's state: `sudo /usr/local/libexec/x402/x402-compose production ps
+1. The model container's state: `sudo /usr/local/libexec/x402/x402-compose testnet ps
 search-model`, then `logs search-model`: a restart loop, out of memory, or an image without the
    model.
 2. Once it answers again, the next search ranks by meaning, and within 30 s the vectors' loop
@@ -556,7 +556,7 @@ quiet minute ends it.
 1. In Logs Insights on `/x402/production/app`, the `search_vector_failed` and
    `search_vectors_read_failed` lines: the listing and the cause.
 2. The model container's state, as for `search-words-only`.
-3. A listing that failed on its own text: once the cause is fixed, a restart of `x402@production`
+3. A listing that failed on its own text: once the cause is fixed, a restart of `x402@testnet`
    tries it again; it drains, so plan it like a deploy.
 
 ### rpc-stalled
@@ -567,7 +567,7 @@ doesn't show this.
 
 1. The `rpc_failover` events say which endpoint is in use. The endpoints are
    named `RPC_URLS[i]#fingerprint`, never by URL.
-2. Fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### rpc-on-fallback
 
@@ -578,7 +578,8 @@ means `RPC_URLS[0]` answered first again.
 
 1. The `rpc_failover` event says why the calls moved (`by`, `reason`).
 2. Check that the endpoint in use keeps up with the network. One that falls behind answers valid
-   payments with rejections: fix it, or take it out of `RPC_URLS`.
+   payments with rejections: fix it, or take it out of the RPC URL list
+   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### balance-stale
 
@@ -609,7 +610,7 @@ settlement stays stuck. A live process writes 0 here, so this isn't the process 
 
 1. The `reconcile_failed` events.
 2. If a sweep hangs, restart the facilitator while `/settle` is idle:
-   `sudo systemctl restart x402@production` (it drains first).
+   `sudo systemctl restart x402@testnet` (it drains first).
 
 ### settlement-expired
 
@@ -683,8 +684,8 @@ breaker's and, on pubnet, an account's plan (`op` `plan`, 0107), in the same dat
 registry's pool; a failed one refuses that settlement with
 `settle_exact_stellar_spend_store_unavailable`.
 
-1. On the server, the alarm's network's database: `systemctl status x402-db-testnet@production`
-   and `/var/log/x402/production/postgres-testnet.log` for testnet.
+1. On the server, the alarm's network's database: `systemctl status x402-db-testnet@testnet`
+   and `/var/log/x402/testnet/postgres-testnet.log` for testnet.
 2. The `settlement_record_failed` and `spend_store_failed` events name the operation.
 
 ### hook-failures
@@ -725,7 +726,7 @@ channels.
    version stay as they are:
 
    ```sh
-   ssh SERVER 'sudo sed -i "s|^CHANNELS_TESTNET=.*|CHANNELS_TESTNET=NEW_CHANNELS|" /srv/x402/production/.env'
+   ssh SERVER 'sudo sed -i "s|^CHANNELS_TESTNET=.*|CHANNELS_TESTNET=NEW_CHANNELS|" /srv/x402/testnet/.env'
    ```
 
 4. A restart puts the channels back, once the reason is fixed.
@@ -805,12 +806,12 @@ list the folder: the push to the Storage Box is stuck or slower than Postgres. T
 `wal_failing` reads the folder. A segment that isn't pushed has no copy off the server, and the
 folder grows by 16 MiB a minute on a disk ClickHouse shares ([disk](#disk) at 80%).
 
-1. `systemctl status x402-wal-testnet@production.path` (inactive, or at its start limit, starts
+1. `systemctl status x402-wal-testnet@testnet.path` (inactive, or at its start limit, starts
    no push) and that the stanza marker `/var/lib/x402/pgbackrest-stanza.testnet` exists.
-2. `journalctl -u x402-wal-testnet@production -n 50 --no-pager`, `sudo ls /var/lib/x402/wal/testnet`,
+2. `journalctl -u x402-wal-testnet@testnet -n 50 --no-pager`, `sudo ls /var/lib/x402/wal/testnet`,
    and pgBackRest's `info` ([runbook, pgBackRest](runbook.md#pgbackrest)) for the box.
 3. Once the cause is fixed, the path unit pushes what waits, oldest first; after a start limit,
-   `sudo systemctl reset-failed x402-wal-testnet@production` first.
+   `sudo systemctl reset-failed x402-wal-testnet@testnet` first.
 
 ### wal-stale
 
@@ -822,7 +823,7 @@ fires too), or the facilitator has been stopped that long and nothing was writte
 
 1. [wal-failing](#wal-failing)'s steps, if it fires too.
 2. Otherwise Postgres's copy: `wal_copy_failing` (from `pg_stat_archiver`) and
-   `/var/log/x402/production/postgres-testnet.log` for `archive_command` errors.
+   `/var/log/x402/testnet/postgres-testnet.log` for `archive_command` errors.
 3. A stopped facilitator: start it ([runbook, Deploy](runbook.md#deploy)); the alert resolves
    with the next push.
 
@@ -834,11 +835,11 @@ The last full pgBackRest backup is over 26 hours old, or there is none: the stam
 after the first night with no backup. The WAL still reaches the box, so recovery to the last
 segment stays possible from the older backup, over more WAL.
 
-1. `systemctl list-timers x402-backup-testnet@production.timer` and
-   `journalctl -u x402-backup-testnet@production -n 50 --no-pager`; the stanza marker
+1. `systemctl list-timers x402-backup-testnet@testnet.timer` and
+   `journalctl -u x402-backup-testnet@testnet -n 50 --no-pager`; the stanza marker
    `/var/lib/x402/pgbackrest-stanza.testnet` must exist, or the unit skips.
-2. Fix the cause, then `sudo systemctl reset-failed x402-backup-testnet@production` and
-   `sudo systemctl start x402-backup-testnet@production`, which waits for the backup; `info`
+2. Fix the cause, then `sudo systemctl reset-failed x402-backup-testnet@testnet` and
+   `sudo systemctl start x402-backup-testnet@testnet`, which waits for the backup; `info`
    ([runbook, pgBackRest](runbook.md#pgbackrest)) lists it.
 
 ### snapshot-age
@@ -889,22 +890,23 @@ lasting squeeze, not a merge's spike). ClickHouse shares the machine, held to it
 
 ### facilitator-failed
 
-`x402@production` ended other than in success: a crash, a failed start, a drain cut short, a
+`x402@testnet` ended other than in success: a crash, a failed start, a drain cut short, a
 dockerd crash, or the watchdog's kill of a hung process ([watchdog-restart](#watchdog-restart)
 fires beside it). A crash after `ready` in cycles of a minute or more never reaches the unit's
 start limit, so this is what shows it. A planned stop doesn't fire it: the unit takes Compose's
 130 after a stop as a success.
 
 1. Its line in `/var/log/x402/host/metrics.log` has `result` and `exit_status`.
-2. Then the end of `/var/log/x402/production/facilitator.log` and `facilitator.err.log` before it
+2. Then the end of `/var/log/x402/testnet/facilitator.log` and `facilitator.err.log` before it
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### watchdog-restart
 
-The watchdog stopped an unhealthy facilitator and restarted its unit. A stopped watchdog sends
-nothing here: a hung facilitator is then left to [uptime](#uptime).
+The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. A stopped
+watchdog sends nothing here: a hung facilitator or router is then left to [uptime](#uptime).
 
-1. The app log before the restart, and `journalctl -u x402-watchdog@production`
+1. Which one, in `journalctl -u x402-watchdog@testnet` and `-u x402-router-watchdog@production`,
+   then that unit's log before the restart
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### probe-silent
@@ -1411,3 +1413,31 @@ VM's `ALERTS{alertstate="firing"}`, UTC.
   OK message names the period as 09:00 to 09:00 UTC, not midnight, so the 08:00 run's point
   falls in the period that ends at 09:00 the same day.
 - **In the metric's history:** nothing: no point was written by hand.
+
+### 2026-12-03: the backups alarms
+
+- **Before:** the rules from #301 reached the monitoring VM at about 13:53 UTC on 2026-12-02
+  (pinned at `048a6779`, soroban-infrastructure#29); all three were inactive, and at 13:54
+  `wal_failing` read 0, `wal_push_age_seconds` 39 and `backup_age_seconds` 2560. That is
+  `make check-series GROUP=backups` for this group: it checks nothing in CloudWatch since 0139's
+  switch and points to the rules' selectors on the VM. The timer's backup `20261203-023001F`
+  ended at 02:31:25, so the backup stamp was fresh before the drill.
+- **How:** `x402-wal-testnet@production.path` stopped at 10:06:25 (the last push's stamp
+  10:05:50), so no push ran while Postgres went on copying a segment a minute into the WAL
+  folder; it was started again at 10:22:14. The backup stamp
+  `/var/lib/x402/last-ok/pgbackrest-backup` had its mtime set 27 hours back with
+  `touch -c -d` at about 10:07:30 (from 02:31:25.761158596 to 2026-12-01 23:31:25.761158596;
+  the probe read `backup_age_seconds` 124625 at 10:08:39) and the original mtime put back at
+  10:12:49. No backup, segment or repository was touched.
+- **What happened:** `x402-backup-age` firing at 10:12 and resolved at 10:17;
+  `x402-wal-stale` and `x402-wal-failing` both firing at 10:20 and resolved at 10:25. 16
+  segments waited at the restart; the push sent them all, the folder was empty by 10:23, and the
+  wal-push stamp read 10:22:51. All six messages were seen in Slack.
+- **What it shows:** each rule's path to Slack and its return to OK on the real values. Stop
+  the push for at least 16 minutes: `wal-stale` needs the stamp 10 minutes old and
+  `wal-failing` more than 10 waiting segments, each with the rule's `for: 2m` and its 1-minute
+  window, so both fired 14 minutes after the stop, and Slack needs time to show them before the
+  restart. A resolved message comes 2 to 5 minutes after
+  the value is back, in Alertmanager's next round.
+- **In the metric's history:** `backup_age_seconds` near 124600 from 10:08 to about 10:13,
+  `wal_push_age_seconds` up to about 1000 and `wal_failing` 1 until 10:23.

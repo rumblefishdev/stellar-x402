@@ -30,7 +30,11 @@ shape has to be made in the document too, and the hub's copy replaced.
   `maxTimeoutSeconds` is above the cap less a tenth at 5 s a ledger, whatever the ledger, so a
   refused payment stays refused when it comes back: **ask for a `maxTimeoutSeconds` of at most
   300** (at the default). On a day of 4 s ledgers a client signs 300 s for 75 ledgers, which the
-  cap refuses. The cap bounds how long one payment can hold a channel (0073).
+  cap refuses. The cap bounds how long one payment can hold a channel (0073). When the validators
+  announce a vote for shorter ledgers, raise the cap before it takes effect (about 81 for 4 s
+  ledgers: 75 + 2 + 4 spare; 0131). A higher cap also lets a longer `maxTimeoutSeconds` through
+  (368 s at 81), which a client then signs for more ledgers than the cap, so still ask for at
+  most 300; and it holds a stalled channel longer, so check `CHANNELS` again.
 - `CHANNELS`: one payment holds one channel. A sent transaction that never shows up holds it
   until its ledger bound's estimated time plus 30 s (about 426 s by default, 750 s at a cap of
   120), so size the set for such stalls next to the load: with two channels, two of them make
@@ -100,7 +104,7 @@ A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar
 carry an API key (ADR 0007's amendment of 2026-11-03, task 0105). A request for any other network
 needs none, and its `Authorization` header is not read at all, so testnet answers a caller with a
 key, without one and with a made-up one alike. The rule follows the network the request names,
-not `NETWORK`, so it holds in a process that serves both networks (0126).
+not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:
@@ -920,8 +924,8 @@ stellar-cli restores one entry per call, and takes the parts of a key rather tha
 ranking. `total` counts every entry the filters match.
 
 - Filters: `type`, `payTo`, `network`, `extensions` and `scheme`, alone or combined. The catalog
-  holds both Stellar networks, whichever one this facilitator settles on (task 0155): without
-  `network` a page lists both, and `network` narrows it to one. A well-formed network that isn't
+  holds the listings of this facilitator's network only (ADR 0012): `network` with that network
+  changes nothing, and the other Stellar network matches nothing. A well-formed network that isn't
   Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give
   an empty page. Every entry has `bazaar`.
 - `limit`: 20 by default, at most 100. A larger one is clamped, and `pagination.limit` echoes the
@@ -964,8 +968,9 @@ catalog:
    resource URLs on that host, with GET or POST. Other hosts' URLs, other methods and entries with
    no readable URL are skipped, each named in the report with its reason.
 3. Each URL gets one unpaid request, by the file's method or GET. Its 402 names the listing's
-   method, example and Stellar accounts; each account then gets the check a payment would start,
-   on that same 402, so a seeded listing passes the same gates. Only when the 402 declares another
+   method, example and Stellar accounts; each account on `NETWORK` then gets the check a payment
+   would start, on that same 402, so a seeded listing passes the same gates. Only when the 402
+   declares another
    method, or an MCP tool, is the seller asked once more that way. It has no `ledger` and its
    attempt rows no `payer`; a listing a settlement wrote keeps its `ledger`.
 4. Hosts run at once; within a host the seed waits, after each URL, 1 s for each request it cost (a
@@ -989,12 +994,17 @@ the sellers and the database (the `migrate` services have no internet). The host
 operator outside the repository, goes in on stdin and the report comes out on stdout:
 
 ```sh
-sudo /usr/local/libexec/x402/x402-compose production exec -T facilitator \
+sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
   node dist/seed.js /dev/stdin < seed-hosts.txt > seed-report.tsv
 ```
 
 The report is printed once, at the end, and a large host takes tens of minutes at the seed's pace.
 Run it in `tmux` on the server, so a dropped SSH session doesn't lose the report, and not during a
-deploy, which recreates the container and stops the seed. Run it only with the hosts of the
-network whose database it writes: mainnet sellers wait for pubnet's database (ADR 0012). A
-testnet reset empties testnet's catalog: run it again.
+deploy, which recreates the container and stops the seed. It lists only the offers on `NETWORK`,
+the network whose database it writes (the container's own; the seed refuses to run without it): an
+offer on the other Stellar network is a report line with outcome `skipped` and reason
+`other_network`. Never pass `NETWORK` to the command above: the container's own names the database
+it writes. Mainnet's catalog is seeded from mainnet's facilitator container, which has mainnet's
+`NETWORK` and database, as a step of switching mainnet on (task 0171). To seed both catalogs, run
+one network with the full hosts file, then the other with only the hosts its report names in
+`other_network` lines. A testnet reset empties testnet's catalog: run it again.

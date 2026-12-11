@@ -212,6 +212,19 @@ describe("the Alarms template", () => {
     }
   });
 
+  // The probe reads the public hostname, which the tunnel sends to the router before any
+  // facilitator.
+  test("names the router's unit and log in the facilitator's uptime alarm's next step", () => {
+    const d = byName.get("x402-production-uptime")!["AlarmDescription"] as string;
+    const next = d.match(/ Next: (.*?) No data: /)?.[1] ?? "";
+    expect(next).not.toBe("");
+    expect(next).toContain("x402-router@");
+    expect(next).toContain("router.log");
+    // Testnet's own instance and logs since it moved to its own directory (0126).
+    expect(next).toContain("x402@testnet");
+    expect(next).not.toContain("x402@production");
+  });
+
   test("alarms on the sellers probe after 3 failing or missing runs, in its own group (0042)", () => {
     const sellers = records.filter((r) => r.group === "sellers");
     expect(sellers.map((r) => [r.alarmName, r.series[0]?.metricName])).toEqual([

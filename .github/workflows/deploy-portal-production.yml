@@ -2,8 +2,8 @@
 # decision 5): on a push to deploy/production that changes what the image is built from, and by
 # hand, where an earlier digest is a rollback. Apart from deploy-production.yml, so a change to
 # the portal never restarts the facilitator. The image goes to GHCR tagged with the commit; the
-# deploy sends its digest over SSH to the portal deploy key's forced command
-# (deploy/production/deploy-portal.sh), which waits for the server's deploy unit.
+# deploy (deploy-app.yml) sends its digest over SSH to the portal deploy key's forced command
+# (deploy/production/deploy-app.sh portal), which waits for the server's deploy unit.
 #
 # The `production-portal` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  the portal deploy key's private half (its public half is
@@ -27,6 +27,7 @@ on:
       - tsconfig.base.json
       - .dockerignore
       - .github/workflows/deploy-portal-production.yml
+      - .github/workflows/deploy-app.yml
       - "!**/*.md"
   workflow_dispatch:
     inputs:
@@ -84,50 +85,15 @@ jobs:
     needs: image
     # After the image job, or without it for a rollback's digest.
     if: ${{ !cancelled() && (needs.image.result == 'success' || (needs.image.result == 'skipped' && inputs.digest != '')) }}
-    runs-on: ubuntu-24.04
-    # Above the deploy unit's 10 min cap.
-    timeout-minutes: 15
-    environment:
-      name: production-portal
-      url: https://x402-portal.sorobanscan.com/health
+    # The called job's GITHUB_TOKEN can't have more than this.
     permissions:
       deployments: write
-    env:
-      DIGEST: ${{ inputs.digest || needs.image.outputs.digest }}
-      # The server's ed25519 host key, as deploy-production.yml pins it: change both.
-      HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFm1JaGGXGsZ2ENb7Je8nZJAbG9RSsteQG0ake/UuFOB"
-    steps:
-      - name: Deploy over SSH
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          case $DIGEST in
-            sha256:*) ;;
-            *) echo "::error::not an image digest (sha256:…)"; exit 1 ;;
-          esac
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          # deploy-portal.sh reads only the digest and waits for the deploy unit, so this ends
-          # with its result.
-          ssh -i ~/.ssh/deploy -p "$PORT" \
-            -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \
-            -o HostKeyAlias=x402-server -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "x402-deploy@$HOST" "$DIGEST"
-
-      # The environment's deployment records the commit; its status adds the digest, which a
-      # rollback by hand passes back as `digest`. An environment of its own, so these are the
-      # portal's deployments only.
-      - name: Record the digest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production-portal&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
-          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
-            -f description="$DIGEST" \
-            -f environment_url=https://x402-portal.sorobanscan.com/health > /dev/null
-          echo "Deployed \`$DIGEST\` from \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: production-portal
+      url: https://x402-portal.sorobanscan.com/health
+      digest: ${{ inputs.digest || needs.image.outputs.digest }}
+      # Above the deploy unit's 10 min cap.
+      timeout: 15
+    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    secrets: inherit

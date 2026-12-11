@@ -1,4 +1,4 @@
-# Starts x402-wal-testnet@<environment>.service whenever testnet's WAL folder holds a segment
+# Starts x402-wal-testnet@testnet.service whenever testnet's WAL folder holds a segment
 # (ADR 0011, task 0026): Postgres's archive_command copies each finished segment there, about one a
 # minute, and the service pushes them to the Storage Box. While one waits, systemd starts the
 # service again each time it ends. Only names that start with a hex digit count (segments, their

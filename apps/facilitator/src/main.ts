@@ -31,7 +31,12 @@ import { createCuration } from "./catalog/curation.js";
 import { createSearchCardRewrite } from "./catalog/search-cards.js";
 import { createSearchVectors, type SearchVectors } from "./catalog/search-vectors.js";
 import { reportLines, parseHosts, seedHosts } from "./catalog/seed.js";
-import { parseAccountPlansConfig, parseConfig, parseMigrateConfig } from "./config.js";
+import {
+  parseAccountPlansConfig,
+  parseConfig,
+  parseMigrateConfig,
+  parseSeedConfig,
+} from "./config.js";
 import type { Config } from "./config.js";
 import type { AppDeps } from "./http/app.js";
 import { requiresApiKey } from "./http/api-key.js";
@@ -566,8 +571,13 @@ export async function main(
       onIssue: (issue) => logger.warn("metric_issue", { ...issue }),
     });
     if (config.metricsPort !== undefined) {
-      metricsServer = createServer(metricsListener(metrics.render)).listen(config.metricsPort);
+      metricsServer = createServer(metricsListener(metrics.render)).listen({
+        port: config.metricsPort,
+        host: config.host,
+      });
       await once(metricsServer, "listening");
+      const bound = metricsServer.address() as AddressInfo;
+      logger.info("metrics_listening", { port: bound.port, host: bound.address });
     }
     const composed = compose(config, { logger, stores, metrics });
     const { deps, cataloger, rpc, signer, vectors } = composed;
@@ -853,8 +863,8 @@ export class SeedError extends Error {}
 
 /**
  * The `pnpm seed <hosts file>` command (0155): seeds the catalog once from each host's own
- * `/.well-known/x402`, into the database `DATABASE_URL` names. What the operator reads goes to
- * stdout; log lines go to stderr.
+ * `/.well-known/x402`, into the database `DATABASE_URL` names, the offers of `NETWORK` only. What
+ * the operator reads goes to stdout; log lines go to stderr.
  */
 export async function seedMain(
   argv: readonly string[],
@@ -866,7 +876,7 @@ export async function seedMain(
   const { origins, invalid } = parseHosts(await readFile(path, "utf8"));
   if (invalid.length > 0)
     throw new SeedError(`the hosts file has lines that aren't hosts: ${invalid.join(", ")}`);
-  const { databaseUrl } = parseMigrateConfig(env);
+  const { databaseUrl, network } = parseSeedConfig(env);
   const logger = jsonLogger("info", (line) => process.stderr.write(line));
   const pool = createPool(databaseUrl, poolErrorLogger(logger));
   try {
@@ -881,7 +891,7 @@ export async function seedMain(
       logger,
       metrics: memoryMetrics(),
     });
-    const reports = await seedHosts(origins, cataloger, { listLocal: false });
+    const reports = await seedHosts(origins, cataloger, { listLocal: false, network });
     for (const line of reportLines(reports)) write(line);
   } finally {
     await pool.end();
