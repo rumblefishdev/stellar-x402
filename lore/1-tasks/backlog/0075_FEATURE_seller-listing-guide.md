@@ -4,8 +4,8 @@ title: "Seller guide to getting a service listed in the Bazaar"
 type: FEATURE
 status: backlog
 milestone: 3
-related_adr: ["0008"]
-related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164"]
+related_adr: ["0008", "0010"]
+related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107"]
 tags: [docs, bazaar, dev-tools, priority-medium, effort-small]
 links: []
 history:
@@ -39,6 +39,13 @@ history:
     note: >
       Takes in 0094's recommendation: the guide's first step is checking that payTo can receive
       the asset, the only signal a seller can get before its first payment.
+  - date: "2026-12-11"
+    status: backlog
+    who: bstruzyk
+    note: >
+      Refreshed against develop: 0085 is done, so its open point goes and the seller-fetch codes
+      are named as they are; the balance refusal by its full code, already on develop; the
+      refusal reader by name (0164); what is known so far about a self-payment.
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -68,32 +75,38 @@ check it did, so that a new service can be found without waiting for a buyer who
   buyer's client stop before signing, so the seller sees only unpaid requests and the catalog never
   gets a payment (0094, R-what-the-seller-sees). Nothing can tell the seller after the fact; a
   check before the first sale can. CDP's and Solana's seller docs open with the same step (0094,
-  R-prior-art). A contract `payTo` needs a first balance of a SAC token instead (0107).
-- Not measured yet: whether a settle whose payer is its own `payTo` passes on Stellar. If not, the
-  guide says to pay from a second account.
+  R-prior-art). A contract `payTo` needs a first balance of a SAC token instead: `/verify` refuses
+  one without it as `invalid_exact_stellar_pay_to_balance_missing` (`settlement/verify.ts`, on
+  develop; added under 0107, still active for its other parts).
+- 0164 gave the seller a reader for `/verify`'s refusals: `readVerifyRefusal` in
+  `@stellar-x402/sdk/seller` (`packages/sdk/src/seller/refusal.ts`).
+- Not measured yet: whether an `exact` settle whose payer is its own `payTo` passes on Stellar and
+  is cataloged. If not, the guide says to pay from a second account. Known so far: `upto` refuses
+  `from == to` (ADR 0010, D7), and search's ranking does not count a seller paying its own `payTo`
+  among a listing's distinct wallets (`port-contracts.ts`, "never counts a seller paying its own
+  payTo"), so a self-payment adds no rank even where it settles.
 
 ## Open before starting (2026-11-18)
 
 - **Where the guide lives.** `docs/README.md` says "The role-based developer guide is written as
   a PR to `stellar/stellar-docs`", while this task names `docs/` or the http-api example's README.
   Settle it with the owner and name the place here.
-- **After 0085.** 0085 renames the seller-fetch codes (`unsafe_url` becomes `not_https`,
-  `not_public`, `redirect`, …) that the guide explains: write the reasons after it, or update them
-  when it lands.
-- The agent part points at the MCP server in `apps/mcp-local` (its README's codes table).
+- The agent part points at the MCP server in `apps/mcp-local` (its README's codes table). The MCP
+  still shows `unsafe_url` to an agent: it translates the seller-fetch codes (`src/results.ts`),
+  as 0085 decided.
 
 ## Implementation
 
 - A seller guide (where: see "Open before starting"). First: make sure `payTo` exists and holds a
   trustline to each classic asset it is paid in, checked with `checkTrustline` from
   `@stellar-x402/sdk/seller`, or with the `stellar` CLI or Horizon for a seller outside TypeScript;
-  for a contract `payTo`, send it a first amount (0107's `pay_to_balance_missing`). Name the
-  refusal reader from 0164 for the seller's log. Then: declare the route with
+  for a contract `payTo`, send it a first amount (`invalid_exact_stellar_pay_to_balance_missing` otherwise). Name the
+  refusal reader from 0164 (`readVerifyRefusal`) for the seller's log. Then: declare the route with
   `declareDiscoveryExtension`; pay once for it with any x402 client; check
   `GET /discovery/resources?payTo=<account>`; what each listing refusal reason means and how to fix
   it (reasons from ADR 0008, and the codes in `apps/facilitator/src/catalog/seller-check.ts` and
   `cataloger.ts`: `not_402`, `unreadable_402`, `no_listing`, `other_pay_to`, `too_large` and the
-  seller-fetch codes).
+  seller-fetch codes from 0085: `not_https`, `not_public`, `redirect` and the rest).
 - Measure on testnet whether a self-payment settles and is cataloged; write the result into the
   guide.
 - Then the other roles of the developer guide: a client paying from code and an agent through the
