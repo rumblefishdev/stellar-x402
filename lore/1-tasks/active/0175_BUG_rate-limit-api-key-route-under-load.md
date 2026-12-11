@@ -107,22 +107,48 @@ hijacker beside them: a script polling `netstat` every 5 ms that binds `127.0.0.
 
 ### Emerged
 
-1. **`HOST` in the config, both listeners** (owner, 2026-12-10): the address `start()` and
-   `/metrics` listen on, an IP address; unset is every interface, as the container needs, so
-   `deploy/` doesn't change. Every test that starts a server sets `127.0.0.1`, the address the
-   suite's helpers already take. Rejected: connecting to `[::1]` in the tests (breaks the
-   `127.0.0.1` convention, and a specific `::1` bind would do the same), a `host` argument to
-   `start()` (its arguments are injected parts, not settings).
+1. **`LISTEN_HOST` in the config, both listeners** (owner, 2026-12-10; renamed in review,
+   2026-12-11): the address `start()` and `/metrics` listen on, an IP address; unset is every
+   interface, as the container needs, so `deploy/` doesn't change. Every test and every hand-run
+   script that starts a facilitator sets `127.0.0.1`, the address the suite's helpers already take
+   (decision 6). Named as the router's `LISTEN_HOST`, which does the same job; first `HOST`, which
+   shells and platforms set to the machine's name (zsh does), and `main()` reads all of
+   `process.env`, so a stray `HOST=dev-laptop` would have stopped the start. Rejected: connecting
+   to `[::1]` in the tests (breaks the `127.0.0.1` convention, and a specific `::1` bind would do
+   the same), a `host` argument to `start()` (its arguments are injected parts, not settings).
 2. **Only IP literals:** a name such as `localhost` may resolve to `::1` or `127.0.0.1`; refused as
-   "HOST must be an IP address".
+   "LISTEN_HOST must be an IP address". The router's `LISTEN_HOST` takes a name
+   (`router-entry` in `deploy/production/router.compose.yaml`); the facilitator's doesn't.
 3. **`start()` builds its server with `http.createServer`:** Express 5's `listen` types take no
    unset host; `listen({ port, host })` with `host` undefined is every interface.
+4. **The `LISTEN_HOST` test checks `::1` as well** (review, karczuRF, 2026-12-11): on Linux a bind
+   of `127.0.0.1:P` beside a dual-stack `[::]:P` gets `EADDRINUSE` with or without the fix, so the
+   `EADDRINUSE` check fails only on macOS. A request to `[::1]` on either port must be refused:
+   a listener on every interface answers it on both systems.
+5. **The unset path is tested through the logs** (review, karczuRF, 2026-12-11): the `listening`
+   line gains `host`, and `/metrics` logs `metrics_listening` with its port and host; a `main()`
+   with no `LISTEN_HOST` expects `::` or `0.0.0.0` in both. Every other test sets `127.0.0.1`, so a
+   default slipped in later would otherwise pass CI and ship a facilitator the tunnel can't reach.
+6. **The hand-run scripts take `127.0.0.1` too** (review, karczuRF, 2026-12-11): the 9 scripts in
+   `test/live/` and the MCP e2e's facilitator (`apps/mcp-local/e2e/src/facilitator.ts`) connect to
+   `127.0.0.1`, the same path; they set `LISTEN_HOST` (or `host`), and `payto-trustline-missing.ts`'s
+   bare `listen(0)` takes `127.0.0.1`. Left as is: the example seller the MCP e2e starts
+   (`e2e/src/seller.ts`) listens on every interface with `PORT=0`; it is an example app with no
+   host setting, outside this task.
+7. **`LISTEN_HOST` in the runbook and both `deploy/*.env.example`** (review, karczuRF): it binds
+   `/metrics` as well, so it stays unset in the container.
 
 ## Implementation Notes
 
-- `src/config.ts` (`HOST`, `host`), `src/start.ts` and `src/main.ts` (`listen({ port, host })`);
-  `HOST: "127.0.0.1"` beside each `PORT: "0"` in 16 test files, `host` beside `port: 0`; the two
-  bare `listen(0)` (`rate-limit.test.ts`, the probe in `main.test.ts`) take `127.0.0.1`.
-- Tests: "listens on HOST alone… (0175)" in `main.test.ts` binds `127.0.0.1` on both ports and
-  expects `EADDRINUSE`; without the `start`/`main` change it got `listening`. Config: `HOST`
-  parsed, `localhost` refused. Suite 1,619 passed, 3 skipped (+2).
+- `src/config.ts` (`LISTEN_HOST`, `host`), `src/start.ts` and `src/main.ts`
+  (`listen({ port, host })`, `host` in `listening`, `metrics_listening`); `LISTEN_HOST: "127.0.0.1"`
+  beside each `PORT: "0"` in 16 test files, `host` beside `port: 0`; the two bare `listen(0)`
+  (`rate-limit.test.ts`, the probe in `main.test.ts`) take `127.0.0.1`.
+- Tests: "listens on LISTEN_HOST alone… (0175)" in `main.test.ts` binds `127.0.0.1` on both ports
+  and expects `EADDRINUSE` (on macOS; without the `start`/`main` change it got `listening`), and a
+  request to `[::1]` refused on both. "listens on every interface… with LISTEN_HOST unset" reads
+  both log lines. Config: `LISTEN_HOST` parsed, `localhost` refused. Suite 1,620 passed,
+  3 skipped (+3).
+- Each new check broken once on purpose (2026-12-11): no `host` on either listener, with the
+  `EADDRINUSE` lines removed as on Linux → `[::1]/supported` answered 200; no `host` on `/metrics`
+  alone → `[::1]/metrics` answered 200; a default of `127.0.0.1` → the unset test got `127.0.0.1`.

@@ -2452,7 +2452,8 @@ happens and rewritten by every run, so every file's age is the probe's. The agen
 facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
 facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
-serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
+serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
+included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
 `docker exec` or a scraper in that container's network namespace can. The VM lets only the CNs in
