@@ -277,6 +277,18 @@ importers:
         specifier: ^16.4.1
         version: 16.4.1
 
+  e2e:
+    dependencies:
+      '@stellar/stellar-sdk':
+        specifier: ^16.4.1
+        version: 16.4.1
+      '@x402/core':
+        specifier: ~2.31.0
+        version: 2.31.0
+      '@x402/stellar':
+        specifier: ~2.31.0
+        version: 2.31.0
+
   examples/http-api:
     dependencies:
       '@stellar-x402/sdk':

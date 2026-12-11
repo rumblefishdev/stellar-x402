@@ -64,6 +64,18 @@ scenario and no refusal, so it can't stand in for this.
 - Decide which of today's pieces the suite takes over, and which stay as they are.
 - Positive and negative paths for each area, against the deployed testnet facilitator.
 
+The suite is the package `e2e/` (`@stellar-x402/e2e`), run with `pnpm e2e`. It needs no keys:
+each run funds fresh payer and `payTo` accounts with friendbot. `E2E_FACILITATOR_URL` points it
+elsewhere (default: the deployed testnet facilitator).
+
+| Area | Positive | Negative |
+|------|----------|----------|
+| Service | `/supported` lists `exact` on testnet, `/health` is ready | unknown route 404, malformed `/verify` body 400, pubnet body without a key 401 |
+| Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice |
+| Catalog | `/discovery/resources` and `/discovery/search` answer listings | bad query parameters 400 |
+| MCP | the MCP server's tools read the deployed catalog and pay a deployed seller | a refused call costs nothing |
+| `upto` | waits on 0015 | waits on 0015 |
+
 ## Acceptance Criteria
 
 - [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator
@@ -80,3 +92,15 @@ scenario and no refusal, so it can't stand in for this.
    and sets `process.exitCode`. Vitest names each positive and negative path as its own case and
    reports which one failed, and the suite runs by hand like the other e2e packages, outside
    `pnpm test`.
+
+### Emerged
+
+2. **The suite lives at the repo root, `e2e/`**: it covers every area, so it belongs to no one
+   app. `pnpm e2e` runs it; it stays out of `pnpm test` and of turbo's `test`.
+3. **No keys, friendbot only**: each run funds fresh payer and `payTo` accounts and pays in
+   testnet XLM, which needs no trustline and whose fees the facilitator sponsors. A refusal is
+   also sent to `/settle`, and the payer's balance must not move.
+4. **A `payTo` merged away is refused as `simulation_failed`, not `payto_trustline_missing`**: on
+   2026-12-11 the deployed facilitator answered so. `trustline.ts` names only the SAC's
+   missing-trustline error (#13), and XLM to an account that doesn't exist fails with another.
+   The test expects what the facilitator answers; the refusal holds and moves nothing.
