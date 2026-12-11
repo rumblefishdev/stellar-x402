@@ -36,7 +36,7 @@ async function serve(env: Record<string, string> = {}, stores: Stores = db.store
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: Keypair.random().publicKey(),
     PORT: "0",
-    HOST: "127.0.0.1",
+    LISTEN_HOST: "127.0.0.1",
     RATE_LIMIT_VERIFY: "2",
     RATE_LIMIT_SETTLE: "2",
     RATE_LIMIT_DISCOVERY: "2",

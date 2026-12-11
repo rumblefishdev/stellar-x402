@@ -146,11 +146,12 @@ const envSchema = z
     /** 0 lets the system pick a free port; the `listening` log line names it. */
     PORT: int(0, 65_535).default("4021"),
     /**
-     * The address both listeners take, the public one and `/metrics`. Unset, they listen on every
-     * interface, as the container needs. The tests set `127.0.0.1`: on macOS a process that binds
-     * `127.0.0.1:P` takes the connections to it from a listener on every interface (0175).
+     * The address both listeners take, the public one and `/metrics`: an IP address. Unset, they
+     * listen on every interface, as the container needs. The router's variable of the same name
+     * takes a name as well (`router-entry`). The tests set `127.0.0.1`: on macOS a process that
+     * binds `127.0.0.1:P` takes the connections to it from a listener on every interface (0175).
      */
-    HOST: z
+    LISTEN_HOST: z
       .string()
       .refine((value) => isIP(value) !== 0, "must be an IP address")
       .optional(),
@@ -622,7 +623,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
   return {
     network: e.NETWORK,
     port: e.PORT,
-    ...(e.HOST !== undefined && { host: e.HOST }),
+    ...(e.LISTEN_HOST !== undefined && { host: e.LISTEN_HOST }),
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,

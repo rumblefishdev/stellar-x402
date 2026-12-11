@@ -593,6 +593,8 @@ export async function main(
         host: config.host,
       });
       await once(metricsServer, "listening");
+      const bound = metricsServer.address() as AddressInfo;
+      logger.info("metrics_listening", { port: bound.port, host: bound.address });
     }
     const composed = compose(config, { logger, stores, metrics });
     const { deps, cataloger, rpc, signer, vectors } = composed;

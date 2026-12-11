@@ -51,9 +51,11 @@ export async function start(
   // keeper keeps trying when it isn't (0025 decision 1).
   await deps.lease?.start();
   deps.reconciliation?.start();
-  const { port } = server.address() as AddressInfo;
+  const { port, address: host } = server.address() as AddressInfo;
+  // `host` says where it listens: `::` or `0.0.0.0` is every interface, which the container needs.
   deps.logger.info("listening", {
     port,
+    host,
     network: deps.config.network,
     channels: deps.config.channels.length,
   });

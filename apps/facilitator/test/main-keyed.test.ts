@@ -33,7 +33,7 @@ const env = {
   CHANNELS: Keypair.random().publicKey(),
   NETWORK: STELLAR_NETWORKS.pubnet,
   PORT: "0",
-  HOST: "127.0.0.1",
+  LISTEN_HOST: "127.0.0.1",
   LOG_LEVEL: "error",
   SEARCH_MODEL_URL: "http://127.0.0.1:9",
 };

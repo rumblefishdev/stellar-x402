@@ -86,7 +86,7 @@ describe("facilitator boot", () => {
   let url: string;
 
   beforeAll(async () => {
-    const config = parseConfig({ ...env, PORT: "0", HOST: "127.0.0.1" });
+    const config = parseConfig({ ...env, PORT: "0", LISTEN_HOST: "127.0.0.1" });
     const logger = jsonLogger("debug", (line) => lines.push(line));
     const verify = async () => ({ isValid: true });
     const settle = async () => ({
@@ -192,7 +192,7 @@ describe("the startup channel check", () => {
   async function serve(extra: Record<string, string>) {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", HOST: "127.0.0.1", ...extra },
+      env: { ...env, PORT: "0", LISTEN_HOST: "127.0.0.1", ...extra },
     });
     let stdout = "";
     let stderr = "";
@@ -266,7 +266,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -291,7 +291,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -316,7 +316,7 @@ describe("main()", () => {
       ...signerEnv(facilitator, openbao.socketPath),
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       GIT_COMMIT: "e577fe6a",
     });
@@ -334,7 +334,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -388,7 +388,7 @@ describe("main()", () => {
       DATABASE_URL: db.urlFor(fresh),
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
     };
     try {
       await migrate(pool, 0, MIGRATIONS.slice(0, 1));
@@ -414,7 +414,7 @@ describe("main()", () => {
         ...env,
         RPC_URLS: rpc.url,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
         LOG_LEVEL: "error",
       },
@@ -440,13 +440,13 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
-  it("listens on HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+  it("listens on LISTEN_HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
     const app = await main(
       {
         ...env,
         RPC_URLS: rpc.url,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
         LOG_LEVEL: "error",
       },
@@ -460,20 +460,39 @@ describe("main()", () => {
         once(other, "error").then(([e]) => [(e as NodeJS.ErrnoException).code]),
         once(other, "listening").then(() => ["listening"]),
       ]);
-      other.close();
+      await new Promise((resolve) => other.close(resolve));
       return result;
     };
     try {
+      // macOS only: Linux refuses this bind beside one on every interface as well.
       expect(await bindTaken(app.port)).toBe("EADDRINUSE");
       expect(await bindTaken(app.metricsPort!)).toBe("EADDRINUSE");
+      // Both systems: a listener on every interface would answer on ::1.
+      await expect(fetch(`http://[::1]:${app.port}/supported`)).rejects.toThrow();
+      await expect(fetch(`http://[::1]:${app.metricsPort}/metrics`)).rejects.toThrow();
     } finally {
       await app.close();
     }
   });
 
+  it("listens on every interface, both listeners, with LISTEN_HOST unset, as the container needs (0175)", async () => {
+    const lines: string[] = [];
+    const app = await main(
+      { ...env, RPC_URLS: rpc.url, PORT: "0", METRICS_PORT: "0", LOG_LEVEL: "info" },
+      { write: (line) => void lines.push(line) },
+    );
+    // Nothing connects: the ports are on every interface, where 0175's hijack can reach them.
+    await app.close();
+    const events = lines.map((line) => JSON.parse(line));
+    const hosts = ["listening", "metrics_listening"].map(
+      (event) => events.find((e) => e.event === event)?.host,
+    );
+    for (const host of hosts) expect(["::", "0.0.0.0"]).toContain(host);
+  });
+
   it("listens for /metrics only when METRICS_PORT is set (0139)", async () => {
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", HOST: "127.0.0.1", LOG_LEVEL: "error" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", LISTEN_HOST: "127.0.0.1", LOG_LEVEL: "error" },
       { write: () => {} },
     );
     await app.close();
@@ -494,7 +513,7 @@ describe("main()", () => {
         CHANNELS: `${env.CHANNELS},${masterActive}`,
         RPC_URLS: rpc.url,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: String(port),
         LOG_LEVEL: "error",
       },
@@ -513,7 +532,7 @@ describe("main()", () => {
     prom.options.length = 0;
     const lines: string[] = [];
     const app = await main(
-      { ...env, RPC_URLS: rpc.url, PORT: "0", HOST: "127.0.0.1", LOG_LEVEL: "warn" },
+      { ...env, RPC_URLS: rpc.url, PORT: "0", LISTEN_HOST: "127.0.0.1", LOG_LEVEL: "warn" },
       { write: (line) => void lines.push(line) },
     );
     try {
@@ -546,7 +565,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -567,7 +586,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -646,7 +665,7 @@ describe("main()", () => {
         ...signerEnv(facilitator, openbao.socketPath),
         RPC_URLS: rpc.url,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       });
       // Ready means the lease is held: a /settle refused now is refused for its network, not
@@ -771,7 +790,7 @@ describe("main()", () => {
       ...env,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       SPEND_WINDOW_MS: String(5 * day),
       RATE_LIMIT_WINDOW_MS: String(hour),
@@ -823,7 +842,7 @@ describe("main()", () => {
         ...env,
         RPC_URLS: rpc.url,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       });
       const prune = vi.spyOn(app.stores.spend, "prune");
@@ -857,7 +876,7 @@ describe("main()", () => {
           ...env,
           RPC_URLS: rpc.url,
           PORT: "0",
-          HOST: "127.0.0.1",
+          LISTEN_HOST: "127.0.0.1",
           SPEND_BALANCE_INTERVAL_MS: "1000",
         },
         { write: (line) => lines.push(line) },
@@ -889,7 +908,7 @@ describe("main()", () => {
   it("answers /verify with the real verifier, then exits 0 on SIGTERM", async () => {
     const child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
-      env: { ...env, PORT: "0", HOST: "127.0.0.1", RPC_URLS: rpc.url },
+      env: { ...env, PORT: "0", LISTEN_HOST: "127.0.0.1", RPC_URLS: rpc.url },
     });
     // A payment for a network this process doesn't serve: the real verifier rejects it before any
     // RPC call; a stub wouldn't. Not pubnet, whose requests need an API key first (0105).
@@ -974,7 +993,7 @@ describe("upstream's console.error in main()", () => {
       env: {
         ...env,
         PORT: "0",
-        HOST: "127.0.0.1",
+        LISTEN_HOST: "127.0.0.1",
         RPC_URLS: `${base}/apikey-S3CR3T,${base}/apikey-0TH3R`,
       },
     });

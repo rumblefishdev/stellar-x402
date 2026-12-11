@@ -855,7 +855,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     const pools = app.pools;
@@ -960,7 +960,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -992,7 +992,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       LEASE_TTL_MS: "1000",
     };
@@ -1032,7 +1032,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
-      HOST: "127.0.0.1",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     // SIGTERM then SIGINT: the second call waits for the first instead of ending the pools early.
