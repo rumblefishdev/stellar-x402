@@ -58,7 +58,8 @@ cause and fix it in the tests, or show that the code answers wrongly under load.
 
 - [x] The cause of the 404 `not found` and of the 5 s timeout is named, with the run that shows it
       (Cause, below; the 0084 runs' logs were not kept, so the timeout's listener is inferred)
-- [ ] `rate-limit.test.ts` and `api-key-route.test.ts` pass 50 runs in a row under 0084's load
+- [x] `rate-limit.test.ts` and `api-key-route.test.ts` pass 50 runs in a row under 0084's load
+      (2026-12-11, with a process taking the tests' ports as well: Verified, below)
 
 ## Cause
 
@@ -82,6 +83,25 @@ So the other process binds its port explicitly, after ours; which one does, and 
 - **The 5 s timeout:** inferred, the same path to a listener that takes the connection and never
   answers HTTP (a `java` one on 127.0.0.1:64079 does: no reply in 2 s). Run 14.
 - **Under load:** a run takes longer, so the window for another bind is wider.
+
+## Verified
+
+2026-12-11, both files, 0084's load (PostgreSQL at 2 CPUs, one `yes` per core, 24 cores), and a
+hijacker beside them: a script polling `netstat` every 5 ms that binds `127.0.0.1:P` for each
+`node` listener it sees and answers `404 not found`, plain text, as the `claude` processes did.
+
+| Code | Runs | Failed | What failed |
+| --- | --- | --- | --- |
+| without the fix (`b2187932`'s `start.ts`, `main.ts` reverted) | 12 | 9 | `expected 404 to be 400`; `SocketError: other side closed` |
+| with the fix | 5 + 50 | 0 | - |
+
+- Without the fix the hijacker binds the test servers' ports, and each new connection to
+  `127.0.0.1:P` reaches it. It loses when the test's first request opens its kept-alive connection
+  before the hijacker sees the port, so not every run fails.
+- With the fix no `node` listener on every interface shows during a run; the hijacker's binds on
+  the servers' ports get `EADDRINUSE` (639 in the 50 runs). What it does take (514) are ports a
+  test server had already closed.
+- The 50 runs took 2 min 38 s.
 
 ## Design Decisions
 
