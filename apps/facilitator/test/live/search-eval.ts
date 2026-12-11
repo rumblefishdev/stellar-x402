@@ -87,7 +87,7 @@ const env = {
   CLIENT_IP: "socket",
   SEARCH_MODEL_URL: model.url,
 };
-const config = { ...parseConfig(env), port: 0 };
+const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
 // Wired as main() wires it, with the deployed deadline for each call to the model.
 const embedder = createSearchModelClient({ ...config.searchModel, model: SEARCH_MODEL_ID });
 // One run of the loop main() starts: it embeds every card without a vector, then stops.

@@ -60,7 +60,7 @@ describe("POST /settle", () => {
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       CHANNELS: Keypair.random().publicKey(),
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const logger = jsonLogger("debug", (line) => lines.push(line));
     app = await start({
       config,
@@ -368,7 +368,7 @@ describe("POST /settle beside reconciliation (0019 decision 27)", () => {
       CLIENT_IP: "socket",
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const app = await start({
       config,
       embedder: noSearchModel,
@@ -422,7 +422,7 @@ describe("POST /settle without the channel lease (0025)", () => {
       CLIENT_IP: "socket",
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const app = await start({
       config,
       embedder: noSearchModel,
@@ -513,7 +513,7 @@ describe("shutdown (0025)", () => {
       CLIENT_IP: "socket",
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const lines: string[] = [];
     const app = await start(
       {
