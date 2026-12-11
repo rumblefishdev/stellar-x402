@@ -647,6 +647,18 @@ testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the 
 transfer from the seller's own account that created the balance, then a payment that settled
 (`test/live/pay-to-balance-missing.ts`, its results in `test/live/results/`).
 
+### `upto` (task 0015, in progress)
+
+With `UPTO_VERIFY=true` (testnet only, `false` by default), `/verify` judges an `upto` payment by the
+spec's rules, answering its `invalid_upto_stellar_*` reasons: the protocol fields, the client's one
+auth entry and its tree against the canonical UptoProxy, a `G…` client's signature against its
+account's signers and medium threshold (one more ledger read), the time bounds
+read from the latest ledger and the network's ledger close time, with 12 ledgers' margin on the
+allowance's window, the facilitator's own accounts, and the nonce on chain. The simulation isn't
+run yet, so a `C…` client's signature isn't checked. `/settle` refuses every `upto` payment with
+`unsupported_scheme` before recording anything, and `/supported` doesn't list `upto`. With the flag
+off, an `upto` payment is refused as before.
+
 ## `/settle` answers
 
 Every outcome is a 200 with an x402 `SettleResponse`. A 400 is a malformed request. A 503 comes
