@@ -59,6 +59,23 @@ export const FILES: readonly FileRow[] = [
   },
   { path: `${SERVER_DIR}/cloudflared.log`, group: "app", stream: "cloudflared", emf: false },
   { path: `${TESTNET_DIR}/deploy.log`, group: "app", stream: "deploy", emf: false },
+  // Mainnet's own units (0126, ADR 0016), in /var/log/x402/pubnet, each to a stream named for it.
+  // No EMF entry: its signals come with 0171.
+  {
+    path: "pubnet/facilitator.log",
+    group: "app",
+    stream: "facilitator-pubnet",
+    filter: "exclude-emf",
+    emf: true,
+  },
+  {
+    path: "pubnet/facilitator.err.log",
+    group: "app",
+    stream: "facilitator-stderr-pubnet",
+    emf: false,
+  },
+  { path: "pubnet/postgres-pubnet.log", group: "app", stream: "postgres-pubnet", emf: false },
+  { path: "pubnet/deploy.log", group: "app", stream: "deploy-pubnet", emf: false },
   // The portal's backend and its deploy (0106). The backend's lines carry jti, act, the outcome and
   // a short key_id, never the owner or a Discord id.
   { path: `${SERVER_DIR}/portal.log`, group: "app", stream: "portal", emf: false },

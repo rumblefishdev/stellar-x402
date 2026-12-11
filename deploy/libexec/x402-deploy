@@ -44,6 +44,12 @@ if [ "${2:-}" = stopped ]; then
     say "the deploy ended with ${SERVICE_RESULT:-no result}; back to digest.good" >&2
     cp digest.good digest.tmp && mv digest.tmp digest
     restart --no-block
+  elif [ "${SERVICE_RESULT:-}" != success ] && [ ! -s digest.good ]; then
+    # A first deploy stopped by hand or by the cap: nothing to go back to, so as a failed one
+    # below, the unit stays skipped instead of restarting the image it was trying.
+    say "the deploy ended with ${SERVICE_RESULT:-no result} and there is no digest.good; x402@$env stays stopped" >&2
+    systemctl stop "x402@$env" || true
+    rm -f digest
   fi
   exit 0
 fi
@@ -96,5 +102,10 @@ say "$new isn't ready, listed and signing after 120 s (signing also fails with O
 if [ -n "$good" ]; then
   printf '%s\n' "$good" > digest.tmp && mv digest.tmp digest
   restart || say "x402@$env didn't start on $good" >&2
+else
+  # Nothing to go back to, as on a network's first deploy. Without `digest` the unit's condition
+  # skips it, so it doesn't restart the image that just failed, at once or at a reboot.
+  systemctl stop "x402@$env" || true
+  rm -f digest
 fi
 exit 1

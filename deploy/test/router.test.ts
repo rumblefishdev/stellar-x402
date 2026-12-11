@@ -133,12 +133,12 @@ describe("the router's compose project", () => {
     );
   });
 
-  test("joins exactly the entry network and testnet's router network, both made elsewhere", () => {
+  test("joins exactly the entry network and each facilitator's router network, all made elsewhere", () => {
     expect(child(router, "networks", 4)).toBe(
-      "      entry:\n        aliases: [router-entry]\n      router-testnet:\n",
+      "      entry:\n        aliases: [router-entry]\n      router-testnet:\n      router-pubnet:\n",
     );
     const networks = block(COMPOSE, "networks");
-    expect(names(networks, 2).sort()).toEqual(["entry", "router-testnet"]);
+    expect(names(networks, 2).sort()).toEqual(["entry", "router-pubnet", "router-testnet"]);
     for (const [key, name] of [
       ["entry", ENTRY_NETWORK],
       ["router-testnet", ROUTER_NETWORK],

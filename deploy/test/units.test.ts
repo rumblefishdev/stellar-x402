@@ -202,10 +202,18 @@ describe("the units' output", () => {
   const services = readdirSync(`${DEPLOY}/systemd`).filter((f) => f.endsWith(".service"));
   /** Testnet's own units run as its network's instance (0126), the others as the shared unit's. */
   const TESTNET_UNITS = ["x402@.service", "x402-db-testnet@.service", "x402-deploy@.service"];
+  /** Mainnet's own, as its network's instance (ADR 0016). */
+  const PUBNET_UNITS = ["x402-db-pubnet@.service"];
   /** Each unit's append: paths, with %i as the instance it runs as. */
+  const instance = (file: string) =>
+    TESTNET_UNITS.includes(file)
+      ? TESTNET_DIR
+      : PUBNET_UNITS.includes(file)
+        ? "pubnet"
+        : SERVER_DIR;
   const appends = (file: string) =>
     [...unit(file).matchAll(/^Standard(Output|Error)=append:(.*)$/gm)].map((m) =>
-      m[2]!.trim().replaceAll("%i", TESTNET_UNITS.includes(file) ? TESTNET_DIR : SERVER_DIR),
+      m[2]!.trim().replaceAll("%i", instance(file)),
     );
   const writers: Record<string, string> = {
     "x402@.service": "facilitator",

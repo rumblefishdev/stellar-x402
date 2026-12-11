@@ -32,7 +32,7 @@ services:
       # the router: change them with it.
       PORT: "4021"
       # /metrics for the metrics agent, which reaches it over the `metrics` network; no port is
-      # published (deploy/metrics; 0139). deploy/metrics/prometheus.yml scrapes facilitator:9464,
+      # published (deploy/metrics; 0139). deploy/metrics/prometheus.yml scrapes facilitator-testnet:9464,
       # and deploy/test/metrics.test.ts holds the two together.
       METRICS_PORT: "9464"
       CLIENT_IP: cloudflare
@@ -67,12 +67,11 @@ services:
     networks:
       edge:
       db:
-      # The metrics agent's network to this facilitator, under the name the agent scrapes.
+      # The metrics agent's and the router's networks to this facilitator alone, under the name
+      # both dial (deploy/metrics, deploy/production/router.compose.yaml; ADR 0016).
       metrics:
         aliases: [facilitator-testnet]
       search:
-      # The router's network to this facilitator (deploy/production/router.compose.yaml), under
-      # the name the router dials (ADR 0016).
       router:
         aliases: [facilitator-testnet]
     # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
@@ -240,8 +239,8 @@ services:
 # daemon.json) is taken whole by another project's network. These sit outside it and outside
 # docker0's 172.17.0.0/16; each /28 leaves 13 addresses for containers after Docker's gateway
 # (.1, .17), room for mainnet's services. A network added here needs one too, or it fails the
-# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.80/28
-# (172.31.200.64/28 is the router's, which the playbook makes).
+# same way, and only on the server: a /28 from 172.31.200.0/24, the next free 172.31.200.192/28
+# (the playbook's, the metrics agent's and mainnet's take .64 to .176).
 networks:
   edge:
     name: x402-production-edge

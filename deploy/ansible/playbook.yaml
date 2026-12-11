@@ -38,6 +38,9 @@
     # The portal's deploy key, committed once it is made (runbook, The portal's backend). Until
     # then nothing can start the portal's deploy over SSH.
     portal_deploy_key_file: "{{ playbook_dir }}/files/deploy-portal-{{ x402_environment }}.pub"
+    # Mainnet's deploy key, its own (ADR 0016), committed once it is made (runbook, Mainnet's
+    # unit). Until then nothing can start mainnet's deploy over SSH.
+    pubnet_deploy_key_file: "{{ playbook_dir }}/files/deploy-pubnet.pub"
     # The router's deploy key, the same way (runbook, The router).
     router_deploy_key_file: "{{ playbook_dir }}/files/deploy-router-{{ x402_environment }}.pub"
     aws_region: eu-central-1
@@ -55,10 +58,13 @@
     # (runbook, The metrics agent).
     metrics_agent_cert: "{{ playbook_dir }}/files/metrics-agent-{{ x402_environment }}.crt"
     # The files table of 0027's server-side spine; deploy/test checks both lists against it.
+    # Mainnet's (ADR 0016) are written out: switched off until task 0171, which adds its metrics
+    # file.
     x402_log_dirs:
       - /var/log/x402
       - "/var/log/x402/{{ x402_network }}"
       - "/var/log/x402/{{ x402_network }}/emf"
+      - /var/log/x402/pubnet
       - "/var/log/x402/{{ x402_environment }}"
       - /var/log/x402/openbao
       - /var/log/x402/host
@@ -68,6 +74,10 @@
       - "/var/log/x402/{{ x402_network }}/facilitator.err.log"
       - "/var/log/x402/{{ x402_network }}/postgres-testnet.log"
       - "/var/log/x402/{{ x402_network }}/deploy.log"
+      - /var/log/x402/pubnet/facilitator.log
+      - /var/log/x402/pubnet/facilitator.err.log
+      - /var/log/x402/pubnet/postgres-pubnet.log
+      - /var/log/x402/pubnet/deploy.log
       - "/var/log/x402/{{ x402_environment }}/cloudflared.log"
       - "/var/log/x402/{{ x402_environment }}/portal.log"
       - "/var/log/x402/{{ x402_environment }}/portal-deploy.log"
@@ -231,6 +241,9 @@
         - { path: "/srv/x402/{{ x402_network }}", owner: x402, mode: "0755" }
         # Encrypted with the host key (systemd-creds), decrypted by the units only.
         - { path: "/srv/x402/{{ x402_network }}/creds", owner: root, mode: "0700" }
+        # Mainnet's unit (ADR 0016), the same way.
+        - { path: /srv/x402/pubnet, owner: x402, mode: "0755" }
+        - { path: /srv/x402/pubnet/creds, owner: root, mode: "0700" }
         - { path: "/srv/x402/{{ x402_environment }}", owner: x402, mode: "0755" }
         - { path: "/srv/x402/{{ x402_environment }}/creds", owner: root, mode: "0700" }
         - { path: /srv/x402/openbao, owner: x402, mode: "0755" }
@@ -256,6 +269,7 @@
         # there (ADR 0011); only root and the two containers' 5432 reach it.
         - { path: /var/lib/x402/wal, owner: root, mode: "0700" }
         - { path: /var/lib/x402/wal/testnet, owner: x402-pg, mode: "0700" }
+        - { path: /var/lib/x402/wal/pubnet, owner: x402-pg, mode: "0700" }
 
     # After the package, which creates the group, and before any unit that writes here is copied:
     # a reloaded unit opens its new files at its next stop or start. The units append, the agent
@@ -436,6 +450,15 @@
       register: router_network
       changed_when: router_network.stdout != ""
 
+    # The same, to mainnet's facilitator: made with testnet's, so the router, which joins both,
+    # starts whether or not mainnet's unit ever has.
+    - name: The router's network to mainnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-router-pubnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.160/28 x402-router-pubnet
+      register: router_pubnet_network
+      changed_when: router_pubnet_network.stdout != ""
+
     # Where the tunnel reaches the router: no facilitator joins it, so none can call the router,
     # and through it another network's facilitator, as if from outside. Made here for the same
     # reason, and internal: the tunnel's route out is testnet's `edge`.
@@ -456,6 +479,15 @@
       register: metrics_testnet_network
       changed_when: metrics_testnet_network.stdout != ""
 
+    # The same, to mainnet's facilitator: the agent joins both, so it starts whether or not
+    # mainnet's unit ever has.
+    - name: The metrics agent's network to mainnet's facilitator
+      ansible.builtin.shell: >-
+        docker network inspect x402-metrics-pubnet > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.176/28 x402-metrics-pubnet
+      register: metrics_pubnet_network
+      changed_when: metrics_pubnet_network.stdout != ""
+
     # Testnet's facilitator, kept in the repo under deploy/testnet.
     - name: The compose files and the deploy keys' forced commands
       ansible.builtin.copy:
@@ -468,6 +500,19 @@
         - { name: compose.yaml, mode: "0644" }
         - { name: deploy.sh, mode: "0755" }
         - { name: pgbackrest.conf, mode: "0644" }
+
+    # Mainnet's, kept in the repo under deploy/pubnet (ADR 0016). No unit of it is enabled until
+    # task 0171, below.
+    - name: Mainnet's compose file and its deploy key's forced command
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/pubnet/{{ item.name }}"
+        dest: "/srv/x402/pubnet/{{ item.name }}"
+        owner: x402
+        group: x402
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: compose.yaml, mode: "0644" }
+        - { name: deploy.sh, mode: "0755" }
 
     # The shared unit's: the portal's two (0106), its own project and forced command, the tunnel's
     # own project (0126), and the router's two, as the portal's (0126).
@@ -574,7 +619,7 @@
         mode: "0644"
 
     # The only files the deploy user writes; each deploy unit reads its own as root.
-    - name: digest.next, portal.digest.next and router.digest.next
+    - name: Each network's digest.next, portal.digest.next and router.digest.next
       ansible.builtin.file:
         path: "{{ item }}"
         state: touch
@@ -587,6 +632,7 @@
         - "/srv/x402/{{ x402_network }}/digest.next"
         - "/srv/x402/{{ x402_environment }}/portal.digest.next"
         - "/srv/x402/{{ x402_environment }}/router.digest.next"
+        - /srv/x402/pubnet/digest.next
 
     - name: The units' scripts
       ansible.builtin.copy:
@@ -611,6 +657,7 @@
       ansible.builtin.copy:
         content: |
           x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-deploy@{{ x402_network }}
+          x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-deploy@pubnet
           x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-portal-deploy@{{ x402_environment }}
           x402-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl start x402-router-deploy@{{ x402_environment }}
         dest: /etc/sudoers.d/x402-deploy
@@ -625,6 +672,9 @@
       ansible.builtin.copy:
         content: |
           command="/srv/x402/{{ x402_network }}/deploy.sh",restrict {{ deploy_key }}
+          {% if pubnet_deploy_key_file is file %}
+          command="/srv/x402/pubnet/deploy.sh",restrict {{ lookup('ansible.builtin.file', pubnet_deploy_key_file) }}
+          {% endif %}
           {% if portal_deploy_key_file is file %}
           command="/srv/x402/{{ x402_environment }}/deploy-app.sh portal",restrict {{ lookup('ansible.builtin.file', portal_deploy_key_file) }}
           {% endif %}
@@ -644,11 +694,12 @@
         state: absent
 
     # External in the compose files, so `compose down -v` can't remove them.
-    - name: Testnet's database volume and OpenBao's storage and audit log
+    - name: Each network's database volume and OpenBao's storage and audit log
       ansible.builtin.shell: >-
         docker volume inspect {{ item }} > /dev/null 2>&1 || docker volume create {{ item }}
       loop:
         - "x402-{{ x402_environment }}-postgres-testnet"
+        - x402-pubnet-postgres-pubnet
         - x402-openbao-data
         - x402-openbao-audit
       register: volume
