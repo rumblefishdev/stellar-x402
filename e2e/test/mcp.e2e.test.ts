@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SupportedResponse } from "@x402/core/types";
@@ -33,15 +33,20 @@ describe("mcp: the MCP server against the deployed catalog and a deployed seller
   const buyer = usdcBuyer();
   const base = { STELLAR_X402_DISCOVERY_URL: FACILITATOR_URL };
   // A key needs both limits. Each server gets its own state directory, so the run's spending never
-  // counts against the daily budget of a real `~/.stellar-x402-mcp`.
-  const paying = (extra: Record<string, string> = {}) => ({
-    ...base,
-    STELLAR_X402_SECRET_KEY: buyer.secret,
-    STELLAR_X402_MAX_PER_CALL: PRICE,
-    STELLAR_X402_DAILY_BUDGET: String(Number(PRICE) * 2),
-    STELLAR_X402_STATE_DIR: mkdtempSync(join(tmpdir(), "stellar-x402-e2e-")),
-    ...extra,
-  });
+  // counts against the daily budget of a real `~/.stellar-x402-mcp`; `afterAll` removes them.
+  const stateDirs: string[] = [];
+  const paying = (extra: Record<string, string> = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), "stellar-x402-e2e-"));
+    stateDirs.push(dir);
+    return {
+      ...base,
+      STELLAR_X402_SECRET_KEY: buyer.secret,
+      STELLAR_X402_MAX_PER_CALL: PRICE,
+      STELLAR_X402_DAILY_BUDGET: String(Number(PRICE) * 2),
+      STELLAR_X402_STATE_DIR: dir,
+      ...extra,
+    };
+  };
   const servers: McpServer[] = [];
   const start = async (env: Record<string, string>) => {
     const server = await startMcp(env);
@@ -56,9 +61,18 @@ describe("mcp: the MCP server against the deployed catalog and a deployed seller
       BigInt(PRICE) * 10n,
     );
     reader = await start(base);
+    // The listing the paying tests hold the seller to, as an agent passes it: the tool's own item
+    // (it adds the method the check needs), from `list_resources`, so it doesn't hang on search's
+    // ranking. Read here, so each test stands alone and a missing route fails here, by name.
+    const { value } = await reader.call<{ items: Listing[] }>("list_resources", { limit: 100 });
+    const found = value.items.find((i) => i.resource === PRICE_LISTING);
+    expect(found, `the deployed catalog doesn't list ${PRICE_LISTING}`).toBeDefined();
+    listing = found!;
+    expect(listing.accepts[0]).toMatchObject({ amount: PRICE, network: "stellar:testnet" });
   });
   afterAll(async () => {
     await Promise.all(servers.map((server) => server.close()));
+    for (const dir of stateDirs) rmSync(dir, { recursive: true, force: true });
   });
 
   /** Runs `act` and checks that the buyer's USDC didn't move. */
@@ -102,8 +116,10 @@ describe("mcp: the MCP server against the deployed catalog and a deployed seller
     expect(isError).toBe(false);
     const found = value.items.find((i) => i.resource === PRICE_LISTING);
     expect(found, "search_resources didn't find the price route").toBeDefined();
-    listing = found!;
-    expect(listing.accepts[0]).toMatchObject({ amount: PRICE, network: "stellar:testnet" });
+    // The tool may summarize the item: the terms it holds a seller to are what must match.
+    const terms = (l: Listing) =>
+      l.accepts.map(({ amount, payTo, asset }) => ({ amount, payTo, asset }));
+    expect(terms(found!)).toEqual(terms(listing));
   });
 
   it("reads the seller's terms without paying: get_resource", async () => {

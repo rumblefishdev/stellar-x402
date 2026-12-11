@@ -52,16 +52,38 @@ export async function usdcBalance(account: string): Promise<bigint> {
   return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
 }
 
-/** The account that paid the transaction's fee: the fee bump's, when it has one. */
-export async function feeAccount(hash: string): Promise<string> {
-  const record = await horizon.transactions().transaction(hash).call();
-  return record.fee_account;
+/** How long Horizon may take to ingest a ledger the RPC already confirmed. */
+const HORIZON_LAG_MS = 30_000;
+
+/**
+ * The transaction as Horizon records it. The facilitator answers `/settle` once the RPC has the
+ * transaction, and Horizon can be a few seconds behind: a 404 is asked again until it isn't. Once
+ * Horizon has it, its balances include it too, so read them after this.
+ */
+async function horizonTransaction(hash: string) {
+  const deadline = Date.now() + HORIZON_LAG_MS;
+  for (;;) {
+    try {
+      return await horizon.transactions().transaction(hash).call();
+    } catch (error) {
+      const notYet = (error as { response?: { status?: number } }).response?.status === 404;
+      if (!notYet || Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  }
 }
 
-/** Whether Horizon knows the transaction and it succeeded. */
+/** The account that paid the transaction's fee: the fee bump's, when it has one. */
+export async function feeAccount(hash: string): Promise<string> {
+  return (await horizonTransaction(hash)).fee_account;
+}
+
+/**
+ * Whether the transaction succeeded, once Horizon has it. Call it before reading the balances it
+ * changed.
+ */
 export async function transactionSucceeded(hash: string): Promise<boolean> {
-  const record = await horizon.transactions().transaction(hash).call();
-  return record.successful;
+  return (await horizonTransaction(hash)).successful;
 }
 
 /** Merges `account` into `into`: the account no longer exists, and can receive nothing. */
