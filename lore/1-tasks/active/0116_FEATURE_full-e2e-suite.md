@@ -72,7 +72,7 @@ elsewhere (default: the deployed testnet facilitator).
 |------|----------|----------|
 | Service | `/supported` lists `exact` on testnet, `/health` is ready | unknown route 404, malformed `/verify` body 400, pubnet body without a key 401 |
 | Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice |
-| Catalog | `/discovery/resources` and `/discovery/search` answer listings | bad query parameters 400 |
+| Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a foreign cursor: 400 |
 | MCP | the MCP server's tools read the deployed catalog and pay a deployed seller | a refused call costs nothing |
 | `upto` | waits on 0015 | waits on 0015 |
 
@@ -104,3 +104,7 @@ elsewhere (default: the deployed testnet facilitator).
    2026-12-11 the deployed facilitator answered so. `trustline.ts` names only the SAC's
    missing-trustline error (#13), and XLM to an account that doesn't exist fails with another.
    The test expects what the facilitator answers; the refusal holds and moves nothing.
+5. **The catalog area only reads**: the deployed catalog changes as sellers settle, so the checks
+   hold for any catalog with a listing, not for given listings. A settlement becoming a listing
+   needs a seller the deployed facilitator can reach; the MCP area, which pays a deployed seller,
+   is where that is checked.

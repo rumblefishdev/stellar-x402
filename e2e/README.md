@@ -18,9 +18,10 @@ suite checks the payer's balance for that.
 
 ## Areas
 
-| File                        | Positive                                                  | Negative                                                                      |
-| --------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `test/service.e2e.test.ts`  | `/supported`, `/health`                                   | unknown route 404, malformed bodies 400, pubnet without a valid API key 401   |
-| `test/payments.e2e.test.ts` | an `exact` payment verifies, settles and moves the amount | wrong amount, wrong recipient, a `payTo` merged away, a payment settled twice |
+| File                        | Positive                                                                                    | Negative                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `test/service.e2e.test.ts`  | `/supported`, `/health`                                                                     | unknown route 404, malformed bodies 400, pubnet without a valid API key 401                                 |
+| `test/payments.e2e.test.ts` | an `exact` payment verifies, settles and moves the amount                                   | wrong amount, wrong recipient, a `payTo` merged away, a payment settled twice                               |
+| `test/catalog.e2e.test.ts`  | `/discovery/resources` pages and filters, `/discovery/search` ranks and pages on its cursor | malformed `limit`, `offset`, `network`, misspelled filters, a missing or blank query, a foreign cursor: 400 |
 
-Catalog, MCP and `upto` follow; `upto` waits on 0015. Not part of `pnpm test`.
+MCP and `upto` follow; `upto` waits on 0015. Not part of `pnpm test`.
