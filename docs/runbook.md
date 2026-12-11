@@ -251,12 +251,18 @@ sudo systemctl restart x402@testnet
 
 ```sh
 sudoedit /srv/x402/testnet/rpc-urls.testnet   # keep one URL per line, each with its comma
-grep -vnxE 'https://[^[:space:],@]+,' /srv/x402/testnet/rpc-urls.testnet || echo ok
-sudo systemctl restart x402@testnet   # only once the line above printed just "ok"
+f=/srv/x402/testnet/rpc-urls.testnet
+n=$(grep -c '' "$f")
+if grep -vnxE 'https://[^[:space:],@]+,' "$f"; then echo "fix the lines above"
+elif [ "$n" -lt 1 ] || [ "$n" -gt 3 ]; then echo "$n URLs: the facilitator takes 1 to 3"
+else echo ok; fi
+sudo systemctl restart x402@testnet   # only once the check above printed just "ok"
 ```
 
-The `grep` prints any line that isn't one URL with its comma: a dropped comma would glue two
-URLs into one, and the facilitator would refuse to start.
+The check prints any line that isn't one URL with its comma: a dropped comma would glue two URLs
+into one. It also counts the lines, so an empty file or more than 3 URLs (`MAX_RPC_URLS`) stops it
+too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. The facilitator
+refuses all three at its start, and `Restart=on-failure` would keep restarting it.
 
 Then open the pull request with the same file, and merge it before the next playbook run. The
 playbook stops when the server's copy is neither what it copied last (its stamp,
