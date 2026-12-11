@@ -2,7 +2,8 @@
 id: "0075"
 title: "Seller guide to getting a service listed in the Bazaar"
 type: FEATURE
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 3
 related_adr: ["0008", "0010"]
 related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107"]
@@ -46,6 +47,10 @@ history:
       Refreshed against develop: 0085 is done, so its open point goes and the seller-fetch codes
       are named as they are; the balance refusal by its full code, already on develop; the
       refusal reader by name (0164); what is known so far about a self-payment.
+  - date: "2026-12-11"
+    status: active
+    who: bstruzyk
+    note: "Started."
 ---
 
 # Seller guide to getting a service listed in the Bazaar
