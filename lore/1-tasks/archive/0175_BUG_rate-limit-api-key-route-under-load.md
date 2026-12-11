@@ -2,11 +2,11 @@
 id: "0175"
 title: "Find why rate-limit and api-key-route tests fail under load"
 type: BUG
-status: active
+status: completed
 owner: bstruzyk
 milestone: 1
 related_adr: []
-related_tasks: ["0084", "0074"]
+related_tasks: ["0084", "0074", "0181"]
 tags: [facilitator, tests, ci, priority-low, effort-small, dev-tools]
 links: []
 history:
@@ -20,6 +20,15 @@ history:
     status: active
     who: bstruzyk
     note: Work started.
+  - date: "2026-12-11"
+    status: completed
+    who: bstruzyk
+    note: >
+      PR #343 merged. The tests' requests reached another process's server: on macOS a bind of
+      127.0.0.1:P beside the facilitator's [::]:P takes its connections. LISTEN_HOST sets both
+      listeners' address; every test and hand-run script sets 127.0.0.1. Under 0084's load with a
+      process taking the ports, 9 of 12 runs failed without the fix and 50 of 50 passed with it.
+      Facilitator suite 1,620 passed (+3). Decisions 1-7; the example seller's listener is 0181.
 ---
 
 # Find why rate-limit and api-key-route tests fail under load
@@ -33,7 +42,7 @@ cause and fix it in the tests, or show that the code answers wrongly under load.
 
 ## Context
 
-- **What failed** (0084, [R-load-measured](../active/0084_BUG_isolated-facilitator-tests/notes/R-load-measured.md),
+- **What failed** (0084, [R-load-measured](../archive/0084_BUG_isolated-facilitator-tests/notes/R-load-measured.md),
   branch `lore-0084-isolated-facilitator-tests` at `07bd4fb2`):
   - run 13, `rate-limit.test.ts` "ignores X-Forwarded-For: with CLIENT_IP=socket the client is the
     connection's address": got `[404, 404, 404]`, expected `[400, 400, 429]`;
@@ -152,3 +161,16 @@ hijacker beside them: a script polling `netstat` every 5 ms that binds `127.0.0.
 - Each new check broken once on purpose (2026-12-11): no `host` on either listener, with the
   `EADDRINUSE` lines removed as on Linux → `[::1]/supported` answered 200; no `host` on `/metrics`
   alone → `[::1]/metrics` answered 200; a default of `127.0.0.1` → the unset test got `127.0.0.1`.
+
+## Issues Encountered
+
+- **A process outside can't always take the port:** the test's first request opens a kept-alive
+  connection, and later requests reuse it, so a hijacker that binds after that connection misses.
+  Under load it wins more often; it took 9 of 12 runs without the fix, not all.
+- **`@stellar-x402/deploy`'s tests fail on macOS:** its scripts call `flock`, a Linux tool. Not
+  from this change; CI runs Linux. The local checks ran every other package.
+
+## Future Work
+
+- The example seller the MCP e2e starts listens on every interface with `PORT=0` and is reached on
+  `127.0.0.1`, the path this task closed for the facilitator (decision 6): 0181.
