@@ -333,6 +333,14 @@ const envSchema = z
      * which the catalog refuses on every network (0054), for a facilitator run locally and the
      * e2e gate. Testnet only.
      */
+    /**
+     * `/verify` judges `upto` payments (task 0015), while `/settle` still refuses them. Off by
+     * default until `upto` settles end to end; testnet only, the one network with a canonical
+     * UptoProxy.
+     */
+    UPTO_VERIFY: oneOf(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     CATALOG_LIST_LOCAL: oneOf(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
@@ -389,6 +397,10 @@ const envSchema = z
   .refine((env) => env.RATE_LIMIT_SETTLE >= env.RATE_LIMIT_VERIFY, {
     message: "must be at least RATE_LIMIT_VERIFY",
     path: ["RATE_LIMIT_SETTLE"],
+  })
+  .refine((env) => !env.UPTO_VERIFY || env.NETWORK === STELLAR_NETWORKS.testnet, {
+    message: "is only allowed on testnet",
+    path: ["UPTO_VERIFY"],
   })
   .refine((env) => !env.CATALOG_LIST_LOCAL || env.NETWORK === STELLAR_NETWORKS.testnet, {
     message: "is only allowed on testnet",
@@ -534,6 +546,8 @@ export interface Config {
     balanceIntervalMs: number;
   };
   catalog: { listLocal: boolean };
+  /** `upto` (task 0015): whether `/verify` judges it. */
+  upto: { verify: boolean };
   /** The search model container (ADR 0014). */
   searchModel: { url: string; timeoutMs: number };
 }
@@ -675,6 +689,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
       balanceIntervalMs: e.SPEND_BALANCE_INTERVAL_MS,
     },
     catalog: { listLocal: e.CATALOG_LIST_LOCAL },
+    upto: { verify: e.UPTO_VERIFY },
     searchModel: { url: e.SEARCH_MODEL_URL, timeoutMs: SEARCH_MODEL_TIMEOUT_MS },
   };
 }

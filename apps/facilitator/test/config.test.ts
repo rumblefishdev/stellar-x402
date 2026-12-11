@@ -93,6 +93,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: false },
+      upto: { verify: false },
     });
   });
 
@@ -179,6 +180,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: true },
+      upto: { verify: false },
     });
   });
 
@@ -389,6 +391,17 @@ describe("parseConfig", () => {
         CATALOG_LIST_LOCAL: "true",
       }),
     ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet", PUBNET_REFUSED]);
+  });
+
+  it("judges upto at /verify on testnet only, and only when asked (0015)", () => {
+    expect(parseConfig(minimal).upto.verify).toBe(false);
+    expect(parseConfig({ ...minimal, UPTO_VERIFY: "true" }).upto.verify).toBe(true);
+    expect(problems({ ...minimal, UPTO_VERIFY: "yes" })).toEqual([
+      "UPTO_VERIFY must be one of true, false",
+    ]);
+    expect(
+      problems({ ...minimal, ...pubnet, RPC_URLS: "https://rpc.example", UPTO_VERIFY: "true" }),
+    ).toEqual(["UPTO_VERIFY is only allowed on testnet", PUBNET_REFUSED]);
   });
 
   it("requires a postgres:// DATABASE_URL, without echoing it", () => {

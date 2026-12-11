@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { rpc as stellarRpc } from "@stellar/stellar-sdk";
+import { Keypair, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -80,6 +80,11 @@ import {
   type VerifierDeps,
   type Verify,
 } from "./settlement/verify.js";
+import {
+  UPTO_PROXY,
+  createCloseTimeReader,
+  type UptoVerifyDeps,
+} from "./settlement/verify-upto.js";
 
 /** How often the shared `FallbackRpc` probes `RPC_URLS[0]` while calls are off it (AD-3). */
 export const PRIMARY_PROBE_INTERVAL_MS = 60_000;
@@ -176,6 +181,36 @@ export function buildChecks(
     // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
     assets: createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] }),
     rpc,
+    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc) }),
+  };
+}
+
+/**
+ * `upto`'s checks (task 0015): the network's canonical UptoProxy, the fee account as the one
+ * receiver authorizer (ADR 0017), and the ledger reads. The config allows `UPTO_VERIFY` only on
+ * testnet, the one network with a proxy.
+ */
+function buildUptoChecks(
+  config: Config,
+  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries">,
+): UptoVerifyDeps {
+  const proxy = UPTO_PROXY[config.network];
+  if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
+  return {
+    proxy,
+    receiverAuthorizers: [config.signer.address],
+    latest: async () => {
+      const latest = await rpc.getLatestLedger();
+      return { sequence: latest.sequence, closeTime: Number(latest.closeTime) };
+    },
+    ledgerCloseSeconds: createCloseTimeReader(rpc),
+    account: async (address) => {
+      const key = xdr.LedgerKey.account(
+        new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }),
+      );
+      const { entries } = await rpc.getLedgerEntries(key);
+      return entries[0]?.val.account();
+    },
   };
 }
 
