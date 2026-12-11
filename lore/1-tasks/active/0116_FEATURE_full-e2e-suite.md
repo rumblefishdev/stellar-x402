@@ -64,16 +64,16 @@ scenario and no refusal, so it can't stand in for this.
 - Decide which of today's pieces the suite takes over, and which stay as they are.
 - Positive and negative paths for each area, against the deployed testnet facilitator.
 
-The suite is the package `e2e/` (`@stellar-x402/e2e`), run with `pnpm e2e`. It needs no keys:
-each run funds fresh payer and `payTo` accounts with friendbot. `E2E_FACILITATOR_URL` points it
-elsewhere (default: the deployed testnet facilitator).
+The suite is the package `e2e/` (`@stellar-x402/e2e`), run with `pnpm e2e`. Friendbot funds the
+accounts of every area but MCP, which pays with the USDC buyer in `.env.e2e-testnet`.
+`E2E_FACILITATOR_URL` points it elsewhere (default: the deployed testnet facilitator).
 
 | Area | Positive | Negative |
 |------|----------|----------|
 | Service | `/supported` lists `exact` on testnet, `/health` is ready | unknown route 404, malformed `/verify` body 400, pubnet body without a key 401 |
 | Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice |
 | Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a foreign cursor: 400 |
-| MCP | the MCP server's tools read the deployed catalog and pay a deployed seller | a refused call costs nothing |
+| MCP | the MCP server lists and searches the deployed catalog, reads a seller's terms, pays a deployed seller through the deployed facilitator | over the per-call limit, a seller asking more than its listing, a plain-HTTP URL: refused, nothing paid |
 | `upto` | waits on 0015 | waits on 0015 |
 
 ## Acceptance Criteria
@@ -97,14 +97,22 @@ elsewhere (default: the deployed testnet facilitator).
 
 2. **The suite lives at the repo root, `e2e/`**: it covers every area, so it belongs to no one
    app. `pnpm e2e` runs it; it stays out of `pnpm test` and of turbo's `test`.
-3. **No keys, friendbot only**: each run funds fresh payer and `payTo` accounts and pays in
-   testnet XLM, which needs no trustline and whose fees the facilitator sponsors. A refusal is
-   also sent to `/settle`, and the payer's balance must not move.
+3. **No keys outside the MCP area, friendbot only** (MCP: 6): each run funds fresh payer and
+   `payTo` accounts and pays in testnet XLM, which needs no trustline and whose fees the
+   facilitator sponsors. A refusal is also sent to `/settle`, and the payer's balance must not
+   move.
 4. **A `payTo` merged away is refused as `simulation_failed`, not `payto_trustline_missing`**: on
    2026-12-11 the deployed facilitator answered so. `trustline.ts` names only the SAC's
    missing-trustline error (#13), and XLM to an account that doesn't exist fails with another.
    The test expects what the facilitator answers; the refusal holds and moves nothing.
 5. **The catalog area only reads**: the deployed catalog changes as sellers settle, so the checks
    hold for any catalog with a listing, not for given listings. A settlement becoming a listing
-   needs a seller the deployed facilitator can reach; the MCP area, which pays a deployed seller,
-   is where that is checked.
+   isn't checked: a listing's `lastUpdated` changes only when its content does
+   (`cataloger.ts`), so paying a seller already listed shows nothing, and a new listing needs a
+   seller the deployed facilitator can reach.
+6. **The MCP area pays with the e2e buyer's USDC**: every deployed seller asks for testnet USDC,
+   which friendbot doesn't give, so it reads `E2E_BUYER_PUBLIC` and `E2E_BUYER_SECRET` from
+   `.env.e2e-testnet`, as `apps/mcp-local/e2e` does. A run pays 0.001 USDC to
+   `prices-api.sorobanscan.com`. Each paying server gets a fresh state directory, so a run never
+   counts against a real `~/.stellar-x402-mcp` budget. That the deployed facilitator settled it is
+   read from the transaction's fee account, its signer in `/supported`.

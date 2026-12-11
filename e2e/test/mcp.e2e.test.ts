@@ -1,0 +1,189 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SupportedResponse } from "@x402/core/types";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { call, FACILITATOR_URL } from "../src/facilitator.js";
+import { type McpServer, startMcp, usdcBuyer } from "../src/mcp.js";
+import { feeAccount, transactionSucceeded, usdcBalance } from "../src/testnet.js";
+
+/** A deployed seller in the deployed catalog: the price of XLM, 0.001 testnet USDC. */
+const PRICE_URL = "https://prices-api.sorobanscan.com/x402/v1/assets/native/price";
+const PRICE_LISTING = "https://prices-api.sorobanscan.com/x402/v1/assets/:/price";
+const PRICE = "10000";
+
+interface Listing {
+  resource: string;
+  accepts: { amount: string; payTo: string; asset: string; network: string; scheme: string }[];
+}
+
+interface Paid {
+  status: number;
+  listingCheck: "passed" | "none";
+  body: string;
+  payment: { network: string; amount: string; asset: string; transaction: string | null };
+}
+
+/**
+ * The MCP server (`apps/mcp-local`, built) reading the deployed catalog and paying a deployed
+ * seller, which settles through the deployed facilitator. The buyer is the e2e run's USDC holder
+ * (`usdcBuyer`); one run pays 0.001 USDC. A refusal must leave its USDC where it was.
+ */
+describe("mcp: the MCP server against the deployed catalog and a deployed seller", () => {
+  const buyer = usdcBuyer();
+  const base = { STELLAR_X402_DISCOVERY_URL: FACILITATOR_URL };
+  // A key needs both limits. Each server gets its own state directory, so the run's spending never
+  // counts against the daily budget of a real `~/.stellar-x402-mcp`.
+  const paying = (extra: Record<string, string> = {}) => ({
+    ...base,
+    STELLAR_X402_SECRET_KEY: buyer.secret,
+    STELLAR_X402_MAX_PER_CALL: PRICE,
+    STELLAR_X402_DAILY_BUDGET: String(Number(PRICE) * 2),
+    STELLAR_X402_STATE_DIR: mkdtempSync(join(tmpdir(), "stellar-x402-e2e-")),
+    ...extra,
+  });
+  const servers: McpServer[] = [];
+  const start = async (env: Record<string, string>) => {
+    const server = await startMcp(env);
+    servers.push(server);
+    return server;
+  };
+  let reader: McpServer;
+  let listing: Listing;
+
+  beforeAll(async () => {
+    expect(await usdcBalance(buyer.publicKey), "the buyer needs testnet USDC").toBeGreaterThan(
+      BigInt(PRICE) * 10n,
+    );
+    reader = await start(base);
+  });
+  afterAll(async () => {
+    await Promise.all(servers.map((server) => server.close()));
+  });
+
+  /** Runs `act` and checks that the buyer's USDC didn't move. */
+  async function costsNothing(act: () => Promise<void>) {
+    const before = await usdcBalance(buyer.publicKey);
+    await act();
+    expect(await usdcBalance(buyer.publicKey)).toBe(before);
+  }
+
+  it("offers the catalog tools without a key, and the paying ones with it", async () => {
+    expect((await reader.tools()).sort()).toEqual([
+      "get_resource",
+      "list_resources",
+      "search_resources",
+    ]);
+    const payer = await start(paying());
+    expect((await payer.tools()).sort()).toEqual([
+      "call_paid_http",
+      "check_payment",
+      "get_resource",
+      "list_resources",
+      "search_resources",
+    ]);
+  });
+
+  it("lists the deployed catalog, as the facilitator serves it", async () => {
+    const { isError, value } = await reader.call<{ items: Listing[] }>("list_resources", {
+      limit: 100,
+    });
+    expect(isError).toBe(false);
+    const served = await call<{ items: Listing[] }>("/discovery/resources?limit=100");
+    expect(value.items.map((i) => i.resource).sort()).toEqual(
+      served.body.items.map((i) => i.resource).sort(),
+    );
+  });
+
+  it("finds the deployed price route by what it does", async () => {
+    const { isError, value } = await reader.call<{ items: Listing[] }>("search_resources", {
+      query: "current price of a Stellar asset",
+    });
+    expect(isError).toBe(false);
+    const found = value.items.find((i) => i.resource === PRICE_LISTING);
+    expect(found, "search_resources didn't find the price route").toBeDefined();
+    listing = found!;
+    expect(listing.accepts[0]).toMatchObject({ amount: PRICE, network: "stellar:testnet" });
+  });
+
+  it("reads the seller's terms without paying: get_resource", async () => {
+    await costsNothing(async () => {
+      const { isError, value } = await reader.call<{
+        status: number;
+        paymentRequired: { accepts: Listing["accepts"] };
+      }>("get_resource", { url: PRICE_URL, method: "GET" });
+      expect(isError).toBe(false);
+      expect(value.status).toBe(402);
+      expect(value.paymentRequired.accepts).toContainEqual(
+        expect.objectContaining({ amount: PRICE, payTo: listing.accepts[0]!.payTo }),
+      );
+    });
+  });
+
+  it("refuses a price over the per-call limit before signing: over_price_limit", async () => {
+    const server = await start(paying({ STELLAR_X402_MAX_PER_CALL: String(Number(PRICE) - 1) }));
+    await costsNothing(async () => {
+      const { isError, value } = await server.call("call_paid_http", {
+        url: PRICE_URL,
+        method: "GET",
+        listing,
+      });
+      expect(isError).toBe(true);
+      expect(value.error?.code).toBe("over_price_limit");
+    });
+  });
+
+  it("refuses a seller asking more than the listing the agent chose: price_raised", async () => {
+    const server = await start(paying());
+    const cheaper = {
+      ...listing,
+      accepts: listing.accepts.map((offer) => ({ ...offer, amount: "1" })),
+    };
+    await costsNothing(async () => {
+      const { isError, value } = await server.call("call_paid_http", {
+        url: PRICE_URL,
+        method: "GET",
+        listing: cheaper,
+      });
+      expect(isError).toBe(true);
+      expect(value.error?.code).toBe("price_raised");
+    });
+  });
+
+  it("refuses a plain-HTTP seller before any request: unsafe_url", async () => {
+    const server = await start(paying());
+    await costsNothing(async () => {
+      const { isError, value } = await server.call("call_paid_http", {
+        url: PRICE_URL.replace("https://", "http://"),
+        method: "GET",
+      });
+      expect(isError).toBe(true);
+      expect(value.error?.code).toBe("unsafe_url");
+    });
+  });
+
+  it("pays the listed price, through the deployed facilitator, and gets the answer", async () => {
+    const supported = await call<SupportedResponse>("/supported");
+    const facilitatorKey = supported.body.signers["stellar:*"]![0];
+    const server = await start(paying());
+    const before = await usdcBalance(buyer.publicKey);
+
+    const { isError, value } = await server.call<Paid>("call_paid_http", {
+      url: PRICE_URL,
+      method: "GET",
+      listing,
+    });
+    expect(isError, JSON.stringify(value)).toBe(false);
+    expect(value.status).toBe(200);
+    expect(value.listingCheck).toBe("passed");
+    expect(JSON.parse(value.body)).toEqual(expect.any(Object));
+    expect(value.payment).toMatchObject({ network: "stellar:testnet", amount: PRICE });
+
+    const hash = value.payment.transaction!;
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(await transactionSucceeded(hash)).toBe(true);
+    // The deployed facilitator sponsored the fee: the seller settles through it.
+    expect(await feeAccount(hash)).toBe(facilitatorKey);
+    expect(await usdcBalance(buyer.publicKey)).toBe(before - BigInt(PRICE));
+  });
+});

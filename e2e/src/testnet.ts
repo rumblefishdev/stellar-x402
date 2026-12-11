@@ -38,6 +38,26 @@ export async function xlmBalance(account: string): Promise<bigint | undefined> {
   }
 }
 
+/** Circle's testnet USDC issuer, the asset of the USDC SAC every deployed seller asks for. */
+const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+/** The account's testnet USDC in atomic units (7 decimals); an error without a USDC trustline. */
+export async function usdcBalance(account: string): Promise<bigint> {
+  const { balances } = await horizon.loadAccount(account);
+  const usdc = balances.find(
+    (b) => "asset_code" in b && b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER,
+  );
+  if (!usdc) throw new Error(`${account} has no testnet USDC trustline`);
+  const [whole, fraction = ""] = usdc.balance.split(".");
+  return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+}
+
+/** The account that paid the transaction's fee: the fee bump's, when it has one. */
+export async function feeAccount(hash: string): Promise<string> {
+  const record = await horizon.transactions().transaction(hash).call();
+  return record.fee_account;
+}
+
 /** Whether Horizon knows the transaction and it succeeded. */
 export async function transactionSucceeded(hash: string): Promise<boolean> {
   const record = await horizon.transactions().transaction(hash).call();
