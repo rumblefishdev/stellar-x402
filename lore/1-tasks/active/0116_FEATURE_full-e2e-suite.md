@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 2
 related_adr: ["0009"]
-related_tasks: ["0029", "0041", "0042", "0046", "0058"]
+related_tasks: ["0015", "0029", "0041", "0042", "0043", "0046", "0058"]
 tags: [tests, e2e, priority-medium, effort-large, dev-tools]
 links: []
 history:
@@ -31,16 +31,33 @@ scenario and no refusal, so it can't stand in for this.
 ## Context
 
 - Today's end-to-end and live pieces, each run by hand and each in its own shape:
-  `apps/mcp-local/e2e`, `apps/facilitator/test/live` (verify, settle, token and spend matrices,
-  front-run probe, catalog and API key smokes, nonce consumed elsewhere),
-  `packages/signer-pool/test/live`, `contracts/upto-proxy/e2e`, and the gate in
-  `conformance/`.
-- The live scripts start their own facilitator; none tests refusals through the public URL.
-  The deployed testnet facilitator is `https://x402-facilitator.sorobanscan.com`
-  (`docs/runbook.md`).
-- Related: 0029 (the official suite, done), 0041 (two example integrations), 0042 (MCP in
-  Claude Desktop), 0046 (the MCP e2e tidy), 0058 (the upto e2e harness).
-- Not for now (the owner, 2026-11-05).
+  - `apps/facilitator/test/live`: verify and settle smokes, token and spend matrices, front-run
+    probe, catalog and API key smokes, nonce consumed elsewhere, a `payTo` with no trustline
+    (`payto-trustline-missing.ts`) or no balance (`pay-to-balance-missing.ts`), and the Bazaar
+    search evaluation (`search-eval.ts`, 0135).
+  - `apps/mcp-local/e2e`: the MCP server's tools against a real seller and testnet.
+  - `packages/signer-pool/test/live`: the channel pool's testnet smoke and XDR fixture recorder.
+  - `packages/sdk/test/live`: a payer's nonce around its expiry and the trustline check (0043).
+  - `contracts/upto-proxy/e2e`: the `upto` contract on testnet (0058).
+  - `examples/pay-per-request/test/live`: the pay-per-request buyer and its evidence run (0041).
+  - `apps/portal/test/live/hand-run.sh`: the portal's hand run against the API hub.
+  - `deploy/test/live`: restoring a seller's `payTo` after a testnet reset (0042) and the
+    pgBackRest WAL archive (0026).
+  - The gate in `conformance/`, against the facilitator in `GATE_FACILITATOR_URL` (0029).
+- The facilitator's live scripts and the MCP e2e start their own facilitator: the live scripts
+  build it from `src/main.js`, the MCP e2e spawns `facilitator/dist/server.js`. The MCP e2e's
+  refusals come from a fake seller.
+- Only `examples/pay-per-request` goes through the deployed service: it reads the catalog from
+  the public URL and checks the seller's refusals (403, unknown transaction) cost nothing. No
+  script sends the facilitator's own refusals (`/verify`, `/settle`) through the public URL. The
+  deployed testnet facilitator is `https://x402-facilitator.sorobanscan.com` (`docs/runbook.md`).
+- `upto` can't be tested against the deployed facilitator yet: `/supported` doesn't list it
+  until its `/settle` exists (`apps/facilitator/src/http/supported.ts`), which is 0015. Until
+  then the `upto` area's paths wait on 0015, or test the contract directly as
+  `contracts/upto-proxy/e2e` does.
+- Related: 0015 (upto `/settle`), 0029 (the official suite, done), 0041 (two example
+  integrations), 0042 (MCP in Claude Desktop), 0043 (`checkPayment` and `check_payment`), 0046
+  (the MCP e2e tidy), 0058 (the upto e2e harness).
 
 ## Implementation
 
@@ -51,3 +68,15 @@ scenario and no refusal, so it can't stand in for this.
 
 - [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator
 - [ ] Today's end-to-end and live scripts are either part of the suite or have a stated reason to stay apart
+
+## Design Decisions
+
+### From Plan
+
+1. **The suite is written on Vitest** (the owner, 2026-12-11): a package with a
+   `"test:testnet": "vitest run"` script and `*.e2e.test.ts` files, the shape
+   `apps/mcp-local/e2e` and `contracts/upto-proxy/e2e` already have. Not the shape of
+   `apps/facilitator/test/live`, where each script is run with `tsx`, gathers a `checks` object
+   and sets `process.exitCode`. Vitest names each positive and negative path as its own case and
+   reports which one failed, and the suite runs by hand like the other e2e packages, outside
+   `pnpm test`.
