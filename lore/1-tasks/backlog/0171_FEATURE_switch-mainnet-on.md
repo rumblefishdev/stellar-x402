@@ -4,7 +4,7 @@ title: "Switch mainnet on: the facilitator, the router's defaults and the portal
 type: FEATURE
 status: backlog
 milestone: 3
-related_adr: ["0004", "0011", "0012", "0013"]
+related_adr: ["0004", "0011", "0012", "0013", "0018"]
 related_tasks: ["0126", "0038", "0121", "0100", "0010", "0044", "0159"]
 tags: [facilitator, mainnet, launch, priority-medium, effort-medium, platform]
 links: []
@@ -14,6 +14,12 @@ history:
     who: karolkow
     note: >
       Spawned from 0126: it makes mainnet ready and switched off, and this task turns it on.
+  - date: "2026-12-11"
+    status: backlog
+    who: okarcz
+    note: >
+      From ADR 0018 decision 6 (#340): testnet's delegated upto turns keyless with the
+      portal's move.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -98,6 +104,8 @@ hub sees from that moment.
 - After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
 - The portal and its role move to mainnet's database, with the keys issued in testnet's registry
   decided first (carry them over, or let each holder take a new one; the count is re-measured then).
+  With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
+  `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the

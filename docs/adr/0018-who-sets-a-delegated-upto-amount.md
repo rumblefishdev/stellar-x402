@@ -49,8 +49,13 @@
      owner for that payTo. A `stellar.toml` at any other domain counts for nothing. The
      facilitator fetches it through `guardedFetch`, since the account owner chooses the domain.
    - **C account, a SEP-45-like proof:** the contract authorizes the challenge through its own
-     `__check_auth`, checked by an enforcing simulation; a recording simulation checks no
-     signature and would accept anything. It is our own simpler flow, not full SEP-45.
+     `__check_auth`, checked by an enforcing simulation; a recording simulation checks no signature
+     and would accept anything. The host runs `__check_auth` only when a contract calls
+     `payTo.require_auth`, so the challenge goes through a small verifier contract of ours, one on
+     each network, whose one function `prove(payTo, challenge)` calls `payTo.require_auth_for_args`
+     with the challenge as its one argument. The wallet shows that call with the challenge's text.
+     The facilitator only simulates it and never sends it, so the contract keeps no state. It is our
+     own simpler flow, not full SEP-45.
 5. **A new valid SEP-53 or SEP-45-like proof moves the link.** It replaces the payTo's current
    owner without that owner's consent: whoever controls the payTo decides who settles for it. A
    `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
@@ -60,8 +65,9 @@
    self-managed `upto` stay keyless (0105), so `admit` reads the key on testnet only for this case.
    Sellers can try the whole flow, and the check runs for real, before mainnet. **This holds until
    0171** moves the portal to mainnet's database: testnet's facilitator then has no portal-issued
-   keys and no claim flow, so delegated `upto` on testnet becomes keyless too, like `exact`. On
-   testnet the two attacks above cost only test money.
+   keys and no claim flow, so delegated `upto` on testnet becomes keyless too, like `exact`. 0171
+   makes that change with the portal's move. On testnet the two attacks above cost only test
+   money.
 
 ## Consequences
 
@@ -76,12 +82,16 @@
   would move the link away from the first.
 - **A seller without a link gets a refusal it can act on,** before anything is recorded; the
   payment stays settleable once the link exists.
-- **The C-account proof is new code** on the facilitator side: building the challenge, simulating
-  the contract's `__check_auth` in enforcing mode and checking its result. Full SEP-45 would add a
-  `web_auth_verify` contract on each network and a server-signed entry, with a server key that
-  can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our flow.
+- **The C-account proof is new code:** the verifier contract, deployed on each network, and on the
+  facilitator side building the challenge, simulating `prove` in enforcing mode and checking its
+  result. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
+  a server key that can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our
+  flow.
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it proves through
-  its `home_domain`, which can create a link but not take one over.
+  its `home_domain`, which can create a link but not take one over. If its linked owner leaves,
+  the link stays until the seller gives the master key medium weight for a SEP-53 proof or an
+  operator unlinks it by hand: the "first owner must release" case below, accepted for these
+  sellers only.
 - **After 0171, testnet doesn't exercise the check;** it stays covered by unit tests and by mainnet.
 
 ## Alternatives considered
@@ -103,8 +113,10 @@
   `DATABASE_URL` and claim flow in the portal, and a seller claims each payTo once per network.
 - **A `stellar.toml` proof moves a link too.** Simpler, but a domain's next controller takes the
   link without the account's key.
-- **Full SEP-45 for C accounts.** Standard wallets would work, but it needs a contract on each
-  network and a second server key.
-- **No check on testnet,** or **only self-managed `upto` on testnet.** The first makes testnet
-  behave differently from mainnet and leaves the check to unit tests; the second means nobody can
-  try delegated mode before mainnet.
+- **Full SEP-45 for C accounts.** Standard wallets would work, but it needs a second server key and
+  a server-signed entry on top of its contract.
+- **A SAC call of amount 0 for C accounts, with the challenge in the entry's nonce.** No contract
+  to deploy, but the wallet shows a zero transfer instead of what is being signed.
+- **No check on testnet:** accepted after 0171 (decision 6). Before it, testnet would behave
+  differently from mainnet and leave the check to unit tests.
+- **Only self-managed `upto` on testnet.** Nobody could try delegated mode before mainnet.

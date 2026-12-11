@@ -26,7 +26,9 @@
   2026-11-24 (task 0048: the key keeps its full power on our accounts until the stakes grow,
   [ADR 0015](0015-hot-key-full-power.md), and the weekly review checks its 500 XLM trigger);
   2026-12-04 (task 0126: each network's facilitator holds only its own socket,
-  [ADR 0016](0016-a-facilitator-per-network.md))
+  [ADR 0016](0016-a-facilitator-per-network.md)); 2026-12-11 (task 0015: while delegated `upto`
+  runs, a planned rotation takes two steps a window apart,
+  [ADR 0017](0017-facilitator-upto-authorization.md))
 - Supersedes: the key custody part of [ADR 0011](0011-facilitator-hosting.md) ("Keys, secrets and
   access": the SSM parameter for `FACILITATOR_SECRET` and the mainnet KMS key)
 
@@ -236,7 +238,10 @@
     transaction the old key creates the new key's own account, signs a `set_options` on each
     channel that adds the new key and removes itself, and merges the old fee account into the new
     one (`accountMerge`). The service stops for it, as in ADR 0011's rotation steps. Then check the
-    theft alarm's history.
+    theft alarm's history. While facilitator-delegated `upto` runs, a planned rotation instead
+    takes two steps (ADR 0017 decision 6): first the new key and its account, published as the
+    receiver authorizer while the old one is still accepted; one window later (at most a day), the
+    merge. A theft rotation stays one step, and loses the open delegated payments.
 
 ## Rationale
 
