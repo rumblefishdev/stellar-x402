@@ -61,25 +61,55 @@ scenario and no refusal, so it can't stand in for this.
 
 ## Implementation
 
-- Decide which of today's pieces the suite takes over, and which stay as they are.
+- Decide which of today's pieces the suite takes over, and which stay as they are: decided, see
+  "Scripts and the suite" below (decision 7).
 - Positive and negative paths for each area, against the deployed testnet facilitator.
 
 The suite is the package `e2e/` (`@stellar-x402/e2e`), run with `pnpm e2e`. Friendbot funds the
-accounts of every area but MCP, which pays with the USDC buyer in `.env.e2e-testnet`.
+accounts, but for the MCP area and the USDC trustline case, which pay with the USDC buyer in
+`.env.e2e-testnet`.
 `E2E_FACILITATOR_URL` points it elsewhere (default: the deployed testnet facilitator).
 
 | Area | Positive | Negative |
 |------|----------|----------|
 | Service | `/supported` lists `exact` on testnet, `/health` is ready | unknown route 404, malformed `/verify` body 400, pubnet body without a key 401 |
-| Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice |
+| Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger; two concurrent `/settle` of one payment send one transaction; a made-up API key on testnet stops nothing | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice, its payload under other terms, `/verify` of a settled payment, a front-run landed first, a USDC `payTo` whose trustline is removed |
 | Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a foreign cursor: 400 |
 | MCP | the MCP server lists and searches the deployed catalog, reads a seller's terms, pays a deployed seller through the deployed facilitator | over the per-call limit, a seller asking more than its listing, a plain-HTTP URL: refused, nothing paid |
 | `upto` | waits on 0015 | waits on 0015 |
 
+## Scripts and the suite
+
+The suite tests what runs at the public URL, as a client sees it. A script stays apart when it
+(A) builds the facilitator itself and changes its insides (`main()` in process, another config, a
+stubbed RPC or `sendTransaction`), (B) tests something other than the facilitator, (C) is a
+measurement, probe or fixture recorder rather than pass or fail, or (D) has a shape of its own
+already settled. No script is removed: the suite takes over the cases it can run from outside.
+
+| Script | Taken into the suite | Stays in the script, and why |
+|--------|----------------------|------------------------------|
+| `apps/facilitator/test/live/settle-smoke.ts` | the same payload with other terms, two concurrent `/settle` of one payment, `/verify` of a settled payment | RPC failover and fee-account thresholds (A) |
+| `apps/facilitator/test/live/api-key-smoke.ts` | a made-up key on testnet stops nothing | a registered and a revoked key need the registry and the operator's script (A) |
+| `apps/facilitator/test/live/nonce-consumed-elsewhere.ts` | a front-run landed before `/verify` | the on-chain race needs a wrapped `sendTransaction` (A) |
+| `apps/facilitator/test/live/payto-trustline-missing.ts` | a USDC `payTo` whose trustline is removed after signing | the clients' own checks before signing are the SDK's (B) |
+| `apps/facilitator/test/live/verify-smoke.ts` | its valid payment, already covered | the channel check needs a config of its own (A) |
+| `apps/facilitator/test/live/pay-to-balance-missing.ts` | — | needs `MAX_FEE_STROOPS=100000`; the deployed ceiling doesn't refuse (A) |
+| `apps/facilitator/test/live/catalog-smoke.ts` | — | the seller must be reachable by the facilitator, so both run locally (A) |
+| `apps/facilitator/test/live/spend-matrix.ts`, `front-run-probe.ts` | — | hostile tokens, breakers under their own config; a probe (A, C) |
+| `apps/facilitator/test/live/token-matrix.ts` | — | test token contracts and issuer keys, batches across channels (A) |
+| `apps/facilitator/test/live/search-eval.ts` | — | measures nDCG on an empty catalog (C) |
+| `packages/signer-pool/test/live/*` | — | the submitter library, `upto` through the proxy, a fixture recorder (B, C) |
+| `packages/sdk/test/live/*` | — | the SDK's chain reads, no facilitator (B) |
+| `examples/pay-per-request/test/live` | — | 0041's evidence that the example buyer works (B) |
+| `apps/mcp-local/e2e` | — | fake sellers, the secret leak, budgets, its own facilitator (A, D); the suite covers only the deployed path |
+| `contracts/upto-proxy/e2e` | — | the contract itself (B); the suite's `upto` area follows 0015 |
+| `conformance/` | — | the unmodified official x402 suite (ADR 0009) (D) |
+| `apps/portal/test/live`, `deploy/test/live/*` | — | the portal, pgBackRest and the `payTo` restore script, no facilitator (B) |
+
 ## Acceptance Criteria
 
 - [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator
-- [ ] Today's end-to-end and live scripts are either part of the suite or have a stated reason to stay apart
+- [x] Today's end-to-end and live scripts are either part of the suite or have a stated reason to stay apart
 
 ## Design Decisions
 
@@ -93,6 +123,10 @@ accounts of every area but MCP, which pays with the USDC buyer in `.env.e2e-test
    reports which one failed, and the suite runs by hand like the other e2e packages, outside
    `pnpm test`.
 
+7. **Which scripts the suite takes over** (the owner, 2026-12-11): none is removed; the suite
+   takes four scripts' cases that run against the deployed facilitator, and every other script
+   stays with its reason, in "Scripts and the suite".
+
 ### Emerged
 
 2. **The suite lives at the repo root, `e2e/`**: it covers every area, so it belongs to no one
@@ -104,7 +138,9 @@ accounts of every area but MCP, which pays with the USDC buyer in `.env.e2e-test
 4. **A `payTo` merged away is refused as `simulation_failed`, not `payto_trustline_missing`**: on
    2026-12-11 the deployed facilitator answered so. `trustline.ts` names only the SAC's
    missing-trustline error (#13), and XLM to an account that doesn't exist fails with another.
-   The test expects what the facilitator answers; the refusal holds and moves nothing.
+   The test expects what the facilitator answers; the refusal holds and moves nothing. The
+   USDC case taken from `payto-trustline-missing.ts` (decision 7) shows the facilitator's own
+   `payto_trustline_missing`.
 5. **The catalog area only reads**: the deployed catalog changes as sellers settle, so the checks
    hold for any catalog with a listing, not for given listings. A settlement becoming a listing
    isn't checked: a listing's `lastUpdated` changes only when its content does

@@ -4,12 +4,19 @@ import { createEd25519Signer } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { NETWORK, XLM_SAC_TESTNET } from "./testnet.js";
 
-/** A seller's terms for an `exact` payment of `amount` stroops of testnet XLM to `payTo`. */
-export function terms(payTo: string, amount = "1000"): PaymentRequirements {
+/**
+ * A seller's terms for an `exact` payment of `amount` base units of `asset` to `payTo`: by
+ * default stroops of testnet XLM.
+ */
+export function terms(
+  payTo: string,
+  amount = "1000",
+  asset = XLM_SAC_TESTNET,
+): PaymentRequirements {
   return {
     scheme: "exact",
     network: NETWORK,
-    asset: XLM_SAC_TESTNET,
+    asset,
     amount,
     payTo,
     maxTimeoutSeconds: 60,

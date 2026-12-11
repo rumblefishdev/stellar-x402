@@ -1,11 +1,15 @@
 import {
+  Asset,
   BASE_FEE,
   Horizon,
   Keypair,
   Networks,
   Operation,
+  rpc,
+  type Transaction,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
+import type { PaymentPayload } from "@x402/core/types";
 
 /** Testnet accounts and balances, through friendbot and Horizon. */
 
@@ -40,6 +44,56 @@ export async function xlmBalance(account: string): Promise<bigint | undefined> {
 
 /** Circle's testnet USDC issuer, the asset of the USDC SAC every deployed seller asks for. */
 const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+const USDC = new Asset("USDC", USDC_ISSUER);
+/** Testnet USDC's Stellar Asset Contract. */
+export const USDC_SAC_TESTNET = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
+const soroban = new rpc.Server("https://soroban-testnet.stellar.org");
+
+/** Submits one classic operation from `account`, signed by it, through Horizon. */
+async function submit(account: Keypair, operation: ReturnType<typeof Operation.changeTrust>) {
+  const source = await horizon.loadAccount(account.publicKey());
+  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
+    .addOperation(operation)
+    .setTimeout(60)
+    .build();
+  tx.sign(account);
+  return (await horizon.submitTransaction(tx)).hash;
+}
+
+/** Opens a USDC trustline on `account`, so it can receive testnet USDC. */
+export const trustUsdc = (account: Keypair) =>
+  submit(account, Operation.changeTrust({ asset: USDC }));
+
+/** Removes `account`'s USDC trustline; it must hold no USDC. */
+export const untrustUsdc = (account: Keypair) =>
+  submit(account, Operation.changeTrust({ asset: USDC, limit: "0" }));
+
+/**
+ * Lands the payment's own operation and signed auth entry in a transaction of `runner`'s, before
+ * any facilitator sends it, as a front-runner who copied the payload would. Its payer's nonce is
+ * then used, and the payment can't land again. Returns the hash, once the transaction succeeded.
+ */
+export async function frontRun(payload: PaymentPayload, runner: Keypair): Promise<string> {
+  const inner = TransactionBuilder.fromXDR(
+    (payload.payload as { transaction: string }).transaction,
+    Networks.TESTNET,
+  ) as Transaction;
+  const op = inner.operations[0] as Operation.InvokeHostFunction;
+  const built = new TransactionBuilder(await soroban.getAccount(runner.publicKey()), {
+    fee: "100000",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(Operation.invokeHostFunction({ func: op.func, auth: op.auth ?? [] }))
+    .setTimeout(120)
+    .build();
+  const tx = await soroban.prepareTransaction(built);
+  tx.sign(runner);
+  const sent = await soroban.sendTransaction(tx);
+  const landed = await soroban.pollTransaction(sent.hash, { attempts: 40 });
+  if (landed.status !== "SUCCESS") throw new Error(`the front-run ${sent.hash} ${landed.status}`);
+  return sent.hash;
+}
 
 /** The account's testnet USDC in atomic units (7 decimals); an error without a USDC trustline. */
 export async function usdcBalance(account: string): Promise<bigint> {

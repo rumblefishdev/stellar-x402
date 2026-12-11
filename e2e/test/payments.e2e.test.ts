@@ -1,8 +1,19 @@
-import type { Keypair } from "@stellar/stellar-sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 import { beforeAll, describe, expect, it } from "vitest";
+import { usdcBuyer } from "../src/buyer.js";
 import { settle, verify } from "../src/facilitator.js";
 import { signPayment, terms } from "../src/payment.js";
-import { fundedAccount, mergeAway, transactionSucceeded, xlmBalance } from "../src/testnet.js";
+import {
+  frontRun,
+  fundedAccount,
+  mergeAway,
+  transactionSucceeded,
+  trustUsdc,
+  untrustUsdc,
+  USDC_SAC_TESTNET,
+  usdcBalance,
+  xlmBalance,
+} from "../src/testnet.js";
 
 /**
  * `exact` payments through the deployed facilitator's `/verify` and `/settle`. Fresh friendbot
@@ -13,9 +24,15 @@ describe("payments: exact on testnet", () => {
   let payer: Keypair;
   let payTo: Keypair;
   let other: Keypair;
+  let runner: Keypair;
 
   beforeAll(async () => {
-    [payer, payTo, other] = await Promise.all([fundedAccount(), fundedAccount(), fundedAccount()]);
+    [payer, payTo, other, runner] = await Promise.all([
+      fundedAccount(),
+      fundedAccount(),
+      fundedAccount(),
+      fundedAccount(),
+    ]);
   });
 
   /** Runs `act` and checks that it moved nothing out of the payer's account. */
@@ -109,8 +126,8 @@ describe("payments: exact on testnet", () => {
     expect(await xlmBalance(payer.publicKey())).toBe(payerBefore! - 1000n);
     expect(await xlmBalance(payTo.publicKey())).toBe(payToBefore! + 1000n);
 
-    // One payment unlocks one response (AD-6): the repeat names the same transaction, moves nothing.
     await costsNothing(async () => {
+      // One payment unlocks one response (AD-6): the repeat names the same transaction.
       const repeat = await settle(signed, asked);
       expect(repeat.status).toBe(200);
       expect(repeat.body).toMatchObject({
@@ -118,6 +135,91 @@ describe("payments: exact on testnet", () => {
         errorReason: "settle_exact_stellar_already_settled",
         transaction: hash,
       });
+      // The same payload under other terms: its nonce is spent, by the transaction it names.
+      const other = { ...asked, extra: { ...asked.extra, merchant: "another" } };
+      const reused = await settle({ ...signed, accepted: other }, other);
+      expect(reused.body).toMatchObject({
+        success: false,
+        errorReason: "settle_exact_stellar_nonce_already_used",
+        transaction: hash,
+      });
+      // And the settled payment no longer verifies.
+      const again = await verify(signed, asked);
+      expect(again.body.isValid).toBe(false);
     });
+  });
+
+  it("settles one payment sent to /settle twice at once in one transaction", async () => {
+    const asked = terms(payTo.publicKey(), "1000");
+    const signed = await signPayment(payer, asked);
+    const before = await xlmBalance(payer.publicKey());
+
+    const answers = await Promise.all([settle(signed, asked), settle(signed, asked)]);
+    const bodies = answers.map((answer) => answer.body);
+    expect(bodies.filter((body) => body.success)).toHaveLength(1);
+    expect(bodies.filter((body) => !body.success)).toEqual([
+      expect.objectContaining({ errorReason: "settle_exact_stellar_already_settled" }),
+    ]);
+    expect(bodies[0]!.transaction).toBe(bodies[1]!.transaction);
+    expect(await transactionSucceeded(bodies[0]!.transaction)).toBe(true);
+    expect(await xlmBalance(payer.publicKey())).toBe(before! - 1000n);
+  });
+
+  it("takes a made-up API key on testnet as no key: the payment still verifies", async () => {
+    const asked = terms(payTo.publicKey());
+    const signed = await signPayment(payer, asked);
+    const verified = await verify(signed, asked, { authorization: "Bearer e2e-not-a-key" });
+    expect(verified.status).toBe(200);
+    expect(verified.body).toMatchObject({ isValid: true, payer: payer.publicKey() });
+  });
+
+  it("refuses a payment another transaction landed first: nonce_consumed_elsewhere", async () => {
+    const asked = terms(payTo.publicKey());
+    const signed = await signPayment(payer, asked);
+    // The front-run pays the amount itself; after it, neither route may move anything more.
+    await frontRun(signed, runner);
+    await costsNothing(async () => {
+      const verified = await verify(signed, asked);
+      expect(verified.body).toMatchObject({
+        isValid: false,
+        invalidReason: "invalid_exact_stellar_payload_nonce_consumed_elsewhere",
+      });
+      const settled = await settle(signed, asked);
+      expect(settled.body).toMatchObject({
+        success: false,
+        errorReason: "invalid_exact_stellar_payload_nonce_consumed_elsewhere",
+      });
+    });
+  });
+});
+
+/**
+ * A USDC `payTo` that loses its trustline after the payment is signed: the case XLM can't show
+ * (decision 4), refused with the facilitator's own reason. The payer is the e2e run's USDC buyer
+ * (`usdcBuyer`); the payment is refused, so its USDC doesn't move.
+ */
+describe("payments: a USDC payTo without its trustline", () => {
+  it("refuses it with payto_trustline_missing, and moves nothing", async () => {
+    const buyer = usdcBuyer();
+    const payer = Keypair.fromSecret(buyer.secret);
+    const seller = await fundedAccount();
+    await trustUsdc(seller);
+    const asked = terms(seller.publicKey(), "1", USDC_SAC_TESTNET);
+    // Signed while the trustline is there, so the client's simulation passes; then it goes.
+    const signed = await signPayment(payer, asked);
+    await untrustUsdc(seller);
+
+    const before = await usdcBalance(buyer.publicKey);
+    const verified = await verify(signed, asked);
+    expect(verified.body).toMatchObject({
+      isValid: false,
+      invalidReason: "invalid_exact_stellar_payto_trustline_missing",
+    });
+    const settled = await settle(signed, asked);
+    expect(settled.body).toMatchObject({
+      success: false,
+      errorReason: "invalid_exact_stellar_payto_trustline_missing",
+    });
+    expect(await usdcBalance(buyer.publicKey)).toBe(before);
   });
 });

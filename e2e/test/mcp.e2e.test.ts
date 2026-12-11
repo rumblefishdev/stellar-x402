@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { SupportedResponse } from "@x402/core/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, FACILITATOR_URL } from "../src/facilitator.js";
-import { type McpServer, startMcp, usdcBuyer } from "../src/mcp.js";
+import { usdcBuyer } from "../src/buyer.js";
+import { type McpServer, startMcp } from "../src/mcp.js";
 import { feeAccount, transactionSucceeded, usdcBalance } from "../src/testnet.js";
 
 /** A deployed seller in the deployed catalog: the price of XLM, 0.001 testnet USDC. */
