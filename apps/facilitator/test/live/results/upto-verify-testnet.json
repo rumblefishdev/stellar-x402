@@ -1,0 +1,141 @@
+{
+  "run": "2026-12-11T11:33:20.879Z",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "ledgerCloseSeconds": 5,
+  "accounts": {
+    "facilitator": "GAKVHD7ZTDFKONQDHFEL3ZGS4SFX34MKTK6HAFYJE7KLWY2GI2UGBCYC",
+    "client": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT",
+    "seller": "GAUPAVWCX3LDRPA4T4B2LX7PGENA4QHIGVCCSQQ5HDSR5GPPXC3SWLKJ",
+    "multisig": "GCSTXGUUA65J3IVXKPMSTL4324N6NREFFGYYRNICSCHILC3JX6KPF5RS",
+    "multisigSetup": "376701ee571768d7583b79ac2f046842bafb87241376db481a346191a237b073"
+  },
+  "passed": 10,
+  "total": 10,
+  "cases": [
+    {
+      "name": "delegated, valid",
+      "expected": "valid",
+      "verify": {
+        "isValid": true,
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "chain": {
+        "simulation": "success"
+      },
+      "pass": true
+    },
+    {
+      "name": "self-managed, valid",
+      "expected": "valid",
+      "verify": {
+        "isValid": true,
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "pass": true
+    },
+    {
+      "name": "settle refuses upto",
+      "expected": "unsupported_scheme",
+      "settle": {
+        "success": false,
+        "errorReason": "unsupported_scheme",
+        "errorMessage": "this facilitator doesn't settle upto payments yet",
+        "transaction": "",
+        "network": "stellar:testnet"
+      },
+      "pass": true
+    },
+    {
+      "name": "multisig, both signers",
+      "expected": "valid",
+      "verify": {
+        "isValid": true,
+        "payer": "GCSTXGUUA65J3IVXKPMSTL4324N6NREFFGYYRNICSCHILC3JX6KPF5RS"
+      },
+      "chain": {
+        "simulation": "success"
+      },
+      "pass": true
+    },
+    {
+      "name": "multisig, one signer below medium",
+      "expected": "invalid_upto_stellar_payload_missing_payer_signature",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
+        "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
+        "payer": "GCSTXGUUA65J3IVXKPMSTL4324N6NREFFGYYRNICSCHILC3JX6KPF5RS"
+      },
+      "chain": {
+        "simulation": "failed",
+        "error": "HostError: Error(Auth, InvalidAction)"
+      },
+      "pass": true
+    },
+    {
+      "name": "multisig, master key at weight 0",
+      "expected": "invalid_upto_stellar_payload_missing_payer_signature",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
+        "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
+        "payer": "GCSTXGUUA65J3IVXKPMSTL4324N6NREFFGYYRNICSCHILC3JX6KPF5RS"
+      },
+      "chain": {
+        "simulation": "failed",
+        "error": "HostError: Error(Auth, InvalidAction)"
+      },
+      "pass": true
+    },
+    {
+      "name": "signed by a stranger",
+      "expected": "invalid_upto_stellar_payload_missing_payer_signature",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
+        "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "chain": {
+        "simulation": "failed",
+        "error": "HostError: Error(Auth, InvalidAction)"
+      },
+      "pass": true
+    },
+    {
+      "name": "tree for another maximum",
+      "expected": "invalid_upto_stellar_payload_auth_mismatch",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_auth_mismatch",
+        "invalidMessage": "the entry doesn't match the requirements (token, payTo, receiver authorizer, maximum or approve)",
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "pass": true
+    },
+    {
+      "name": "signature expiry differs",
+      "expected": "invalid_upto_stellar_signature_expiration_too_far",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_signature_expiration_too_far",
+        "invalidMessage": "signatureExpirationLedger 6193090 differs from allowance_expiration_ledger 6193089",
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "pass": true
+    },
+    {
+      "name": "allowance past the window",
+      "expected": "invalid_upto_stellar_signature_expiration_too_far",
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_signature_expiration_too_far",
+        "invalidMessage": "allowance_expiration_ledger 6193189 is past ledger 6193101, the window's end",
+        "payer": "GBGQOUQR5M3AXTNUM36T3UV2GODHCSEKA3UDSNMEDAWAAFITBZZ5K6JT"
+      },
+      "pass": true
+    }
+  ]
+}
