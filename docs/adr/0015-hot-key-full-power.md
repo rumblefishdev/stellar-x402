@@ -1,7 +1,8 @@
 # ADR 0015: The facilitator key keeps its full power on our accounts, until the stakes grow
 
 - Status: accepted
-- Date: 2026-11-24 (task 0048), amended 2026-12-07 (task 0133: the `upto` trigger answered)
+- Date: 2026-11-24 (task 0048), amended 2026-12-07 (task 0133: the `upto` trigger answered) and
+  2026-12-11 (task 0015: a planned rotation in two steps while delegated `upto` runs, ADR 0017)
 
 ## Context
 
@@ -79,7 +80,8 @@ The options, compared in
   fee account's medium threshold rises above the hot key's weight (A, B0), the hot key alone no
   longer passes `receiver_authorizer.require_auth()`, and facilitator-delegated `upto` stops on the
   day of the change. That decision re-considers a separate receiver authorizer key, which the
-  threshold change wouldn't touch.
+  threshold change wouldn't touch. How the fee account gives that authorization at settlement is
+  ADR 0017.
 
 - **What a recovery needs is in place before mainnet** (task 0048):
   - a "lost access" section in `docs/runbook.md`: a new Transit key, a new fee account at its
@@ -137,7 +139,10 @@ The options, compared in
   fee account into the new key's own account, since the fee account is always the key's own
   account. A planned rotation follows the same steps, so it needs what that runbook needs: ADR
   0013's exception to "the OpenBao key signs settlements only", and the tool that builds the
-  transaction (task 0099), which isn't built yet.
+  transaction (task 0099), which isn't built yet. While facilitator-delegated `upto` runs, the
+  merge waits one window after the new key's account is published as the receiver authorizer
+  ([ADR 0017](0017-facilitator-upto-authorization.md) decision 6), so open delegated payments on
+  the old address still settle.
 - **AD-12 and `checkChannel` stay as they are.** The key is each channel's only signer, with the
   master weight at 0.
 - **Abandoned accounts stay under a stolen key forever.** Nothing may trust their addresses.

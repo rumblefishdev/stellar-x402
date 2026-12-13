@@ -588,8 +588,13 @@ export async function main(
       onIssue: (issue) => logger.warn("metric_issue", { ...issue }),
     });
     if (config.metricsPort !== undefined) {
-      metricsServer = createServer(metricsListener(metrics.render)).listen(config.metricsPort);
+      metricsServer = createServer(metricsListener(metrics.render)).listen({
+        port: config.metricsPort,
+        host: config.host,
+      });
       await once(metricsServer, "listening");
+      const bound = metricsServer.address() as AddressInfo;
+      logger.info("metrics_listening", { port: bound.port, host: bound.address });
     }
     const composed = compose(config, { logger, stores, metrics });
     const { deps, cataloger, rpc, signer, vectors } = composed;

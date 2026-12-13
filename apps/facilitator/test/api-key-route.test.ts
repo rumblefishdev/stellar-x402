@@ -60,6 +60,7 @@ async function serve(network: Network, env: Record<string, string> = {}) {
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       CHANNELS: Keypair.random().publicKey(),
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       RATE_LIMIT_VERIFY: "2",
       RATE_LIMIT_SETTLE: "2",
       RATE_LIMIT_WINDOW_MS: "3600000",

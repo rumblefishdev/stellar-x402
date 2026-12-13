@@ -14,6 +14,7 @@ portal's backend, below).
 | `/srv/x402/testnet/compose.yaml`           | testnet's Compose project, still named `x402-production` (task 0172)                                       |
 | `/srv/x402/testnet/.env`                   | testnet's public settings: the Transit key's name and version, its address and channels                    |
 | `/srv/x402/testnet/deploy.sh`              | the deploy key's forced command                                                                            |
+| `/srv/x402/testnet/rpc-urls.*`             | testnet's RPC URL list from the repo, and `.sha256`, the stamp of the copy the playbook made               |
 | `/srv/x402/testnet/digest`                 | the image `x402@testnet` runs; `digest.good` the last ready one                                            |
 | `/srv/x402/testnet/digest.next`            | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files                 |
 | `/srv/x402/testnet/creds/*.cred`           | testnet's credentials, encrypted with the host key                                                         |
@@ -172,7 +173,6 @@ and go to no container: the snapshot script decrypts its own on the host, into
 | Credential                  | Read by                        | Decrypted by         |
 | --------------------------- | ------------------------------ | -------------------- |
 | `database-url.testnet`      | facilitator, `migrate-testnet` | `x402@`, the deploy  |
-| `rpc-urls.testnet`          | facilitator                    | `x402@`              |
 | `approle-role-id.testnet`   | facilitator                    | `x402@`              |
 | `approle-secret-id.testnet` | facilitator                    | `x402@`              |
 | `postgres-password.testnet` | `postgres-testnet` (5432)      | `x402-db-testnet@`   |
@@ -228,20 +228,71 @@ sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
   unset pw
   ```
 
-- **The RPC URLs** keep every version, so a log line's `RPC_URLS[i]#<fingerprint>` maps back to
-  its URL: a new file per change, never an edit, and the symlink names the active one.
-
-  ```sh
-  d=$(date +%F)
-  read -rs value   # the comma-separated URLs
-  printf %s "$value" | sudo systemd-creds encrypt --with-key=host --name=rpc-urls.testnet - \
-    "/srv/x402/testnet/creds/rpc-urls.testnet.$d.cred"
-  unset value
-  sudo ln -sfn "rpc-urls.testnet.$d.cred" /srv/x402/testnet/creds/rpc-urls.testnet.cred
-  sudo systemctl restart x402@testnet   # a drain
-  ```
+- **The RPC URLs** are no longer a credential: they are in the repo (The RPC URL list, 0117).
+  Keep the old `rpc-urls.testnet.<date>.cred` files and their symlink: they are the only way to
+  map a `RPC_URLS[i]#<fingerprint>` logged before the list moved back to its URL.
 
 - **The tunnel token**: below.
+
+## The RPC URL list
+
+Each network's RPC URLs are a file in the repo, `deploy/testnet/rpc-urls.testnet`, one public URL
+per line, each ending with a comma; the order is the priority (ADR 0011, 0117). The comma lets
+every image read the file as `RPC_URLS`'s comma list, the ones from before the move too, so a
+rollback still starts. The playbook copies it to `/srv/x402/testnet/rpc-urls.testnet`, and the
+facilitator reads it through `RPC_URLS_FILE` at its start only.
+
+**A change** is a pull request that edits the file: the diff shows the order, the review and the
+reason stay in git. Once it reaches `deploy/production` (A change under `deploy/`), run the
+playbook, then restart the facilitator, a drain:
+
+```sh
+sudo systemctl restart x402@testnet
+```
+
+**An RPC that fails at night.** Change the order in the server's copy, then restart:
+
+```sh
+sudoedit /srv/x402/testnet/rpc-urls.testnet   # keep one URL per line, each with its comma
+f=/srv/x402/testnet/rpc-urls.testnet
+n=$(grep -c '' "$f")
+if grep -vnxE 'https://[^[:space:],@]+,' "$f"; then echo "fix the lines above"
+elif [ "$n" -lt 1 ] || [ "$n" -gt 3 ]; then echo "$n URLs: the facilitator takes 1 to 3"
+else echo ok; fi
+sudo systemctl restart x402@testnet   # only once the check above printed just "ok"
+```
+
+The check prints any line that isn't one URL with its comma: a dropped comma would glue two URLs
+into one. It also counts the lines, so an empty file or more than 3 URLs (`MAX_RPC_URLS`) stops it
+too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. The facilitator
+refuses all three at its start, and `Restart=on-failure` would keep restarting it.
+
+Then open the pull request with the same file, and merge it before the next playbook run. The
+playbook stops when the server's copy is neither what it copied last (its stamp,
+`rpc-urls.testnet.sha256`) nor already the repo's, so a run can't quietly bring the failed order
+back. To replace a hand edit on purpose, run it with `-e rpc_urls_override=true`. Each copy the
+playbook replaces stays beside it as `rpc-urls.testnet.<number>.<date>~`, so a hand edit that
+added a URL and never reached a pull request still maps back.
+
+**A log line's `RPC_URLS[i]#<fingerprint>`** maps back to its URL through the file's history:
+
+```sh
+# every version's URLs with their fingerprints, newest first: commit, fingerprint, URL
+f=deploy/testnet/rpc-urls.testnet
+git log --format=%h -- "$f" | while read -r c; do
+  git show "$c:$f" 2>/dev/null | tr -d , | while read -r url; do
+    printf '%s %s %s\n' "$c" "$(printf %s "$url" | sha256sum | cut -c1-8)" "$url"
+  done
+done
+```
+
+A line logged before 0117 maps through the old `.cred` files instead (Credentials), and one from
+a hand edit through the playbook's `~` copies above.
+
+**The move from the credential,** once: the playbook from the pull request that brings the file
+copies it, the compose file and the unit, and the restart above switches the facilitator to the
+file. `/run/x402/testnet/rpc-urls.testnet`, the last decrypted copy, goes at the next reboot,
+or remove it after the restart.
 
 ## Before the first deploy
 
@@ -1612,8 +1663,8 @@ step 3 with all four units restarted: the facilitator, OpenBao, the database and
 files above grow, and their streams arrive in both groups.
 
 **Renewing the certificate,** yearly; the `certificate` alarm fires 30 days ahead. A new key each
-time, kept as a dated version behind `cloudwatch-agent-key.cred`, as `rpc-urls.testnet` is
-(Credentials). The decrypted key goes through a pipe only:
+time, kept as a dated version behind `cloudwatch-agent-key.cred`: a new file per change, never an
+edit, and the symlink names the active one. The decrypted key goes through a pipe only:
 
 ```sh
 d=$(date +%F); c=/srv/x402/production/creds
@@ -2455,7 +2506,8 @@ happens and rewritten by every run, so every file's age is the probe's. The agen
 facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
 facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
-serves no `/metrics` (0139). ClickHouse's own endpoint is on, but listens on
+serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
+included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
 `docker exec` or a scraper in that container's network namespace can. The VM lets only the CNs in
