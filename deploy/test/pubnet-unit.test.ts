@@ -256,7 +256,9 @@ describe("mainnet's facilitator", () => {
       "ExecStartPre",
     ).slice(2);
     expect(listed.length).toBeGreaterThan(0);
-    expect(creds.sort()).toEqual(listed.map((s) => `${s}:1000`).sort());
+    // The RPC URL list is mounted too, but it is a file beside the compose file, not a credential (0117).
+    const credentials = listed.filter((s) => s !== "rpc-urls.pubnet");
+    expect(creds.sort()).toEqual(credentials.map((s) => `${s}:1000`).sort());
   });
 });
 
@@ -326,14 +328,16 @@ describe("the two networks' compose files share nothing of their own", () => {
     expect(code(TESTNET)).not.toMatch(/_PUBNET\b/);
   });
 
-  test("every mainnet secret is named .pubnet and read from /run/x402/pubnet", () => {
+  test("every mainnet secret is named .pubnet and read from /run/x402/pubnet, but the RPC URL list", () => {
     const keys = secretKeys(PUBNET);
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       expect(key).toMatch(/\.pubnet$/);
-      expect(child(block(PUBNET, "secrets"), key, 2)).toMatch(
-        new RegExp(`^ {4}file: \\$\\{SECRETS_DIR:-/run/x402/pubnet\\}/${key}$`, "m"),
-      );
+      const file =
+        key === "rpc-urls.pubnet"
+          ? /^ {4}file: \.\/rpc-urls\.pubnet$/m
+          : new RegExp(`^ {4}file: \\$\\{SECRETS_DIR:-/run/x402/pubnet\\}/${key}$`, "m");
+      expect(child(block(PUBNET, "secrets"), key, 2), key).toMatch(file);
     }
   });
 
@@ -605,7 +609,6 @@ describe("the facilitator's and the deploy's units, run as pubnet", () => {
     const creds = settings(instance("x402@.service", PUBNET_DIR), "ExecStartPre");
     for (const cred of [
       "database-url.pubnet:1000",
-      "rpc-urls.pubnet:1000",
       "approle-role-id.pubnet:1000",
       "approle-secret-id.pubnet:1000",
     ])

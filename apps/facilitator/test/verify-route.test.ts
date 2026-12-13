@@ -54,7 +54,7 @@ describe("POST /verify", () => {
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       CHANNELS: Keypair.random().publicKey(),
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const logger = jsonLogger("debug", (line) => lines.push(line));
     app = await start({
       config,

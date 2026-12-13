@@ -485,7 +485,7 @@ are refused. A burst sends one message.
 2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves: check Horizon
    (`horizon.stellar.org` or `horizon-testnet.stellar.org`). Upstream's verify reads it on every
    payment, with no timeout of its own, so a hung Horizon times out every RPC URL.
-3. Otherwise fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+3. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### search-words-only
 
@@ -567,7 +567,7 @@ doesn't show this.
 
 1. The `rpc_failover` and `rpc_failback` events say which endpoint is in use. The endpoints are
    named `RPC_URLS[i]#fingerprint`, never by URL.
-2. Fix the endpoint, or reorder `RPC_URLS` ([runbook, Credentials](runbook.md#credentials)).
+2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### rpc-on-fallback
 
@@ -575,7 +575,8 @@ The facilitator has run on a fallback RPC endpoint for 15 minutes, every sample:
 lags answers valid payments with rejections. Its return to OK is the recovery.
 
 1. The `rpc_failover` event says why endpoint 0 failed.
-2. Fix it, or reorder `RPC_URLS` so a healthy one comes first.
+2. Fix it, or reorder the RPC URL list so a healthy one comes first
+   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### balance-stale
 

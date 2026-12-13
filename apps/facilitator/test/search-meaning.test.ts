@@ -96,7 +96,7 @@ function app(vectors: boolean, using?: () => Promise<Embedder>) {
       // Every case calls from one address; rate-limit.test.ts covers the shared limit.
       RATE_LIMIT_DISCOVERY: "1000000",
     };
-    const config = { ...parseConfig(env), port: 0 };
+    const config = { ...parseConfig(env), port: 0, host: "127.0.0.1" };
     const stores = db.stores();
     for (const { host, description, cos } of LISTINGS) {
       const k = key(host);

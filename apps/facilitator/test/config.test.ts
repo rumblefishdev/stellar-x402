@@ -241,6 +241,15 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...minimal, PORT: "0" }).port).toBe(0);
   });
 
+  it("takes LISTEN_HOST as an IP address, and leaves it unset for every interface (0175)", () => {
+    expect(parseConfig(minimal).host).toBeUndefined();
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "::1" }).host).toBe("::1");
+    expect(problems({ ...minimal, LISTEN_HOST: "localhost" })).toEqual([
+      "LISTEN_HOST must be an IP address",
+    ]);
+  });
+
   it("keeps the settle budget below the seller's 90 s and the repeat wait within the budget", () => {
     expect(problems({ ...minimal, SETTLE_BUDGET_MS: "80001" })).toEqual([
       "SETTLE_BUDGET_MS must be between 1000 and 80000",
@@ -596,6 +605,15 @@ describe("settings read from files", () => {
     expect(
       parseMigrateConfig({ DATABASE_URL_FILE: file("migrate-url", "postgres://db/x402\n") }),
     ).toEqual({ databaseUrl: "postgres://db/x402" });
+  });
+
+  it("reads RPC_URLS_FILE kept one URL per line, each ending with a comma, in its order", () => {
+    // deploy/<network>/rpc-urls.<network> (0117): every image reads it as a comma list.
+    const config = parseConfig({
+      ...minimal,
+      RPC_URLS_FILE: file("rpc-urls-lines", "https://rpc-1.example,\nhttps://rpc-0.example,\n"),
+    });
+    expect(config.rpcUrls).toEqual(["https://rpc-1.example", "https://rpc-0.example"]);
   });
 
   it("falls back to the plain values when no _FILE is set", () => {
