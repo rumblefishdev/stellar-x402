@@ -91,6 +91,9 @@ hub sees from that moment.
     `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.
   - The `production-pubnet` environment must exist, with its reviewers, before the `refuse` job
     leaves `deploy-pubnet.yml`: GitHub creates a missing environment with no rule.
+  - Mainnet's logs ship into testnet's group, `/x402/production/app`, as streams with a `-pubnet`
+    suffix, and it writes none while it is off. Decide with its alarms whether it gets a group of
+    its own: access and retention are per group.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
