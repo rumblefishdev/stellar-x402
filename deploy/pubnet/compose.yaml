@@ -7,7 +7,8 @@
 # none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
 #
 #   FACILITATOR_IMAGE  the facilitator's image; `x402-compose` sets it from `digest`
-#   SECRETS_DIR        the decrypted credentials, /run/x402/pubnet unless set (local runs)
+#   SECRETS_DIR        the decrypted credentials, /run/x402/pubnet unless set (local runs);
+#                      not the RPC URL list, always ./rpc-urls.pubnet beside this file (0117)
 #   WAL_DIR_PUBNET     mainnet's WAL folder, /var/lib/x402/wal/pubnet unless set (local runs)
 #   NETWORK_PUBNET, FACILITATOR_ADDRESS_PUBNET, CHANNELS_PUBNET, OPENBAO_KEY_PUBNET,
 #   OPENBAO_KEY_VERSION_PUBNET
@@ -259,8 +260,10 @@ volumes:
 secrets:
   database-url.pubnet:
     file: ${SECRETS_DIR:-/run/x402/pubnet}/database-url.pubnet
+  # Not a credential: the RPC URL list, kept beside this file as testnet's is (0117, ADR 0011).
+  # One public URL per line, each ending with a comma; its order is the priority.
   rpc-urls.pubnet:
-    file: ${SECRETS_DIR:-/run/x402/pubnet}/rpc-urls.pubnet
+    file: ./rpc-urls.pubnet
   approle-role-id.pubnet:
     file: ${SECRETS_DIR:-/run/x402/pubnet}/approle-role-id.pubnet
   approle-secret-id.pubnet:

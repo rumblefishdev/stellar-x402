@@ -3098,8 +3098,9 @@ After the promotion that brings it, in this order:
 3. **Its key, policy and AppRole:** OpenBao, step 4, with `n=pubnet`; the two AppRole credentials
    land in `/srv/x402/pubnet/creds`. The key's account holds nothing until 0171 funds it.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
-   `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`),
-   `rpc-urls.pubnet` and `postgres-password.pubnet`.
+   `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
+   `postgres-password.pubnet`. Its RPC URL list is no credential: a file beside its compose
+   file, as testnet's (The RPC URL list).
 5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and
