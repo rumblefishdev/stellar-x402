@@ -49,9 +49,11 @@ s=$(mktemp -d "$repo/deploy/secrets/check-pubnet.XXXXXX")
 mkdir "$s/openbao" "$s/testnet" "$s/pubnet"
 
 # Each project with this run's secrets, WAL folder and published port; the compose files publish
-# none, so an override file adds one on loopback for the payments and the probes.
-printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14021:4021"]\n' > "$s/testnet.override.yaml"
-printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14022:4021"]\n' > "$s/pubnet.override.yaml"
+# none, so an override file adds one on loopback for the payments and the probes. It also names
+# this run's RPC URL list: each compose file reads its network's from the file beside it (0117),
+# and mainnet's unit runs here on testnet's values.
+printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14021:4021"]\nsecrets:\n  rpc-urls.testnet:\n    file: %s/testnet/rpc-urls.testnet\n' "$s" > "$s/testnet.override.yaml"
+printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14022:4021"]\nsecrets:\n  rpc-urls.pubnet:\n    file: %s/pubnet/rpc-urls.pubnet\n' "$s" > "$s/pubnet.override.yaml"
 printf 'services:\n  router:\n    ports: ["127.0.0.1:14020:4021"]\n' > "$s/router.override.yaml"
 bc() { SECRETS_DIR=$s/openbao docker compose -f openbao/compose.yaml "$@"; }
 tc() { SECRETS_DIR=$s/testnet WAL_DIR_TESTNET=$s/wal-testnet docker compose -f testnet/compose.yaml -f "$s/testnet.override.yaml" "$@"; }
