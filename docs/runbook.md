@@ -2938,6 +2938,11 @@ the `@production` instances of testnet's units, enables the `@testnet` ones, sta
 `x402-watchdog@testnet.timer` (it does nothing while `x402@testnet` is down), and restarts the
 CloudWatch agent on its new file paths.
 
+The same run brings testnet's RPC URL list as a file (The RPC URL list): the facilitator started at
+T+11 reads the list beside its compose file and decrypts no RPC credential. The copied
+`rpc-urls.testnet*.cred` files stay in testnet's `creds` directory: they map the fingerprints
+logged before, and a rollback to the old layout reads them again.
+
 **T+11, start the new units,** each line once the one before has ended:
 
 ```sh
