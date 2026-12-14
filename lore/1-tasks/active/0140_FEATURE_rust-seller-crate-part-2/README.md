@@ -400,6 +400,31 @@ three `exact` payments of `a_rust_buyer` through the public facilitator
 facilitator's `/verify` (its process was stopped); the fixture's entries, signed by the SDK, pass
 the same check.
 
+### Self-review of the stack (akot, 2026-12-14)
+
+One pass over the whole diff against `develop`, with the conditions under suspicion removed one
+at a time on a copy of the crate to see whether a test fails. Nothing that serves unpaid or
+charges for nothing. Fixed in #356, decisions 45 and 46:
+
+- **The buyer signed any amount unread.** `Offer::from_header` now reads what `pay` would pay,
+  and `examples/buyer.rs` says it and stops over `MAX_AMOUNT` (decision 45).
+- **Decision 40's wording promised more than the check does.** The rustdoc and the README now
+  say what stays the facilitator's word (decision 46).
+- **Three conditions of that check had no test**: another token in every place of the entry
+  (the listed "another token" was caught by the `approve`'s contract), a call under the
+  `approve`, and pubnet, where any contract is signed for. Each has one now.
+- Smaller: a `payTo` the buyer cannot name (muxed, or no address) is passed over for a later
+  entry like any other unreadable terms (decision 42 left it out); the branch of `after` that
+  signs nothing is reached only with another route's `Verified`, which its comment, a test and
+  the README's row now say; new tests for a 3xx answer (settled), an amount with a sign,
+  transaction data too short to hold a fee, ledgers that closed at one time, and a simulated
+  entry in another account's name; "any server built on tower" is gone from `src/tower.rs` and
+  `Cargo.toml` too; the README counts 54 shared requests.
+
+Checked after: `cargo fmt --check`; clippy `-D warnings` and tests for seven feature sets (151,
+74, 81, 76, 133, 135 and 229 passed, none failed); rustdoc with `-D warnings`;
+`cargo +1.81.0 check --locked` for the five sets without actix. Not run again: testnet.
+
 ## Design Decisions
 
 ### From Plan
@@ -604,6 +629,16 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 44. **The review's fixes are commits on top of the stack, in #356**, and not spread over the three
     branches: part 5 moved the layer's tests to `tests/layer/requests.rs`, so a fix under it would
     conflict in every commit above, and the three merge one after another anyway.
+45. **`Buyer::pay` keeps no limit of its own; `Offer::from_header` reads the terms first**
+    (self-review; adds to decision 23). A limit inside `pay` needs a token to count in, and a
+    caller that pays several sellers has its own budget; what it lacked was a way to read the
+    amount, the token and the account without decoding the header by hand. `Offer` makes the
+    choice among several terms that `pay` makes, from the same code. The example has the limit.
+46. **The seller's check of a buyer's `upto` entry is of its call, not of its validity**
+    (self-review; narrows decision 40's words, not its code). The buyer's signature, `valid_after`,
+    `deadline` and the allowance's expiry stay with the facilitator's `/verify`: an account's
+    signers and the ledger are on chain, and the gate reads no chain. So a facilitator that calls
+    an unsigned or expired entry valid still gets the route served and no settlement.
 
 ## Future Work
 

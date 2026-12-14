@@ -1,5 +1,5 @@
 //! A tower layer that charges for a route, on the `http` crate's types: for axum, for hyper
-//! behind `hyper_util`'s `TowerToHyperService`, and for any other server built on tower.
+//! behind `hyper_util`'s `TowerToHyperService`, and for a tower service on those types.
 //!
 //! [`PaidRoute`] is the layer. It wraps a service that takes an `http::Request` and answers an
 //! `http::Response` whose body can be made from bytes, as `http_body_util::Full` and axum's

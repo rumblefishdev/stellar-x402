@@ -141,11 +141,14 @@ impl Signer {
     /// entry for `settle_upto` with every argument of the buyer's own entry `authorization` and
     /// `actual` as the amount, as the scheme's "Receiver Authorization Entry" describes it.
     ///
-    /// Nothing is signed for a buyer's entry that is not the one `terms` ask for, by the rule a
-    /// facilitator's `/verify` follows: `settle_upto` on the network's UptoProxy, for the terms'
-    /// token, receiver and maximum, with this account as the receiver authorizer, and under it
-    /// the one `approve` of that maximum to the proxy. The seller then depends on no
-    /// facilitator's check of what it serves for.
+    /// Nothing is signed for a buyer's entry that is not the one `terms` ask for, by the part of
+    /// a facilitator's `/verify` rule that reads the entry's call: `settle_upto` on the network's
+    /// UptoProxy, for the terms' token, receiver and maximum, with this account as the receiver
+    /// authorizer, and under it the one `approve` of that maximum to the proxy.
+    ///
+    /// Not checked here, and still the facilitator's word: the buyer's signature, the entry's
+    /// `valid_after` and `deadline`, and whether its allowance and signature have expired. A
+    /// facilitator that calls such an entry valid gets the route served and no settlement.
     ///
     /// It expires with the buyer's allowance. Its nonce is made from the buyer's entry and the
     /// amount, so asking twice for one settlement signs one entry.

@@ -150,12 +150,14 @@ BUYER_SECRET=S... cargo run --features signing --example buyer -- http://localho
 
 ```text
 paying from G…
+asked for 1000 base units of CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC to G…
 200 OK: {"network":"stellar:testnet","payer":"G…","success":true,"transaction":"be5cd8e1…6a01"}
 14 °C
 ```
 
-The buyer asked, got the 402, signed an authorization for 0.0001 XLM to the seller, and asked
-again with it in the `PAYMENT-SIGNATURE` header. The seller's terminal prints `paid:` and the same
+The buyer asked, got the 402, said what it asks for (the example pays at most `MAX_AMOUNT` base
+units, 100000 unless set), signed an authorization for 0.0001 XLM to the seller, and asked again
+with it in the `PAYMENT-SIGNATURE` header. The seller's terminal prints `paid:` and the same
 transaction. Look it up on
 [stellar.expert](https://stellar.expert/explorer/testnet): the facilitator's account sent it and
 paid its fee, and 0.0001 XLM moved from the buyer to the seller.
