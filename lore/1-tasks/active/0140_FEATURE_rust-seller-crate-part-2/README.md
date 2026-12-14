@@ -149,6 +149,25 @@ One after another, each to `develop`:
   that words an answer to the buyer changed, so the rustdoc and the README now name 2.34.0.
 - 130 tests with axum, 74 with `tower` alone, 71 with no feature.
 
+### PR 3: the seller's `upto`
+
+- `PaymentGate::charge_up_to` prices a route with `upto`: the 402 names the maximum,
+  `areFeesSponsored: true` and the facilitator's `receiverAuthorizer` from `/supported`
+  (facilitator-delegated mode). The self-managed mode needs a signature and comes with PR 4.
+- The route says what it used as with upstream: the `Settlement-Overrides` header on its answer,
+  which the layer reads and takes off. `SettlementOverrides` writes it (`base_units`, `usdc`); in
+  axum a handler returns it before its answer. `/settle` gets the same payment and the same
+  terms with `amount` changed, and the buyer's `PAYMENT-RESPONSE` the facilitator's `amount`.
+- `PaidRoute::after` takes `Answered` (status, `Cache-Control`, `Settlement-Overrides`) in place
+  of two arguments.
+- `tests/fixtures/settlement-overrides-upstream.json`: `@x402/express` 2.34.0 on 29 routes
+  (`upstream/settlement-overrides.mjs`). The crate gives the same status, `/settle` amount,
+  `PAYMENT-RESPONSE` and body on 24, and refuses 5 that upstream sends on (decision 12).
+- Not run against a real facilitator: ours lists no `upto`, so by decision 10 the route does not
+  start against it. `/verify` live needs a local facilitator with `UPTO_VERIFY=true` and a signed
+  `upto` payment; the session has no PostgreSQL to run one. Open, with PR 4.
+- 143 tests with axum, 77 with `tower` alone, 74 with no feature.
+
 ## Design Decisions
 
 ### From Plan
@@ -191,11 +210,57 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 9. **The hyper example picks its route by hand**, and answers 405 before the layer: the layer on
    the whole service would answer 402 to a `POST` or a browser's `OPTIONS` (0136, decision 17).
 
+10. **An `upto` route starts only against a facilitator that lists `upto` with a receiver
+    authorizer** (proposed and built, akot to confirm). Three versions were weighed:
+    - **A, strict (built).** What decision 13 of 0136 does for `exact`: a connected gate refuses
+      the route at start (`GateError::Unsupported`, or `NoReceiverAuthorizer`), a lazy one
+      answers 500 and reports `Unsupported`. No new setting. Until 0015 lists `upto`, a route
+      cannot start against our facilitator; tests use a facilitator that lists it.
+    - **B, strict with an opt-in.** A plus a setting by which the seller names the receiver
+      authorizer itself for a facilitator that does not list `upto` yet. The whole path would run
+      against our facilitator today, up to `/settle`'s `unsupported_scheme`: served, not paid.
+      The setting outlives its reason, and a wrong key in it fails every payment at `/verify`.
+    - **C, open.** Trust the seller's configuration and learn at `/verify`, as `x402-axum` of
+      x402-rs does. Every request finds what start could have found, and a facilitator that
+      verifies and does not settle (ours, behind `UPTO_VERIFY`) gets the route served unpaid.
+
+    A, because the seller carries the risk of serving before settlement (`scheme_upto.md`,
+    "Delivery-Before-Settlement Risk"), and a refusal at start costs nothing while one after the
+    route ran costs the work. It is also what upstream does: its TypeScript server exits on a
+    kind missing from `/supported`, and its Go `upto` for Solana refuses to start without a
+    receiver authorizer. Card networks ask the same way: a partial approval or an incremental
+    authorization is used only where the acquirer says it is supported. B is A with one more
+    setting, so it can follow if the full path must run before 0015 lists `upto`.
+11. **A gate keeps the `/supported` it read for its life** (0136), so a seller sees `upto` after
+    a restart once the facilitator lists it. Not changed here; the README says so.
+12. **A plain amount in `Settlement-Overrides` is digits only.** Upstream reads it with
+    JavaScript's `BigInt`, which also takes `-5`, `0x10`, an empty text and spaces, and sends the
+    text to `/settle` as written. The crate refuses those with upstream's wording for a text
+    `BigInt` does not read (`Cannot convert … to a BigInt`): 402 after the route ran, nothing
+    sent. Everything else is upstream's, the JavaScript error texts for a `null` or a number
+    included, since the buyer reads them in `PAYMENT-RESPONSE`.
+13. **The header counts on an `exact` route too**, as upstream's middleware reads no scheme. A
+    Stellar facilitator refuses an `exact` payment for any amount but the signed one
+    (`invalid_exact_stellar_payload_wrong_amount`), so the seller's mistake costs it the sale.
+14. **Dollars are read for the network's USDC only** (7 decimals), as upstream's Stellar scheme
+    knows the decimals of its default asset and no other; for another token the buyer gets
+    upstream's "asset decimals are unknown".
+15. **`upto` terms say `areFeesSponsored: true` whatever `/supported` says**: the spec's MUST.
+    `exact` terms still copy the facilitator's value.
+16. **`upto` refuses a muxed `payTo`** (`AddressError::MuxedPayTo`): the spec pays `G…` or `C…`.
+17. **`GateError::Unsupported` names the scheme**; `PaymentEvent::Unsupported` still carries the
+    network alone, and covers a missing receiver authorizer too.
+18. **The scripts behind the upstream fixtures are in the task** (`upstream/`), so a fixture can
+    be made again for a newer upstream.
+
 ## Acceptance Criteria
 
 - [ ] Given a route priced with `upto`, when an unmodified x402 client pays it, then the server
       settles the actual amount through our facilitator, and the run's transaction hash is
       recorded for the Tranche #3 evidence
+      (open: the seller's side is built in PR 3 and tested against upstream's middleware; our
+      facilitator's `/settle` refuses `upto` and `/supported` does not list it until later slices
+      of 0015, and no unmodified client signs Stellar `upto` yet)
 - [ ] Given a 402 from a Stellar seller, when the Rust client pays it with `exact`, then our
       facilitator settles the payment on testnet, and a test covers the signed entry against one
       `@x402/stellar` builds from the same input; or the buyer side is dropped in writing
