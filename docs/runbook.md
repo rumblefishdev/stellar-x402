@@ -16,9 +16,10 @@ portal's backend, below).
 | `/srv/x402/testnet/deploy.sh`              | the deploy key's forced command                                                                            |
 | `/srv/x402/testnet/rpc-urls.*`             | testnet's RPC URL list from the repo, and `.sha256`, the stamp of the copy the playbook made               |
 | `/srv/x402/testnet/digest`                 | the image `x402@testnet` runs; `digest.good` the last ready one                                            |
-| `/srv/x402/testnet/digest.next`            | the digest a deploy is installing; with `portal.digest.next`, the deploy user's only files                 |
+| `/srv/x402/testnet/digest.next`            | the digest a deploy is installing; the deploy user writes only each deploy's own such file                 |
 | `/srv/x402/testnet/creds/*.cred`           | testnet's credentials, encrypted with the host key                                                         |
 | `/run/x402/testnet/`                       | testnet's credentials decrypted for the containers (tmpfs)                                                 |
+| `/srv/x402/pubnet/`                        | mainnet's unit, as testnet's, switched off until 0171 (Mainnet's unit)                                     |
 | `/srv/x402/production/`                    | the shared unit, one for every network: the portal, the tunnel, the CloudWatch agent's key and certificate |
 | `/srv/x402/production/portal.*`            | the portal's: `portal.compose.yaml`, and `portal.digest`, `.good` and `.next` as the facilitator's         |
 | `/srv/x402/production/router.*`            | the router's: `router.compose.yaml`, and `router.digest`, `.good` and `.next` as the portal's              |
@@ -40,6 +41,8 @@ portal's backend, below).
 | ----------------------------------- | --------------------------------------------------------- |
 | `x402@testnet`                      | the facilitator                                           |
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
+| `x402@pubnet`                       | mainnet's facilitator, not enabled until 0171             |
+| `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL, not enabled until 0171              |
 | `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
@@ -48,6 +51,8 @@ portal's backend, below).
 | `x402-router@production`            | the router, the public address of every network           |
 | `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
 | `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
+| `x402-deploy@pubnet`                | mainnet's deploy, refused in CI until 0171                |
+| `x402-watchdog@pubnet.timer`        | as testnet's, not enabled until 0171                      |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
 | `x402-host-probe.timer`             | every minute, the host's signals as metrics               |
@@ -80,20 +85,25 @@ ansible-playbook -i inventory.ini playbook.yaml --check --diff
 ansible-playbook -i inventory.ini playbook.yaml
 ```
 
-It enables the units and starts only the watchdog's timer. A changed unit or compose file takes
+It enables the units, but none of mainnet's (Mainnet's unit), and starts only the timers of the
+watchdogs, the host probe and the rotation. A changed unit or compose file takes
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
 deploy.
 
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.
-Run it again at once, to the end. A promotion that renames something a unit and its files share
-(task 0126's) runs its first playbook in a planned break, with the services it touches stopped.
+Run it again at once, to the end. The CloudWatch agent's and the metrics agent's restarts come at
+the run's end, and systemd's reload after the units are copied; the second run, which finds the
+files already new, may ask for neither. So after it:
+`sudo systemctl daemon-reload && sudo systemctl restart amazon-cloudwatch-agent x402-metrics`. A
+promotion that renames something a unit and its files share (task 0126's) runs its first playbook
+in a planned break, with the services it touches stopped.
 
 **A change under `deploy/`** reaches the server in this order:
 
 1. The pull request to `deploy/production` merges. Its image job starts at once, since the
-   workflow ignores only `lore/**`, `docs/**`, `**/*.md` and the portal's own app, page and
-   workflow (The portal's backend); its `deploy` job then waits for the
+   workflow ignores only `lore/**`, `docs/**`, `**/*.md`, the portal's and the router's own files,
+   `deploy/pubnet/**` and their workflows (`paths-ignore` in `deploy-production.yml`); its `deploy` job then waits for the
    production environment's approval. Approved before step 2, it runs with the files already on
    the server, so a change under `deploy/` must still work with the old ones until step 3. When
    it can't, for example a new credential the new image reads, split it into two pull requests:
@@ -145,7 +155,7 @@ Run it again at once, to the end. A promotion that renames something a unit and 
 Then check that each container kept what its compose file drops (task 0091):
 
 ```sh
-for p in x402-production x402-tunnel-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
+for p in x402-production x402-pubnet x402-tunnel-production x402-portal-production x402-router-production x402-openbao x402-metrics; do  # one each: repeated label filters must all match
   sudo docker ps -q --filter label=com.docker.compose.project=$p
 done | xargs -r sudo docker inspect --format \
   '{{.Name}} user={{.Config.User}} drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}'
@@ -299,7 +309,7 @@ or remove it after the restart.
   (`gh secret set DEPLOY_SSH_KEY --env production < deploy-production`), then
   `shred -u deploy-production`.
 - The host key: the server's `/etc/ssh/ssh_host_ed25519_key.pub`, read on the server, into
-  `HOST_KEY` in `.github/workflows/deploy-production.yml` by pull request.
+  `HOST_KEY` in `.github/workflows/deploy-production.yml` and `deploy-app.yml` by pull request.
 - The `production` environment: deployment branches limited to `deploy/production`, required
   reviewers with "Prevent self-review" on, since a dispatched `digest` skips the pull request, and
   the secret `DEPLOY_HOST` (a variable would print the server's address in every run's public
@@ -426,8 +436,8 @@ undoing.
   ```
 
 - **Testnet first,** outside mainnet's busy hours and away from 00:00 UTC, when the production
-  ClickHouse on the same disks writes the most. Once mainnet joins, one deploy migrates every
-  network, so "testnet first" means running it by hand on testnet (below) before the deploy.
+  ClickHouse on the same disks writes the most. Each network's deploy migrates its own
+  database alone (ADR 0016), so testnet's deploy goes first.
 - **Progress:** each step logs as it ends and every 50 backfill batches. An index build, a
   `VALIDATE` or a wait for another run's lock is quiet until task 0080, so read what it does
   before stopping it:
@@ -543,19 +553,30 @@ deploy by hand on the server (Deploy, above).
 
 - **A new host key,** after a reinstall: CI refuses the server, as it should. Read the new
   `/etc/ssh/ssh_host_ed25519_key.pub` on the server itself, through Hetzner's console or a session
-  you trust, never from a scan; pin it in `HOST_KEY` by pull request, and record its fingerprint in
-  task 0026's history.
-- **A leaked or lost deploy key:**
-  1. On a leak, cut the old key off at once; workflow deploys stop until step 3. It is
-     `x402-deploy`'s file, not the one of `deploy`, the admin user, in `/home/deploy`:
-     `sudo truncate -s 0 /var/lib/x402-deploy/.ssh/authorized_keys`.
+  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-production.yml`
+  (testnet's deploy) and `deploy-app.yml` (every other), and record its fingerprint in task 0026's
+  history.
+- **A leaked or lost deploy key,** here testnet's; each deploy has its own key, on its own line:
+  1. On a leak, cut the old key off at once: delete its line; its deploys stop until step 3, and
+     the others go on. It is `x402-deploy`'s file, not the one of `deploy`, the admin user, in
+     `/home/deploy`. The first command lists the scripts that have a key, each with its app's name
+     if it takes one (`/srv/x402/production/deploy-app.sh portal`); put the leaked key's between
+     the quotes of the second, whole. `sed` says nothing when no line matches, so the last one must
+     no longer list it:
+
+     ```sh
+     keys=/var/lib/x402-deploy/.ssh/authorized_keys
+     sudo cut -d, -f1 "$keys"
+     sudo sed -i '\#"/srv/x402/testnet/deploy.sh"#d' "$keys"
+     sudo cut -d, -f1 "$keys"
+     ```
+
   2. Make a new pair as in "Before the first deploy": the private half into `DEPLOY_SSH_KEY`, the
      public half into `deploy/ansible/files/deploy-production.pub` by pull request.
   3. Once that is on `deploy/production`, run the playbook from it (The playbook, above), then
      **Run workflow** on `deploy/production`: the merge's own deploy failed on the old key, and
-     nothing else starts one. The playbook writes the new key into
-     `authorized_keys`, which then holds only that one. Record its fingerprint in task 0026's
-     history.
+     nothing else starts one. The playbook writes `authorized_keys` whole, from the repo's public
+     halves. Record the new key's fingerprint in task 0026's history.
 
 ## OpenBao
 
@@ -655,7 +676,7 @@ Then step 1 again, which writes a new `seal-key.cred`.
 
 4. Per network, in a root shell on the server with init's root token, one line at a time: `read`
    takes the next line of a paste as the token, and `docker compose exec` reads stdin and swallows
-   the rest. Mainnet first adds its listener and socket volume (0038).
+   the rest. Mainnet's listener and socket volume are in the repo since 0126 (Mainnet's unit).
 
    ```sh
    sudo -i
@@ -672,10 +693,10 @@ Then step 1 again, which writes a new `seal-key.cred`.
      token_ttl=1h token_max_ttl=1h secret_id_ttl=0
    v=$(bao read -field=role_id auth/approle/role/x402-$n/role-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-role-id.$n - \
-       /srv/x402/testnet/creds/approle-role-id.$n.cred
+       /srv/x402/$n/creds/approle-role-id.$n.cred
    v=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id) && [ -n "$v" ] &&
      printf %s "$v" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/testnet/creds/approle-secret-id.$n.cred
+       /srv/x402/$n/creds/approle-secret-id.$n.cred
    unset v
    bao read -format=json transit/keys/stellar-$n   # .data.keys["1"].public_key
    ```
@@ -1102,7 +1123,7 @@ this repo, Docker and `jq` installed, and `aws sso login --profile soroban-admin
    ```sh
    cp -r deploy/openbao "$d/openbao"
    sed -i -e 's/^name: x402-openbao$/name: x402-openbao-drill/' \
-     -e 's/name: x402-openbao-\(data\|audit\|testnet\)$/name: x402-drill-openbao-\1/' "$d/openbao/compose.yaml"
+     -e 's/name: x402-openbao-\(data\|audit\|testnet\|pubnet\)$/name: x402-drill-openbao-\1/' "$d/openbao/compose.yaml"
    grep -n 'name:' "$d/openbao/compose.yaml"
    [ "$(sed -n '/^seal "static"/,/^}/p' "$d/openbao/config.hcl")" = "$(s seal_config)" ] && echo "seal stanza ok"
    grep -q "openbao/openbao:$(s openbao_version)@" "$d/openbao/compose.yaml" && echo "version ok"
@@ -1199,7 +1220,8 @@ verify hash file`, run it again with `-force` and record that it needed it; `-fo
     ```sh
     unset BAO_TOKEN pub addr a
     dc down
-    docker volume rm x402-drill-openbao-data x402-drill-openbao-audit x402-drill-openbao-testnet
+    docker volume rm x402-drill-openbao-data x402-drill-openbao-audit x402-drill-openbao-testnet \
+      x402-drill-openbao-pubnet
     shred -fu "$d"/ro-key "$d"/borg-key "$d"/borg-passphrase "$d"/seal-key "$d"/recovery-key "$d"/secret.json
     rm -rf "$d"; unset d
     docker image rm x402-drill-borg
@@ -1302,9 +1324,9 @@ not here yet).
    done
    s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
      printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/testnet/creds/approle-secret-id.$n.cred
+       /srv/x402/$n/creds/approle-secret-id.$n.cred
    [ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
-     /srv/x402/testnet/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+     /srv/x402/$n/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
    unset s
    bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
    bao token revoke -self; unset BAO_TOKEN
@@ -1631,22 +1653,29 @@ the probe's lines, and `make check-series GROUP=host` in `infra/` the series.
 
 **Where the logs are.** Each unit appends its output to a file the agent ships, so its history
 outlives the server (0027 decision 1); `journalctl -u` keeps only a unit's own start and stop
-lines. Testnet's units write under `testnet/`, the shared unit's under `production/`; both ship to
-the same `/x402/production/` groups (task 0172 renames those). The watchdog, the host probe, the helper and the agent itself stay in the journal (the
+lines. Testnet's units write under `testnet/`, mainnet's under `pubnet/` (nothing until 0171), the
+shared unit's under `production/`; all ship to the same `/x402/production/` groups (task 0172
+renames those). The watchdog, the host probe, the helper and the agent itself stay in the journal (the
 agent's own log is `/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`).
 
-| `/var/log/x402/`               | Written by                                    | Stream, group                 |
-| ------------------------------ | --------------------------------------------- | ----------------------------- |
-| `testnet/facilitator.log`      | `x402@testnet`, stdout                        | `facilitator` in `app`        |
-| `testnet/facilitator.err.log`  | `x402@testnet`, stderr                        | `facilitator-stderr` in `app` |
-| `testnet/postgres-testnet.log` | `x402-db-testnet@testnet`                     | `postgres-testnet` in `app`   |
-| `production/cloudflared.log`   | `x402-tunnel@production`                      | `cloudflared` in `app`        |
-| `testnet/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`             |
-| `production/portal.log`        | `x402-portal@production`                      | `portal` in `app`             |
-| `production/portal-deploy.log` | the portal's deploys                          | `portal-deploy` in `app`      |
-| `openbao/openbao.log`          | `x402-openbao`                                | `openbao` in `app`            |
-| `host/metrics.log`             | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`           |
-| `metrics/agent.log`            | `x402-metrics`                                | `metrics-agent` in `app`      |
+| `/var/log/x402/`               | Written by                                    | Stream, group                        |
+| ------------------------------ | --------------------------------------------- | ------------------------------------ |
+| `testnet/facilitator.log`      | `x402@testnet`, stdout                        | `facilitator` in `app`               |
+| `testnet/facilitator.err.log`  | `x402@testnet`, stderr                        | `facilitator-stderr` in `app`        |
+| `testnet/postgres-testnet.log` | `x402-db-testnet@testnet`                     | `postgres-testnet` in `app`          |
+| `production/cloudflared.log`   | `x402-tunnel@production`                      | `cloudflared` in `app`               |
+| `testnet/deploy.log`           | the deploys, their migrations, `x402-migrate` | `deploy` in `app`                    |
+| `pubnet/facilitator.log`       | `x402@pubnet`, stdout                         | `facilitator-pubnet` in `app`        |
+| `pubnet/facilitator.err.log`   | `x402@pubnet`, stderr                         | `facilitator-stderr-pubnet` in `app` |
+| `pubnet/postgres-pubnet.log`   | `x402-db-pubnet@pubnet`                       | `postgres-pubnet` in `app`           |
+| `pubnet/deploy.log`            | mainnet's deploys and their migrations        | `deploy-pubnet` in `app`             |
+| `production/portal.log`        | `x402-portal@production`                      | `portal` in `app`                    |
+| `production/router.log`        | `x402-router@production`                      | `router` in `app`                    |
+| `production/router-deploy.log` | the router's deploys                          | `router-deploy` in `app`             |
+| `production/portal-deploy.log` | the portal's deploys                          | `portal-deploy` in `app`             |
+| `openbao/openbao.log`          | `x402-openbao`                                | `openbao` in `app`                   |
+| `host/metrics.log`             | the host probe, the watchdog, `x402@`'s stop  | `host` in `metrics`                  |
+| `metrics/agent.log`            | `x402-metrics`                                | `metrics-agent` in `app`             |
 
 `x402-logrotate.timer` runs every 10 minutes and rotates each file once a day, empty or not, or
 sooner once past 100 MB; it keeps 10, `*.log.1` as it was and the older ones compressed, and
@@ -2547,6 +2576,11 @@ sudo systemctl restart x402-metrics
 sudo systemctl reset-failed x402@testnet && sudo systemctl start x402@testnet
 ```
 
+The router and the metrics agent need mainnet's two networks the same way, `x402-router-pubnet` and
+`x402-metrics-pubnet`, also while mainnet is off. Never `docker network prune` here: it removes a
+network no container is on, as `x402-router-pubnet` is until the router's next restart, and that
+restart then fails. The playbook makes a missing one again.
+
 ## pgBackRest
 
 Backups of `postgres-testnet` leave the server with pgBackRest, from our own image (ADR 0011,
@@ -2880,6 +2914,13 @@ so until the cleanup the old files are still where the old units read them.
 
    The digests are copied at T+0, once nothing can change them.
 
+   OpenBao's two files too: the playbook puts mainnet's listener in them (Mainnet's unit), T+11
+   starts it on them, and no commit of `deploy/production` has testnet moved and the old ones:
+
+   ```sh
+   sudo sh -c 'cd /srv/x402/openbao && cp -p compose.yaml compose.yaml.before && cp -p config.hcl config.hcl.before'
+   ```
+
    Rollback: `sudo rm -r /srv/x402/testnet`. Nothing else changed.
 
 **T+0, stop testnet's units,** each line once the one before has ended:
@@ -2935,9 +2976,19 @@ the `@production` instances of testnet's units, enables the `@testnet` ones, sta
 `x402-watchdog@testnet.timer` (it does nothing while `x402@testnet` is down), and restarts the
 CloudWatch agent on its new file paths.
 
+The same run brings testnet's RPC URL list as a file (The RPC URL list): the facilitator started at
+T+11 reads the list beside its compose file and decrypts no RPC credential. The copied
+`rpc-urls.testnet*.cred` files stay in testnet's `creds` directory: they map the fingerprints
+logged before, and a rollback to the old layout reads them again.
+
 **T+11, start the new units,** each line once the one before has ended:
 
 ```sh
+# OpenBao, on the config with mainnet's listener: here, since `/settle` is down anyway, and before
+# the facilitator, whose start signs once, so its `signer` ok below shows that OpenBao signs.
+sudo systemctl restart x402-openbao
+sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao bao status'   # Sealed false, a few seconds after the start
+sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock' && echo ok
 sudo systemctl start x402-db-testnet@testnet   # up to 60 s, until Postgres accepts connections
 sudo systemctl start x402@testnet
 # ready, listed and signer ok within 120 s: repeat until it says so
@@ -2947,6 +2998,16 @@ sudo systemctl start x402-tunnel@production
 sudo systemctl start x402-portal@production   # its new unit names testnet's database
 sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer \
   x402-watchdog@testnet.timer
+```
+
+If OpenBao doesn't start or stays sealed, put its old files back and go on: testnet needs nothing
+of the new ones, and mainnet's listener waits for another day. The next playbook run would copy the
+new ones back, for OpenBao to start on at its next restart: before it, take the listener and its
+volume out of `deploy/openbao/` by pull request.
+
+```sh
+sudo sh -c 'cd /srv/x402/openbao && cp -p compose.yaml.before compose.yaml && cp -p config.hcl.before config.hcl'
+sudo systemctl reset-failed x402-openbao; sudo systemctl restart x402-openbao
 ```
 
 **T+14, check it.**
@@ -3020,6 +3081,7 @@ rollback.
 OK): testnet's leftovers in the shared unit's directories.
 
 ```sh
+sudo rm /srv/x402/openbao/compose.yaml.before /srv/x402/openbao/config.hcl.before
 sudo rm /srv/x402/production/.env /srv/x402/production/digest /srv/x402/production/digest.good \
   /srv/x402/production/digest.next
 # Labels a deploy put on images under the old directory's name, if one ran before the move: no
@@ -3043,6 +3105,78 @@ sudo ls -la /srv/x402/production /srv/x402/production/creds /run/x402/production
 The old log files in `/var/log/x402/production` stop growing; the rotation empties them within 30
 days, after which `facilitator.log`, `facilitator.err.log`, `postgres-testnet.log`, `deploy.log`,
 their rotations and the `emf/` symlink there can go.
+
+## Mainnet's unit
+
+Mainnet's facilitator, ready and switched off until task 0171 (ADR 0016): a unit of its own beside
+testnet's, with nothing of testnet's. `deploy/pubnet/compose.yaml` is Compose project `x402-pubnet`
+in `/srv/x402/pubnet`: the facilitator, the search model, `migrate-pubnet` and `postgres-pubnet`,
+on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and, as `facilitator-pubnet`, on its
+own two to the router and the metrics agent (`x402-router-pubnet`, `x402-metrics-pubnet`); it
+shares no network with testnet's facilitator. Its database is `x402-pubnet-postgres-pubnet`, its OpenBao
+socket `/run/openbao/pubnet/bao.sock` in `x402-openbao-pubnet`, its credentials `*.pubnet` in
+`/srv/x402/pubnet/creds`. Its units are `x402@pubnet`, `x402-db-pubnet@pubnet`,
+`x402-deploy@pubnet` and `x402-watchdog@pubnet.timer`; the playbook enables none of them, so a
+reboot starts nothing, and `x402@pubnet` is skipped until a deploy writes `digest`. Its deploy is
+**Deploy pubnet**, by hand with a digest **Deploy production** built (one image serves both), and
+it refuses in its first job until 0171 removes that job; its deploy is the shared deploy job,
+`deploy-app.yml`, as the portal's and the router's are.
+
+Not here until 0171: its RPC URL list (`deploy/pubnet/rpc-urls.pubnet`, with the playbook's copy and
+guard), without which its facilitator can't start; pgBackRest and the push of its WAL folder
+(`/var/lib/x402/wal/pubnet`, empty while its database never runs), its signals and
+alarms, the router's route to it, the metrics agent's target, a deploy on every promotion. The
+code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
+failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
+
+Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
+empty.
+
+```sh
+FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
+CHANNELS_PUBNET=             # its channels, never testnet's
+OPENBAO_KEY_PUBNET=stellar-pubnet
+OPENBAO_KEY_VERSION_PUBNET=1
+```
+
+### Setting it up
+
+The first two after the promotion that brings it:
+
+1. **The playbook** (The playbook). It makes `/srv/x402/pubnet`, its `creds`, its log files and
+   its database volume, copies its compose file and `deploy.sh`, and adds mainnet's sudo rule and,
+   once step 5 has committed it, its deploy key. It creates mainnet's two networks to the router and the
+   metrics agent (`x402-router-pubnet`, `x402-metrics-pubnet`). It enables nothing of mainnet's,
+   and restarts the metrics agent, which joins the second, and the CloudWatch agent, whose config
+   gained mainnet's files: a gap of seconds in each. The router joins `x402-router-pubnet` at its
+   next restart, which nothing needs before 0171.
+2. **OpenBao's restart for the new listener,** in testnet's move at T+11 (Moving testnet to
+   /srv/x402/testnet), where `/settle` is down anyway. Left out there, it is the same three lines
+   in a quiet minute: until OpenBao has unsealed itself, a few seconds, testnet's `/settle` can't
+   sign and fails without paying; `/verify` goes on. `bao status` must say `Sealed false`: the
+   socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
+
+The rest comes with task 0171: nothing uses it before. 0100 settles first whether the server has a
+TPM, or a credential made earlier would be encrypted twice.
+
+3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
+   init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
+   `sudo -i`, `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials
+   land in `/srv/x402/pubnet/creds`.
+4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
+   `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
+   `postgres-password.pubnet`. Its RPC URL list is no credential. Then its account's funds and
+   channels, as OpenBao, step 6, but from mainnet's wallet, which 0171 names: Friendbot is
+   testnet's. Last its `.env`, with step 3's address and these channels.
+5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
+   names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
+   playbook again), the environment `production-pubnet` with `production`'s reviewers and
+   `DEPLOY_HOST`.
+6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
+   find it.
+
+No unit of mainnet's runs after the first two; 0171 enables them. The unit is rehearsed off the
+server, never on it (ADR 0016).
 
 ## Not here yet
 

@@ -30,6 +30,7 @@ services:
       entry:
         aliases: [router-entry]
       router-testnet:
+      router-pubnet:
     # Healthy while the router answers /health at all, 200 or 503: a 503 is the default network's
     # facilitator not ready, which the uptime probe watches. The deploy waits the same way.
     healthcheck:
@@ -45,8 +46,8 @@ services:
       start_period: 15s
       retries: 3
 
-# External: this project neither makes nor removes them, and the router starts only once both
-# exist. The playbook makes both, so no network's project has to run first. Neither has a route
+# External: this project neither makes nor removes them, and the router starts only once all
+# exist. The playbook makes them, so no network's project has to run first. None has a route
 # out.
 networks:
   entry:
@@ -55,3 +56,6 @@ networks:
   router-testnet:
     external: true
     name: x402-router-testnet
+  router-pubnet:
+    external: true
+    name: x402-router-pubnet

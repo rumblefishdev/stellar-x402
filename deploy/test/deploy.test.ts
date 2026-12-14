@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -61,7 +62,11 @@ case "$1 $2" in
 esac
 exit 0`,
   );
-  fake(fakes, "systemctl", `echo "systemctl $*" >> "$FAKE_LOG"`);
+  fake(
+    fakes,
+    "systemctl",
+    `echo "systemctl $*" >> "$FAKE_LOG"; [ "$1" != restart ] || exit "\${FAKE_RESTART_EXIT:-0}"`,
+  );
   fake(fakes, "sleep", ":");
   // A clock that jumps 200 s per call, so a start that never gets ready gives up at once.
   fake(
@@ -246,4 +251,93 @@ describe("x402-compose starts Compose from the running image's label", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(dockerCalls().filter((c) => c.startsWith("docker tag"))).toEqual([]);
   });
+});
+
+describe("a first deploy that fails leaves nothing a reboot would start", () => {
+  const has = (file: string) => existsSync(join(dir, "srv", "testnet", file));
+  const stops = () => calls().filter((c) => /^systemctl stop (--\S+ )*x402@testnet$/.test(c));
+
+  test.each<Record<string, string>>([{ FAKE_COMPOSE_EXIT: "1" }, { FAKE_RESTART_EXIT: "1" }])(
+    "with %o",
+    (failure) => {
+      put("testnet", "digest.next", D_NEW);
+      expect(run("x402-deploy", ["testnet"], failure).status).toBe(1);
+      expect([has("digest"), has("digest.good")]).toEqual([false, false]);
+      expect(stops()).toHaveLength(1);
+    },
+  );
+
+  // The deploy's ExecStopPost, after it was stopped by hand or by its unit's time cap.
+  const stopped = (result: string) =>
+    run("x402-deploy", ["testnet", "stopped"], { SERVICE_RESULT: result });
+
+  test("stopped with no digest.good", () => {
+    put("testnet", "digest", D_NEW);
+    stopped("timeout");
+    expect(has("digest")).toBe(false);
+    expect(stops()).toEqual(["systemctl stop x402@testnet"]);
+  });
+
+  // x402@'s ExecStop goes through x402-compose, which reads `digest`.
+  test.each([
+    ["failed", ["testnet"], { FAKE_COMPOSE_EXIT: "1" }],
+    ["stopped", ["testnet", "stopped"], { SERVICE_RESULT: "timeout" }],
+  ])("a %s one still has its digest while x402@ stops", (_, args, env) => {
+    put("testnet", "digest", D_NEW);
+    put("testnet", "digest.next", D_NEW);
+    const digest = join(dir, "srv", "testnet", "digest");
+    fake(fakes, "systemctl", `case $1 in stop) cat '${digest}' >> "$FAKE_LOG" ;; esac`);
+    run("x402-deploy", args, env);
+    expect(calls()).toContain(D_NEW);
+    expect(has("digest")).toBe(false);
+  });
+
+  test("the deploy's unit outwaits the facilitator's drain, so `digest` is removed after it", () => {
+    const cap = (name: string) =>
+      Number(
+        readFileSync(join(DEPLOY, `systemd/${name}`), "utf8").match(/^TimeoutStopSec=(\d+)$/m)?.[1],
+      );
+    expect(cap("x402-deploy@.service")).toBeGreaterThan(cap("x402@.service"));
+  });
+
+  test("stopped with a digest.good goes back to it, and doesn't stop x402@", () => {
+    put("testnet", "digest", D_NEW);
+    put("testnet", "digest.good", D_GOOD);
+    stopped("timeout");
+    expect(read("testnet", "digest")).toBe(D_GOOD);
+    expect(stops()).toEqual([]);
+  });
+
+  test("after a success changes nothing", () => {
+    put("testnet", "digest", D_NEW);
+    stopped("success");
+    expect(read("testnet", "digest")).toBe(D_NEW);
+    expect(stops()).toEqual([]);
+  });
+
+  test("x402@ is skipped while neither digest file exists", () => {
+    const unit = readFileSync(join(DEPLOY, "systemd/x402@.service"), "utf8");
+    expect(unit).toContain("ConditionPathExists=|/srv/x402/%i/digest\n");
+    expect(unit).toContain("ConditionPathExists=|/srv/x402/%i/digest.good\n");
+  });
+});
+
+test("deploy.sh writes the digest and starts its own directory's network's deploy", () => {
+  // flock isn't on every test machine; the lock is the server's.
+  fake(fakes, "flock", ":");
+  fake(fakes, "sudo", `echo "sudo $*" >> "$FAKE_LOG"`);
+  const script = join(dir, "srv", "pubnet", "deploy.sh");
+  mkdirSync(join(dir, "srv", "pubnet"));
+  copyFileSync(join(DEPLOY, "pubnet/deploy.sh"), script);
+  const r = spawnSync("sh", [script], {
+    encoding: "utf8",
+    env: {
+      PATH: `${fakes}:${process.env["PATH"]}`,
+      FAKE_LOG: log,
+      SSH_ORIGINAL_COMMAND: D_NEW,
+    },
+  });
+  expect([r.status, r.stderr]).toEqual([0, ""]);
+  expect(read("pubnet", "digest.next")).toBe(D_NEW);
+  expect(calls()).toEqual(["sudo systemctl start x402-deploy@pubnet"]);
 });

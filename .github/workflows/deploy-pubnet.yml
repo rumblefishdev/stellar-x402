@@ -1,0 +1,56 @@
+# Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
+# by the shared deploy job (deploy-app.yml) over SSH to mainnet's deploy key's forced command
+# (deploy/pubnet/deploy.sh), which waits for the server's deploy unit. One image serves both
+# networks. Refused until task 0171 (its first job), which also adds a deploy on every promotion:
+# the code refuses stellar:pubnet at start until then. The rehearsal runs off the server
+# (deploy/scripts/check-pubnet-unit.sh).
+#
+# The `production-pubnet` environment holds the rules (deploy/production only) and:
+#   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
+#                           deploy/ansible/files/deploy-pubnet.pub); not testnet's key, which can't
+#                           start this deploy
+#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
+#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+name: Deploy pubnet
+
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "The facilitator image's digest to deploy (sha256:…), from Deploy production's summary"
+        required: true
+
+permissions: {}
+
+# One mainnet deploy at a time: a second waits instead of cancelling one in progress. Its own
+# group, so it never waits for testnet's deploy nor cancels it.
+concurrency:
+  group: deploy-pubnet
+  cancel-in-progress: false
+
+jobs:
+  # Task 0171 removes this job and the deploy's `needs` (ADR 0016): until then the code refuses
+  # stellar:pubnet, and a deploy would start mainnet's database and count its facilitator's failed
+  # starts as testnet's.
+  refuse:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refuse until task 0171
+        run: |
+          echo "::error::mainnet's facilitator starts in task 0171; until then this deploy refuses"
+          exit 1
+
+  deploy:
+    needs: refuse
+    # The called job's GITHUB_TOKEN can't have more than this.
+    permissions:
+      deployments: write
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: production-pubnet
+      url: https://x402-facilitator.sorobanscan.com/health
+      digest: ${{ inputs.digest }}
+      # Above the deploy unit's 60 min cap on a long migration.
+      timeout: 75
+    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    secrets: inherit
