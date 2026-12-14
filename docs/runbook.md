@@ -3145,7 +3145,7 @@ After the promotion that brings it, in this order:
    socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
 3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
    init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
-   `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials land in `/srv/x402/pubnet/creds`. The key's
+   `sudo -i`, `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials land in `/srv/x402/pubnet/creds`. The key's
    account holds nothing until 0171 funds it.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
