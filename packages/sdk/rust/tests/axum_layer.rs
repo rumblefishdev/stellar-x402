@@ -935,6 +935,7 @@ async fn a_route_on_a_network_the_facilitator_does_not_support_is_refused_at_sta
         matches!(
             error,
             Some(GateError::Unsupported {
+                scheme: "exact",
                 network: Network::Pubnet
             })
         ),

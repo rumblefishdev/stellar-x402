@@ -4,6 +4,10 @@
 //! settles the payment that follows through a facilitator. The seller signs nothing and holds no
 //! key: the buyer signs, and the facilitator pays the network fee.
 //!
+//! A route has a price ([`PaymentGate::charge`], the `exact` scheme) or a maximum, of which each
+//! request pays what it used ([`PaymentGate::charge_up_to`] and [`SettlementOverrides`], the
+//! `upto` scheme).
+//!
 //! [`PaymentGate`] does all of it for a route, in two halves a web framework's integration calls
 //! around the route: [`PaidRoute::before`] and [`PaidRoute::after`]. With the feature `tower` a
 //! [`PaidRoute`] is a tower layer on the `http` crate's types ([`tower`]); the feature `axum`, on
@@ -19,6 +23,7 @@ mod bazaar;
 mod facilitator;
 mod gate;
 mod network;
+mod overrides;
 mod payment;
 mod price;
 mod terms;
@@ -28,10 +33,11 @@ pub mod tower;
 pub use bazaar::Listing;
 pub use facilitator::{Facilitator, FacilitatorError, SettleResponse, VerifyResponse};
 pub use gate::{
-    After, Answer, Asked, Before, BodyError, GateError, PaidRoute, Payer, PaymentEvent,
+    After, Answer, Answered, Asked, Before, BodyError, GateError, PaidRoute, Payer, PaymentEvent,
     PaymentGate, Verified,
 };
 pub use network::Network;
+pub use overrides::SettlementOverrides;
 pub use payment::{PaymentHeaderError, PaymentPayload};
 pub use price::{Price, PriceError};
 pub use terms::{
