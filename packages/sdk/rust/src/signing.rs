@@ -23,7 +23,7 @@ use stellar_xdr::curr::{
     VecM, WriteXdr,
 };
 
-use crate::Network;
+use crate::{Network, PaymentRequirements};
 
 /// An account's signing key: the buyer's, or a seller's receiver authorizer.
 ///
@@ -60,6 +60,17 @@ pub enum SigningError {
     Credentials,
     #[error("the authorization is not one Soroban authorization entry for {0}")]
     Malformed(&'static str),
+    /// A buyer's `upto` authorization that calls another function, or another contract than the
+    /// network's canonical UptoProxy.
+    #[error("the authorization is not for settle_upto on the network's UptoProxy")]
+    Contract,
+    /// A buyer's `upto` authorization for other terms than the route's: another token, receiver,
+    /// receiver authorizer or maximum, or another allowance than the one `settle_upto` spends.
+    #[error(
+        "the authorization does not match the route's terms \
+         (token, payTo, receiver authorizer, maximum or approve)"
+    )]
+    Mismatch,
 }
 
 impl Signer {
@@ -130,11 +141,17 @@ impl Signer {
     /// entry for `settle_upto` with every argument of the buyer's own entry `authorization` and
     /// `actual` as the amount, as the scheme's "Receiver Authorization Entry" describes it.
     ///
+    /// Nothing is signed for a buyer's entry that is not the one `terms` ask for, by the rule a
+    /// facilitator's `/verify` follows: `settle_upto` on the network's UptoProxy, for the terms'
+    /// token, receiver and maximum, with this account as the receiver authorizer, and under it
+    /// the one `approve` of that maximum to the proxy. The seller then depends on no
+    /// facilitator's check of what it serves for.
+    ///
     /// It expires with the buyer's allowance. Its nonce is made from the buyer's entry and the
     /// amount, so asking twice for one settlement signs one entry.
     pub(crate) fn receiver_authorization(
         &self,
-        network: Network,
+        terms: &PaymentRequirements,
         authorization: &str,
         actual: i128,
     ) -> Result<String, SigningError> {
@@ -147,30 +164,57 @@ impl Signer {
             return Err(SigningError::Credentials);
         };
         let SorobanAuthorizedFunction::ContractFn(call) = &buyers.root_invocation.function else {
-            return Err(SigningError::Malformed(WHAT));
+            return Err(SigningError::Contract);
         };
+        let proxy = ScVal::Address(call.contract_address.clone());
+        // Where the spec names no canonical contract for the network, any is signed for: the
+        // signature is bound to that contract and moves nothing of the seller's.
+        let canonical = match terms.network().upto_proxy() {
+            Some(canonical) => Some(named(canonical)?),
+            None => None,
+        };
+        if call.function_name.0.as_slice() != b"settle_upto"
+            || canonical.is_some_and(|canonical| canonical != proxy)
+        {
+            return Err(SigningError::Contract);
+        }
         // [token, to, receiver_authorizer, max_amount, nonce, valid_after, deadline], and one
-        // approve(from, proxy, max_amount, allowance_expiration_ledger) under it.
+        // approve(from, proxy, max_amount, allowance_expiration_ledger) on the token under it.
         let [token, to, authorizer, max, payment_id, valid_after, deadline] = call.args.as_slice()
         else {
-            return Err(SigningError::Malformed(WHAT));
+            return Err(SigningError::Mismatch);
         };
+        let payer = ScVal::Address(credentials.address.clone());
+        let maximum = terms.amount().parse::<i128>().map(i128_val);
+        let for_the_terms = *token == named(terms.asset())?
+            && *to == named(terms.pay_to())?
+            && *authorizer == named(&self.address)?
+            && Ok(max) == maximum.as_ref();
         let allowance = match buyers.root_invocation.sub_invocations.as_slice() {
             [SorobanAuthorizedInvocation {
                 function: SorobanAuthorizedFunction::ContractFn(approve),
-                ..
-            }] if approve.function_name.0.as_slice() == b"approve" => approve.args.get(3),
+                sub_invocations,
+            }] if approve.function_name.0.as_slice() == b"approve"
+                && ScVal::Address(approve.contract_address.clone()) == *token
+                && sub_invocations.is_empty() =>
+            {
+                match approve.args.as_slice() {
+                    [from, spender, amount, ScVal::U32(allowance)]
+                        if *from == payer && *spender == proxy && amount == max =>
+                    {
+                        Some(*allowance)
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         };
-        let Some(ScVal::U32(allowance)) = allowance else {
-            return Err(SigningError::Malformed(WHAT));
+        let Some(allowance) = allowance.filter(|_| for_the_terms) else {
+            return Err(SigningError::Mismatch);
         };
-        if call.function_name.0.as_slice() != b"settle_upto" {
-            return Err(SigningError::Malformed(WHAT));
-        }
         let args = vec![
             token.clone(),
-            ScVal::Address(credentials.address.clone()),
+            payer,
             to.clone(),
             authorizer.clone(),
             max.clone(),
@@ -178,7 +222,7 @@ impl Signer {
             payment_id.clone(),
             valid_after.clone(),
             deadline.clone(),
-            ScVal::U32(*allowance),
+            ScVal::U32(allowance),
         ];
         let invocation = SorobanAuthorizedInvocation {
             function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
@@ -194,7 +238,7 @@ impl Signer {
         seed.update(actual.to_be_bytes());
         let seed: [u8; 32] = seed.finalize().into();
         let nonce = i64::from_be_bytes(seed[..8].try_into().expect("eight bytes"));
-        let signed = self.sign(network, nonce, *allowance, invocation);
+        let signed = self.sign(terms.network(), nonce, allowance, invocation);
         Ok(STANDARD.encode(xdr(&signed)))
     }
 }
@@ -253,6 +297,11 @@ pub(crate) fn sc_address(address: &str) -> Result<ScAddress, SigningError> {
         Ok(Strkey::MuxedAccountEd25519(_)) => Err(SigningError::Muxed),
         _ => Err(SigningError::Address(address.to_owned())),
     }
+}
+
+/// `address` as an argument of a contract call.
+fn named(address: &str) -> Result<ScVal, SigningError> {
+    sc_address(address).map(ScVal::Address)
 }
 
 pub(crate) fn symbol(name: &str) -> ScSymbol {

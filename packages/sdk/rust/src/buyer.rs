@@ -127,7 +127,9 @@ impl Buyer {
     /// Answers a 402: `payment_required` is the value of its `PAYMENT-REQUIRED` header, and the
     /// result the value of the `PAYMENT-SIGNATURE` header to send the request again with.
     ///
-    /// Pays the first `exact` terms on a Stellar network. Nothing leaves the buyer's account
+    /// Pays the first `exact` terms on a Stellar network that the buyer can read: an entry it
+    /// cannot (an amount that is no number, a fee it would pay itself) is passed over for a later one,
+    /// and is the error only when no entry is left. Nothing leaves the buyer's account
     /// here: the payment is a signed authorization, and it is the seller's facilitator that
     /// settles it, once, within the terms' `maxTimeoutSeconds`.
     pub async fn pay(&self, payment_required: &str) -> Result<String, BuyerError> {
@@ -137,14 +139,27 @@ impl Buyer {
             .and_then(|json| serde_json::from_slice::<Map<String, Value>>(&json).ok())
             .filter(|required| required.get("x402Version").and_then(Value::as_u64) == Some(2))
             .ok_or(BuyerError::NotTerms)?;
-        let accepted = required
-            .get("accepts")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|terms| terms["scheme"] == "exact" && network_of(terms).is_some())
-            .ok_or(BuyerError::NoTerms)?;
-        let transaction = self.transaction(&read(accepted)?).await?;
+        let mut unread = BuyerError::NoTerms;
+        let mut readable = None;
+        let offered = required.get("accepts").and_then(Value::as_array);
+        for terms in offered.into_iter().flatten() {
+            if terms["scheme"] != "exact" || network_of(terms).is_none() {
+                continue;
+            }
+            match read(terms) {
+                Ok(read) => {
+                    readable = Some((terms, read));
+                    break;
+                }
+                // The first entry's error is the one told, when none can be read.
+                Err(error) if matches!(unread, BuyerError::NoTerms) => unread = error,
+                Err(_) => {}
+            }
+        }
+        let Some((accepted, terms)) = readable else {
+            return Err(unread);
+        };
+        let transaction = self.transaction(&terms).await?;
         // The payment as upstream's `x402Client` builds it: the terms it was made for, and the
         // 402's resource and extensions echoed.
         let mut payment = Map::new();

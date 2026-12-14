@@ -84,7 +84,9 @@ impl PaymentPayload {
     /// upstream's rule (`validateExtensions` in `@x402/core`): for each extension the payment
     /// names that the seller advertised, the echoed `info` holds everything the advertised `info`
     /// holds, and may hold more. The `schema` is not compared, and an extension the seller did
-    /// not advertise is taken as it is. A payment without extensions passes.
+    /// not advertise is taken as it is, except a builder code that carries the server's field
+    /// `a`, which is refused when the seller advertised none. A payment without extensions
+    /// passes.
     ///
     /// The catalog reads a listing from the seller's own 402 and not from the payment, so this
     /// guards no listing of ours; it is here because upstream's middleware refuses such a payment.
