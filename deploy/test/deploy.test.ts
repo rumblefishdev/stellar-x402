@@ -275,8 +275,29 @@ describe("a first deploy that fails leaves nothing a reboot would start", () => 
     put("testnet", "digest", D_NEW);
     stopped("timeout");
     expect(has("digest")).toBe(false);
-    // Waiting for the drain could outlast ExecStopPost's own cap.
-    expect(stops()).toEqual(["systemctl stop --no-block x402@testnet"]);
+    expect(stops()).toEqual(["systemctl stop x402@testnet"]);
+  });
+
+  // x402@'s ExecStop goes through x402-compose, which reads `digest`.
+  test.each([
+    ["failed", ["testnet"], { FAKE_COMPOSE_EXIT: "1" }],
+    ["stopped", ["testnet", "stopped"], { SERVICE_RESULT: "timeout" }],
+  ])("a %s one still has its digest while x402@ stops", (_, args, env) => {
+    put("testnet", "digest", D_NEW);
+    put("testnet", "digest.next", D_NEW);
+    const digest = join(dir, "srv", "testnet", "digest");
+    fake(fakes, "systemctl", `case $1 in stop) cat '${digest}' >> "$FAKE_LOG" ;; esac`);
+    run("x402-deploy", args, env);
+    expect(calls()).toContain(D_NEW);
+    expect(has("digest")).toBe(false);
+  });
+
+  test("the deploy's unit outwaits the facilitator's drain, so `digest` is removed after it", () => {
+    const cap = (name: string) =>
+      Number(
+        readFileSync(join(DEPLOY, `systemd/${name}`), "utf8").match(/^TimeoutStopSec=(\d+)$/m)?.[1],
+      );
+    expect(cap("x402-deploy@.service")).toBeGreaterThan(cap("x402@.service"));
   });
 
   test("stopped with a digest.good goes back to it, and doesn't stop x402@", () => {
