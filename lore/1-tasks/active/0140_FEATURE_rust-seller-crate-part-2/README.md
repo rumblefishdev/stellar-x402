@@ -110,6 +110,10 @@ One after another, each to `develop`:
 5. actix-web: the integration, its example and tests; CI builds and tests every feature.
 6. The release's preparation, the guide page, the licence audit.
 
+Opened as six (#349, #350, #352, #353, #355, #356) and joined into three on akot's word
+(2026-12-14), with the commits unchanged: parts 1 and 2 are #350, parts 3 and 4 are #353, parts 5
+and 6 are #356, each on the one before. The notes below keep the six parts' names.
+
 ## Implementation Notes
 
 ### PR 1: the flow in the core, the tower layer
