@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 2
 related_adr: ["0009"]
-related_tasks: ["0015", "0029", "0041", "0042", "0043", "0046", "0058"]
+related_tasks: ["0015", "0182", "0029", "0041", "0042", "0043", "0046", "0058"]
 tags: [tests, e2e, priority-medium, effort-large, dev-tools]
 links: []
 history:
@@ -68,7 +68,8 @@ scenario and no refusal, so it can't stand in for this.
 The suite is the package `e2e/` (`@stellar-x402/e2e`), run with `pnpm e2e`. Friendbot funds the
 accounts, but for the MCP area and the USDC trustline case, which pay with the USDC buyer in
 `.env.e2e-testnet`.
-`E2E_FACILITATOR_URL` points it elsewhere (default: the deployed testnet facilitator).
+`E2E_FACILITATOR_URL` points it elsewhere (default: the deployed testnet facilitator); the MCP
+area is then skipped, since the deployed seller settles through the deployed facilitator.
 
 | Area | Positive | Negative |
 |------|----------|----------|
@@ -76,7 +77,7 @@ accounts, but for the MCP area and the USDC trustline case, which pay with the U
 | Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger; two concurrent `/settle` of one payment send one transaction; a made-up API key on testnet stops nothing | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice, its payload under other terms, `/verify` of a settled payment, a front-run landed first, a USDC `payTo` whose trustline is removed |
 | Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a foreign cursor: 400 |
 | MCP | the MCP server lists and searches the deployed catalog, reads a seller's terms, pays a deployed seller through the deployed facilitator | over the per-call limit, a seller asking more than its listing, a plain-HTTP URL: refused, nothing paid |
-| `upto` | waits on 0015 | waits on 0015 |
+| `upto` | 0182, after 0015 | 0182, after 0015 |
 
 ## Scripts and the suite
 
@@ -108,7 +109,7 @@ already settled. No script is removed: the suite takes over the cases it can run
 
 ## Acceptance Criteria
 
-- [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator
+- [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator (every area but `upto`; `upto` deferred to 0182, after 0015)
 - [x] Today's end-to-end and live scripts are either part of the suite or have a stated reason to stay apart
 
 ## Design Decisions
@@ -131,10 +132,11 @@ already settled. No script is removed: the suite takes over the cases it can run
 
 2. **The suite lives at the repo root, `e2e/`**: it covers every area, so it belongs to no one
    app. `pnpm e2e` runs it; it stays out of `pnpm test` and of turbo's `test`.
-3. **No keys outside the MCP area, friendbot only** (MCP: 6): each run funds fresh payer and
-   `payTo` accounts and pays in testnet XLM, which needs no trustline and whose fees the
-   facilitator sponsors. A refusal is also sent to `/settle`, and the payer's balance must not
-   move.
+3. **No keys outside the MCP area and the USDC trustline case, friendbot only** (MCP: 6): each
+   run funds fresh payer and `payTo` accounts and pays in testnet XLM, which needs no trustline
+   and whose fees the facilitator sponsors. The USDC trustline case (decision 7) needs a payer
+   holding USDC, which friendbot doesn't give, so it signs with the `.env.e2e-testnet` buyer of
+   decision 6. A refusal is also sent to `/settle`, and the payer's balance must not move.
 4. **A `payTo` merged away is refused as `simulation_failed`, not `payto_trustline_missing`**: on
    2026-12-11 the deployed facilitator answered so. `trustline.ts` names only the SAC's
    missing-trustline error (#13), and XLM to an account that doesn't exist fails with another.
@@ -152,3 +154,20 @@ already settled. No script is removed: the suite takes over the cases it can run
    `prices-api.sorobanscan.com`. Each paying server gets a fresh state directory, so a run never
    counts against a real `~/.stellar-x402-mcp` budget. That the deployed facilitator settled it is
    read from the transaction's fee account, its signer in `/supported`.
+8. **What the reviews of the suite changed, and why** (2026-12-14):
+   - Payments are signed for 300 s (60 ledgers), not a seller's usual 60 s (12 ledgers): the
+     facilitator wants 4 ledgers left at `/verify` (`MIN_VALIDITY_LEDGERS`), and a test may land
+     a transaction and wait for Horizon twice before it, so on slow ledgers 60 s answers
+     `signature_expiration_too_soon` instead of the refusal under test.
+   - A balance check waits until Horizon has the ledger after the one the RPC is on
+     (`horizonCaughtUp`): the facilitator confirms through the RPC, may use its other RPC a ledger
+     ahead, and Horizon lags both, so "nothing moved" read at once could miss a payment that
+     landed. It costs about 5 s a check; a run takes about 170 s.
+   - The MCP area is skipped when `E2E_FACILITATOR_URL` names another facilitator: the deployed
+     seller settles through the deployed one whatever the variable says.
+   - Two reads of the changing catalog that must agree (the paging test's pages, `list_resources`
+     against `/discovery/resources`) are read again, up to 3 times, when they don't.
+
+## Future Work
+
+- The `upto` area, once the deployed facilitator settles `upto` (0015): 0182.
