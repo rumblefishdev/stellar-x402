@@ -33,6 +33,12 @@ history:
       small router on the one domain. The task ends with mainnet ready and switched off. ADR 0004,
       0011, 0012 and 0013 and the spine still say one process; the first PR changes them, and the
       layout is confirmed there.
+  - date: "2026-12-14"
+    status: active
+    who: karolkow
+    note: >
+      All eight PRs merged, the last #322. Left: the server's steps and two small PRs after
+      testnet's break (Left to do).
 ---
 
 # Serve testnet and mainnet on one address, with a facilitator process and a database server per network
@@ -74,6 +80,23 @@ it ready with mainnet switched off; 0171 switches it on.
   - moved to 0171: the one-off Logs Insights query and `keys plan`, and the account plans from the
     server's `.env`;
   - moved to 0038: the registry's pool and the flood of made-up keys, as one problem.
+
+### Left to do
+
+The eight PRs are merged (2026-12-14). In this order:
+
+1. The GitHub environment `production-router` and the router's deploy key, its public half committed
+   as `deploy/ansible/files/deploy-router-production.pub`, before the promotion (runbook, The
+   router).
+2. On the server: the promotion, testnet's planned break, the router's first deploy and the switch
+   of the address to it (runbook, Moving testnet to /srv/x402/testnet and The router).
+3. After the break, testnet's deploy goes through `deploy-app.yml`, as mainnet's, the portal's and
+   the router's do, instead of its own copy of the job in `deploy-production.yml`.
+4. A day after the break, in one PR:
+   - the one-off code of testnet's move goes: the playbook's guard, the removal of the old files,
+     the disabling of the old units, and their tests in `testnet-dir.test.ts`;
+   - testnet's unused EMF metrics channel goes: its directory and symlink in the playbook and its
+     entry in `deploy/cloudwatch-agent/config.json`.
 
 ## Open Questions
 
@@ -127,3 +150,6 @@ for itself. Open until 0171: the keys already issued in testnet's registry.
    bind the credentials to, so making them here would mean making them twice.
 8. **Mainnet's network is fixed in its compose file,** as testnet's is, not read from `.env`: only a
    rehearsal on the server needed to set it, and the rehearsal runs off the server.
+9. **The router has its own GitHub environment and deploy key,** as the portal does. In a shared one
+   the record of the deployed digest, found by environment and commit, can land on the other app's
+   deployment, and a rollback reads that record.
