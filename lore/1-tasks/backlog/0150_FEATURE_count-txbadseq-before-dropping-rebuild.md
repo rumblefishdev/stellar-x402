@@ -3,7 +3,7 @@ id: "0150"
 title: "Count txBadSeq in production, then decide whether the rebuild stays"
 type: FEATURE
 status: backlog
-milestone: 2
+milestone: 3
 related_adr: ["0003", "0011"]
 related_tasks: ["0090"]
 tags: [facilitator, signer-pool, payments, priority-low, effort-small]
@@ -14,6 +14,12 @@ history:
     status: backlog
     who: okarcz
     note: "Spawned from 0090 future work (Karol's question of 2026-11-05)."
+  - date: "2026-12-03"
+    status: backlog
+    who: okarcz
+    note: >
+      Moved to milestone 3 in the Payments-lane cleanup: counting needs production traffic over
+      several deploys, mainnet's included.
 ---
 
 # Count txBadSeq in production, then decide whether the rebuild stays

@@ -1,14 +1,14 @@
 #!/bin/sh
 # Gives a network's Postgres data volume to uid and gid 5432 (ADR 0011, task 0026), as root, before
 # x402-db-<network>@ starts Postgres. 5432, not the image's 999, which is the server's `pcp`.
-#   x402-pg-owner <environment> <network>
+#   x402-pg-owner <volume>      the network's data volume, as its compose file names it
 #
 # It changes nothing once the volume is 5432's, so each start costs one stat. A volume that is
 # someone else's (the old 999's, or root's when new) gets every file chowned first and its top
 # directory last: the top's owner says the whole chown finished, so one stopped halfway runs again
 # at the next start. Prints only when it chowns.
 set -eu
-volume="x402-$1-postgres-$2"
+volume=$1
 dir=$(docker volume inspect --format '{{ .Mountpoint }}' "$volume")
 [ "$(stat -c %u:%g "$dir")" != 5432:5432 ] || exit 0
 printf 'x402-pg-owner: %s is %s, chowning it to 5432:5432\n' "$volume" "$(stat -c %u:%g "$dir")" || :

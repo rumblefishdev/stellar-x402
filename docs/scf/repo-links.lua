@@ -5,7 +5,7 @@
 local REPO = "https://github.com/rumblefishdev/stellar-x402/"
 local BASE = "docs/scf/"   -- the directory the evidence documents live in
 -- The tag the submission points at, so a link shows what the PDF describes, not a later run.
-local REF = "tranche-1-evidence"
+local REF = "tranche-2-evidence"
 
 local function normalize(path)
   local parts = {}

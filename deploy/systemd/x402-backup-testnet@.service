@@ -1,6 +1,6 @@
 # Testnet Postgres's daily full backup to the Storage Box (ADR 0011, task 0026), started by
-# x402-backup-testnet@<environment>.timer. Its output stays in the journal: `journalctl -u
-# x402-backup-testnet@production`. Success shows as the stamp backup-age reads, not as a log line.
+# x402-backup-testnet@testnet.timer. Its output stays in the journal: `journalctl -u
+# x402-backup-testnet@testnet`. Success shows as the stamp backup-age reads, not as a log line.
 [Unit]
 Description=x402 testnet full backup to the Storage Box (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md

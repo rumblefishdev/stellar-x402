@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { StellarNetwork } from "@stellar-x402/config";
 import { SellerFetchError, guardedFetch } from "@stellar-x402/seller-fetch";
 import robotsParser from "robots-parser";
 import type { Cataloger, SeedResult } from "./cataloger.js";
@@ -129,6 +130,8 @@ export interface HostReport {
 interface SeedDeps {
   /** Development only: a seller on this machine, over http. */
   listLocal: boolean;
+  /** The network whose database the run writes: other networks' offers are only reported. */
+  network: StellarNetwork;
   /** Waits between two URLs of one host; tests pass one that doesn't. */
   wait?: (ms: number) => Promise<unknown>;
 }
@@ -223,7 +226,7 @@ async function seedHost(origin: string, cataloger: Cataloger, deps: SeedDeps): P
   report.skipped = found.skipped;
   const wait = deps.wait ?? sleep;
   for (const [i, { url, method }] of resources.entries()) {
-    const { results, requests } = await cataloger.seed(url, method, disallowed);
+    const { results, requests } = await cataloger.seed(url, method, disallowed, deps.network);
     report.results.push(...results);
     if (i < resources.length - 1) await wait(REQUEST_GAP_MS * requests);
   }
@@ -271,11 +274,12 @@ export function reportLines(reports: HostReport[]): string[] {
       report.skipped.filter((skip) => skip.reason === reason).length;
     // A second request robots.txt disallows is a result of the check, counted with the skips.
     const robotsResults = report.results.filter((r) => r.reason === "robots").length;
+    const elsewhere = report.results.filter((r) => r.reason === "other_network").length;
     lines.push(
       `host ${report.origin}: file ${report.file}, ${report.listed} listed, ` +
         `${skips("off_host")} on another host, ${skips("other_method")} other methods, ` +
         `${skips("unreadable")} unreadable, ${skips("robots") + robotsResults} refused by robots.txt, ` +
-        `${count} written`,
+        `${elsewhere} accounts on the other network, ${count} written`,
     );
     for (const r of report.results) {
       if (r.payTo === undefined) continue;

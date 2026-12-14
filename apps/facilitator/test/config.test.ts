@@ -10,6 +10,7 @@ import {
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
+  parseSeedConfig,
 } from "../src/config.js";
 import { signerEnv } from "./fake-openbao.js";
 
@@ -31,6 +32,7 @@ const minimal = {
   CHANNELS: `${CHANNEL_A}, ${CHANNEL_B}`,
   CLIENT_IP: "socket",
   DATABASE_URL: "postgres://db.internal/x402",
+  RPC_URLS: "https://rpc.example",
   SEARCH_MODEL_URL: "http://search-model:8080",
 };
 /** Pubnet is refused until the hot key's re-check (0048) lands; 0090, 0107 and 0027 have. */
@@ -60,7 +62,7 @@ describe("parseConfig", () => {
       network: "stellar:testnet",
       port: 4021,
       logLevel: "info",
-      rpcUrls: ["https://soroban-testnet.stellar.org"],
+      rpcUrls: ["https://rpc.example"],
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
@@ -189,17 +191,21 @@ describe("parseConfig", () => {
       CLIENT_IP: " socket ",
       DATABASE_URL: " postgres://db.internal/x402 ",
       SEARCH_MODEL_URL: " http://search-model:8080 ",
-      RPC_URLS: "",
+      RPC_URLS: " https://rpc.example ",
+      LISTEN_HOST: "",
       PORT: " ",
     });
     expect(config.signer).toEqual(SIGNER);
     expect(config.channels).toEqual([CHANNEL_A]);
     expect(config.http.clientIp).toBe("socket");
+    expect(config.rpcUrls).toEqual(["https://rpc.example"]);
+    expect(config.host).toBeUndefined();
     expect(config.port).toBe(4021);
   });
 
   it("names missing required values", () => {
     expect(problems({})).toEqual([
+      "RPC_URLS is required",
       "FACILITATOR_ADDRESS is required",
       "OPENBAO_SOCKET is required",
       "OPENBAO_KEY is required",
@@ -238,6 +244,15 @@ describe("parseConfig", () => {
 
   it("accepts PORT 0, which lets the system pick a free port", () => {
     expect(parseConfig({ ...minimal, PORT: "0" }).port).toBe(0);
+  });
+
+  it("takes LISTEN_HOST as an IP address, and leaves it unset for every interface (0175)", () => {
+    expect(parseConfig(minimal).host).toBeUndefined();
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "::1" }).host).toBe("::1");
+    expect(problems({ ...minimal, LISTEN_HOST: "localhost" })).toEqual([
+      "LISTEN_HOST must be an IP address",
+    ]);
   });
 
   it("keeps the settle budget below the seller's 90 s and the repeat wait within the budget", () => {
@@ -517,10 +532,12 @@ describe("parseConfig", () => {
       "RPC_URLS must list at least one URL",
       PUBNET_REFUSED,
     ]);
-    expect(problems({ ...minimal, ...pubnet })).toEqual([
-      "RPC_URLS is required outside testnet",
-      PUBNET_REFUSED,
-    ]);
+    // Testnet has no default either.
+    for (const missing of [undefined, ""])
+      for (const network of [{}, pubnet])
+        expect(problems({ ...minimal, ...network, RPC_URLS: missing })).toEqual([
+          "RPC_URLS is required",
+        ]);
   });
 });
 
@@ -557,6 +574,21 @@ describe("parseMigrateConfig", () => {
   });
 });
 
+describe("parseSeedConfig (0126)", () => {
+  it("takes pubnet, which the facilitator itself refuses before launch", () => {
+    expect(
+      parseSeedConfig({ DATABASE_URL: "postgres://db/x402", NETWORK: "stellar:pubnet" }),
+    ).toEqual({
+      databaseUrl: "postgres://db/x402",
+      network: "stellar:pubnet",
+    });
+  });
+
+  it("refuses to run without NETWORK, so no run writes a network nobody named", () => {
+    expect(() => parseSeedConfig({ DATABASE_URL: "postgres://db/x402" })).toThrow(/NETWORK/);
+  });
+});
+
 describe("settings read from files", () => {
   const dir = mkdtempSync(join(tmpdir(), "x402-config-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -572,6 +604,7 @@ describe("settings read from files", () => {
   it("reads DATABASE_URL_FILE and RPC_URLS_FILE, trimming the file's newline", () => {
     const config = parseConfig({
       ...withoutDatabaseUrl,
+      RPC_URLS: undefined,
       DATABASE_URL_FILE: file("database-url", "postgres://db.internal/x402\n"),
       RPC_URLS_FILE: file("rpc-urls", "https://rpc-0.example, https://rpc-1.example\n"),
     });
@@ -580,6 +613,16 @@ describe("settings read from files", () => {
     expect(
       parseMigrateConfig({ DATABASE_URL_FILE: file("migrate-url", "postgres://db/x402\n") }),
     ).toEqual({ databaseUrl: "postgres://db/x402" });
+  });
+
+  it("reads RPC_URLS_FILE kept one URL per line, each ending with a comma, in its order", () => {
+    // deploy/<network>/rpc-urls.<network> (0117): every image reads it as a comma list.
+    const config = parseConfig({
+      ...minimal,
+      RPC_URLS: undefined,
+      RPC_URLS_FILE: file("rpc-urls-lines", "https://rpc-1.example,\nhttps://rpc-0.example,\n"),
+    });
+    expect(config.rpcUrls).toEqual(["https://rpc-1.example", "https://rpc-0.example"]);
   });
 
   it("falls back to the plain values when no _FILE is set", () => {

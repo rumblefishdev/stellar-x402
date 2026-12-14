@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts production's Postgres from deploy/production/compose.yaml as x402-db-testnet@ would (task
+# Starts production's Postgres from deploy/testnet/compose.yaml as x402-db-testnet@ would (task
 # 0091), so a change that breaks its start fails CI instead of the server. It takes the password
 # secret's owner from the unit's x402-creds line and writes it 0400, as x402-creds does, gives the
 # new data volume and the WAL folder to the compose file's `user:` as the unit's x402-pg-owner and
@@ -13,7 +13,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 unit=systemd/x402-db-testnet@.service
-cd production
+cd testnet
 volume=x402-production-postgres-testnet
 secrets=$(mktemp -d)
 export SECRETS_DIR="$secrets"

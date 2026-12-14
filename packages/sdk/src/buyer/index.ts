@@ -7,4 +7,11 @@ export {
   type PayingFetchConfig,
   type Payment,
 } from "./fetch.js";
+export { MAX_AUTHORIZATION_LEDGERS, type BuyerRpc, type SentPayment } from "./sent.js";
+export {
+  checkPayment,
+  type CheckPaymentOptions,
+  type CheckRpc,
+  type PaymentCheck,
+} from "./check.js";
 export { checkTrustline, type TrustlineCheck, type TrustlineCheckOptions } from "../trustline.js";

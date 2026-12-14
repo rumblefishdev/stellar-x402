@@ -17,6 +17,12 @@ history:
     note: >
       An RFP requirement with no task until now: the M1 plan leaves the security review report
       out of Tranche 1, and no later task held it.
+  - date: "2026-12-07"
+    status: backlog
+    who: okarcz
+    note: >
+      Note from 0133: the SCF Audit Bank runs the audit; the `UptoProxy` audit scope will be in
+      `docs/security/`; whether the Audit Bank also covers the facilitator is open.
 ---
 
 # Security review of the facilitator before mainnet, and its report
@@ -34,6 +40,14 @@ findings resolved, so that mainnet opens only on code someone has tried to break
 - `docs/security/README.md` plans one review of the facilitator before mainnet and one of the
   `UptoProxy` contract. `docs/threat-model.md` still lists catalog integrity, auth-entry
   validation, SSRF in Bazaar metadata and API key abuse as planned.
+- Since the M2 plan, the SCF Audit Bank runs the audit (M2 line item D6, 0132), so who reviews is
+  decided; what is left is the engagement and our preparation.
+- The `UptoProxy` contract's audit scope comes from 0133, as `docs/security/upto-proxy-audit-scope.md`,
+  at the commit on `develop` after 0133's decisions merge. Its format waits on the Audit Bank's
+  answer (okarcz asks, 2026-12-07).
+- **Open:** whether the Audit Bank also reviews the facilitator (a TypeScript service), which the
+  RFP requires before mainnet, or only Soroban contracts. If only contracts, the facilitator's
+  review still needs someone.
 
 ## Implementation
 

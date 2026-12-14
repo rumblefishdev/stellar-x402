@@ -17,8 +17,8 @@ import {
 
 /**
  * A local seller for the cases the example seller cannot produce. Its 402 is a copy of the example
- * seller's own, so a real key signs it: the asset and `payTo` are real testnet ones. It never
- * forwards a signed payment to a facilitator, so no money moves.
+ * seller's own, so a real key signs it: the asset and `payTo` are real testnet ones. It forwards a
+ * signed payment to a facilitator only where a route does so itself (E-28); elsewhere no money moves.
  */
 
 /**
@@ -48,10 +48,13 @@ function signedTransfer(transactionXdr: string): Signed {
   };
 }
 
-/** What one path answers: to the unpaid request, and to the request carrying a signed payment. */
+/**
+ * What one path answers: to the unpaid request, and to the request carrying a signed payment, given
+ * its `PAYMENT-SIGNATURE` header.
+ */
 export interface Route {
   unpaid?: (res: ServerResponse, terms: PaymentRequired) => void;
-  paid?: (res: ServerResponse) => void;
+  paid?: (res: ServerResponse, header: string) => unknown;
 }
 
 export interface FakeSeller {
@@ -121,8 +124,15 @@ export async function startFakeSeller(
       ...terms,
       resource: { ...terms.resource, url: `${seller.url}${path}` },
     };
-    if (paid) (route.paid ?? ((r) => r.writeHead(200).end("{}")))(res);
-    else if (route.unpaid) route.unpaid(res, resourceTerms);
+    if (paid) {
+      // An async route that throws (E-28's settlement through the facilitator) would leave the
+      // request open until the client's time limit and hide why: answer 500 with the cause.
+      try {
+        await (route.paid ?? ((r) => r.writeHead(200).end("{}")))(res, header);
+      } catch (error) {
+        if (!res.headersSent) res.writeHead(500).end(String(error));
+      }
+    } else if (route.unpaid) route.unpaid(res, resourceTerms);
     else answer402(resourceTerms)(res);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

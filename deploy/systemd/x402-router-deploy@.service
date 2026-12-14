@@ -1,0 +1,23 @@
+# A deploy of the router (ADR 0016): x402-router-deploy@production, started by `deploy-app.sh
+# router`, the router deploy key's forced command, through the deploy user's sudo rule for it. A unit, as
+# the portal's deploy is, so a cancelled job can't cut it between stopping the old router and
+# starting the new one.
+[Unit]
+Description=x402 router deploy (%i)
+Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
+After=docker.service
+
+[Service]
+Type=oneshot
+# The deploy's output, in order, for the CloudWatch agent (0027 decision 1).
+StandardOutput=append:/var/log/x402/%i/router-deploy.log
+StandardError=inherit
+# Started once Docker reports the router healthy, by its compose file's healthcheck, which takes
+# any answer on /health: a 503 says the default network's facilitator isn't ready, which a router
+# deploy neither causes nor fixes.
+ExecStart=/usr/local/libexec/x402/x402-app-deploy router %i
+# After any end: removes the marker and, unless the deploy succeeded, puts the router back on
+# router.digest.good.
+ExecStopPost=/usr/local/libexec/x402/x402-app-deploy router %i stopped
+# A pull, a restart with up to 125 s for the old router's settles, and the 60 s wait.
+TimeoutStartSec=10min

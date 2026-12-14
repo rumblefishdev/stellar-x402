@@ -92,11 +92,13 @@ const searchModel = await startSearchModel();
 const facilitatorServer = await main(
   {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
+    RPC_URLS: RPC_URL,
     SEARCH_MODEL_URL: searchModel.url,
     ...env,
     CLIENT_IP: "socket",
     CHANNELS: channelKeys.map((keypair) => keypair.publicKey()).join(","),
     PORT: "0",
+    LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
   },
   { write: (line) => void process.stderr.write(line) },

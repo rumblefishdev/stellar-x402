@@ -39,3 +39,11 @@ export function networkSuffix(network: StellarNetwork): string {
   if (!short) throw new Error(`not a CAIP-2 network: ${network}`);
   return short;
 }
+
+/**
+ * `testnet`, or `testnet or pubnet`: the facilitators' unit instances and server directories, one
+ * per network and named by it, for an alarm text that isn't one network's.
+ */
+export function facilitatorInstances(networks: readonly StellarNetwork[]): string {
+  return networks.map(networkSuffix).join(" or ");
+}

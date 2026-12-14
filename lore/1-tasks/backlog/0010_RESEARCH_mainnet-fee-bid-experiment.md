@@ -3,7 +3,7 @@ id: "0010"
 title: "Measure inclusion-fee bids against inclusion delay on mainnet"
 type: RESEARCH
 status: backlog
-milestone: 2
+milestone: 3
 related_adr: []
 related_tasks: ["0007", "0006"]
 tags: [fees, mainnet, throughput, priority-medium, effort-small, payments]
@@ -23,6 +23,12 @@ history:
     status: backlog
     who: okarcz
     note: "Moved to M2: it needs real settlements on mainnet, and mainnet is outside T1's scope."
+  - date: "2026-12-03"
+    status: backlog
+    who: okarcz
+    note: >
+      Moved to milestone 3 in the Payments-lane cleanup: it needs real mainnet settlements, and
+      mainnet launches in M3; its defaults feed the launch.
 ---
 
 # Measure inclusion-fee bids against inclusion delay on mainnet

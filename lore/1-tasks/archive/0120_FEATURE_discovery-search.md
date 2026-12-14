@@ -36,6 +36,16 @@ history:
       Five PRs merged: #224 (shared query schema), #225 (search cards), #226 (search by words),
       #243 (coverage tool), #249 (search by meaning: model container, pgvector, fused ranking,
       the search-words-only alarm).
+  - date: "2026-12-02"
+    status: completed
+    who: karolkow
+    note: >
+      Search by meaning is live on testnet since the 2026-12-02 release: the vectors loop embedded all
+      7 listings at start, and 40 of 40 searches answered with partialResults false. Measured from
+      outside, a search took 16 ms (p50) and 50 ms (p90) more than a catalog page, far under the
+      2,000 ms timeout. On the server, after those 47 searches, the model container used 183.7 MiB of
+      its 768 MiB; the local peak under load was 300 MB (ADR 0014). The 7-listing catalog can't show the exact scan's growth; ADR 0014
+      holds the local measurements.
 ---
 
 # Search the Bazaar: `/discovery/search` with ranking

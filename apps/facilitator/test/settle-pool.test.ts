@@ -186,6 +186,7 @@ function setup(
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
     DATABASE_URL: db.urlFor(db.schema),
     CLIENT_IP: "socket",
+    RPC_URLS: "http://127.0.0.1:9",
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: channel,
     MAX_FEE_STROOPS: String(MAX_FEE),
@@ -542,6 +543,7 @@ describe("main()'s composition (compose)", () => {
       ...signerEnv(facilitator.publicKey(), openbao.socketPath),
       DATABASE_URL: db.urlFor(db.schema),
       CLIENT_IP: "socket",
+      RPC_URLS: "http://127.0.0.1:9",
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       CHANNELS: channel,
       MAX_FEE_STROOPS: String(MAX_FEE),
@@ -750,7 +752,11 @@ describe("main()'s composition (compose)", () => {
   );
 
   it("waits on close() for a settlement answered pending until it lands, then releases the lease (0025)", async () => {
-    const { deps, fake } = await composed({ SETTLE_BUDGET_MS: "1000", PORT: "0" });
+    const { deps, fake } = await composed({
+      SETTLE_BUDGET_MS: "1000",
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+    });
     // A ledger read takes a round trip, as on a real RPC: `FakeRpc` closes a ledger on every
     // read, so without one the pool's wait for the status never yields to the budget's timer.
     const getLatestLedger = fake.getLatestLedger.bind(fake);
@@ -795,6 +801,7 @@ describe("main()'s composition (compose)", () => {
     const { deps, fake, metrics } = await composed({
       SPEND_PER_PAYER_STROOPS: String(MAX_FEE),
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
     });
     const window = { maxStroops: BigInt(MAX_FEE), windowMs: 86_400_000 };
     await deps.stores.spend.reserve({
@@ -984,7 +991,7 @@ describe("main()'s composition (compose)", () => {
   });
 
   it("refuses /verify while the payer's breaker is open, and answers upstream's verdict when the store fails (0024)", async () => {
-    const { deps, fake, metrics } = await composed({ PORT: "0" });
+    const { deps, fake, metrics } = await composed({ PORT: "0", LISTEN_HOST: "127.0.0.1" });
     const app = await start(deps);
     try {
       const body = request(payload(fake.ledger + 30));

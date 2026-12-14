@@ -541,6 +541,21 @@ describe("createVerifier", () => {
     expect(upstream.verify).not.toHaveBeenCalled();
   });
 
+  it("rejects a stellar:testnet payment on mainnet's verifier before upstream sees it (0126)", async () => {
+    // Mainnet's own process behind the router: a testnet payment sent to it by mistake is refused
+    // there, whatever the router did. The program itself won't start on pubnet yet.
+    const { verify, upstream } = setup(undefined, {
+      network: STELLAR_NETWORKS.pubnet,
+      metrics: memoryMetrics().for({ network: STELLAR_NETWORKS.pubnet }),
+    });
+    await expect(verify(payload(), requirements)).resolves.toEqual({
+      isValid: false,
+      invalidReason: "invalid_network",
+      invalidMessage: "this facilitator serves stellar:pubnet",
+    });
+    expect(upstream.verify).not.toHaveBeenCalled();
+  });
+
   it("refuses a zero amount before upstream sees it", async () => {
     // A zero transfer moves nothing, yet it would take a nonce, a channel and a fee.
     for (const amount of ["0", "000"]) {

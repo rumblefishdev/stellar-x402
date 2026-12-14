@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { FEE_STATS_MIN_STROOPS } from "@stellar-x402/signer-pool";
-import { STELLAR_NETWORKS } from "@stellar-x402/config";
+import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { z } from "zod";
 import { requiresApiKey } from "./http/api-key.js";
 
@@ -15,7 +16,6 @@ import { requiresApiKey } from "./http/api-key.js";
  * Numeric defaults are interim testnet values; mainnet fee values come from task 0010.
  */
 
-const DEFAULT_TESTNET_RPC = "https://soroban-testnet.stellar.org";
 /** Largest delay `setTimeout` accepts; longer ones fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 /**
@@ -127,16 +127,33 @@ function isPostgresUrl(value: string): boolean {
 /** Holds a password, so it is never logged and no message echoes it. */
 const databaseUrl = z.string().refine(isPostgresUrl, "must be a postgres:// URL");
 
-/** The search model container's URL (ADR 0014). */
-const searchModelUrl = z.string().refine(isHttpUrl, "must be an http(s) URL without credentials");
+/**
+ * The search model container's URL (ADR 0014). The client appends `/embed` and `/health`, and the
+ * container matches exact paths, so a trailing slash would make every call a 404.
+ */
+const searchModelUrl = z
+  .string()
+  .refine(isHttpUrl, "must be an http(s) URL without credentials")
+  .transform((url) => url.replace(/\/+$/, ""));
+
+/** The one network a process serves, and the one its database holds (ADR 0012, ADR 0016). */
+const network = oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]);
 
 const envSchema = z
   .object({
-    NETWORK: oneOf([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet]).default(
-      STELLAR_NETWORKS.testnet,
-    ),
+    NETWORK: network.default(STELLAR_NETWORKS.testnet),
     /** 0 lets the system pick a free port; the `listening` log line names it. */
     PORT: int(0, 65_535).default("4021"),
+    /**
+     * The address both listeners take, the public one and `/metrics`: an IP address. Unset, they
+     * listen on every interface, as the container needs. The router's variable of the same name
+     * takes a name as well (`router-entry`). The tests set `127.0.0.1`: on macOS a process that
+     * binds `127.0.0.1:P` takes the connections to it from a listener on every interface (0175).
+     */
+    LISTEN_HOST: z
+      .string()
+      .refine((value) => isIP(value) !== 0, "must be an IP address")
+      .optional(),
     /**
      * `GET /metrics` for the metrics agent, on its own listener off the public port (ADR 0011,
      * "Metrics"). Unset, nothing listens: the tests and a local run need none. 0 picks a free port.
@@ -146,20 +163,18 @@ const envSchema = z
     /** The commit the image was built from (its Dockerfile); unset on a local run. */
     GIT_COMMIT: z.string().optional(),
     /**
-     * Comma-separated, tried in order, at most 3: the pool and the ledger and fee-stats reads
+     * Required, comma-separated, tried in order, at most 3: the pool and the ledger and fee-stats reads
      * move to the next on a failure and stay there. Upstream verify (one scheme per URL) fails over
      * on its own and returns to the first once a probe finds it healthy (AD-3). Each URL adds 10 s
      * to upstream verify's worst case, twice that with fee-stats bids, which `/settle`'s budget
      * must hold (ADR 0011).
      */
-    RPC_URLS: list
-      .pipe(
-        z
-          .array(z.string().refine(isHttpUrl, "must be http(s) URLs without credentials"))
-          .min(1, "must list at least one URL")
-          .max(MAX_RPC_URLS, `must list at most ${MAX_RPC_URLS} URLs`),
-      )
-      .optional(),
+    RPC_URLS: list.pipe(
+      z
+        .array(z.string().refine(isHttpUrl, "must be http(s) URLs without credentials"))
+        .min(1, "must list at least one URL")
+        .max(MAX_RPC_URLS, `must list at most ${MAX_RPC_URLS} URLs`),
+    ),
 
     /**
      * The OpenBao key's own account, the fee account and the channels' signer (ADR 0013). Startup
@@ -328,15 +343,11 @@ const envSchema = z
     BREAKER_FAILURES: z.string().optional(),
     BREAKER_COOLDOWN_MS: z.string().optional(),
   })
-  .refine((env) => env.RPC_URLS !== undefined || env.NETWORK === STELLAR_NETWORKS.testnet, {
-    message: "is required outside testnet",
-    path: ["RPC_URLS"],
-  })
   // Upstream's RPC client refuses http outside testnet, which would make every `/verify` a 500.
   .refine(
     (env) =>
       env.NETWORK === STELLAR_NETWORKS.testnet ||
-      (env.RPC_URLS ?? []).every((url) => url.startsWith("https:")),
+      env.RPC_URLS.every((url) => url.startsWith("https:")),
     { message: "must be https outside testnet", path: ["RPC_URLS"] },
   )
   // Under the fee bump the bid is paid twice (AD-10), and the ceiling also pays the resource fee,
@@ -442,6 +453,12 @@ const envSchema = z
 /** `pnpm migrate` needs only the database. */
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });
 
+/**
+ * `pnpm seed` also needs the network whose database it writes: it lists only that one's offers.
+ * Required, with no default: a run by hand against mainnet's database must not list testnet's.
+ */
+const seedEnvSchema = migrateEnvSchema.extend({ NETWORK: network });
+
 export type Env = z.input<typeof envSchema>;
 
 /** `SETTLE_TIMEOUT_MS` when unset, unless `SETTLE_BUDGET_MS` is shorter. */
@@ -457,6 +474,8 @@ const SEARCH_MODEL_TIMEOUT_MS = 2_000;
 export interface Config {
   network: (typeof STELLAR_NETWORKS)[keyof typeof STELLAR_NETWORKS];
   port: number;
+  /** Unset: every interface. */
+  host?: string;
   metricsPort?: number;
   logLevel: "debug" | "info" | "warn" | "error";
   gitCommit?: string;
@@ -553,7 +572,7 @@ function readFileSettings(
       problems.push(`${name}_FILE can't be read (${(error as NodeJS.ErrnoException).code})`);
       continue;
     }
-    // Refused, not read as unset: an empty RPC_URLS would quietly start on testnet's public RPC.
+    // Named as the file it is: read as unset, it would be reported as a setting nobody gave.
     if (!value.trim()) problems.push(`${name}_FILE is empty`);
     read[name] = value;
   }
@@ -597,10 +616,11 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
   return {
     network: e.NETWORK,
     port: e.PORT,
+    ...(e.LISTEN_HOST !== undefined && { host: e.LISTEN_HOST }),
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,
-    rpcUrls: e.RPC_URLS ?? [DEFAULT_TESTNET_RPC],
+    rpcUrls: e.RPC_URLS,
     signer: {
       address: e.FACILITATOR_ADDRESS,
       socketPath: e.OPENBAO_SOCKET,
@@ -660,6 +680,15 @@ export function parseMigrateConfig(env: Record<string, string | undefined>): {
   databaseUrl: string;
 } {
   return { databaseUrl: parseEnv(migrateEnvSchema, env).DATABASE_URL };
+}
+
+/** The config of `pnpm seed`: the database and its network, the facilitator's `NETWORK`. */
+export function parseSeedConfig(env: Record<string, string | undefined>): {
+  databaseUrl: string;
+  network: StellarNetwork;
+} {
+  const e = parseEnv(seedEnvSchema, env);
+  return { databaseUrl: e.DATABASE_URL, network: e.NETWORK };
 }
 
 /** `pnpm keys` reads the plans as the service does, so `plan` sets only one the service knows. */

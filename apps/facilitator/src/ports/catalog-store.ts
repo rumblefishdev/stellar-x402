@@ -59,7 +59,7 @@ export interface CatalogSearch {
   text: string;
   type?: string;
   payTo?: string;
-  /** A CAIP-2 id; without one, both networks are searched (0155). */
+  /** A CAIP-2 id; the catalog holds one network's listings (ADR 0012), so another's matches none. */
   network?: string;
   limit: number;
   /** The last result of the page before; this page starts after it. */

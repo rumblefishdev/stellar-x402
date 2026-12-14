@@ -33,9 +33,11 @@ async function serve(env: Record<string, string> = {}, stores: Stores = db.store
     ...signerEnv(Keypair.random().publicKey()),
     DATABASE_URL: db.urlFor(db.schema),
     CLIENT_IP: "socket",
+    RPC_URLS: "http://127.0.0.1:9",
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: Keypair.random().publicKey(),
     PORT: "0",
+    LISTEN_HOST: "127.0.0.1",
     RATE_LIMIT_VERIFY: "2",
     RATE_LIMIT_SETTLE: "2",
     RATE_LIMIT_DISCOVERY: "2",
@@ -255,7 +257,7 @@ describe("the rate limiter", () => {
         res.json({ ok: true });
       },
     );
-    const server = limited.listen(0);
+    const server = limited.listen(0, "127.0.0.1");
     await once(server, "listening");
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const statuses = async (count: number) => {

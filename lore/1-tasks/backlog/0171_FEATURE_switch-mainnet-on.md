@@ -1,0 +1,225 @@
+---
+id: "0171"
+title: "Switch mainnet on: the facilitator, the router's defaults and the portal"
+type: FEATURE
+status: backlog
+milestone: 3
+related_adr: ["0004", "0011", "0012", "0013", "0018"]
+related_tasks: ["0126", "0038", "0121", "0100", "0010", "0044", "0159", "0179", "0172", "0169"]
+tags: [facilitator, mainnet, launch, priority-medium, effort-medium, platform]
+links: []
+history:
+  - date: "2026-12-03"
+    status: backlog
+    who: karolkow
+    note: >
+      Spawned from 0126: it makes mainnet ready and switched off, and this task turns it on.
+  - date: "2026-12-11"
+    status: backlog
+    who: okarcz
+    note: >
+      From ADR 0018 decision 6 (#340): testnet's delegated upto turns keyless with the
+      portal's move.
+  - date: "2026-12-14"
+    status: backlog
+    who: karolkow
+    note: >
+      From #321: mainnet's key, credentials and deploy key are made here, after 0100; a deploy
+      first checks that our workflow built the image; and what a comparison of mainnet's unit
+      with testnet's found written nowhere.
+---
+
+# Switch mainnet on: the facilitator, the router's defaults and the portal
+
+## Summary
+
+0126 leaves mainnet's unit in place and switched off: its database server (archiving WAL into a
+folder of its own), OpenBao socket, facilitator and deploy. Its backups, its host signals and
+their alarms come here (ADR 0016). This task starts it and changes what a seller, a buyer or the
+hub sees from that moment.
+
+## Context
+
+- Waits for 0126, and for what decides and gates mainnet: 0038 (the availability setup), 0121 (the
+  security review), 0100 (the server's TPM), 0010 (the fee values) and 0179's parts 1 and 2 (the
+  router drops a seller's API key on its way to testnet; the router's threat-model entry).
+- Follow-ups owned elsewhere: 0044 (the MCP on mainnet), 0159 (portal and hub alarms).
+
+## Implementation
+
+- The refusal of `stellar:pubnet` at start (`apps/facilitator/src/config.ts`) goes, with the test
+  that names it.
+- Mainnet gets every operational piece testnet has (ADR 0016; 0126 left them here):
+  - first, a test in `deploy/test` that fails while a testnet unit, timer or alarm has no
+    mainnet counterpart and is not on its list of shared pieces, each with its reason (OpenBao's
+    snapshot is one): it keeps the two networks alike after this task too. Units alone miss most
+    of what the comparison below found, so it also reads the playbook, `deploy/libexec` and the
+    alert rules for testnet's name;
+  - pgBackRest for mainnet: its service in `deploy/pubnet/compose.yaml`, its `[pubnet]` stanza,
+    the push of `/var/lib/x402/wal/pubnet` (`x402-wal-pubnet@`) and the daily base backup
+    (`x402-backup-pubnet@`), as testnet's; the database is recreated first, so the folder starts
+    empty;
+  - the success stamps, the host probe's signals and the `wal-failing`, `wal-stale` and
+    `backup-age` alarms carry the network, so a healthy testnet can't hide a stalled mainnet
+    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`);
+  - `x402-watchdog@pubnet.timer` enabled with mainnet's units;
+  - OpenBao's daily snapshot checked to hold mainnet's key too;
+  - a restore drill of mainnet's backup, as the runbook asks of Postgres backups before mainnet;
+  - infra's mainnet RPC endpoints and the sellers' uptime check, where they name testnet only.
+- Mainnet's RPC URL list, `deploy/pubnet/rpc-urls.pubnet`: choose the providers for mainnet's
+  payments, and add the playbook's copy and stamp guard as testnet's list has (0117). Mainnet's
+  compose file already reads the file, so the unit can't start before it is there.
+- Mainnet's identity on the server, none of it made in 0126, so that it is made once, after 0100:
+  its Transit key, policy and AppRole in OpenBao, its credentials and `.env`, its deploy key, the
+  `production-pubnet` environment and the stub of `deploy-pubnet.yml` on `main` (the runbook's
+  "Mainnet's unit", steps 3 to 6). Then its funded account and channels.
+- Before the first deploy, a check that our workflow built the image: today a deploy takes any
+  digest of our image name. The workflow that builds the image signs or attests it, and mainnet's
+  deploy verifies that for its digest and refuses without it. The router's image and deploy get
+  the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
+  could answer a seller `success` for a payment that never settled (from 0126).
+- Mainnet's deploy takes only a digest that testnet's deploy finished with: a step in
+  `deploy-pubnet.yml` looks for it among the successful deployments of the `production`
+  environment, which records each digest, and refuses without it. It doesn't show that a payment
+  settled on testnet. A deploy by hand on the server skips the step, for an emergency.
+- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
+  0038 decides what a promotion must pass first.
+- The rehearsal of mainnet's unit, `deploy/scripts/check-pubnet-unit.sh`, run again before the
+  first start (ADR 0016).
+- The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and
+  `/discovery/*` without a `network` answers mainnet's listings.
+  From the reviews of the router (#314, 2026-12-09):
+  - The table and the default network are constants in `apps/router/src/main.ts`, so the switch is
+    a router deploy: it interrupts both networks for the length of the router's stop. The router
+    refuses to start when the default network isn't in its table.
+  - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
+    that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
+    `networks`: give each network its own readiness signal before the default changes. The
+    conformance gate reads `commit` from the top of `/health` and pays on testnet: point it at
+    `networks["stellar:testnet"]`.
+  - A body the router can't read a network from goes to the default network's facilitator, so
+    from the switch on mainnet's process answers, and counts, malformed traffic.
+  - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
+    server that starts then answers its paid routes with an error until both answer.
+- `stellar:pubnet` in infra's `networks`, its fee account and its scrape target, with the alarms
+  fired once; `budget-nearing` for `free` can fire only on mainnet, the one network that reads a
+  key.
+  - The alarm texts that aren't one network's (`uptime`, `facilitator-silent`, `facilitator-failed`,
+    `watchdog-restart`, the search ones) name the facilitator's unit and directory through
+    `facilitatorInstances` (`infra/src/lib/names.ts`), which joins the networks with " or ". With
+    one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
+    names no unit. Make each of them one alarm per network, or word them for both, when
+    `stellar:pubnet` joins `networks`.
+- From the review of mainnet's unit (#321, 2026-12-09), before its first start:
+  - OpenBao's unit reports ready once testnet's socket answers
+    (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
+    show that mainnet's socket is there. Wait for both.
+  - Mainnet's search model has `restart: unless-stopped`, as testnet's: after any start of the
+    unit it keeps running and comes back at every boot, also after a failed first deploy stopped
+    `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.
+  - The `production-pubnet` environment must exist, with its reviewers, before the `refuse` job
+    leaves `deploy-pubnet.yml`: GitHub creates a missing environment with no rule.
+  - Mainnet's logs ship into testnet's group, `/x402/production/app`, as streams with a `-pubnet`
+    suffix, and it writes none while it is off. Decide with its alarms whether it gets a group of
+    its own: access and retention are per group.
+- From the comparison of mainnet's unit with testnet's (#321, 2026-12-14): what testnet has and
+  mainnet would lack, or what stops being true with two facilitators.
+  - Alerts. A metric of `scope: "process"` (`packages/metrics-catalog`) carries no network, so
+    with two facilitators scraped:
+    - a deploy or restart of one network fires the other's alerts again: a rule for a single event also
+      fires on a counter above 0 while any facilitator is younger than the window
+      (`max(facilitator_started…)`, `event()` in `infra/src/lib/rules.ts`);
+    - `facilitator-silent` (`absent()`) and `search-model-down` (`max`) stay quiet while either
+      network is healthy;
+    - `http-500`, `verify-rpc-unavailable`, `facilitator-failed` and `watchdog-restart` don't say
+      which network.
+
+    A `network` label on each facilitator's scrape target, and rules grouped by it, settle the
+    facilitator's own metrics; the host probe's two counters need the unit's network passed in.
+    `deploy/metrics/prometheus.yml`, ADR 0011, `docs/monitoring.md` and the test "pubnet adds
+    alert instances, not rules" say today that every series carries its network. Add a rule test
+    with both networks.
+  - `sweeps-stopped` (critical) and `store-outage` on mainnet name testnet's unit in their text,
+    so whoever is on call would restart the healthy facilitator: `anyNetwork()` in `rules.ts`
+    doesn't replace `@testnet`.
+  - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
+  - The dashboard's panels without a network (up, uptime, requests, catalog, OpenBao, backup and
+    WAL ages) show the healthy network's value.
+  - The playbook refuses to copy testnet's compose file while its `.env` lacks a name the file
+    requires; mainnet's is copied without that check, so a new required name would stop its next
+    start.
+  - The playbook names testnet through a variable and spells mainnet out. Once it does the same
+    for both, each such task loops over the two networks.
+  - The fee values from 0010 need a way in: neither compose file passes `MAX_FEE_STROOPS` or
+    `INCLUSION_FEE_STROOPS`, so mainnet would run on testnet's defaults.
+  - Decide whether mainnet's backups share testnet's Storage Box account, path and passphrase, or
+    get their own, so that neither unit can read or delete the other's.
+  - Decide whether 0172's network for the tunnel lands first: the tunnel's one way out is
+    testnet's `edge` network, so on a rebuilt server mainnet has no public address until
+    testnet's project has started once.
+  - The procedures in the runbook and `docs/monitoring.md` (deploy, rollback, the RPC list's swap,
+    backups and a restore, the watchdog, the router's check after a deploy) give testnet's
+    commands only. The runbook leaves mainnet's wallet, its backup and a restore on the server to
+    0038, which lists none of them; and who tops up mainnet's account, with a stand-in, is to be
+    named before mainnet (ADR 0013).
+  - Before mainnet is switched on, its fee account's top-up is written out step by step and done
+    once for real with a small amount: the runbook has two lines on it, and at the default global
+    budget the account falls from the 25 XLM alarm to 10 XLM in about 7 hours.
+  - CI starts testnet's Postgres and portal from their compose files, never mainnet's database
+    (`deploy/scripts/check-production-postgres.sh`); the weekly `verify` of 0169 is testnet's.
+  - The router passes on a facilitator's `/supported` kinds as they come
+    (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
+  - On the server, check that a container on one facilitator's network can't reach the router's
+    other addresses: the rehearsal shows it on another machine's Docker only.
+  - The balance alarms have one pair of thresholds for both networks, 25 and 10 XLM
+    (`infra/envs/production.json`): set mainnet's once its float is decided.
+  - Two comments in `packages/metrics-catalog` say both networks share one database, the reason
+    given for `store_prune_failures_total` and `search_card_failures_total` carrying no network:
+    each network has its own since ADR 0016.
+  - `.github/workflows/pgbackrest-image.yml` and the runbook name testnet's compose file as the one
+    place that pins pgBackRest's image; with mainnet's service there are two.
+- The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
+  server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
+  `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
+  portal reads `/srv/x402/production/.env` and mainnet's facilitator `/srv/x402/pubnet/.env`, so
+  decide where the one value lives. Check what each does with an empty value before `${…:-}`
+  (from 0126, Oskar's review of #236).
+- Once mainnet takes payments, run once by hand the runbook's Logs Insights query for
+  `spend_limit_reached`, filtered to `@logStream = "facilitator-pubnet"`, and its `keys plan`
+  command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
+  never reads one, so neither shows anything there (from 0126).
+- After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
+- The portal and its role move to mainnet's database, and the keys issued in testnet's registry move
+  with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
+  of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
+  sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
+  move. Re-count the keys then.
+  With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
+  `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
+- Decide before the portal moves whether testnet stays keyless (from 0126). For `exact` it
+  needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
+  only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
+  testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
+- The mainnet sellers are seeded into mainnet's catalog.
+- README and landing-page copy that say mainnet isn't live yet.
+- The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
+  explorer's API and the Prices API (the team lead, 2026-12-08). Their docs are updated with it,
+  and a repo skill holds the steps, so the next seller's move follows them.
+
+## Acceptance Criteria
+
+- [ ] A mainnet payment is verified and settled through the one address, and a testnet payment still is
+- [ ] `/supported` lists both networks, and an unfiltered `/discovery/resources` answers mainnet's
+- [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
+- [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
+      owner
+- [ ] Whether testnet needs an API key is decided and recorded in ADR 0007
+- [ ] Mainnet's alarms were each fired once
+- [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
+      alarms per network, watchdog, snapshot — each shown working once, and a restore drill
+- [ ] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
+      facilitator or search model of either fires its own
+- [ ] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
+- [ ] The parity test passes, and fails when a testnet unit is added without its mainnet one
+- [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
+      testnet's catalog holds testnet's listings only; from 0126)

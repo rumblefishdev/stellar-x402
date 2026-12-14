@@ -12,10 +12,10 @@ import {
 } from "@stellar-x402/api-keys/testing";
 import { CATALOG_KEY_VERSION, searchFields } from "@stellar-x402/bazaar";
 import { Keypair, Networks, StrKey, Transaction } from "@stellar/stellar-sdk";
-import type { PaymentRequirements } from "@x402/core/types";
+import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PostgresSpendStore, postgresStores } from "../src/adapters/postgres.js";
 import { MIGRATIONS, migrate } from "../src/adapters/postgres-schema.js";
 import { NON_FINAL_STATES } from "../src/adapters/rules.js";
@@ -110,10 +110,22 @@ describe("PostgreSQL stores", () => {
       extra: {},
     } satisfies PaymentRequirements;
     const payer = Keypair.random().publicKey();
-    const paymentPayload = transferPayload(
-      { payer, payTo: requirements.payTo, requirements },
-      1_012,
-    );
+    /**
+     * Each test's own payment, so a call one test leaves running can't reach the next's (0084);
+     * counted from 1000, as in the settle tests.
+     */
+    let nonces = 1_000;
+    let nonce: string;
+    let paymentPayload: PaymentPayload;
+    beforeEach(() => {
+      nonce = String(++nonces);
+      paymentPayload = transferPayload(
+        { payer, payTo: requirements.payTo, requirements },
+        1_012,
+        undefined,
+        nonce,
+      );
+    });
     const check: Check = async (p) => ({
       response: { isValid: true, payer },
       verified: {
@@ -122,7 +134,7 @@ describe("PostgreSQL stores", () => {
           Networks.TESTNET,
         ),
         payer,
-        nonce: "7",
+        nonce,
         expirationLedger: 1_012,
         currentLedger: 1_000,
       },
@@ -843,6 +855,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     const pools = app.pools;
@@ -947,6 +960,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     try {
@@ -978,6 +992,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       LEASE_TTL_MS: "1000",
     };
@@ -1017,6 +1032,7 @@ describe("PostgreSQL stores", () => {
       CHANNELS: bootChannel,
       RPC_URLS: rpc.url,
       PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
     });
     // SIGTERM then SIGINT: the second call waits for the first instead of ending the pools early.

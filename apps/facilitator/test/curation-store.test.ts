@@ -31,6 +31,16 @@ describe("PostgreSQL curation store", () => {
     expect(await store.get(key)).toEqual({ ...key, curated: false, checkedAt: null });
   });
 
+  it("refuses a negative checkedAt in the database, and keeps 0", async () => {
+    const store = createPostgresCurationStore(db.pool);
+    // 23514: check_violation.
+    await expect(store.put({ ...key, curated: true, checkedAt: -1 })).rejects.toMatchObject({
+      code: "23514",
+    });
+    await store.put({ ...key, curated: true, checkedAt: 0 });
+    expect(await store.get(key)).toEqual({ ...key, curated: true, checkedAt: 0 });
+  });
+
   it("replaces the record of the same key", async () => {
     const store = createPostgresCurationStore(db.pool);
     await store.put({ ...key, curated: true, checkedAt: CHECKED_AT });

@@ -1,5 +1,11 @@
 import { LIMITS } from "@stellar-x402/bazaar";
-import { createPayingFetch, PaymentError, type BudgetStore } from "@stellar-x402/sdk/buyer";
+import {
+  createPayingFetch,
+  PaymentError,
+  type BudgetStore,
+  type BuyerRpc,
+  type CheckRpc,
+} from "@stellar-x402/sdk/buyer";
 import { x402Client, x402HTTPClient, type SchemeRegistration } from "@x402/core/client";
 import { z } from "zod";
 import { checkUrl, guardedFetch, type SellerLimits } from "@stellar-x402/seller-fetch";
@@ -56,6 +62,11 @@ export interface PaymentConfig {
   dailyDir: string;
   /** The clock that decides the day; tests set it, the server uses the system's. */
   now?: () => Date;
+  /**
+   * A network's RPC: its latest ledger before signing, and what `check_payment` reads. Tests set it;
+   * by default the SDK's.
+   */
+  rpc?: (network: string) => BuyerRpc & CheckRpc;
 }
 
 export interface PaidResponse {
@@ -121,6 +132,11 @@ const LISTING_REFUSALS: ReadonlySet<string> = new Set([
   "terms_changed",
 ]);
 
+/** What an agent does with a payment that left and may have settled. */
+const CHECK_IT =
+  "Do not pay again for the same thing before check_payment, with this error's payment, says " +
+  "not_settled.";
+
 /**
  * An agent told no by the listing would most often call again without it, and pay the very terms
  * it was refused: the message says not to.
@@ -147,9 +163,10 @@ function paymentToolError(error: unknown, deadline: AbortSignal): ToolError | un
   if (LISTING_REFUSALS.has(error.code)) {
     return new ToolError(error.code, `${error.message} ${NOT_WITHOUT_LISTING}`);
   }
-  const { cause } = error;
+  const { cause, payment } = error;
   if (cause instanceof DailyDatabaseError) return dailyDatabaseFailed(cause.cause);
-  if (cause === undefined) return new ToolError(error.code, error.message);
+  const message = payment ? `${error.message} ${CHECK_IT}` : error.message;
+  if (cause === undefined) return new ToolError(error.code, message, undefined, payment);
   const below = asToolError(cause);
   const detail =
     typeof cause === "string"
@@ -157,7 +174,7 @@ function paymentToolError(error: unknown, deadline: AbortSignal): ToolError | un
       : below
         ? `${below.code}: ${below.detail ?? below.message}`
         : String(cause);
-  return new ToolError(error.code, error.message, detail);
+  return new ToolError(error.code, message, detail, payment);
 }
 
 export async function callPaidHttp(
@@ -191,6 +208,7 @@ export async function callPaidHttp(
     assets: config.assets,
     budget: dailyBudget(config.dailyDir, log),
     now: config.now,
+    rpc: config.rpc,
     quoted,
     fetch: guardedFetch(limits, deadline),
   });

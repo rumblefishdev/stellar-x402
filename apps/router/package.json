@@ -1,0 +1,24 @@
+{
+  "name": "@stellar-x402/router",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The router: one address for every network's facilitator",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist .turbo",
+    "start": "node dist/main.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.4"
+  },
+  "dependencies": {
+    "httpxy": "^0.5.6"
+  }
+}

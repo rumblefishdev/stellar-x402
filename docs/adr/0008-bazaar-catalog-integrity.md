@@ -31,7 +31,8 @@ settlement.
     triggers cataloging too.
   - The operator's seed is the other trigger (task 0155): `pnpm seed <hosts file>` reads each
     host's own `/.well-known/x402` and sends every resource URL on that host the check a payment
-    would start, for each Stellar account its 402 names, on either network. A seeded listing has no
+    would start, for each Stellar account its 402 names on the network `NETWORK` names; an offer
+    on the other network is only reported (task 0126). A seeded listing has no
     settlement, so no `ledger`, and its attempt rows no `payer`. Nothing is read from another
     catalog. The seed follows each host's `robots.txt` (RFC 9309) for every URL it asks, its file
     included: a disallowed URL is skipped and reported, and a host whose `robots.txt` answers

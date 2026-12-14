@@ -1,5 +1,5 @@
-# Testnet's PostgreSQL in an environment (ADR 0011): x402-db-testnet@production. A template per
-# network, so %i is the environment as in every other unit. Deploys never restart it.
+# Testnet's PostgreSQL (ADR 0011): x402-db-testnet@testnet, %i the network as in testnet's other
+# units. Deploys never restart it.
 [Unit]
 Description=x402 testnet PostgreSQL (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0011-facilitator-hosting.md
@@ -19,7 +19,7 @@ Environment=OPENBAO_KEY_TESTNET=unused OPENBAO_KEY_VERSION_TESTNET=unused
 # Postgres runs as 5432 (ADR 0011): the data volume becomes 5432's at the first start that finds it
 # otherwise, the existing volume's at its planned restart and a new one's at its first, before
 # Postgres reads it.
-ExecStartPre=/usr/local/libexec/x402/x402-pg-owner %i testnet
+ExecStartPre=/usr/local/libexec/x402/x402-pg-owner x402-production-postgres-testnet
 ExecStartPre=/usr/local/libexec/x402/x402-creds %i postgres-password.testnet:5432
 ExecStart=/usr/bin/docker compose up --no-log-prefix --no-color --no-deps --exit-code-from postgres-testnet postgres-testnet
 # Started means accepting connections, so the units after this one find it up. Quiet: an Exec

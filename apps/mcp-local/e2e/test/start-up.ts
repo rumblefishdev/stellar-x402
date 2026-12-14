@@ -63,13 +63,16 @@ describe("start-up", () => {
     await fake.close();
   });
 
-  it("E-03 offers four tools with a key and logs only the public address", async () => {
+  it("E-03 offers five tools with a key and logs only the public address", async () => {
     const server = await startServer(paying());
     const tools = await server.tools();
     row(
       "E-03",
       "tools, each with an output schema",
-      [["call_paid_http", "get_resource", "list_resources", "search_resources"], true],
+      [
+        ["call_paid_http", "check_payment", "get_resource", "list_resources", "search_resources"],
+        true,
+      ],
       [tools.map((t) => t.name).sort(), tools.every((t) => t.outputSchema !== undefined)],
     );
     row(

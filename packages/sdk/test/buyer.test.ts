@@ -1,4 +1,13 @@
-import { Asset, Networks } from "@stellar/stellar-sdk";
+import {
+  Account,
+  Address,
+  Asset,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import {
   encodePaymentRequiredHeader,
   encodePaymentResponseHeader,
@@ -24,21 +33,71 @@ import { CLASSIC_ASSETS } from "../src/buyer/call.js";
 // refusal and failure. These tests hold what only the SDK's own surface shows.
 
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-/** The buyer's and the seller's accounts: an address's shape, no key behind either. */
-const BUYER = "GBUYERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+/** The buyer's account, from a fixed seed; the seller's: an address's shape, no key behind it. */
+const BUYER = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
 const PAY_TO = "GASELLERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const HASH = "a".repeat(64);
 const PAID_URL = "https://seller.example.com/weather";
 
-/** Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, or throws `error`. */
-function scheme(error?: Error): SchemeNetworkClient & { signed: number } {
+/** The latest ledger every fake RPC answers, read before signing. */
+const LATEST = 1000;
+const rpc = () => ({
+  getLatestLedger: async () => ({ id: "", sequence: LATEST, protocolVersion: 25 }),
+});
+
+/**
+ * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
+ * `nonce` and expiring in `expirationLedger`. Not signed: nothing here checks a signature.
+ */
+function signedPayload(nonce = "7", expirationLedger = LATEST + 12): Record<string, unknown> {
+  const transfer = new xdr.InvokeContractArgs({
+    contractAddress: new Address(USDC).toScAddress(),
+    functionName: "transfer",
+    args: [],
+  });
+  const entry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(BUYER).toScAddress(),
+        nonce: xdr.Int64.fromString(nonce),
+        signatureExpirationLedger: expirationLedger,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(transfer),
+      subInvocations: [],
+    }),
+  });
+  const tx = new TransactionBuilder(new Account(BUYER, "0"), {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: USDC,
+        function: "transfer",
+        args: [],
+        auth: [entry],
+      }),
+    )
+    .setTimeout(0)
+    .build();
+  return { transaction: tx.toXDR() };
+}
+
+/**
+ * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
+ * nonce and `ledgers` of validity past the latest ledger, or throws `error`.
+ */
+function scheme(error?: Error, ledgers = 12): SchemeNetworkClient & { signed: number } {
   const fake = {
     scheme: "exact",
     signed: 0,
-    async createPaymentPayload(x402Version: number, requirements: { amount: string }) {
+    async createPaymentPayload(x402Version: number) {
       if (error) throw error;
       fake.signed += 1;
-      return { x402Version, payload: { fake: true, amount: requirements.amount } };
+      return { x402Version, payload: signedPayload(String(fake.signed), LATEST + ledgers) };
     },
   };
   return fake;
@@ -114,6 +173,7 @@ function config(
     payer: BUYER,
     assets: { [USDC]: { maxPerCall: 20_000n } },
     fetch: shop.fetch,
+    rpc,
     ...overrides,
   };
 }
@@ -291,10 +351,10 @@ describe("createPayingFetch", () => {
     const reason = new Error("the caller gave up");
     const slow: SchemeNetworkClient = {
       scheme: "exact",
-      async createPaymentPayload(x402Version, requirements) {
+      async createPaymentPayload(x402Version) {
         // The signal aborts while the payment is being signed.
         caller.abort(reason);
-        return { x402Version, payload: { amount: requirements.amount } };
+        return { x402Version, payload: signedPayload() };
       },
     };
     const pay = createPayingFetch(config(shop, { assets, budget }, slow));
@@ -312,9 +372,9 @@ describe("createPayingFetch", () => {
     const reason = new Error("the caller gave up");
     const slow: SchemeNetworkClient = {
       scheme: "exact",
-      async createPaymentPayload(x402Version, requirements) {
+      async createPaymentPayload(x402Version) {
         caller.abort(reason);
-        return { x402Version, payload: { amount: requirements.amount } };
+        return { x402Version, payload: signedPayload() };
       },
     };
     const pay = createPayingFetch(config(shop, {}, slow));
@@ -406,6 +466,126 @@ describe("createPayingFetch", () => {
     const error = await failure(createPayingFetch(config(shop))(PAID_URL));
     expect([error.code, error.paid]).toEqual(["payment_unknown", "unknown"]);
     expect(error.cause).toBeInstanceOf(ResponseBodyTooLargeError);
+  });
+});
+
+describe("the payment a PaymentError carries (0043)", () => {
+  const sent = {
+    network: "stellar:testnet",
+    payer: BUYER,
+    payTo: PAY_TO,
+    asset: USDC,
+    amount: "10000",
+    nonce: "1",
+    signedLedger: LATEST,
+    expirationLedger: LATEST + 12,
+  };
+
+  it("carries the payment sent with payment_unknown", async () => {
+    const shop = seller();
+    shop.settle = "throws";
+    const error = await failure(createPayingFetch(config(shop))(PAID_URL));
+    expect(error.code).toBe("payment_unknown");
+    expect(error.payment).toEqual(sent);
+  });
+
+  it("carries the payment sent with payment_rejected", async () => {
+    const shop = seller();
+    shop.settle = "rejected";
+    const error = await failure(createPayingFetch(config(shop))(PAID_URL));
+    expect(error.code).toBe("payment_rejected");
+    expect(error.payment).toEqual(sent);
+  });
+
+  it("carries no payment with a refusal before signing or a failed signing", async () => {
+    const shop = seller();
+    shop.price = "30000";
+    expect((await failure(createPayingFetch(config(shop))(PAID_URL))).payment).toBeUndefined();
+    const tooLittle = new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
+    const failed = await failure(
+      createPayingFetch(config(seller(), {}, scheme(tooLittle)))(PAID_URL),
+    );
+    expect([failed.code, failed.payment]).toEqual(["insufficient_funds", undefined]);
+  });
+
+  it("sends a payment valid 66 ledgers past the latest one, and not one valid 67", async () => {
+    const shop = seller();
+    const assets = { [USDC]: { maxPerCall: 20_000n, daily: 20_000n } };
+    const budget = memoryBudget();
+    const tooLong = await failure(
+      createPayingFetch(config(shop, { assets, budget }, scheme(undefined, 67)))(PAID_URL),
+    );
+    expect([tooLong.code, tooLong.paid, tooLong.payment]).toEqual([
+      "unsupported_payment",
+      "none",
+      undefined,
+    ]);
+    expect(tooLong.message).toMatch(/more than 66 ledgers; nothing was sent/);
+    expect(tooLong.cause).toBe(`expires in ledger ${LATEST + 67}, signed after ${LATEST}`);
+    expect(shop.paid).toBe(0);
+    // Given back: the whole day's budget still pays one call of 10000 and a second one.
+    const pay = createPayingFetch(config(shop, { assets, budget }, scheme(undefined, 66)));
+    expect((await pay(PAID_URL)).payment?.transaction).toBe(HASH);
+    expect((await pay(PAID_URL)).payment?.transaction).toBe(HASH);
+  });
+
+  it("does not send a payment whose nonce and expiry it cannot read", async () => {
+    const shop = seller();
+    const unreadable: SchemeNetworkClient = {
+      scheme: "exact",
+      async createPaymentPayload(x402Version) {
+        return { x402Version, payload: { transaction: "not a transaction" } };
+      },
+    };
+    const error = await failure(createPayingFetch(config(shop, {}, unreadable))(PAID_URL));
+    expect([error.code, error.paid]).toEqual(["unsupported_payment", "none"]);
+    expect(error.message).toMatch(/no nonce and expiry/);
+    expect(shop.paid).toBe(0);
+  });
+
+  it("refuses, when it is made, a network with no RPC to read its ledger from", () => {
+    const shop = seller();
+    const pubnet = { schemes: [{ network: "stellar:pubnet" as const, client: scheme() }] };
+    expect(() => createPayingFetch(config(shop, { ...pubnet, rpc: undefined }))).toThrow(
+      /stellar:pubnet has no default RPC .* pass `rpc`/,
+    );
+    expect(() => createPayingFetch(config(shop, pubnet))).not.toThrow();
+    // Testnet has upstream's public RPC.
+    expect(() => createPayingFetch(config(shop, { rpc: undefined }))).not.toThrow();
+    // A wildcard names no network yet: its ledger read fails at the payment instead.
+    const wildcard = { schemes: [{ network: "stellar:*" as const, client: scheme() }] };
+    expect(() => createPayingFetch(config(shop, { ...wildcard, rpc: undefined }))).not.toThrow();
+  });
+
+  it("signs nothing and counts nothing when the latest ledger cannot be read", async () => {
+    const shop = seller();
+    const signer = scheme();
+    const assets = { [USDC]: { maxPerCall: 20_000n, daily: 10_000n } };
+    const budget = memoryBudget();
+    const down = new Error("rpc down");
+    const error = await failure(
+      createPayingFetch(
+        config(
+          shop,
+          {
+            assets,
+            budget,
+            rpc: () => ({
+              getLatestLedger: async () => {
+                throw down;
+              },
+            }),
+          },
+          signer,
+        ),
+      )(PAID_URL),
+    );
+    expect([error.code, error.paid, error.cause]).toEqual(["payment_failed", "none", down]);
+    expect(signer.signed).toBe(0);
+    // Nothing was counted: the day's whole budget still pays.
+    expect(
+      (await createPayingFetch(config(shop, { assets, budget }))(PAID_URL)).payment,
+    ).toBeDefined();
   });
 });
 

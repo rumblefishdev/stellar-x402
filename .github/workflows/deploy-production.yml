@@ -1,20 +1,22 @@
 # Builds the facilitator's image and deploys it to the production environment (ADR 0011): on a
 # push to deploy/production, and by hand, where an earlier digest is a rollback. The image goes to
 # GHCR tagged with the commit; the deploy sends its digest over SSH to the deploy key's forced
-# command (deploy/production/deploy.sh), which waits for the server's deploy unit.
+# command (deploy/testnet/deploy.sh), which waits for the server's deploy unit.
 #
 # The `production` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-production.pub)
-#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
-#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+#   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+# The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
+# public repo's logs mask it.
 name: Deploy production
 
 on:
   push:
     branches: [deploy/production]
-    # The portal's backend and page have a deploy of their own (deploy-portal-production.yml): a
-    # push that changes nothing else starts none here, so the facilitator doesn't drain for it.
+    # The portal's backend and page, the router and mainnet's facilitator have a deploy of their
+    # own (deploy-portal-production.yml, deploy-router-production.yml, deploy-pubnet.yml): a push
+    # that changes nothing else starts none here, so testnet's facilitator doesn't drain for it.
     paths-ignore:
       - lore/**
       - docs/**
@@ -22,6 +24,11 @@ on:
       - apps/portal/**
       - apps/portal-web/**
       - .github/workflows/deploy-portal-production.yml
+      - apps/router/**
+      - .github/workflows/deploy-router-production.yml
+      - deploy/pubnet/**
+      - .github/workflows/deploy-pubnet.yml
+      - .github/workflows/deploy-app.yml
   workflow_dispatch:
     inputs:
       digest:

@@ -7,6 +7,16 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
+import type { BuyerRpc, CheckRpc } from "@stellar-x402/sdk/buyer";
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { InsufficientBalanceError, TrustlineMissingError } from "@x402/stellar";
 
 /**
@@ -16,7 +26,7 @@ import { InsufficientBalanceError, TrustlineMissingError } from "@x402/stellar";
 
 export const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
 /** The buyer's and the seller's accounts: an address's shape, no key behind either. */
-export const BUYER = "GBUYERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+export const BUYER = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
 export const PAY_TO = "GASELLERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export interface FakeSeller {
@@ -215,18 +225,134 @@ export const noTrustline = (account: string, asset = USDC) =>
 export const tooLittle = () =>
   new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
 
+/** The latest ledger the fake RPC answers at first, read before each payment is signed. */
+export const LATEST = 1000;
+
 /**
- * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC; the first `failures` calls
- * throw `error`.
+ * A network as the buyer reads it: its latest ledger, the nonces used (by nonce: the ledger and
+ * the transaction that used it) and the minimum life of a temporary entry, 720 as on testnet.
+ * `down` makes every read fail; `hang` makes the nonce read never answer. `rpc` serves it as an
+ * `rpc.Server` would.
+ */
+export interface FakeChain {
+  latest: number;
+  used: Map<string, { ledger: number; hash: string }>;
+  down: boolean;
+  hang: boolean;
+  rpc: (network: string) => BuyerRpc & CheckRpc;
+}
+
+export function fakeChain(): FakeChain {
+  const archival = {
+    configSetting: () => ({ stateArchivalSettings: () => ({ minTemporaryTtl: () => 720 }) }),
+  } as unknown as xdr.LedgerEntryData;
+  const read = () => {
+    if (chain.down) throw new Error("rpc down");
+  };
+  const server = {
+    async getLatestLedger() {
+      read();
+      return { sequence: chain.latest };
+    },
+    async getLedgerEntries(...keys: xdr.LedgerKey[]) {
+      read();
+      if (chain.hang) await new Promise(() => {});
+      const entries = keys.flatMap((key) => {
+        if (key.switch() === xdr.LedgerEntryType.configSetting()) return [{ key, val: archival }];
+        const used = chain.used.get(key.contractData().key().nonceKey().nonce().toString());
+        return used ? [{ key, val: archival, lastModifiedLedgerSeq: used.ledger }] : [];
+      });
+      return { entries, latestLedger: chain.latest };
+    },
+    async getHealth() {
+      read();
+      return { status: "healthy", oldestLedger: 1, latestLedger: chain.latest };
+    },
+    async getTransactions({ startLedger }: { startLedger: number }) {
+      read();
+      const transactions = [...chain.used]
+        .filter(([, used]) => used.ledger === startLedger)
+        .map(([nonce, used]) => ({
+          status: "SUCCESS",
+          ledger: used.ledger,
+          txHash: used.hash,
+          envelopeXdr: TransactionBuilder.fromXDR(
+            signedPayload(nonce).transaction as string,
+            Networks.TESTNET,
+          ).toEnvelope(),
+        }));
+      return { transactions, cursor: "" };
+    },
+  };
+  const chain: FakeChain = {
+    latest: LATEST,
+    used: new Map(),
+    down: false,
+    hang: false,
+    rpc: () => server as unknown as BuyerRpc & CheckRpc,
+  };
+  return chain;
+}
+
+/** A network where nothing happens: its latest ledger stays at `LATEST`. */
+export const fakeRpc = fakeChain().rpc;
+
+/**
+ * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
+ * `nonce` and expiring in `expirationLedger`. Not signed: nothing here checks a signature.
+ */
+export function signedPayload(
+  nonce = "7",
+  expirationLedger = LATEST + 12,
+): Record<string, unknown> {
+  const transfer = new xdr.InvokeContractArgs({
+    contractAddress: new Address(USDC).toScAddress(),
+    functionName: "transfer",
+    args: [],
+  });
+  const entry = new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(BUYER).toScAddress(),
+        nonce: xdr.Int64.fromString(nonce),
+        signatureExpirationLedger: expirationLedger,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(transfer),
+      subInvocations: [],
+    }),
+  });
+  const tx = new TransactionBuilder(new Account(BUYER, "0"), {
+    fee: "100",
+    networkPassphrase: Networks.TESTNET,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: USDC,
+        function: "transfer",
+        args: [],
+        auth: [entry],
+      }),
+    )
+    .setTimeout(0)
+    .build();
+  return { transaction: tx.toXDR() };
+}
+
+/**
+ * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
+ * nonce; the first `failures` calls throw `error`.
  */
 export function fakeScheme(failures = 0, error: Error = tooLittle()): SchemeNetworkClient {
   let calls = 0;
   return {
     scheme: "exact",
-    async createPaymentPayload(x402Version, requirements) {
+    async createPaymentPayload(x402Version) {
       calls += 1;
       if (calls <= failures) throw error;
-      return { x402Version, payload: { fake: true, amount: requirements.amount } };
+      return { x402Version, payload: signedPayload(String(calls)) };
     },
   };
 }

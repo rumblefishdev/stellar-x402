@@ -34,6 +34,7 @@ services:
       - data:/openbao/file
       - audit:/openbao/logs
       - testnet-socket:/run/openbao/testnet
+      - pubnet-socket:/run/openbao/pubnet
     tmpfs:
       - /tmp
 
@@ -49,6 +50,13 @@ volumes:
   # tmpfs: nothing in it outlives the socket, and its owner and mode come from these options.
   testnet-socket:
     name: x402-openbao-testnet
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=100,gid=1000,mode=0750
+  # Mainnet's socket, the same way (ADR 0016).
+  pubnet-socket:
+    name: x402-openbao-pubnet
     driver_opts:
       type: tmpfs
       device: tmpfs

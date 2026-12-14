@@ -4,7 +4,7 @@ The facilitator's page, served at `https://sorobanscan.com/api/x402-facilitator/
 facilitator does and where a seller gets a pubnet API key (task 0106).
 
 The landing page is the design, its text as designed. The search box only holds what is typed
-(the facilitator has no `/discovery/search`), and the key card on it shows the design's
+(the page does not call `/discovery/search` yet), and the key card on it shows the design's
 placeholders. The page has no sign-in and no dashboard of its own: every "Get API Key" is a link
 to the API hub's sign-in, `HUB_SIGN_IN` in `src/hub.ts`, where a member signs in with Discord and
 finds the key in the hub's dashboard. An address the page doesn't know shows the landing page.

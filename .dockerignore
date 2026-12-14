@@ -1,5 +1,5 @@
-# The build context of the images (apps/facilitator/Dockerfile, apps/portal/Dockerfile). Never
-# secrets, and nothing a build makes itself.
+# The build context of the images (apps/facilitator/Dockerfile, apps/portal/Dockerfile,
+# apps/router/Dockerfile). Never secrets, and nothing a build makes itself.
 **/.env*
 **/.stellar
 **/*.pem

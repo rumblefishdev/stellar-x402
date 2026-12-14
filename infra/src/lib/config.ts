@@ -124,7 +124,7 @@ export interface Thresholds {
 }
 
 export interface EnvironmentConfig {
-  /** `production` for `x402@production`. */
+  /** `production`: the AWS names, and the shared unit's instance (`x402-portal@production`). */
   readonly envName: string;
   readonly awsRegion: string;
   /** The networks the facilitator serves: each network-scoped alarm is made once per entry. */

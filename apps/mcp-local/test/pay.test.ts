@@ -10,9 +10,12 @@ import type { PaymentConfig } from "../src/pay.js";
 import { createServer } from "../src/server.js";
 import {
   BUYER,
+  fakeChain,
   fakeScheme,
+  LATEST,
   noTrustline,
   PAY_TO,
+  signedPayload,
   slowScheme,
   startFakeSeller,
   tooLittle,
@@ -31,11 +34,13 @@ interface Paid {
   contentType: string | null;
   body: string;
   payment?: { transaction: string; amount: string };
-  error: { code: string; message: string };
+  error: { code: string; message: string; payment?: Record<string, unknown> };
 }
 
 let seller: FakeSeller;
 let client: Client;
+/** Each test's own network, which `check_payment` reads. */
+let chain: ReturnType<typeof fakeChain>;
 let logs: string[];
 /** Each test's own daily record, so no test sees another's spending. */
 let stateDir: string;
@@ -55,6 +60,7 @@ async function connect(
     payer: BUYER,
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
+    rpc: chain.rpc,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
     now: () => new Date("2026-10-13T12:00:00Z"),
     ...overrides,
@@ -80,6 +86,7 @@ async function reconnect(...args: Parameters<typeof connect>) {
 }
 
 beforeEach(async () => {
+  chain = fakeChain();
   seller = await startFakeSeller();
   stateDir = await mkdtemp(join(tmpdir(), "pay-test-"));
   await connect();
@@ -335,10 +342,10 @@ describe("call_paid_http", () => {
           scheme: "exact",
           // The signature is ready just as the deadline passes: signing wins the race, and the paid
           // request is the first to see the deadline gone.
-          createPaymentPayload(x402Version, requirements) {
+          createPaymentPayload(x402Version) {
             const signed = Promise.resolve({
               x402Version,
-              payload: { amount: requirements.amount },
+              payload: signedPayload(),
             });
             deadline.abort();
             return signed;
@@ -477,6 +484,125 @@ describe("call_paid_http", () => {
   });
 });
 
+describe("check_payment (0043)", () => {
+  /** The payment the first call sends: nonce 1, signed at `LATEST`, valid 12 ledgers. */
+  const sent = {
+    network: "stellar:testnet",
+    payer: BUYER,
+    payTo: PAY_TO,
+    asset: USDC,
+    amount: "10000",
+    nonce: "1",
+    signedLedger: LATEST,
+    expirationLedger: LATEST + 12,
+  };
+
+  async function check(payment: unknown) {
+    const result = await client.callTool({ name: "check_payment", arguments: { payment } });
+    return {
+      isError: result.isError,
+      ...payload<{
+        status: string;
+        latestLedger: number;
+        ledger?: number | null;
+        transaction?: string | null;
+        seconds?: number;
+        error: { code: string; message: string };
+      }>(result),
+    };
+  }
+
+  it.each([
+    ["payment_unknown", "error"],
+    ["payment_rejected", "rejected"],
+    ["payment_rejected", "refused"],
+  ] as const)("finds the payment %s (%s) carries on the chain", async (code, settle) => {
+    seller.settle = settle;
+    const { error } = await pay();
+    expect(error.code).toBe(code);
+    expect(error.payment).toEqual(sent);
+    expect(error.message).toContain("check_payment");
+
+    expect(await check(error.payment)).toEqual({
+      isError: undefined,
+      status: "pending",
+      latestLedger: LATEST,
+      expirationLedger: LATEST + 12,
+      seconds: 72,
+    });
+    chain.used.set("1", { ledger: LATEST + 2, hash: "b".repeat(64) });
+    chain.latest = LATEST + 3;
+    expect(await check(error.payment)).toMatchObject({
+      status: "settled",
+      ledger: LATEST + 2,
+      transaction: "b".repeat(64),
+    });
+  });
+
+  it("says not_settled once the expiry ledger closed with the nonce unused, unknown past its life", async () => {
+    chain.latest = LATEST + 12;
+    expect((await check(sent)).status).toBe("not_settled");
+    chain.latest = LATEST + 720;
+    expect((await check(sent)).status).toBe("unknown");
+  });
+
+  it("carries no payment with an error before anything was sent", async () => {
+    seller.price = "30000";
+    const { error } = await pay();
+    expect(error.code).toBe("over_price_limit");
+    expect(error.payment).toBeUndefined();
+    expect(error.message).not.toContain("check_payment");
+  });
+
+  it("takes a contract account as the payer", async () => {
+    const contract = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    expect((await check({ ...sent, payer: contract })).status).toBe("pending");
+  });
+
+  it("refuses a payment on a network this server does not pay on", async () => {
+    const result = await check({ ...sent, network: "stellar:pubnet" });
+    expect([result.isError, result.error.code]).toEqual([true, "invalid_input"]);
+  });
+
+  it.each([
+    ["a nonce that is not a number", { nonce: "seven" }],
+    ["a nonce past 64 bits", { nonce: "9223372036854775808" }],
+    ["a payer that is not an account or a contract", { payer: "alice" }],
+    [
+      "a payer with a wrong checksum",
+      { payer: `${BUYER.slice(0, -1)}${BUYER.endsWith("A") ? "B" : "A"}` },
+    ],
+    ["an expiry not above the ledger signed at", { expirationLedger: LATEST }],
+    ["an expiry more than 66 ledgers past signing", { expirationLedger: LATEST + 67 }],
+    ["a field of its own", { note: "x" }],
+  ])("refuses %s before reading the chain", async (_, change) => {
+    chain.down = true;
+    const result = await client.callTool({
+      name: "check_payment",
+      arguments: { payment: { ...sent, ...change } },
+    });
+    expect(result.isError).toBe(true);
+    // Refused by the input's schema, not a failed read: the agent must not just ask again.
+    expect(JSON.stringify(result.content)).not.toContain("upstream_error");
+    expect(logs.join()).not.toContain("rpc down");
+  });
+
+  it("says upstream_error within the time limit when the network does not answer", async () => {
+    await reconnect({}, { timeoutMs: 300 });
+    chain.hang = true;
+    const result = await check(sent);
+    expect([result.isError, result.error.code]).toEqual([true, "upstream_error"]);
+    expect(logs.join()).toContain("no answer in 300 ms");
+  });
+
+  it("says upstream_error, and to ask again, when the network cannot be read", async () => {
+    chain.down = true;
+    const result = await check(sent);
+    expect([result.isError, result.error.code]).toEqual([true, "upstream_error"]);
+    expect(logs.join()).toContain("rpc down");
+  });
+});
+
 describe("get_resource", () => {
   async function preview(path = "/forecast?city=Warsaw", url = `${seller.url}${path}`) {
     const result = await client.callTool({
@@ -605,7 +731,7 @@ describe("without payment config", () => {
     await connectTo(createServer({ ...config, allowInsecureLocal: true, log: () => {} }));
   });
 
-  it("lists and previews, but offers no call_paid_http tool", async () => {
+  it("lists and previews, but offers no call_paid_http or check_payment tool", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual([
       "list_resources",
