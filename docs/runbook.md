@@ -51,6 +51,8 @@ portal's backend, below).
 | `x402-router@production`            | the router, the public address of every network           |
 | `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
 | `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
+| `x402-deploy@pubnet`                | mainnet's deploy, refused in CI until 0171                |
+| `x402-watchdog@pubnet.timer`        | as testnet's, not enabled until 0171                      |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
 | `x402-host-probe.timer`             | every minute, the host's signals as metrics               |
@@ -153,7 +155,7 @@ in a planned break, with the services it touches stopped.
 Then check that each container kept what its compose file drops (task 0091):
 
 ```sh
-for p in x402-production x402-tunnel-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
+for p in x402-production x402-pubnet x402-tunnel-production x402-portal-production x402-router-production x402-openbao x402-metrics; do  # one each: repeated label filters must all match
   sudo docker ps -q --filter label=com.docker.compose.project=$p
 done | xargs -r sudo docker inspect --format \
   '{{.Name}} user={{.Config.User}} drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}'
@@ -307,7 +309,7 @@ or remove it after the restart.
   (`gh secret set DEPLOY_SSH_KEY --env production < deploy-production`), then
   `shred -u deploy-production`.
 - The host key: the server's `/etc/ssh/ssh_host_ed25519_key.pub`, read on the server, into
-  `HOST_KEY` in `.github/workflows/deploy-production.yml` by pull request.
+  `HOST_KEY` in `.github/workflows/deploy-production.yml` and `deploy-app.yml` by pull request.
 - The `production` environment: deployment branches limited to `deploy/production`, required
   reviewers with "Prevent self-review" on, since a dispatched `digest` skips the pull request, and
   the secret `DEPLOY_HOST` (a variable would print the server's address in every run's public
@@ -551,19 +553,30 @@ deploy by hand on the server (Deploy, above).
 
 - **A new host key,** after a reinstall: CI refuses the server, as it should. Read the new
   `/etc/ssh/ssh_host_ed25519_key.pub` on the server itself, through Hetzner's console or a session
-  you trust, never from a scan; pin it in `HOST_KEY` by pull request, and record its fingerprint in
-  task 0026's history.
-- **A leaked or lost deploy key:**
-  1. On a leak, cut the old key off at once; workflow deploys stop until step 3. It is
-     `x402-deploy`'s file, not the one of `deploy`, the admin user, in `/home/deploy`:
-     `sudo truncate -s 0 /var/lib/x402-deploy/.ssh/authorized_keys`.
+  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-production.yml`
+  (testnet's deploy) and `deploy-app.yml` (every other), and record its fingerprint in task 0026's
+  history.
+- **A leaked or lost deploy key,** here testnet's; each deploy has its own key, on its own line:
+  1. On a leak, cut the old key off at once: delete its line; its deploys stop until step 3, and
+     the others go on. It is `x402-deploy`'s file, not the one of `deploy`, the admin user, in
+     `/home/deploy`. The first command lists the scripts that have a key, each with its app's name
+     if it takes one (`/srv/x402/production/deploy-app.sh portal`); put the leaked key's between
+     the quotes of the second, whole. `sed` says nothing when no line matches, so the last one must
+     no longer list it:
+
+     ```sh
+     keys=/var/lib/x402-deploy/.ssh/authorized_keys
+     sudo cut -d, -f1 "$keys"
+     sudo sed -i '\#"/srv/x402/testnet/deploy.sh"#d' "$keys"
+     sudo cut -d, -f1 "$keys"
+     ```
+
   2. Make a new pair as in "Before the first deploy": the private half into `DEPLOY_SSH_KEY`, the
      public half into `deploy/ansible/files/deploy-production.pub` by pull request.
   3. Once that is on `deploy/production`, run the playbook from it (The playbook, above), then
      **Run workflow** on `deploy/production`: the merge's own deploy failed on the old key, and
-     nothing else starts one. The playbook writes the new key into
-     `authorized_keys`, which then holds only that one. Record its fingerprint in task 0026's
-     history.
+     nothing else starts one. The playbook writes `authorized_keys` whole, from the repo's public
+     halves. Record the new key's fingerprint in task 0026's history.
 
 ## OpenBao
 
@@ -3116,8 +3129,8 @@ alarms, the router's route to it, the metrics agent's target, a deploy on every 
 code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
 failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
 
-Its `/srv/x402/pubnet/.env` has no defaults: Compose refuses to start any of its services while
-one of these is empty.
+Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
+empty.
 
 ```sh
 FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
@@ -3143,8 +3156,8 @@ The first two after the promotion that brings it:
    sign and fails without paying; `/verify` goes on. `bao status` must say `Sealed false`: the
    socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
 
-The rest comes with task 0171, once 0100 has settled whether the server has a TPM: nothing uses it
-before, and a credential made earlier would be encrypted twice.
+The rest comes with task 0171: nothing uses it before. 0100 settles first whether the server has a
+TPM, or a credential made earlier would be encrypted twice.
 
 3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
    init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
@@ -3152,8 +3165,9 @@ before, and a credential made earlier would be encrypted twice.
    land in `/srv/x402/pubnet/creds`.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
-   `postgres-password.pubnet`. Its RPC URL list is no credential. Then its `.env`, with step 3's
-   address and its channels.
+   `postgres-password.pubnet`. Its RPC URL list is no credential. Then its account's funds and
+   channels, as OpenBao, step 6, but from mainnet's wallet, which 0171 names: Friendbot is
+   testnet's. Last its `.env`, with step 3's address and these channels.
 5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and

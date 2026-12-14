@@ -60,7 +60,7 @@ export const FILES: readonly FileRow[] = [
   { path: `${SERVER_DIR}/cloudflared.log`, group: "app", stream: "cloudflared", emf: false },
   { path: `${TESTNET_DIR}/deploy.log`, group: "app", stream: "deploy", emf: false },
   // Mainnet's own units (0126, ADR 0016), in /var/log/x402/pubnet, each to a stream named for it.
-  // No EMF entry: its signals come with 0171.
+  // No EMF entry: the facilitator's metrics go to Prometheus (0139).
   {
     path: "pubnet/facilitator.log",
     group: "app",

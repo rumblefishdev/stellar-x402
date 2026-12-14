@@ -60,8 +60,8 @@
     # (runbook, The metrics agent).
     metrics_agent_cert: "{{ playbook_dir }}/files/metrics-agent-{{ x402_environment }}.crt"
     # The files table of 0027's server-side spine; deploy/test checks both lists against it.
-    # Mainnet's (ADR 0016) are written out: switched off until task 0171, which adds its metrics
-    # file.
+    # Mainnet's (ADR 0016) are written out: switched off until task 0171. It has no metrics file:
+    # the facilitator's metrics go to Prometheus (0139).
     x402_log_dirs:
       - /var/log/x402
       - "/var/log/x402/{{ x402_network }}"
