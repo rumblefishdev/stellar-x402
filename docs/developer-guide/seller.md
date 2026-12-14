@@ -18,6 +18,10 @@ testnet.
 - A server reachable at a public `https` address. The Bazaar lists public names only, so
   `localhost`, a private address or a bare IP is paid but not listed. For a server on your machine,
   a tunnel gives you one, such as `cloudflared tunnel --url http://localhost:4021`.
+- Behind a tunnel or any proxy that ends TLS, a server that tells your route's URL from the request
+  must trust the proxy's `X-Forwarded-Proto`, or its `402` names an `http://` URL, which is paid but
+  never listed. In Express: `app.set("trust proxy", 1)`; upstream's middleware builds the URL from
+  `req.protocol`.
 - Two testnet accounts: the one you are paid at (`payTo`), and a second one to pay from in step 4.
 
 `@stellar-x402/sdk` is not on npm yet (task 0163 publishes it). Until then its helpers are used from
@@ -175,8 +179,8 @@ It must answer, within 10 seconds and without a redirect:
 
 - status `402`;
 - a `PAYMENT-REQUIRED` header, base64 JSON of x402 version 2 terms;
-- in those terms, an offer on `stellar:testnet` to the `payTo` you will be paid at, and an
-  `extensions.bazaar` block.
+- in those terms, `resource.url` at your public `https` address, an offer on `stellar:testnet` to
+  the `payTo` you will be paid at, and an `extensions.bazaar` block.
 
 To read the terms:
 
@@ -247,7 +251,7 @@ anyway. The reason is in your log (step 2):
 | `unsupported_version`  | the payment is not x402 version 2                                                                                                                                                            | Use the `@x402/*` 2.x packages, on your server and in the client                                                                                |
 | `too_large`            | the `bazaar` block is over 32 KiB                                                                                                                                                            | Shorten the examples and schemas                                                                                                                |
 | `invalid_info`         | the block doesn't have the shape the spec gives it: for HTTP, no `method`; for MCP, a tool name over 128 characters or with control characters; a description or media type that isn't valid | Declare the route with `declareDiscoveryExtension`; give `description` as plain text and `mimeType` as a media type, such as `application/json` |
-| `invalid_resource_url` | the paid URL is not an `http(s)` URL                                                                                                                                                         | Serve the route at an `https` URL                                                                                                               |
+| `invalid_resource_url` | the paid URL is not an `http(s)` URL, carries a user or password, has `//` in its path, ends its host with `.`, or is over 2,048 characters                                                  | Serve the route at an `https` URL                                                                                                               |
 | `resource_not_public`  | the URL's host is `localhost`, a private or special-use address, a bare IP, or an `mcp:` tool name                                                                                           | Serve the route under a public DNS name (a tunnel works on testnet)                                                                             |
 | `schema_too_complex`   | a schema nests deeper than 32 levels or has more than 1,000 nodes                                                                                                                            | Flatten the schema                                                                                                                              |
 | `internal_error`       | the facilitator failed, not your listing                                                                                                                                                     | Pay again later; if it stays, open an issue                                                                                                     |
@@ -257,27 +261,28 @@ is dropped.
 
 ### The settlement said `processing`, but the route isn't listed
 
-The facilitator then asked your route for its terms, unpaid, and didn't list what it got. It
-doesn't tell you why, so check each condition below with `curl` (step 3). The request it sends is
-your declared method on the paid URL, with the declared `queryParams` in the query, or the declared
-`body` as JSON for `POST`, `PUT` and `PATCH`. Its `User-Agent` starts with `stellar-bazaar/1`.
+The facilitator then asked your route for its terms, unpaid, and didn't list what it got. It doesn't
+tell you why, so check each condition below with `curl` (step 3). The request it sends is your
+declared method on the paid URL without its query, with the declared `queryParams` as the query, or
+the declared `body` as JSON for `POST`, `PUT` and `PATCH`. Its `User-Agent` starts with
+`stellar-bazaar/1`.
 
-| The route must                                                   | Check                                                                             |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| be `https` on a public address                                   | the URL starts with `https://` and its host resolves to a public address          |
-| answer without a redirect                                        | `curl -si` shows no `3xx`                                                         |
-| answer within 10 seconds, with a body under 64 KiB               | `curl -s -o /dev/null -w '%{time_total} %{size_download}\n' <url>`                |
-| answer `402` to the declared example request, not `400` or `401` | `curl -si` with the example's parameters shows `402`                              |
-| send readable terms in `PAYMENT-REQUIRED`                        | the header decodes to JSON with `"x402Version": 2` and an `accepts` list          |
-| offer the same network and `payTo` the payment went to           | an `accepts` entry has `"network": "stellar:testnet"` and your `payTo`            |
-| offer at most 8 options on that network and `payTo`              | count the `accepts` entries that match                                            |
-| carry the `bazaar` block in its own terms                        | the decoded terms have `extensions.bazaar`; it meets the rules in the table above |
-| describe the same route that was paid                            | the terms don't name another method or path                                       |
-| keep the whole listing under 36 KiB                              | the decoded terms, offers and `bazaar` block together                             |
+| The route must                                                   | Check                                                                                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| be `https` on a public address                                   | the decoded terms' `resource.url` starts with `https://` (see "What you need" for a proxy) and its host resolves to a public address |
+| answer without a redirect                                        | `curl -si` shows no `3xx`                                                                                                            |
+| answer within 10 seconds, with a body under 64 KiB               | `curl -s -o /dev/null -w '%{time_total} %{size_download}\n' <url>`                                                                   |
+| answer `402` to the declared example request, not `400` or `401` | `curl -si` with the example's parameters shows `402`                                                                                 |
+| send readable terms in `PAYMENT-REQUIRED`                        | the header decodes to JSON with `"x402Version": 2` and an `accepts` list                                                             |
+| offer the same network and `payTo` the payment went to           | an `accepts` entry has `"network": "stellar:testnet"` and your `payTo`                                                               |
+| offer at most 8 options on that network and `payTo`              | count the `accepts` entries that match                                                                                               |
+| carry the `bazaar` block in its own terms                        | the decoded terms have `extensions.bazaar`; it meets the rules in the table above                                                    |
+| describe the same route that was paid                            | the terms don't name another method or path                                                                                          |
+| keep the whole listing under 36 KiB                              | the decoded terms, offers and `bazaar` block together                                                                                |
 
 Fix the route, then pay once more (step 4). The facilitator checks one route at most once a minute,
-so wait a minute after the last payment. A payment whose `bazaar` block matches the listing already
-stored doesn't trigger a new check.
+so wait a minute after the last payment. A payment whose terms match the listing already stored doesn't
+trigger a new check.
 
 ## Optional: mark the listing as yours
 
