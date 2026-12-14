@@ -160,6 +160,13 @@ hub sees from that moment.
     (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
   - On the server, check that a container on one facilitator's network can't reach the router's
     other addresses: the rehearsal shows it on another machine's Docker only.
+  - The balance alarms have one pair of thresholds for both networks, 25 and 10 XLM
+    (`infra/envs/production.json`): set mainnet's once its float is decided.
+  - Two comments in `packages/metrics-catalog` say both networks share one database, the reason
+    given for `store_prune_failures_total` and `search_card_failures_total` carrying no network:
+    each network has its own since ADR 0016.
+  - `.github/workflows/pgbackrest-image.yml` and the runbook name testnet's compose file as the one
+    place that pins pgBackRest's image; with mainnet's service there are two.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
