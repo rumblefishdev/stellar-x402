@@ -15,6 +15,12 @@ history:
     note: >
       Spawned from 0126: it renames testnet's units and directory by network; the names that
       can't change within its break wait for this task.
+  - date: "2026-12-14"
+    status: backlog
+    who: karolkow
+    note: >
+      From #321's comparison of the two networks: testnet's log streams, deploy workflow and
+      deploy key are renamed here too.
 ---
 
 # Rename testnet's remaining production names, in stages
@@ -30,7 +36,10 @@ them, one stage at a time, so every name on the server and in AWS says which net
 - Kept by 0126: the Docker project and networks (`x402-production*`), the Postgres data volume
   (Docker can't rename a volume), the CloudWatch log groups (`/x402/production/app` and
   `/metrics`), the SSM parameters under `/x402/production/`, the logging certificate's CN, and
-  the GitHub environment `production`. 0126 does move testnet's log files, to
+  the GitHub environment `production`. With that environment go the two names made after it, its
+  workflow (`deploy-production.yml`) and its deploy key (`deploy-production.pub`), and testnet's
+  log streams without a network in their name (`facilitator`, `facilitator-stderr`, `deploy`),
+  beside mainnet's with `-pubnet`; no alarm reads a stream by its name. 0126 does move testnet's log files, to
   `/var/log/x402/testnet`; they still ship to the `production` log groups.
 - Each name is read in several places (the playbook, the units, the host probe, the infra
   alarms, the deploy workflow), so a stage changes one name everywhere at once.

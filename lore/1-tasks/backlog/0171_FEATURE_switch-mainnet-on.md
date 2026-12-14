@@ -142,6 +142,8 @@ hub sees from that moment.
   - The playbook refuses to copy testnet's compose file while its `.env` lacks a name the file
     requires; mainnet's is copied without that check, so a new required name would stop its next
     start.
+  - The playbook names testnet through a variable and spells mainnet out. Once it does the same
+    for both, each such task loops over the two networks.
   - The fee values from 0010 need a way in: neither compose file passes `MAX_FEE_STROOPS` or
     `INCLUSION_FEE_STROOPS`, so mainnet would run on testnet's defaults.
   - Decide whether mainnet's backups share testnet's Storage Box account, path and passphrase, or
