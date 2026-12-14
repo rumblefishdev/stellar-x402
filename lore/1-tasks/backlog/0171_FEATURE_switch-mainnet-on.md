@@ -56,6 +56,9 @@ hub sees from that moment.
   - OpenBao's daily snapshot checked to hold mainnet's key too;
   - a restore drill of mainnet's backup, as the runbook asks of Postgres backups before mainnet;
   - infra's mainnet RPC endpoints and the sellers' uptime check, where they name testnet only.
+- Mainnet's RPC URL list, `deploy/pubnet/rpc-urls.pubnet`: choose the providers for mainnet's
+  payments, and add the playbook's copy and stamp guard as testnet's list has (0117). Mainnet's
+  compose file already reads the file, so the unit can't start before it is there.
 - Mainnet's funded account and channels, and its secret files, on the server; its facilitator's
   first deploy.
 - The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and
