@@ -76,6 +76,80 @@ pub enum BuyerError {
     UnexpectedAuthorization,
 }
 
+/// What a 402 asks a buyer to pay: the terms [`Buyer::pay`] signs for, read without signing.
+///
+/// [`Buyer::pay`] has no limit of its own and signs whatever the seller asks, so read the offer
+/// first and decide:
+///
+/// ```
+/// # fn decide(payment_required: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// use stellar_x402::Offer;
+///
+/// let offer = Offer::from_header(payment_required)?;
+/// if offer.amount > 10_000 {
+///     return Err(format!("{} base units of {} is too much", offer.amount, offer.asset).into());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Offer {
+    pub network: Network,
+    /// The token's contract, `C…`. The seller names it: check it is the token you mean to pay in.
+    pub asset: String,
+    /// The account or contract that is paid.
+    pub pay_to: String,
+    /// In the token's base units.
+    pub amount: u128,
+    /// How long the signed payment can be settled.
+    pub max_timeout_seconds: u64,
+}
+
+impl Offer {
+    /// Reads the value of a 402's `PAYMENT-REQUIRED` header: the terms [`Buyer::pay`] pays for
+    /// the same header, by the same choice among several. Nothing is asked of the network.
+    pub fn from_header(payment_required: &str) -> Result<Self, BuyerError> {
+        let required = required(payment_required)?;
+        let (_, terms) = chosen(&required)?;
+        Ok(Self {
+            network: terms.network,
+            asset: terms.asset.to_owned(),
+            pay_to: terms.pay_to.to_owned(),
+            amount: terms.amount.unsigned_abs(),
+            max_timeout_seconds: terms.max_timeout_seconds,
+        })
+    }
+}
+
+/// A 402's `PAYMENT-REQUIRED` header as JSON.
+fn required(payment_required: &str) -> Result<Map<String, Value>, BuyerError> {
+    STANDARD
+        .decode(payment_required.trim())
+        .ok()
+        .and_then(|json| serde_json::from_slice::<Map<String, Value>>(&json).ok())
+        .filter(|required| required.get("x402Version").and_then(Value::as_u64) == Some(2))
+        .ok_or(BuyerError::NotTerms)
+}
+
+/// The terms a buyer pays of the ones a 402 offers: the first `exact` entry on a Stellar network
+/// that it can read. When it can read none, the error is the first such entry's.
+fn chosen(required: &Map<String, Value>) -> Result<(&Value, Terms<'_>), BuyerError> {
+    let mut unread = BuyerError::NoTerms;
+    let offered = required.get("accepts").and_then(Value::as_array);
+    for terms in offered.into_iter().flatten() {
+        if terms["scheme"] != "exact" || network_of(terms).is_none() {
+            continue;
+        }
+        match read(terms) {
+            Ok(read) => return Ok((terms, read)),
+            Err(error) if matches!(unread, BuyerError::NoTerms) => unread = error,
+            Err(_) => {}
+        }
+    }
+    Err(unread)
+}
+
 /// The terms of one `exact` payment, as the buyer reads them.
 struct Terms<'a> {
     network: Network,
@@ -128,37 +202,17 @@ impl Buyer {
     /// result the value of the `PAYMENT-SIGNATURE` header to send the request again with.
     ///
     /// Pays the first `exact` terms on a Stellar network that the buyer can read: an entry it
-    /// cannot (an amount that is no number, a fee it would pay itself) is passed over for a later one,
-    /// and is the error only when no entry is left. Nothing leaves the buyer's account
-    /// here: the payment is a signed authorization, and it is the seller's facilitator that
-    /// settles it, once, within the terms' `maxTimeoutSeconds`.
+    /// cannot (an amount that is no number, a fee it would pay itself, an account it cannot
+    /// name) is passed over for a later one, and is the error only when no entry is left.
+    /// Nothing leaves the buyer's account here: the payment is a signed authorization, and it is
+    /// the seller's facilitator that settles it, once, within the terms' `maxTimeoutSeconds`.
+    ///
+    /// **Whatever the seller asks is signed**: any amount, in any token, to any account. There
+    /// is no limit here. Read the same header with [`Offer::from_header`] first and pay only
+    /// what you mean to.
     pub async fn pay(&self, payment_required: &str) -> Result<String, BuyerError> {
-        let required = STANDARD
-            .decode(payment_required.trim())
-            .ok()
-            .and_then(|json| serde_json::from_slice::<Map<String, Value>>(&json).ok())
-            .filter(|required| required.get("x402Version").and_then(Value::as_u64) == Some(2))
-            .ok_or(BuyerError::NotTerms)?;
-        let mut unread = BuyerError::NoTerms;
-        let mut readable = None;
-        let offered = required.get("accepts").and_then(Value::as_array);
-        for terms in offered.into_iter().flatten() {
-            if terms["scheme"] != "exact" || network_of(terms).is_none() {
-                continue;
-            }
-            match read(terms) {
-                Ok(read) => {
-                    readable = Some((terms, read));
-                    break;
-                }
-                // The first entry's error is the one told, when none can be read.
-                Err(error) if matches!(unread, BuyerError::NoTerms) => unread = error,
-                Err(_) => {}
-            }
-        }
-        let Some((accepted, terms)) = readable else {
-            return Err(unread);
-        };
+        let required = required(payment_required)?;
+        let (accepted, terms) = chosen(&required)?;
         let transaction = self.transaction(&terms).await?;
         // The payment as upstream's `x402Client` builds it: the terms it was made for, and the
         // 402's resource and extensions echoed.
@@ -390,11 +444,14 @@ fn read(terms: &Value) -> Result<Terms<'_>, BuyerError> {
             "the facilitator does not pay the fee (areFeesSponsored)",
         ));
     }
+    // An account the crate cannot name in a contract call, a muxed one among them.
+    let pay_to = text("payTo")?;
+    sc_address(pay_to)?;
     let max_timeout_seconds = terms["maxTimeoutSeconds"].as_u64().filter(|it| *it > 0);
     Ok(Terms {
         network,
         asset,
-        pay_to: text("payTo")?,
+        pay_to,
         amount,
         max_timeout_seconds: max_timeout_seconds.ok_or_else(|| refuse("no maxTimeoutSeconds"))?,
     })
