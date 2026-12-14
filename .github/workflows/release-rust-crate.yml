@@ -22,19 +22,47 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The whole history: the tag is checked against `develop` below.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # Same version as packages/sdk/rust/rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.97.1
+          components: clippy
+      # A tag on a branch that was never merged, or on a commit that was rebased away, publishes
+      # nothing: a version on crates.io cannot be taken back.
+      - name: The tagged commit is on develop
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
       - name: The tag names the version in Cargo.toml
         run: |
           version=$(cargo metadata --manifest-path packages/sdk/rust/Cargo.toml --locked --no-deps --format-version 1 | jq -r '.packages[0].version')
           test "$GITHUB_REF_NAME" = "rust-v$version"
       - name: The changelog has the version
-        run: grep -q "^## ${GITHUB_REF_NAME#rust-v}$" packages/sdk/rust/CHANGELOG.md
-      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --all-features
+        run: grep -Fqx "## ${GITHUB_REF_NAME#rust-v}" packages/sdk/rust/CHANGELOG.md
+      # What CI's job `sdk-rust` ran on this commit, again: the tag may be pushed before CI ends,
+      # or after it failed.
+      - name: Lint and test every feature set
+        working-directory: packages/sdk/rust
+        run: |
+          for features in "" "--no-default-features" "--no-default-features --features tower" \
+            "--no-default-features --features signing" "--no-default-features --features actix" \
+            "--no-default-features --features signing,actix" "--all-features"; do
+            cargo clippy --locked --all-targets $features -- -D warnings || exit 1
+            cargo test --locked $features || exit 1
+          done
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.81.0
+      - name: The oldest supported Rust builds every feature set but actix
+        working-directory: packages/sdk/rust
+        run: |
+          for features in "" "--no-default-features" "--no-default-features --features tower" \
+            "--features signing" "--no-default-features --features signing"; do
+            cargo +1.81.0 check --locked $features || exit 1
+          done
       # Packages the crate, builds the package as a dependent would get it, and uploads it.
-      - run: cargo publish --manifest-path packages/sdk/rust/Cargo.toml --locked
+      - run: cargo +1.97.1 publish --manifest-path packages/sdk/rust/Cargo.toml --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
