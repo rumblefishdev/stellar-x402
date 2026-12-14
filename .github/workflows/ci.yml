@@ -117,20 +117,22 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --manifest-path packages/sdk/rust/Cargo.toml --all --check
       # With the axum layer, with no feature and with the tower layer alone: the core must build
-      # without a framework, and the tower layer without axum. Then with `signing`, beside axum
-      # (every feature) and alone. `--locked`: a stale Cargo.lock fails here and not only on 1.81.
+      # without a framework, and the tower layer without axum. Then `signing` alone, `actix`
+      # alone, and every feature. `--locked`: a stale Cargo.lock fails here and not only on 1.81.
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features tower -- -D warnings
-      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --features signing -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features signing -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features actix -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --all-features -- -D warnings
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features tower
-      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --features signing
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features actix
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --all-features
       # The oldest Rust the crate promises, `rust-version` in its Cargo.toml, with Cargo.lock's
-      # versions, for the same five sets of features.
+      # versions: every set above without `actix`, which needs Rust 1.88 (actix-web 4.14).
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.81.0
