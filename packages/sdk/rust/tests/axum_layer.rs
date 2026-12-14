@@ -406,6 +406,53 @@ async fn a_payment_for_other_terms_is_refused_without_asking_the_facilitator() {
 }
 
 #[tokio::test]
+async fn a_payment_that_echoes_other_extensions_is_refused_without_asking_the_facilitator() {
+    let seller = seller().await;
+    let unpaid = seller.get("/weather?city=Warsaw").await;
+    let required = decoded(&unpaid, "payment-required").unwrap();
+    let mut extensions = required["extensions"].clone();
+    extensions["bazaar"]["info"]["input"]["queryParams"]["city"] = json!("Paris");
+    let payment = json!({
+        "x402Version": 2,
+        "accepted": required["accepts"][0],
+        "extensions": extensions,
+        "payload": {}
+    });
+
+    let response = seller.pay_with("/weather?city=Warsaw", &payment).await;
+
+    // `@x402/core` 2.34.0's `validateExtensions`, between the terms' match and `/verify`.
+    assert_eq!(response.status(), 402);
+    let answered = decoded(&response, "payment-required").unwrap();
+    assert_eq!(answered["error"], "extension_echo_mismatch");
+    assert_eq!(answered["extensions"], required["extensions"]);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({ "error": "extension_echo_mismatch" })
+    );
+    assert_eq!(seller.served(), 0);
+    assert_eq!(seller.asked(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_payment_that_echoes_the_advertised_extensions_is_served() {
+    let seller = seller().await;
+    let unpaid = seller.get("/weather?city=Warsaw").await;
+    let required = decoded(&unpaid, "payment-required").unwrap();
+    let payment = json!({
+        "x402Version": 2,
+        "accepted": required["accepts"][0],
+        "extensions": required["extensions"],
+        "payload": {}
+    });
+
+    let response = seller.pay_with("/weather?city=Warsaw", &payment).await;
+
+    assert_eq!(response.status(), 200);
+    assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
+
+#[tokio::test]
 async fn a_payment_header_that_cannot_be_read_gets_the_terms_again() {
     let seller = seller().await;
 
