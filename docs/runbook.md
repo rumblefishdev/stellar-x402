@@ -310,10 +310,13 @@ or remove it after the restart.
   `shred -u deploy-production`.
 - The host key: the server's `/etc/ssh/ssh_host_ed25519_key.pub`, read on the server, into
   `HOST_KEY` in `.github/workflows/deploy-production.yml` and `deploy-app.yml` by pull request.
+- The server's address: the repository's secret `DEPLOY_HOST`, one for every deploy (a variable would
+  print it in every run's public log). An environment's secret of the same name wins over it,
+  so a new environment gets none, and the old copies in `production` and `production-portal` are
+  deleted once the router's first deploy has shown that this one works.
 - The `production` environment: deployment branches limited to `deploy/production`, required
   reviewers with "Prevent self-review" on, since a dispatched `digest` skips the pull request, and
-  the secret `DEPLOY_HOST` (a variable would print the server's address in every run's public
-  log) and the variable `DEPLOY_PORT`. `deploy/production` is protected: a pull request with an
+  the variable `DEPLOY_PORT`. `deploy/production` is protected: a pull request with an
   approving review, approved after its last push by someone other than whoever made it (a push to
   `develop` while a promotion is open lands in it), no bypass.
 - The repo's Actions settings: default workflow permissions read-only, and "Allow GitHub Actions
@@ -1937,8 +1940,8 @@ doesn't start.
    public half in `deploy/ansible/files/deploy-portal-production.pub`, the private half in the
    `production-portal` environment's secret `DEPLOY_SSH_KEY`, then
    `shred -u deploy-portal-production`. The environment has `production`'s reviewers with
-   "Prevent self-review", no admin bypass, deployment branches limited to `deploy/production`,
-   and the secret `DEPLOY_HOST`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
+   "Prevent self-review", no admin bypass, and deployment branches limited to
+   `deploy/production`; no `DEPLOY_PORT`, as `production` has none, so the workflow uses
    port 22. Step 2's playbook puts the key in `authorized_keys`, held to `deploy-app.sh portal`. A new
    key later is the facilitator's procedure (The deploy key and the host key) with these names.
 8. **The hostname,** `x402-portal.sorobanscan.com` to `http://portal:4022` on the tunnel `x402`,
@@ -2413,7 +2416,7 @@ answer: the seller got a 502), `supported_unavailable`, `router_error`; never a 
 
 1. **Before the promotion that brings the router merges:** the `production-router` environment,
    as `production-portal` (the same reviewers, "Prevent self-review", no admin bypass,
-   `deploy/production` only, and `DEPLOY_HOST`), and the deploy key, as the portal's (The portal's
+   `deploy/production` only), and the deploy key, as the portal's (The portal's
    backend, step 7), with these names: `ssh-keygen -t ed25519 -N '' -C
 x402-deploy-router-production -f deploy-router-production`, the public half committed as
    `deploy/ansible/files/deploy-router-production.pub`, the private half in the environment's
@@ -3170,8 +3173,8 @@ TPM, or a credential made earlier would be encrypted twice.
    testnet's. Last its `.env`, with step 3's address and these channels.
 5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
-   playbook again), the environment `production-pubnet` with `production`'s reviewers and
-   `DEPLOY_HOST`.
+   playbook again), the environment `production-pubnet` with `production`'s
+   reviewers.
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 

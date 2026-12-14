@@ -6,8 +6,8 @@
 # deployment. A job of a called workflow names the environment itself, and its secrets come from
 # it when the caller passes `secrets: inherit` (docs.github.com, Reuse workflows).
 #
-#   inputs.environment  the GitHub environment: its rules and its DEPLOY_SSH_KEY, DEPLOY_HOST and
-#                       DEPLOY_PORT (22 unless set)
+#   inputs.environment  the GitHub environment: its rules and its DEPLOY_SSH_KEY and
+#                       DEPLOY_PORT (22 unless set); DEPLOY_HOST is the repository's
 #   inputs.url          the environment's URL
 #   inputs.digest       the image to deploy, sha256:…
 #   inputs.timeout      minutes, above the server's deploy unit's own cap
@@ -28,9 +28,9 @@ on:
       timeout:
         type: number
         required: true
-    # No `secrets:` list: the caller passes `secrets: inherit`, and the job takes DEPLOY_SSH_KEY and
-    # DEPLOY_HOST from the environment it names (docs.github.com, Reuse workflows). An empty one
-    # fails the SSH step, loudly.
+    # No `secrets:` list: the caller passes `secrets: inherit`, and the job takes DEPLOY_SSH_KEY from
+    # the environment it names (docs.github.com, Reuse workflows) and DEPLOY_HOST from the
+    # repository. An empty one fails the SSH step, loudly.
 
 permissions: {}
 

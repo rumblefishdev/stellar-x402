@@ -9,8 +9,9 @@
 #   secrets.DEPLOY_SSH_KEY  mainnet's deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-pubnet.pub); not testnet's key, which can't
 #                           start this deploy
-#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
-#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+#   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+# The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
+# public repo's logs mask it.
 name: Deploy pubnet
 
 on:
@@ -52,5 +53,6 @@ jobs:
       digest: ${{ inputs.digest }}
       # Above the deploy unit's 60 min cap on a long migration.
       timeout: 75
-    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
+    # repository's DEPLOY_HOST.
     secrets: inherit
