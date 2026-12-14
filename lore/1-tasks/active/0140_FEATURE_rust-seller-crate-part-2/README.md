@@ -168,6 +168,69 @@ One after another, each to `develop`:
   `upto` payment; the session has no PostgreSQL to run one. Open, with PR 4.
 - 143 tests with axum, 77 with `tower` alone, 74 with no feature.
 
+### PR 4: signing, the `exact` buyer and the seller's own `upto` key
+
+- The feature `signing` (`ed25519-dalek` 2, `sha2` 0.10, `stellar-xdr` 22.2): `Signer`, an
+  account's key read from its secret seed, signs Soroban authorization entries.
+- **Buyer, `exact`:** `Buyer::pay` takes a 402's `PAYMENT-REQUIRED` and returns the
+  `PAYMENT-SIGNATURE` to ask again with. It makes upstream's requests in upstream's order: the
+  latest ledger, Horizon's last 20 ledgers for their pace, the transfer simulated, the one entry
+  signed, the transfer simulated again. `examples/buyer.rs` pays one URL.
+- `tests/fixtures/exact-client-upstream.json` (`upstream/exact-client.mjs`): `@x402/stellar`
+  2.34.0's client on canned answers of the RPC and Horizon, with the clock fixed, for four ways
+  Horizon can answer. The crate's buyer, given the same answers, sends the same two transactions
+  to be simulated and makes the same payment, byte for byte, the signed entry in it.
+- **Seller, `upto`, self-managed:** `PaymentGate::charge_up_to_signed(…, signer)`. The 402 names
+  the signer's account as `receiverAuthorizer`; `/verify` gets the buyer's payment as it came;
+  `/settle` gets it with `payload.receiverAuthorization`, the seller's signed entry for the
+  amount the route used (the maximum when it says nothing, zero included).
+- `tests/fixtures/receiver-authorization-upstream.json` (`upstream/receiver-authorization.mjs`):
+  the buyer's entry with each kind of address credentials, and for each the seller's entry for
+  three amounts, signed by `@stellar/stellar-sdk`'s `authorizeEntry`. The crate sends the same
+  bytes to `/settle`.
+- `tests/testnet.rs`, run by hand (`--ignored`): a Rust buyer pays a Rust seller on axum through
+  the public testnet facilitator, with new friendbot accounts and 0.0001 XLM through its token
+  contract (the session has no testnet USDC).
+- CI's `sdk-rust` job lints, tests and checks on 1.81 two more sets of features: `signing` beside
+  axum (every feature there is) and `signing` alone.
+- 153 tests with axum and `signing`, 75 with `signing` alone; without it the counts are PR 3's.
+
+**Transactions on testnet (2026-12-14), for the Tranche #3 evidence:**
+
+| What | Transaction | Ledger |
+| --- | --- | --- |
+| `exact`: Rust buyer, Rust seller (axum), our public testnet facilitator settles 0.0001 XLM | `4005f64b42cd6b45c1237bd521e9946beb2d72f4bca2b90c6fd155a80b3a8702` | 6245397 |
+| The same, an earlier run of the same test | `40a56f6551fc2e4ae760e1be848ed8f00762ae878ed744b98fbe513533c70ab8` | 6245273 |
+| `upto`, self-managed: the crate signs 250 of at most 1000; `settle_upto` on the canonical UptoProxy, submitted by `live/upto-self-managed.mjs` | `fd6e210284fdd2c5297d88e719be556607b258229f194ce24b3c58584bb35b17` | 6245333 |
+| The same with the buyer's entry in `AddressV2` credentials, 400 of at most 1000 | `ee381c4926decb9f4bb6f45b38344b46841a6f97be5c2d2e4282bcee3bf31f0a` | 6245371 |
+
+The two `upto` rows are not the first acceptance criterion's hash: no facilitator settled them.
+`live/upto-self-managed.mjs` stands in for one on chain: a buyer signs the scheme's entry with the
+SDK, a seller's gate from this crate signs the amount (the second test of `tests/testnet.rs`
+prints what the gate sends to `/settle`), and the script submits `settle_upto` with both. The
+contract took the crate's signature and moved the amount the seller signed, not the maximum.
+
+**Not run: `/verify` live against a local facilitator with `UPTO_VERIFY=true`** (scope point 2).
+The session's machine has no PostgreSQL and no Docker to start a facilitator with, and the public
+one has the flag off. What stands in: the fixture tests for what `/verify` and `/settle` are sent,
+and the two settlements above, which check on chain everything `/verify` simulates. Left for
+whoever has a local facilitator: start it with `UPTO_VERIFY=true`, a seller with
+`charge_up_to_signed` against it, and send a signed `upto` payment (the buyer's entry of
+`live/upto-self-managed.mjs`).
+
+**What PR #344 and PR #351 (0015) say that a seller on this crate meets:**
+
+- Self-managed with a `G…` key: `/verify` simulates `settle_upto` from the receiver authorizer's
+  own account, so that account must exist on chain. The seller signs nothing at `/verify`. In the
+  README.
+- A receiver authorizer behind a contract (`C…`) is task 0146; the crate's `Signer` is a key.
+- Our facilitator will settle `upto` for Stellar Asset Contract tokens only.
+- Facilitator-delegated `/settle` will need an API key whose owner is linked to the terms'
+  `payTo` (ADR 0018), on testnet too; self-managed needs none. `Facilitator::with_api_key` sends
+  one already.
+- `/supported` lists `upto` after 0178 and 0109; until then a route priced with `upto` does not
+  start against our facilitator (decision 10).
+
 ## Design Decisions
 
 ### From Plan
@@ -252,6 +315,60 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
     network alone, and covers a missing receiver authorizer too.
 18. **The scripts behind the upstream fixtures are in the task** (`upstream/`), so a fixture can
     be made again for a newer upstream.
+19. **Signing is behind the feature `signing`, on `stellar-xdr` 22.2, and the oldest Rust stays
+    1.81.** 22.2 is the newest that builds with 1.81 (newer ones need 1.84 and up). 28 more
+    crates in `Cargo.lock`, no version of an existing one changed; all MIT, Apache-2.0 or
+    BSD-3-Clause (`fiat-crypto` also offers BSD-1-Clause), inside the M1 audit's list. A seller
+    that signs nothing builds none of them.
+20. **What 22.2 lacks is handled on the bytes, in three places.** (a) A simulation's
+    `SorobanTransactionData` may have a layout newer than 22.2 knows, so the buyer never decodes
+    it: the envelope carries it as it came, and the fee is read from its last eight bytes, as the
+    SDK's `assembleTransaction` computes it (100 plus the data's own resource fee, not
+    `minResourceFee`; the fixture tells the two apart). (b) `AddressV2` credentials have the first
+    kind's fields under the number 2, so an entry is decoded with the number swapped. (c) A muxed
+    account inside a contract call has no form in 22.2: `SigningError::Muxed`, so a Rust buyer
+    cannot pay a muxed `payTo`.
+21. **The buyer asks for and signs the first kind of address credentials**
+    (`useUpgradedAuth: false` in `simulateTransaction`). `@x402/stellar` 2.34.0 asks for the
+    newer kind (the SDK's default from 17.5) and signs what comes back: on testnet today that is
+    `AddressV2` (probed: the RPC records `AddressV2` when asked and `Address` when not). Both are
+    valid by the `exact` spec, and our testnet facilitator takes both: it settled the crate's
+    payment and answered `isValid: true` at `/verify` for an unmodified 2.34.0 client's. So on
+    the real network the crate's entry and upstream's differ in kind; on the fixture's answers,
+    where the RPC records the first kind, they are equal byte for byte. Signing `AddressV2` (a
+    second preimage, with the address in it) is left for when a facilitator stops taking the
+    first kind, or with a newer `stellar-xdr`.
+22. **The buyer signs only its own transfer.** Upstream signs the entries a simulation returns
+    once their signer is the payer. The crate compares the returned entry with the transfer it
+    built (token, from, to, amount, nothing under it) and refuses anything else, a second entry
+    included (`BuyerError::UnexpectedAuthorization`): an RPC is not trusted with what gets signed.
+23. **The buyer validates terms as upstream's `validateCreateAndSignPaymentInput` does** (a
+    positive whole amount, a contract as the asset, `areFeesSponsored: true`) and pays the first
+    `exact` terms on a Stellar network. No spend limits and no choice among several terms, which
+    upstream's `x402Client` has: the caller of `Buyer::pay` decides whether to pay.
+24. **Pubnet needs `Buyer::rpc_url`**, as upstream's client needs an RPC URL there; testnet
+    falls back on SDF's public RPC and Horizon as upstream does.
+25. **A self-managed seller reads the buyer's entry before the route runs**, after a valid
+    `/verify`, and signs for the maximum to find out whether it can. An entry it cannot sign for
+    gets 402 with the scheme's `invalid_upto_stellar_payload_malformed` or
+    `…_unsupported_credential_type` and `PaymentEvent::AuthorizationUnread`, in place of a route
+    that ran and a `/settle` that cannot be asked. It reads `Address` and `AddressV2` and refuses
+    the source account's credentials and credentials with delegates, as the scheme does.
+26. **The seller's entry is signed with the first kind of address credentials, expires with the
+    buyer's allowance, and its nonce is made from the buyer's entry and the amount**
+    (`sha256("stellar-x402 receiver authorization" ‖ entry ‖ amount)`, first 8 bytes). So the
+    second `/settle` after a `settlement_pending` sends the same entry, and two amounts for one
+    payment never share a nonce. The scheme leaves the nonce to the signer.
+27. **The seller checks nothing of the buyer's entry against its terms** (`to`, the maximum, the
+    authorizer): `/verify` does, and a signature over other arguments than the facilitator
+    submits authorizes nothing. A lying facilitator can serve a seller unpaid in any mode.
+28. **Self-managed needs the facilitator to list `upto`, and no key of its.** `Supported::supports`
+    asks for the facilitator's receiver authorizer only when the terms name none
+    (`PaymentRequirements::with_receiver_authorizer`), and `with_supported` leaves the seller's
+    in place. Decision 10 (strict) holds for both modes.
+29. **The live test pays in XLM through its token contract**, with new friendbot accounts, as
+    `apps/facilitator/test/live/pay-through.ts` does: testnet USDC comes from Circle's faucet,
+    and the test must run on any machine.
 
 ## Acceptance Criteria
 
@@ -260,10 +377,16 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
       recorded for the Tranche #3 evidence
       (open: the seller's side is built in PR 3 and tested against upstream's middleware; our
       facilitator's `/settle` refuses `upto` and `/supported` does not list it until later slices
-      of 0015, and no unmodified client signs Stellar `upto` yet)
-- [ ] Given a 402 from a Stellar seller, when the Rust client pays it with `exact`, then our
+      of 0015, and no unmodified client signs Stellar `upto` yet. PR 4 settled two `upto`
+      payments on testnet with the crate's signature, submitted without a facilitator: evidence
+      for the crate's side, not this criterion's hash)
+- [x] Given a 402 from a Stellar seller, when the Rust client pays it with `exact`, then our
       facilitator settles the payment on testnet, and a test covers the signed entry against one
       `@x402/stellar` builds from the same input; or the buyer side is dropped in writing
+      (PR 4: transaction `4005f64b…8702` through the public testnet facilitator, by
+      `tests/testnet.rs`; `a_buyer_signs_the_payment_upstreams_client_signs` compares the whole
+      payment with `@x402/stellar` 2.34.0's on the same answers. On the real network the two
+      differ in the kind of credentials: decision 21)
 - [ ] Given each framework the task names, when its example server runs, then it charges for a
       route as part 1's example does
 - [x] Given a paid route whose streamed body breaks before it ends, when the server answers, then

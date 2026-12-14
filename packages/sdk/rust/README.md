@@ -4,8 +4,9 @@ Charge for an HTTP route with [x402](https://www.x402.org) payments on Stellar, 
 service. The seller signs nothing and holds no key: the buyer signs the payment, and a facilitator
 checks it, settles it and pays the network fee.
 
-The seller's side of the `exact` and `upto` schemes, on axum, on hyper and on any tower server.
-Not published yet; the buyer's side and actix-web are being built (task 0140).
+The seller's side of the `exact` and `upto` schemes, on axum, on hyper and on any tower server;
+with the feature `signing`, the buyer's side of `exact` too. Not published yet; actix-web is being
+built (task 0140).
 
 ## Charge for an axum route
 
@@ -120,7 +121,7 @@ The amount is authorized on chain by a key called the receiver authorizer, which
 its payment to. `charge_up_to` uses the facilitator's own (facilitator-delegated mode): the 402
 names the key the facilitator lists as `extra.receiverAuthorizer` in `/supported`, and the seller
 still holds no key. The seller trusts that facilitator to settle the amount it was asked for and
-no more. The mode where the seller signs each amount with its own key is being built.
+no more. [A seller can sign each amount itself](#sign-each-amount-yourself) instead.
 
 **The route needs a facilitator that lists `upto` with that key.** One that does not stops the
 seller at start (`GateError::Unsupported`, or `NoReceiverAuthorizer` when the key is missing); a
@@ -130,6 +131,40 @@ does not list `upto` yet (task 0015): it verifies `upto` payments on testnet beh
 settles none.
 
 `upto` pays an account (`G…`) or a contract (`C…`), not a muxed account (`M…`).
+
+### Sign each amount yourself
+
+With the feature `signing` the receiver authorizer can be a key of the seller's own (the scheme's
+self-managed mode). The 402 names that key's account, and after the route answered the gate signs
+the amount with it and sends the signature to `/settle` beside the buyer's payment. No facilitator
+can then settle more than the seller signed, and the buyer's payment is not bound to one
+facilitator's key.
+
+```rust,ignore
+let authorizer = Signer::from_secret(&std::env::var("RECEIVER_AUTHORIZER_SECRET")?)?;
+let metered = gate.charge_up_to_signed(
+    Network::Testnet,
+    "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+    Price::usdc("0.001")?,
+    authorizer,
+)?;
+```
+
+- The key moves no funds and needs no balance beyond the account's reserve, but **its account must
+  exist on the network**: a facilitator simulates the settlement from it. It can be the account
+  that is paid or another one. An account behind a contract (`C…`) cannot sign here.
+- The facilitator must list `upto` for the network; a receiver authorizer of its own is not
+  needed.
+- The buyer's payment is read before the route runs. One the gate cannot sign for (not one
+  authorization entry for `settle_upto`, or credentials the scheme refuses) gets 402 with the
+  scheme's `invalid_upto_stellar_payload_malformed` or `…_unsupported_credential_type`, and the
+  seller `PaymentEvent::AuthorizationUnread`.
+- Asking `/settle` twice for one payment and amount sends the same signature: the entry's nonce
+  is made from the buyer's entry and the amount.
+
+A test holds the signature equal to the one `@stellar/stellar-sdk`'s `authorizeEntry` makes for
+the same entry (`tests/fixtures/receiver-authorization-upstream.json`), and the canonical
+UptoProxy on testnet settled payments with it (task 0140 has the transactions).
 
 ## What a request gets
 
@@ -194,22 +229,25 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 
 ## Settings
 
-| Call                                    | Meaning                                                                                                                                                                                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Facilitator::with_api_key(key)`        | sent to `/verify` and `/settle` as `Authorization: Bearer`; pubnet will need one (0105)                                                                                                                                                          |
-| `Facilitator::with_timeout(duration)`   | the longest one call may take; 90 s unless set. One paid request can make three calls, `/verify` and `/settle` twice after a `settlement_pending`: 270 s plus the route on the defaults, so size a proxy's timeout to that                       |
-| `PaymentGate::base_url(url)`            | the seller's public address: the 402 and the catalog's listing name the resource by it. Without it the URL is `http://{Host}{path}`, wrong behind a proxy that ends TLS, and any buyer can choose the `Host`; a listed route behind TLS needs it |
-| `PaymentGate::on_event(observe)`        | settlements, the facilitator's refusals and its failures, for logs and metrics                                                                                                                                                                   |
-| `PaymentGate::charge_up_to(…)`          | a route priced with `upto`: `price` is the most a request costs, and the route says what it used                                                                                                                                                 |
-| `SettlementOverrides::base_units(n)`    | what a route asks to settle, returned before its answer in axum; `usdc("0.0005")` for a decimal of USDC                                                                                                                                          |
-| `Price::usdc("0.001")`                  | USDC as a decimal, read as text and never as a float; at most 7 decimals                                                                                                                                                                         |
-| `Price::token(contract, base_units)`    | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
-| `PaidRoute::description(text)`          | what the route gives, in a sentence: the 402's `resource.description`, shown by the catalog                                                                                                                                                      |
-| `PaidRoute::mime_type(type)`            | the media type of the route's answer: the 402's `resource.mimeType`                                                                                                                                                                              |
-| `PaidRoute::body_limit(bytes)`          | the most of the route's answer that is held while the payment is settled; 2 MiB unless set. An answer over it gets 500 and is not settled                                                                                                        |
-| `PaidRoute::streamed()`                 | for a route that must stream: settled on its status and headers, the body passed on as it comes; a stream that breaks is still paid for                                                                                                          |
-| `PaidRoute::listing(Listing::query(…))` | the `bazaar` block; `Listing::json_body` for POST, PUT and PATCH. The catalog lists the route at the 402's URL: see `base_url`                                                                                                                   |
-| `Extension<Payer>` in a handler         | the account that paid, as `/verify` named it; the only way a handler learns who paid                                                                                                                                                             |
+| Call                                             | Meaning                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Facilitator::with_api_key(key)`                 | sent to `/verify` and `/settle` as `Authorization: Bearer`; pubnet will need one (0105)                                                                                                                                                          |
+| `Facilitator::with_timeout(duration)`            | the longest one call may take; 90 s unless set. One paid request can make three calls, `/verify` and `/settle` twice after a `settlement_pending`: 270 s plus the route on the defaults, so size a proxy's timeout to that                       |
+| `PaymentGate::base_url(url)`                     | the seller's public address: the 402 and the catalog's listing name the resource by it. Without it the URL is `http://{Host}{path}`, wrong behind a proxy that ends TLS, and any buyer can choose the `Host`; a listed route behind TLS needs it |
+| `PaymentGate::on_event(observe)`                 | settlements, the facilitator's refusals and its failures, for logs and metrics                                                                                                                                                                   |
+| `PaymentGate::charge_up_to(…)`                   | a route priced with `upto`: `price` is the most a request costs, and the route says what it used                                                                                                                                                 |
+| `PaymentGate::charge_up_to_signed(…, signer)`    | the same, with each amount signed by the seller's own key (feature `signing`)                                                                                                                                                                    |
+| `Signer::from_secret("S…")`                      | an account's key, for `charge_up_to_signed` and for `Buyer::new` (feature `signing`)                                                                                                                                                             |
+| `Buyer::rpc_url(url)`, `Buyer::horizon_url(url)` | where a buyer reads the network; SDF's public testnet servers unless set, and pubnet needs an RPC named                                                                                                                                          |
+| `SettlementOverrides::base_units(n)`             | what a route asks to settle, returned before its answer in axum; `usdc("0.0005")` for a decimal of USDC                                                                                                                                          |
+| `Price::usdc("0.001")`                           | USDC as a decimal, read as text and never as a float; at most 7 decimals                                                                                                                                                                         |
+| `Price::token(contract, base_units)`             | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
+| `PaidRoute::description(text)`                   | what the route gives, in a sentence: the 402's `resource.description`, shown by the catalog                                                                                                                                                      |
+| `PaidRoute::mime_type(type)`                     | the media type of the route's answer: the 402's `resource.mimeType`                                                                                                                                                                              |
+| `PaidRoute::body_limit(bytes)`                   | the most of the route's answer that is held while the payment is settled; 2 MiB unless set. An answer over it gets 500 and is not settled                                                                                                        |
+| `PaidRoute::streamed()`                          | for a route that must stream: settled on its status and headers, the body passed on as it comes; a stream that breaks is still paid for                                                                                                          |
+| `PaidRoute::listing(Listing::query(…))`          | the `bazaar` block; `Listing::json_body` for POST, PUT and PATCH. The catalog lists the route at the 402's URL: see `base_url`                                                                                                                   |
+| `Extension<Payer>` in a handler                  | the account that paid, as `/verify` named it; the only way a handler learns who paid                                                                                                                                                             |
 
 A mistyped `payTo` or token contract, and a scheme or a network the facilitator does not settle,
 stop the seller at start; a lazy gate finds them on its first request.
@@ -229,8 +267,9 @@ answer to the buyer is worded inside them, the facilitator's failures included:
    request asked. It answers `Before::Answer(answer)`, to send in place of the route (the 402 and
    its terms, a refusal, a facilitator's failure: a status, headers and a body), or
    `Before::Run(verified)`: the facilitator found the payment valid, so run the route.
-2. `PaidRoute::after(verified, status, cache_control)` with the route's answer's status and
-   `Cache-Control`. It answers `After::Unsettled` (the route answered 400 or above: send its
+2. `PaidRoute::after(verified, &Answered { status, cache_control, settlement_overrides })` with
+   the route's answer's status, `Cache-Control` and `Settlement-Overrides` (which the caller takes
+   off the answer). It answers `After::Unsettled` (the route answered 400 or above: send its
    answer as it is), `After::Paid(headers)` (settled: send the route's answer with these headers
    set) or `After::Answer(answer)` (not settled: send this in place of the route's answer).
 
@@ -258,15 +297,68 @@ SELLER_ADDRESS=G... cargo run --no-default-features --features tower --example w
 With `default-features = false` and no feature the crate has the gate and its parts
 (`PaymentRequired`, `PaymentPayload`, `Facilitator`) and no `http`, tower or axum.
 
+## Pay a 402
+
+The feature `signing` adds the buyer's side of the `exact` scheme: from a seller's 402 to the
+payment that answers it.
+
+```toml
+stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop", default-features = false, features = ["signing"] }
+```
+
+```rust,ignore
+let buyer = Buyer::new(Signer::from_secret(&std::env::var("BUYER_SECRET")?)?);
+let unpaid = http.get(url).send().await?; // 402
+let required = unpaid.headers()["payment-required"].to_str()?;
+let paid = http
+    .get(url)
+    .header("PAYMENT-SIGNATURE", buyer.pay(required).await?)
+    .send()
+    .await?;
+```
+
+`Buyer::pay` takes the 402's `PAYMENT-REQUIRED` header and returns the `PAYMENT-SIGNATURE` header
+to ask again with. It pays the first `exact` terms on a Stellar network, in any SEP-41 token the
+account holds. The buyer signs one authorization entry and no transaction, and pays no fee: the
+seller's facilitator sends the transfer. `examples/buyer.rs` pays one URL:
+
+```bash
+BUYER_SECRET=S... cargo run --features signing --example buyer -- "http://localhost:4020/weather?city=Warsaw"
+```
+
+- It does what `@x402/stellar`'s client does, request for request: the latest ledger from a
+  Soroban RPC, the pace of ledgers from Horizon (5 s when Horizon does not answer), and the
+  transfer simulated before and after it is signed. A test holds the payment equal, byte for byte,
+  to the one `@x402/stellar` 2.34.0 signs from the same answers
+  (`tests/fixtures/exact-client-upstream.json`).
+- It signs only its own transfer: an RPC that returns anything else to sign, another amount or a
+  second entry, gets `BuyerError::UnexpectedAuthorization`.
+- On testnet it reads SDF's public RPC and Horizon. Pubnet has no public RPC:
+  `Buyer::rpc_url` must name one (`Buyer::horizon_url` for another Horizon).
+- The signature lasts for the terms' `maxTimeoutSeconds`, and can be settled once.
+- There is no `upto` buyer yet: it waits for a facilitator that settles `upto` (task 0015).
+- The secret seed is read from text (`Signer::from_secret`) and never printed: `Debug` shows the
+  address.
+
+The feature's XDR is `stellar-xdr` 22.2, the newest that builds with Rust 1.81. What it lacks from
+later protocols: a muxed account (`M…`) cannot be named inside a contract call, so a buyer cannot
+pay one (`SigningError::Muxed`; a seller's `charge` still takes a muxed `payTo` for buyers on
+other SDKs), and the crate signs the first kind of address credentials. `@x402/stellar` from 2.34
+asks the RPC for the newer kind (`AddressV2`) and signs that; a facilitator takes either, and a
+self-managed seller reads either in a buyer's `upto` payment.
+
 ## Develop
 
 ```bash
 cd packages/sdk/rust
 cargo fmt --all --check
-# With axum (the default), with no feature, and with the tower layer alone.
-for features in "" "--no-default-features" "--no-default-features --features tower"; do
+# With axum (the default), with no feature, with the tower layer alone, and both with signing.
+for features in "" "--no-default-features" "--no-default-features --features tower" \
+  "--features signing" "--no-default-features --features signing"; do
   cargo clippy --all-targets $features -- -D warnings && cargo test $features
 done
+# A payment on testnet, through the public facilitator (new friendbot accounts, 0.0001 XLM):
+cargo test --features signing --test testnet a_rust_buyer -- --ignored --nocapture
 ```
 
 The oldest supported Rust is 1.81, with the versions in `Cargo.lock`. Newer versions of several
