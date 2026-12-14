@@ -10,8 +10,9 @@
 #   secrets.DEPLOY_SSH_KEY  the router deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-router-production.pub); not the
 #                           facilitator's or the portal's key, which can't start this deploy
-#   secrets.DEPLOY_HOST     the server's address, a secret so this public repo's logs mask it
-#   vars.DEPLOY_PORT        its SSH port, 22 unless set
+#   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+# The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
+# public repo's logs mask it.
 name: Deploy router production
 
 on:
@@ -91,5 +92,6 @@ jobs:
       digest: ${{ inputs.digest || needs.image.outputs.digest }}
       # Above the deploy unit's 10 min cap.
       timeout: 15
-    # The environment's DEPLOY_SSH_KEY and DEPLOY_HOST: the called job names the environment.
+    # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
+    # repository's DEPLOY_HOST.
     secrets: inherit
