@@ -143,41 +143,43 @@ is listed by each URL that is paid.
 
 ## Without axum
 
+The gate itself knows no web framework. A paid request is two calls around the route, and every
+answer to the buyer is worded inside them, the facilitator's failures included:
+
+1. `PaidRoute::before(&Asked { method, target, host, payment_signature, .. })` with what the
+   request asked. It answers `Before::Answer(answer)`, to send in place of the route (the 402 and
+   its terms, a refusal, a facilitator's failure: a status, headers and a body), or
+   `Before::Run(verified)`: the facilitator found the payment valid, so run the route.
+2. `PaidRoute::after(verified, status, cache_control)` with the route's answer's status and
+   `Cache-Control`. It answers `After::Unsettled` (the route answered 400 or above: send its
+   answer as it is), `After::Paid(headers)` (settled: send the route's answer with these headers
+   set) or `After::Answer(answer)` (not settled: send this in place of the route's answer).
+
+The feature `tower` is those two calls as a tower layer on the `http` crate's types, with no axum
+in the build:
+
 ```toml
-stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop", default-features = false }
+stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop", default-features = false, features = ["tower"] }
 ```
 
-leaves axum out, and the parts are public for any other framework. The layer puts them together
-in this order, and a seller on another framework does the same:
+`PaidRoute` is the layer, for a service that takes an `http::Request` and answers an
+`http::Response` whose body can be made from bytes (`From<Bytes>`). It puts `Payer` in the
+request's extensions and passes the service's own error on. It knows no router: the 402 names the
+resource by the request's own path, and a listing gets no `routeTemplate`. The feature `axum` is
+this layer plus what axum's router leaves in a request, `MatchedPath` and `OriginalUri`.
 
-1. At start: `Facilitator::supported()`, then `PaymentRequirements::exact(network, pay_to, price)`,
-   refused unless `supported.supports(&terms)`, then `.with_supported(&supported)`. Without that
-   last call the terms lack `areFeesSponsored`, and upstream's client will not pay them.
-2. A request without a readable `PAYMENT-SIGNATURE`: 402 with
-   `PaymentRequired::new(ResourceInfo::new(url), vec![terms])` (and `.with_listing(…)` for the
-   catalog) in `PAYMENT-REQUIRED` via `to_header()`, `Cache-Control: no-store`, and the body
-   `{"error": "Payment required"}`.
-3. A request with one: `PaymentPayload::from_header(…)`; a header that cannot be read is no
-   payment, and a payment for which `accepts(&terms)` is false gets 402
-   `No matching payment requirements`.
-4. `Facilitator::verify(&payment, &terms)`: a payment that is not valid gets 402 with its
-   `invalid_reason` in `error`.
-5. The route runs. An answer of 400 or above goes to the buyer as it is: nothing is settled.
-6. `Facilitator::settle(&payment, &terms)`: on success, the route's answer with `PAYMENT-RESPONSE`
-   from `SettleResponse::to_header()` and `private` added to its `Cache-Control`; otherwise 402,
-   an empty body, `PAYMENT-RESPONSE` and `Cache-Control: no-store`, and the route's answer is not
-   sent.
-
-The layer also words each failure of the facilitator as `@x402/express` does (the table above);
-that wording is the layer's own today, and other frameworks get it in part 2.
+With `default-features = false` and no feature the crate has the gate and its parts
+(`PaymentRequired`, `PaymentPayload`, `Facilitator`) and no `http`, tower or axum.
 
 ## Develop
 
 ```bash
 cd packages/sdk/rust
-cargo test && cargo test --no-default-features
 cargo fmt --all --check
-cargo clippy --all-targets -- -D warnings && cargo clippy --all-targets --no-default-features -- -D warnings
+# With axum (the default), with no feature, and with the tower layer alone.
+for features in "" "--no-default-features" "--no-default-features --features tower"; do
+  cargo clippy --all-targets $features -- -D warnings && cargo test $features
+done
 ```
 
 The oldest supported Rust is 1.81, with the versions in `Cargo.lock`. Newer versions of several
