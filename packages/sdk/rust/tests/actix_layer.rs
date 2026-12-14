@@ -97,8 +97,10 @@ mod server {
         })
     }
 
-    pub async fn stream(paid: PaidRoute, breaks: bool) -> String {
-        let stream = move || async move { HttpResponse::Ok().body(TwoChunks::new(breaks)) };
+    pub async fn stream(paid: PaidRoute, status: u16, breaks: bool) -> String {
+        let status = StatusCode::from_u16(status).unwrap();
+        let stream =
+            move || async move { HttpResponse::build(status).body(TwoChunks::new(breaks)) };
         serve(move || App::new().route("/stream", web::get().to(stream).wrap(paid.clone())))
     }
 

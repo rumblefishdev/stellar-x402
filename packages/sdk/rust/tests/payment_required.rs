@@ -30,7 +30,8 @@ fn weather_402() -> PaymentRequired {
 #[test]
 fn matches_what_upstreams_middleware_sends() {
     // Captured from `examples/http-api` (`@x402/express` 2.28.0) for the same route and seller;
-    // 2.31.0 sends the same, by the parity run of 0136.
+    // 2.31.0 sends the same, by the parity run of 0136, and 2.34.0 changes nothing in what
+    // builds it (0140).
     let mut upstream = fixture("payment-required-upstream.json");
     upstream.as_object_mut().unwrap().remove("extensions");
 

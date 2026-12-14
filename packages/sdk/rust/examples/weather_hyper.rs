@@ -21,6 +21,7 @@ use std::convert::Infallible;
 use std::env;
 
 use bytes::Bytes;
+use http::header::{HeaderValue, ALLOW};
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::Full;
 use hyper::body::Incoming;
@@ -118,10 +119,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         async move {
             match (request.method(), request.uri().path()) {
                 (&Method::GET | &Method::HEAD, "/weather") => weather.oneshot(request).await,
-                (_, "/weather") => Ok(answer(
-                    StatusCode::METHOD_NOT_ALLOWED,
-                    &json!({ "error": "GET only" }),
-                )),
+                (_, "/weather") => {
+                    let mut refused = answer(
+                        StatusCode::METHOD_NOT_ALLOWED,
+                        &json!({ "error": "GET only" }),
+                    );
+                    let allowed = HeaderValue::from_static("GET, HEAD");
+                    refused.headers_mut().insert(ALLOW, allowed);
+                    Ok(refused)
+                }
                 _ => Ok(answer(
                     StatusCode::NOT_FOUND,
                     &json!({ "error": "not found" }),

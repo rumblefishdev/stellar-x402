@@ -334,4 +334,14 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     let verify = answers.iter().find(|(path, _)| *path == "verify");
     let verify = &verify.expect("the gate asked /verify").1;
     assert_eq!(verify["isValid"], true, "/verify: {verify}");
+    // Until 0015 settles `upto`: `/settle` refuses the scheme, and so the seller answers 402.
+    // Once it settles, this fails, and the run records the transaction in its place.
+    let settle = answers.iter().find(|(path, _)| *path == "settle");
+    let settle = &settle.expect("the gate asked /settle").1;
+    assert_eq!(settle["success"], false, "/settle: {settle}");
+    assert_eq!(
+        settle["errorReason"], "unsupported_scheme",
+        "/settle: {settle}"
+    );
+    assert_eq!(paid.status(), 402);
 }

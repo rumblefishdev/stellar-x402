@@ -207,7 +207,7 @@ async fn a_request_without_a_payment_gets_the_terms_and_the_route_does_not_run()
     assert_eq!(bazaar["info"]["input"]["method"], "GET");
     // A route without a path parameter is listed by its URL.
     assert_eq!(bazaar.get("routeTemplate"), None);
-    // `@x402/core` 2.31: a 402 with an `error` repeats it in the body.
+    // `@x402/core` 2.34: a 402 with an `error` repeats it in the body.
     assert_eq!(
         response.json::<Value>().await.unwrap(),
         json!({ "error": "Payment required" })
@@ -236,7 +236,7 @@ async fn a_route_with_a_path_parameter_names_its_template_as_upstream_does() {
     let response = seller.get("/assets/native/price?city=Warsaw").await;
 
     let required = decoded(&response, "payment-required").unwrap();
-    // The block `bazaarResourceServerExtension` of `@x402/extensions` 2.31.0 builds for the
+    // The block `bazaarResourceServerExtension` of `@x402/extensions` 2.34.0 builds for the
     // route pattern `/assets/[id]/price`; `packages/bazaar` reads the same file.
     assert_eq!(
         required["extensions"]["bazaar"],
@@ -973,7 +973,7 @@ async fn a_lazy_gate_answers_500_while_the_facilitator_fails_and_then_serves() {
 
     let response = seller.pay_with("/weather?city=Warsaw", &a_payment()).await;
 
-    // `@x402/express` 2.31.0 answers a failed `initialize()` that is no
+    // `@x402/express` 2.34.0 answers a failed `initialize()` that is no
     // `FacilitatorResponseError` with `sendInternalError`, and reads again on the next request
     // (`prepareHttpServer`: `initPromise = null`).
     assert_eq!(response.status(), 500);
@@ -1288,8 +1288,18 @@ async fn a_settlement_that_does_not_answer_in_time_gets_502_with_upstreams_error
     );
 }
 
-/// A seller whose paid route `GET /stream` answers in two chunks, with `paid` adjusted by `set`.
+/// A seller whose paid route `GET /stream` answers 200 in two chunks, with `paid` adjusted by
+/// `set`.
 async fn streaming_seller(
+    breaks: bool,
+    set: impl FnOnce(stellar_x402::PaidRoute) -> stellar_x402::PaidRoute,
+) -> Seller {
+    streaming_seller_answering(200, breaks, set).await
+}
+
+/// [`streaming_seller`] with the route's status.
+async fn streaming_seller_answering(
+    status: u16,
     breaks: bool,
     set: impl FnOnce(stellar_x402::PaidRoute) -> stellar_x402::PaidRoute,
 ) -> Seller {
@@ -1305,7 +1315,7 @@ async fn streaming_seller(
         .unwrap();
     // `GET /stream` answers "first, " and a moment later "second", or an error
     // ("the upstream hung up") in its place when `breaks`.
-    let url = server::stream(set(paid), breaks).await;
+    let url = server::stream(set(paid), status, breaks).await;
     Seller {
         url,
         served: Arc::default(),
@@ -1381,4 +1391,52 @@ async fn a_route_that_streams_is_settled_before_its_body_and_pays_for_a_broken_o
     assert!(response.headers().contains_key("payment-response"));
     assert!(response.text().await.is_err(), "the body ends early");
     assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
+
+#[tokio::test]
+async fn a_streamed_route_whose_settlement_is_refused_gets_402_and_not_its_answer() {
+    let seller = streaming_seller(false, |paid| paid.streamed()).await;
+    seller.fake.settle_replies(Reply::json(
+        200,
+        json!({
+            "success": false,
+            "errorReason": "spend_budget_exhausted",
+            "payer": PAYER,
+            "transaction": "",
+            "network": "stellar:testnet"
+        }),
+    ));
+
+    let response = seller.pay("/stream").await;
+
+    // Settled on the status and headers, before any of the body went out: a refusal still
+    // keeps the content back.
+    assert_eq!(response.status(), 402);
+    let settlement = decoded(&response, "payment-response").unwrap();
+    assert_eq!(settlement["success"], false);
+    assert_eq!(settlement["errorReason"], "spend_budget_exhausted");
+    assert_eq!(response.json::<Value>().await.unwrap(), json!({}));
+    assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
+
+#[tokio::test]
+async fn an_error_answer_goes_out_as_it_comes_whatever_its_body() {
+    // An error status is not settled, so its body is not held: one that breaks, or is over the
+    // limit, is the route's own affair and no failed payment.
+    let broken = streaming_seller_answering(400, true, |paid| paid).await;
+    let long = streaming_seller_answering(400, false, |paid| paid.body_limit(1)).await;
+
+    let cut_short = broken.pay("/stream").await;
+    let whole = long.pay("/stream").await;
+
+    assert_eq!(cut_short.status(), 400);
+    assert_eq!(cut_short.headers().get("payment-response"), None);
+    assert!(cut_short.text().await.is_err(), "the body ends early");
+    assert_eq!(whole.status(), 400);
+    assert_eq!(whole.headers().get("payment-response"), None);
+    assert_eq!(whole.text().await.unwrap(), "first, second");
+    for seller in [broken, long] {
+        assert_eq!(seller.asked(), ["/verify"]);
+        assert_eq!(seller.events(), Vec::<String>::new());
+    }
 }
