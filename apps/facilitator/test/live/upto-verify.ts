@@ -6,6 +6,10 @@
  * simulation of the `settle_upto` call the entry authorizes, with the facilitator's own entry as the
  * receiver authorization (ADR 0017), must agree with `/verify`.
  *
+ * `/verify` itself now simulates at the maximum too (slice 2): enforcing with a source-account entry
+ * for the fee account in facilitator-delegated mode, recording in self-managed mode, then the
+ * balance check. The cases below go through it on the XLM SAC.
+ *
  * 1. A facilitator-delegated payment: valid, and the simulation passes.
  * 2. A self-managed payment, the seller as receiver authorizer: valid.
  * 3. `/settle` on the first: `unsupported_scheme`, nothing recorded.
