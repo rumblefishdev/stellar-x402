@@ -379,7 +379,9 @@ const envSchema = z
     message: "must be at least RATE_LIMIT_VERIFY",
     path: ["RATE_LIMIT_SETTLE"],
   })
-  .refine((env) => env.UPTO_MAX_FEE_STROOPS >= env.MAX_FEE_STROOPS, {
+  // Only where `upto` runs: elsewhere the setting does nothing, and raising MAX_FEE_STROOPS mustn't
+  // stop the process from starting.
+  .refine((env) => !env.UPTO_VERIFY || env.UPTO_MAX_FEE_STROOPS >= env.MAX_FEE_STROOPS, {
     message: "must be at least MAX_FEE_STROOPS",
     path: ["UPTO_MAX_FEE_STROOPS"],
   })

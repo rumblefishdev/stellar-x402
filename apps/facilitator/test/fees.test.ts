@@ -48,8 +48,6 @@ describe("feeSettings (AD-10)", () => {
       ].map((name) => [name, max]),
     );
     const plans = { ACCOUNT_PLANS: `free:1000:${max}` };
-    // `upto`'s ceiling is at least the `exact` one, so it rises with it.
-    const fees = { MAX_FEE_STROOPS: max, UPTO_MAX_FEE_STROOPS: max };
-    expect(() => parseConfig({ ...env, ...budgets, ...plans, ...fees })).not.toThrow();
+    expect(() => parseConfig({ ...env, ...budgets, ...plans, MAX_FEE_STROOPS: max })).not.toThrow();
   });
 });

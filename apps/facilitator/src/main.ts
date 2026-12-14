@@ -192,7 +192,7 @@ export function buildChecks(
  * receiver authorizer (ADR 0017), the ledger reads and the simulation at the maximum, straight on
  * the RPC. The config allows `UPTO_VERIFY` only on testnet, the one network with a proxy.
  */
-function buildUptoChecks(
+export function buildUptoChecks(
   config: Config,
   rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
   fees: Pick<FeeSettings, "inclusionFee">,

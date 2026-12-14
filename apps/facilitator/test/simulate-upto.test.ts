@@ -5,12 +5,12 @@ import {
   Networks,
   StrKey,
   authorizeEntry,
-  nativeToScVal,
   rpc,
   xdr,
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { describe, expect, it, vi } from "vitest";
+import { settlementInclusionFee } from "../src/settlement/fees.js";
 import {
   UPTO_SIMULATION_REASONS,
   balanceProblem,
@@ -19,6 +19,19 @@ import {
   type UptoSimulateDeps,
 } from "../src/settlement/simulate-upto.js";
 import { clientInvocation, type UptoTerms } from "../src/settlement/verify-upto.js";
+import {
+  accountEntry,
+  allowanceKey,
+  allowanceVal,
+  balanceKey,
+  balanceVal,
+  created,
+  dataEntry,
+  nonceKey,
+  trustlineEntry as anyTrustline,
+  updated,
+  xlmChanges as xlmChangesFor,
+} from "./upto-ledger.js";
 
 const passphrase = Networks.TESTNET;
 const proxy = StrKey.encodeContract(Buffer.alloc(32, 3));
@@ -29,6 +42,8 @@ const client = Keypair.random();
 const payTo = Keypair.random().publicKey();
 const facilitator = Keypair.random().publicKey();
 const seller = Keypair.random().publicKey();
+const sellerContract = StrKey.encodeContract(Buffer.alloc(32, 4));
+const wallet = StrKey.encodeContract(Buffer.alloc(32, 6));
 const stranger = Keypair.random().publicKey();
 const MAX = 1000n;
 
@@ -62,149 +77,16 @@ async function signed(t: UptoTerms) {
   return authorizeEntry(unsigned, client, t.allowanceExpirationLedger, passphrase);
 }
 
-// ---- Ledger entries, as the RPC returns them in `stateChanges`.
-
-function ledgerEntry(data: xdr.LedgerEntryData): xdr.LedgerEntry {
-  return new xdr.LedgerEntry({ lastModifiedLedgerSeq: 1, data, ext: new xdr.LedgerEntryExt(0) });
-}
-
-function accountEntry(holder: string, balance: bigint, seq = "1"): xdr.LedgerEntry {
-  return ledgerEntry(
-    xdr.LedgerEntryData.account(
-      new xdr.AccountEntry({
-        accountId: Keypair.fromPublicKey(holder).xdrAccountId(),
-        balance: xdr.Int64.fromString(balance.toString()),
-        seqNum: xdr.Int64.fromString(seq),
-        numSubEntries: 0,
-        inflationDest: null,
-        flags: 0,
-        homeDomain: "",
-        thresholds: Buffer.from([1, 0, 0, 0]),
-        signers: [],
-        ext: new xdr.AccountEntryExt(0),
-      }),
-    ),
-  );
-}
-
-function trustlineEntry(holder: string, balance: bigint, asset = new Asset("USDC", issuer)) {
-  return ledgerEntry(
-    xdr.LedgerEntryData.trustline(
-      new xdr.TrustLineEntry({
-        accountId: Keypair.fromPublicKey(holder).xdrAccountId(),
-        asset: asset.toTrustLineXDRObject(),
-        balance: xdr.Int64.fromString(balance.toString()),
-        limit: xdr.Int64.fromString("1000000000000"),
-        flags: 1,
-        ext: new xdr.TrustLineEntryExt(0),
-      }),
-    ),
-  );
-}
-
-function dataEntry(
-  contract: string,
-  key: xdr.ScVal,
-  val: xdr.ScVal,
-  durability = xdr.ContractDataDurability.persistent(),
-) {
-  return ledgerEntry(
-    xdr.LedgerEntryData.contractData(
-      new xdr.ContractDataEntry({
-        ext: new xdr.ExtensionPoint(0),
-        contract: new Address(contract).toScAddress(),
-        key,
-        durability,
-        val,
-      }),
-    ),
-  );
-}
-
-const nonceKey = () =>
-  xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: xdr.Int64.fromString("42") }));
-const allowanceKey = (from: string, spender: string) =>
-  xdr.ScVal.scvVec([
-    xdr.ScVal.scvSymbol("Allowance"),
-    nativeToScVal(
-      { from: new Address(from), spender: new Address(spender) },
-      { type: { from: ["symbol", null], spender: ["symbol", null] } },
-    ),
-  ]);
-const allowanceVal = (amount: bigint) =>
-  nativeToScVal(
-    { amount, live_until_ledger: 1_060 },
-    { type: { amount: ["symbol", "i128"], live_until_ledger: ["symbol", "u32"] } },
-  );
-const balanceKey = (holder: string) =>
-  xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), new Address(holder).toScVal()]);
-const balanceVal = (amount: bigint, authorized = true) =>
-  nativeToScVal(
-    { amount, authorized, clawback: false },
-    {
-      type: {
-        amount: ["symbol", "i128"],
-        authorized: ["symbol", null],
-        clawback: ["symbol", null],
-      },
-    },
-  );
-
-function keyOf(entry: xdr.LedgerEntry): xdr.LedgerKey {
-  const data = entry.data();
-  switch (data.switch()) {
-    case xdr.LedgerEntryType.account():
-      return xdr.LedgerKey.account(
-        new xdr.LedgerKeyAccount({ accountId: data.account().accountId() }),
-      );
-    case xdr.LedgerEntryType.trustline():
-      return xdr.LedgerKey.trustline(
-        new xdr.LedgerKeyTrustLine({
-          accountId: data.trustLine().accountId(),
-          asset: data.trustLine().asset(),
-        }),
-      );
-    default: {
-      const d = data.contractData();
-      return xdr.LedgerKey.contractData(
-        new xdr.LedgerKeyContractData({
-          contract: d.contract(),
-          key: d.key(),
-          durability: d.durability(),
-        }),
-      );
-    }
-  }
-}
-
-const updated = (before: xdr.LedgerEntry, after: xdr.LedgerEntry) =>
-  ({ type: 2, key: keyOf(after), before, after }) as rpc.Api.LedgerEntryChange;
-const created = (after: xdr.LedgerEntry) =>
-  ({ type: 1, key: keyOf(after), before: null, after }) as rpc.Api.LedgerEntryChange;
-
-/** The writes a testnet simulation of a valid XLM payment showed (spike, 2026-12-14). */
-function xlmChanges(t: UptoTerms = terms()) {
-  return [
-    updated(accountEntry(t.to, 10_000n), accountEntry(t.to, 10_000n + MAX)),
-    updated(accountEntry(t.from, 10_000n), accountEntry(t.from, 10_000n - MAX)),
-    created(
-      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
-    ),
-    created(
-      dataEntry(
-        t.token,
-        allowanceKey(t.from, proxy),
-        allowanceVal(0n),
-        xdr.ContractDataDurability.temporary(),
-      ),
-    ),
-  ];
-}
+const USDC_ASSET = new Asset("USDC", issuer);
+const trustlineEntry = (holder: string, balance: bigint, asset = USDC_ASSET) =>
+  anyTrustline(holder, balance, asset);
+const xlmChanges = (t: UptoTerms = terms()) => xlmChangesFor(t, proxy);
 
 const expected = (t: UptoTerms = terms()) => ({
   token: t.token,
   from: t.from,
   to: t.to,
+  receiverAuthorizer: t.receiverAuthorizer,
   amount: MAX,
   proxy,
   passphrase,
@@ -280,13 +162,20 @@ describe("simulateUpto, facilitator-delegated", () => {
   it("accepts a fee between 250,000 and 500,000 stroops, and refuses one above", async () => {
     const t = terms();
     const entry = await signed(t);
-    // The resource fee plus twice the 100-stroop bid.
-    const at = setup(success({ minResourceFee: "499800" }));
+    // 0035's stacked worst case, over MAX_FEE_STROOPS's 250,000 default.
+    const mid = setup(success({ minResourceFee: "330032" }));
+    await expect(simulateUpto(mid.deps, { entry, terms: t, delegated: true })).resolves.toEqual({
+      ok: true,
+      minResourceFee: 330_032n,
+    });
+    // The resource fee plus the inclusion fee the pool would bid on the same 100-stroop reading.
+    const ceiling = 500_000 - settlementInclusionFee(100);
+    const at = setup(success({ minResourceFee: String(ceiling) }));
     await expect(simulateUpto(at.deps, { entry, terms: t, delegated: true })).resolves.toEqual({
       ok: true,
-      minResourceFee: 499_800n,
+      minResourceFee: BigInt(ceiling),
     });
-    const over = setup(success({ minResourceFee: "499801" }));
+    const over = setup(success({ minResourceFee: String(ceiling + 1) }));
     await expect(
       simulateUpto(over.deps, { entry, terms: t, delegated: true }),
     ).resolves.toMatchObject({
@@ -345,9 +234,58 @@ describe("simulateUpto, facilitator-delegated", () => {
   });
 });
 
-describe("simulateUpto, self-managed", () => {
-  const recorded = async (t: UptoTerms, receiverTree = settleArgs(t, MAX)) => {
-    const client = (await signed(t)).rootInvocation();
+describe("simulateUpto, self-managed with a G seller", () => {
+  it("simulates with enforcing auth, sourced from the seller, never signed", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const entry = await signed(t);
+    const { deps, simulate } = setup();
+    await expect(simulateUpto(deps, { entry, terms: t, delegated: false })).resolves.toEqual({
+      ok: true,
+      minResourceFee: 22_895n,
+    });
+    expect(simulate.mock.calls[0]![1]).toBe("enforce");
+    const draft = draftOf(simulate);
+    expect(draft.source).toBe(seller);
+    expect(draft.signatures).toHaveLength(0);
+    const [clientAuth, receiverAuth] = authOf(draft);
+    expect(clientAuth!.toXDR("base64")).toBe(entry.toXDR("base64"));
+    expect(receiverAuth!.credentials().switch()).toBe(
+      xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
+    );
+  });
+
+  it("checks the upto fee ceiling, as for a delegated payment", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const over = setup(success({ minResourceFee: "499801" }));
+    await expect(
+      simulateUpto(over.deps, { entry: await signed(t), terms: t, delegated: false }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.feeExceedsMaximum,
+    });
+  });
+
+  it("refuses, rather than throws, when the seller's account doesn't exist", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const { deps, simulate } = setup(success(), { sequence: async () => undefined });
+    await expect(
+      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
+      invalidMessage: expect.stringContaining("doesn't exist"),
+    });
+    expect(simulate).not.toHaveBeenCalled();
+  });
+});
+
+describe("simulateUpto, self-managed with a C seller", () => {
+  const recorded = async (
+    t: UptoTerms,
+    receiverTree = settleArgs(t, MAX),
+    clientTree?: xdr.SorobanAuthorizedInvocation,
+  ) => {
+    const client = clientTree ?? (await signed(t)).rootInvocation();
     const entry = (who: string, tree: xdr.SorobanAuthorizedInvocation) =>
       new xdr.SorobanAuthorizationEntry({
         credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
@@ -374,7 +312,7 @@ describe("simulateUpto, self-managed", () => {
   };
 
   it("records with no auth entries, sourced from the fee account, and skips the fee check", async () => {
-    const t = terms({ receiverAuthorizer: seller });
+    const t = terms({ receiverAuthorizer: sellerContract });
     const auth = await recorded(t);
     // Recording overestimates: 624,875 stroops measured on testnet for a 22,895 call.
     const { deps, simulate } = setup(
@@ -390,7 +328,7 @@ describe("simulateUpto, self-managed", () => {
   });
 
   it("refuses when the recorded receiver tree is another call", async () => {
-    const t = terms({ receiverAuthorizer: seller });
+    const t = terms({ receiverAuthorizer: sellerContract });
     const auth = await recorded(t, settleArgs(t, 1n));
     const { deps } = setup(success({ result: { auth, retval: xdr.ScVal.scvVoid() } }));
     await expect(
@@ -398,8 +336,22 @@ describe("simulateUpto, self-managed", () => {
     ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
   });
 
+  it("refuses when the recorded client tree differs from the signed entry", async () => {
+    const t = terms({ receiverAuthorizer: sellerContract });
+    // The proxy asks the client to approve another maximum than the one it signed.
+    const auth = await recorded(
+      t,
+      undefined,
+      clientInvocation(proxy, { ...t, maxAmount: MAX + 1n }),
+    );
+    const { deps } = setup(success({ result: { auth, retval: xdr.ScVal.scvVoid() } }));
+    await expect(
+      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
+    ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
+  });
+
   it("refuses a third recorded authorization", async () => {
-    const t = terms({ receiverAuthorizer: seller });
+    const t = terms({ receiverAuthorizer: sellerContract });
     const auth = await recorded(t);
     const { deps } = setup(
       success({ result: { auth: [...auth, auth[0]!], retval: xdr.ScVal.scvVoid() } }),
@@ -407,6 +359,18 @@ describe("simulateUpto, self-managed", () => {
     await expect(
       simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
     ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
+  });
+
+  it("refuses a C client without simulating: recording never runs its __check_auth", async () => {
+    const t = terms({ receiverAuthorizer: sellerContract, from: wallet });
+    // Refused before the entry is used, so any entry does.
+    const entry = await signed(terms({ receiverAuthorizer: sellerContract }));
+    const { deps, simulate } = setup();
+    await expect(simulateUpto(deps, { entry, terms: t, delegated: false })).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
+    });
+    expect(simulate).not.toHaveBeenCalled();
   });
 });
 
@@ -556,6 +520,18 @@ describe("balanceProblem", () => {
         expected(),
       ),
     ).toMatch("token storage other than");
+  });
+
+  it("accepts a nonce of the receiver authorizer, and refuses another address's", () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const nonceOf = (who: string) =>
+      created(
+        dataEntry(who, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+      );
+    expect(balanceProblem([...xlmChanges(t), nonceOf(seller)], expected(t))).toBeUndefined();
+    expect(balanceProblem([...xlmChanges(t), nonceOf(stranger)], expected(t))).toMatch(
+      `nonce entry of ${stranger}`,
+    );
   });
 
   it("refuses a nonce entry that is updated rather than created", () => {

@@ -106,6 +106,14 @@ history:
     who: okarcz
     note: >
       Slice 2 (the simulation at /verify) decided after a testnet spike: decisions 1-5 below.
+  - date: "2026-12-14"
+    status: active
+    who: okarcz
+    note: >
+      Slice 2's code review: a C client in self-managed mode had no signature check at /verify.
+      Second spike: a G seller's own account can source an enforcing draft, so decisions 4-6 now
+      enforce for G sellers; C client with a C seller refused; fee rule only with UPTO_VERIFY;
+      stateful C wallets refused for now (0146).
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -270,13 +278,27 @@ proxy).
    `(from, proxy)` allowance spent to 0, the host's nonce entries and TTLs. A token that isn't a
    SAC is refused with `unexpected_balance_change` until a decoder exists for it.
 4. **The fee is checked on an enforcing simulation only.** Recording reported 624,875 stroops for a
-   call that enforcing reported at 22,895, over the 500,000 ceiling, so a self-managed payment's
+   call that enforcing reported at 22,895, over the 500,000 ceiling, so with a `C…` seller (5) the
    fee waits for `/settle`'s enforcing simulation, before anything is sent.
-   `UPTO_MAX_FEE_STROOPS`, 500,000 by default and at least `MAX_FEE_STROOPS`, is `upto`'s ceiling.
-5. **Self-managed mode records with no auth entries,** sourced from the fee account: the RPC refuses
-   recording with any (`cannot set authMode to 'record' with an auth footprint`). The two recorded
-   trees must be the client's signed one and the seller's `settle_upto` call; the client's
-   signature and nonce are the earlier checks'.
+   `UPTO_MAX_FEE_STROOPS`, 500,000 by default, is `upto`'s ceiling; it must be at least
+   `MAX_FEE_STROOPS` only while `UPTO_VERIFY` is on, so raising `MAX_FEE_STROOPS` on a network
+   without `upto` never stops the process from starting (code review, 2026-12-14).
+5. **Self-managed mode with a `G…` seller enforces too,** the draft sourced from the seller's own
+   account with a source-account entry, as in delegated mode (revised after the code review found
+   that recording never checks a `C…` client's signature). A second testnet spike (2026-12-14, the
+   repo's `test-wallet` contract as the client): from the seller, a `G…` client passed (fee
+   22,898), a `C…` wallet signed by its owner passed (22,249), the same wallet signed by a stranger
+   was refused (`Error(Auth, InvalidAction)`), and so was the valid wallet from the fee account;
+   recording passed the stranger-signed wallet. A missing seller account is refused. A `C…` seller
+   (0146) can't be a transaction's source, so it still records with no auth entries, sourced from
+   the fee account (the RPC refuses recording with any: `cannot set authMode to 'record' with an
+   auth footprint`): the two recorded trees must be the client's signed one and the seller's
+   `settle_upto` call, a `G…` client's signature and every nonce are the earlier checks', and a
+   `C…` client is refused until 0146 finds a check.
+6. **Only the payment's parties write nonces, and stateful wallets wait.** A nonce entry may be
+   only `from`'s or the receiver authorizer's. A `C…` wallet whose `__check_auth` writes its own
+   storage is refused with `unexpected_balance_change` for now; 0146 decides whether the write
+   check loosens, with a real wallet to test (code review, 2026-12-14).
 
 ## Acceptance Criteria
 
