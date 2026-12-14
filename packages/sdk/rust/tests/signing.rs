@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 use stellar_strkey::{ed25519, Strkey};
 use stellar_x402::axum::PaymentGate;
 use stellar_x402::{
-    Buyer, BuyerError, Facilitator, GateError, Network, Price, SettlementOverrides, Signer,
-    SigningError,
+    After, Answered, Asked, Before, Buyer, BuyerError, Facilitator, GateError, Network, Offer,
+    Price, SettlementOverrides, Signer, SigningError,
 };
 use stellar_xdr::curr::{
     AccountId, Asset, ContractExecutable, ContractIdPreimage, CreateContractArgs, Hash,
@@ -204,6 +204,17 @@ fn another_amount(upstream: &Value) -> Value {
     simulation
 }
 
+/// The first simulation's answer with its entry in another account's name.
+fn another_account(upstream: &Value) -> Value {
+    let mut simulation = simulations(upstream)[0].clone();
+    let entry = simulation["results"][0]["auth"][0].as_str().unwrap();
+    let mut raw = STANDARD.decode(entry).unwrap();
+    // The kind of credentials, of address and of key, four bytes each, and then the key.
+    raw[12] ^= 1;
+    simulation["results"][0]["auth"][0] = json!(STANDARD.encode(raw));
+    simulation
+}
+
 #[tokio::test]
 async fn a_buyer_signs_nothing_but_its_own_transfer() {
     let upstream = fixture("exact-client-upstream.json");
@@ -224,7 +235,12 @@ async fn a_buyer_signs_nothing_but_its_own_transfer() {
     raw[3] = 2;
     newer["results"][0]["auth"] = json!([STANDARD.encode(raw)]);
 
-    for lying in [another_amount(&upstream), two, none] {
+    for lying in [
+        another_amount(&upstream),
+        another_account(&upstream),
+        two,
+        none,
+    ] {
         let network = network(latest, vec![lying], None).await;
         let error = buyer(&upstream, &network).pay(&required).await.unwrap_err();
         assert!(
@@ -283,6 +299,88 @@ async fn a_simulation_that_asks_for_a_restore_first_is_not_signed() {
 }
 
 #[tokio::test]
+async fn a_simulation_without_its_transaction_data_is_not_signed() {
+    let upstream = fixture("exact-client-upstream.json");
+    for data in [json!("AAAA"), json!("not base64"), Value::Null] {
+        let mut short = simulations(&upstream)[0].clone();
+        short["transactionData"] = data.clone();
+        let network = network(&upstream["rpc"]["getLatestLedger"], vec![short], None).await;
+
+        let error = buyer(&upstream, &network)
+            .pay(&header_of(&upstream["required"]))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                BuyerError::Rpc {
+                    method: "simulateTransaction",
+                    ..
+                }
+            ),
+            "{data}: {error:?}"
+        );
+        assert_eq!(network.simulated.lock().unwrap().len(), 1);
+    }
+}
+
+/// Ledgers that all closed in one second give no pace to divide by.
+#[tokio::test]
+async fn ledgers_that_closed_at_one_time_are_read_as_a_horizon_that_does_not_say() {
+    let upstream = fixture("exact-client-upstream.json");
+    let case = &upstream["cases"][0];
+    assert_eq!(case["horizon"], "fails");
+    let closed = json!({ "closed_at": "2027-01-15T08:00:00Z" });
+    let ledgers = json!({ "_embedded": { "records": [closed, closed] } });
+    let network = network(
+        &upstream["rpc"]["getLatestLedger"],
+        simulations(&upstream),
+        Some(ledgers),
+    )
+    .await;
+
+    let payment = buyer(&upstream, &network)
+        .pay(&header_of(&upstream["required"]))
+        .await
+        .unwrap();
+
+    assert_eq!(decoded(&payment), case["payment"]);
+}
+
+/// What `pay` signs for can be read first, without a key and without the network.
+#[test]
+fn an_offer_is_the_terms_the_buyer_would_pay() {
+    let upstream = fixture("exact-client-upstream.json");
+    let good = &upstream["required"]["accepts"][0];
+
+    let offer = Offer::from_header(&header_of(&upstream["required"])).unwrap();
+
+    assert_eq!(offer.network, Network::Testnet);
+    assert_eq!(offer.asset, good["asset"].as_str().unwrap());
+    assert_eq!(offer.pay_to, good["payTo"].as_str().unwrap());
+    assert_eq!(offer.amount, 10_000);
+    assert_eq!(offer.max_timeout_seconds, 300);
+
+    // The same choice among several as `pay` makes: the first entry it can read.
+    let mut dear = good.clone();
+    dear["amount"] = json!("99999999999");
+    let mut unpaid_fee = good.clone();
+    unpaid_fee["extra"] = json!({ "areFeesSponsored": false });
+    let mut required = upstream["required"].clone();
+    required["accepts"] = json!([unpaid_fee, dear, good]);
+    let offer = Offer::from_header(&header_of(&required)).unwrap();
+    assert_eq!(offer.amount, 99_999_999_999);
+
+    // And the same refusals.
+    required["accepts"] = json!([unpaid_fee]);
+    let error = Offer::from_header(&header_of(&required)).unwrap_err();
+    assert!(matches!(error, BuyerError::Terms(_)), "{error:?}");
+    let error = Offer::from_header("not base64").unwrap_err();
+    assert!(matches!(error, BuyerError::NotTerms), "{error:?}");
+}
+
+#[tokio::test]
 async fn terms_the_buyer_cannot_read_are_passed_over_for_later_ones() {
     let upstream = fixture("exact-client-upstream.json");
     let case = &upstream["cases"][0];
@@ -300,8 +398,11 @@ async fn terms_the_buyer_cannot_read_are_passed_over_for_later_ones() {
     unpaid_fee["extra"] = json!({ "areFeesSponsored": false });
     let mut no_amount = good.clone();
     no_amount["amount"] = json!("0");
+    // An account the crate's XDR cannot name in a contract call.
+    let mut muxed = good.clone();
+    muxed["payTo"] = json!("MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAABUTGI4");
     let mut required = upstream["required"].clone();
-    required["accepts"] = json!([unpaid_fee, no_amount, good]);
+    required["accepts"] = json!([unpaid_fee, no_amount, muxed, good]);
 
     let payment = buyer(&upstream, &network)
         .pay(&header_of(&required))
@@ -351,6 +452,7 @@ async fn terms_a_buyer_cannot_pay_are_refused_before_the_network_is_asked() {
     for unpayable in [
         with(|terms| terms["amount"] = json!("0")),
         with(|terms| terms["amount"] = json!("-5")),
+        with(|terms| terms["amount"] = json!("+5")),
         with(|terms| terms["amount"] = json!(10000)),
         with(|terms| terms["asset"] = json!(PAY_TO)),
         with(|terms| terms["extra"] = json!({ "areFeesSponsored": false })),
@@ -368,6 +470,12 @@ async fn terms_a_buyer_cannot_pay_are_refused_before_the_network_is_asked() {
     let error = buyer.pay(&muxed).await.unwrap_err();
     assert!(
         matches!(error, BuyerError::Signing(SigningError::Muxed)),
+        "{error:?}"
+    );
+    let nobody = with(|terms| terms["payTo"] = json!("not an account"));
+    let error = buyer.pay(&nobody).await.unwrap_err();
+    assert!(
+        matches!(error, BuyerError::Signing(SigningError::Address(_))),
         "{error:?}"
     );
     assert!(network.simulated.lock().unwrap().is_empty());
@@ -409,13 +517,15 @@ fn a_secret_key_is_read_and_never_shown() {
 
 // ---- A seller that authorizes each `upto` amount with its own key ------------------------------
 
-/// A facilitator that lists `upto` on testnet, with or without a receiver authorizer of its own.
+/// A facilitator that lists `upto` on both networks, with or without a receiver authorizer of
+/// its own.
 async fn facilitator(extra: Value) -> FakeFacilitator {
     let fake = FakeFacilitator::start().await;
     fake.supported_replies(Reply::json(
         200,
         json!({ "kinds": [
-            { "x402Version": 2, "scheme": "upto", "network": "stellar:testnet", "extra": extra }
+            { "x402Version": 2, "scheme": "upto", "network": "stellar:testnet", "extra": extra },
+            { "x402Version": 2, "scheme": "upto", "network": "stellar:pubnet", "extra": extra }
         ] }),
     ));
     fake.settles_the_amount();
@@ -431,6 +541,10 @@ struct Seller {
 /// A seller whose route `GET /metered` is priced up to 0.001 USDC and signed for by the
 /// fixture's authorizer; the route says it used `?used=` base units when asked to.
 async fn seller(upstream: &Value, fake: FakeFacilitator) -> Seller {
+    seller_on(Network::Testnet, upstream, fake).await
+}
+
+async fn seller_on(network: Network, upstream: &Value, fake: FakeFacilitator) -> Seller {
     let events = Arc::new(Mutex::new(Vec::new()));
     let seen = events.clone();
     let gate = PaymentGate::connect(Facilitator::new(&fake.url).unwrap())
@@ -439,7 +553,7 @@ async fn seller(upstream: &Value, fake: FakeFacilitator) -> Seller {
         .on_event(move |event| seen.lock().unwrap().push(format!("{event:?}")));
     let paid = gate
         .charge_up_to_signed(
-            Network::Testnet,
+            network,
             PAY_TO,
             Price::usdc("0.001").unwrap(),
             signer(&upstream["authorizerSeed"]),
@@ -632,6 +746,9 @@ fn address(strkey: &str) -> ScAddress {
     }
 }
 
+/// Testnet's XLM as a token contract: a token, and not the terms'.
+const XLM: &str = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
+
 /// The seller's facilitator found each of these valid, as one that checks less than ours might:
 /// the seller signs for none of them, by the rule a facilitator's `/verify` follows.
 #[tokio::test]
@@ -691,6 +808,24 @@ async fn a_seller_signs_for_no_entry_but_the_one_its_terms_ask_for() {
             "another token",
             MISMATCH,
             root(0, ScVal::Address(address(other))),
+        ),
+        // Another token in every place, so the entry agrees with itself and not with the terms.
+        (
+            "another token throughout",
+            MISMATCH,
+            Box::new(|entry| {
+                args(call(entry), |args| args[0] = ScVal::Address(address(XLM)));
+                approve(entry, |approve| approve.contract_address = address(XLM));
+            }),
+        ),
+        (
+            "a call under the approve",
+            MISMATCH,
+            Box::new(|entry| {
+                let mut under = entry.root_invocation.sub_invocations.to_vec();
+                under[0].sub_invocations = vec![under[0].clone()].try_into().unwrap();
+                entry.root_invocation.sub_invocations = under.try_into().unwrap();
+            }),
         ),
         (
             "another receiver",
@@ -782,6 +917,106 @@ async fn a_seller_signs_for_no_entry_but_the_one_its_terms_ask_for() {
     let seller = seller(&upstream, facilitator(json!({})).await).await;
     let response = seller.pay(changed(&upstream, |_| {}), None).await;
     assert_eq!(response.status(), 200);
+}
+
+/// The spec names a canonical UptoProxy for testnet alone, so on pubnet the seller signs for
+/// whichever contract the buyer's entry calls; the rest of the rule holds there too.
+#[tokio::test]
+async fn where_the_spec_names_no_proxy_any_contract_is_signed_for() {
+    let upstream = fixture("receiver-authorization-upstream.json");
+    const PUBNET_USDC: &str = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+    // The fixture's entry for pubnet's USDC, through `proxy`.
+    let through = |proxy: &'static str, token: &'static str| {
+        changed(&upstream, move |entry| {
+            call(entry).contract_address = address(proxy);
+            args(call(entry), |args| args[0] = ScVal::Address(address(token)));
+            approve(entry, |approve| {
+                approve.contract_address = address(token);
+                args(approve, |args| args[1] = ScVal::Address(address(proxy)));
+            });
+        })
+    };
+
+    let seller = seller_on(Network::Pubnet, &upstream, facilitator(json!({})).await).await;
+    let response = seller.pay(through(XLM, PUBNET_USDC), Some("250")).await;
+    assert_eq!(response.status(), 200);
+    let settled = seller.sent("/settle");
+    assert_eq!(settled[0]["paymentRequirements"]["amount"], "250");
+    assert!(settled[0]["paymentPayload"]["payload"]["receiverAuthorization"].is_string());
+
+    // Another token than the terms' is refused there as anywhere.
+    let seller = seller_on(Network::Pubnet, &upstream, facilitator(json!({})).await).await;
+    let response = seller.pay(through(XLM, XLM), None).await;
+    assert_eq!(response.status(), 402);
+    let required = decoded(response.headers()["payment-required"].to_str().unwrap());
+    assert_eq!(
+        required["error"],
+        "invalid_upto_stellar_payload_auth_mismatch"
+    );
+    assert_eq!(seller.fake.paths(), ["/supported", "/verify"]);
+}
+
+/// The gate's own integrations call `before` and `after` on one route. By hand the two can be
+/// different routes: a payment the signing route's `before` never read is not signed for.
+#[tokio::test]
+async fn a_payment_another_routes_before_verified_is_not_signed_for_after_it() {
+    fn asked(payment: Option<&str>) -> Asked<'_> {
+        Asked {
+            method: "GET",
+            target: "/metered",
+            payment_signature: payment,
+            ..Asked::default()
+        }
+    }
+    let upstream = fixture("receiver-authorization-upstream.json");
+    let fake = facilitator(json!({
+        "areFeesSponsored": true,
+        "receiverAuthorizer": "GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"
+    }))
+    .await;
+    let gate = PaymentGate::connect(Facilitator::new(&fake.url).unwrap())
+        .await
+        .unwrap();
+    let price = || Price::usdc("0.001").unwrap();
+    let delegated = gate
+        .charge_up_to(Network::Testnet, PAY_TO, price())
+        .unwrap();
+    let signed = gate
+        .charge_up_to_signed(
+            Network::Testnet,
+            PAY_TO,
+            price(),
+            signer(&upstream["authorizerSeed"]),
+        )
+        .unwrap();
+    let header = |answer: &stellar_x402::Answer, name: &str| {
+        let found = answer.headers.iter().find(|(header, _)| *header == name);
+        decoded(&found.unwrap().1)
+    };
+
+    let Before::Answer(unpaid) = delegated.before(&asked(None)).await else {
+        panic!("a request without a payment gets the terms");
+    };
+    let terms = header(&unpaid, "PAYMENT-REQUIRED")["accepts"][0].clone();
+    let payment = header_of(&json!({ "x402Version": 2, "accepted": terms, "payload": {} }));
+    let Before::Run(verified) = delegated.before(&asked(Some(&payment))).await else {
+        panic!("the facilitator finds the payment valid");
+    };
+    let answered = Answered {
+        status: 200,
+        cache_control: None,
+        settlement_overrides: None,
+    };
+    let After::Answer(answer) = signed.after(verified, &answered).await else {
+        panic!("nothing is signed for a payment the route did not read");
+    };
+
+    assert_eq!(answer.status, 402);
+    assert_eq!(
+        header(&answer, "PAYMENT-RESPONSE")["errorReason"],
+        "invalid_upto_stellar_payload_receiver_authorization"
+    );
+    assert_eq!(fake.paths(), ["/supported", "/verify"]);
 }
 
 #[tokio::test]
