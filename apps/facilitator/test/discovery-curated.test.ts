@@ -137,6 +137,7 @@ describe("GET /discovery/resources and /discovery/search: curated", () => {
       DATABASE_URL: db.urlFor(db.schema),
       CHANNELS: Keypair.random().publicKey(),
       CLIENT_IP: "socket",
+      RPC_URLS: "http://127.0.0.1:9",
       SEARCH_MODEL_URL: "http://127.0.0.1:9",
       RATE_LIMIT_DISCOVERY: "1000000",
     };

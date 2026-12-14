@@ -153,6 +153,7 @@ describe("search model config (0120 D)", () => {
     CHANNELS: Keypair.random().publicKey(),
     CLIENT_IP: "socket",
     DATABASE_URL: "postgres://db.internal/x402",
+    RPC_URLS: "https://rpc.example",
   };
 
   it("refuses an environment without the search model's URL", () => {

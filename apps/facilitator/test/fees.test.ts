@@ -9,6 +9,7 @@ const env = {
   ...signerEnv(Keypair.random().publicKey()),
   DATABASE_URL: "postgres://db.internal/x402",
   CLIENT_IP: "socket",
+  RPC_URLS: "http://127.0.0.1:9",
   SEARCH_MODEL_URL: "http://127.0.0.1:9",
   CHANNELS: Keypair.random().publicKey(),
 };

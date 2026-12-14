@@ -62,9 +62,8 @@ import { startSearchModel } from "../search-model.js";
 
 const network = "stellar:testnet";
 // The script's own reads and setup go through the facilitator's first RPC.
-const server = new rpc.Server(
-  process.env.RPC_URLS?.split(",")[0] ?? "https://soroban-testnet.stellar.org",
-);
+const rpcUrls = process.env.RPC_URLS ?? "https://soroban-testnet.stellar.org";
+const server = new rpc.Server(rpcUrls.split(",")[0]!);
 
 // The facilitator's stores are PostgreSQL: a schema of this run's own, recreated, so a missing
 // database stops the run before anything is spent on testnet.
@@ -293,7 +292,7 @@ const facilitatorServer = await main(
     LOG_LEVEL: "warn",
     DATABASE_URL: databaseUrl,
     CLIENT_IP: "socket",
-    RPC_URLS: process.env.RPC_URLS,
+    RPC_URLS: rpcUrls,
   },
   { write: (line) => process.stderr.write(line) },
 );
