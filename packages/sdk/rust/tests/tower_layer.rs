@@ -56,7 +56,7 @@ impl http_body::Body for Answer {
     }
 }
 
-/// A service that answers who paid, 400 to `/refuse`, an error of its own to `/break`, a body
+/// A service that answers who paid, 303 to `/moved`, 400 to `/refuse`, an error of its own to `/break`, a body
 /// that breaks to `/broken-body` (with 400 to `/refuse/broken-body`) and as many bytes as
 /// `/bytes/<n>` names.
 #[derive(Clone)]
@@ -83,6 +83,10 @@ impl Service<Request<()>> for Route {
         let path = request.uri().path();
         ready(match path {
             "/break" => Err("the route broke"),
+            "/moved" => Ok(Response::builder()
+                .status(StatusCode::SEE_OTHER)
+                .body(Bytes::from("there").into())
+                .unwrap()),
             "/refuse" => Ok(refused(Bytes::from("no").into())),
             "/refuse/broken-body" => Ok(refused(Answer::Breaking(0))),
             "/broken-body" => Ok(Response::new(Answer::Breaking(0))),
@@ -189,6 +193,20 @@ async fn a_paid_request_runs_the_service_with_the_payer_and_is_settled() {
     assert_eq!(decoded(&response, "payment-response")["transaction"], HASH);
     assert_eq!(response.headers()["cache-control"], "private");
     assert_eq!(body(response).await, PAYER);
+    assert_eq!(fake.paths(), ["/supported", "/verify", "/settle"]);
+}
+
+/// As upstream's middleware: every status below 400 is an answer that was sold.
+#[tokio::test]
+async fn a_redirect_is_an_answer_and_is_settled() {
+    let fake = FakeFacilitator::start().await;
+    let mut route = paid_route(&fake).await;
+
+    let response = pay(&mut route, "/moved").await.unwrap();
+
+    assert_eq!(response.status(), 303);
+    assert_eq!(decoded(&response, "payment-response")["transaction"], HASH);
+    assert_eq!(body(response).await, "there");
     assert_eq!(fake.paths(), ["/supported", "/verify", "/settle"]);
 }
 
