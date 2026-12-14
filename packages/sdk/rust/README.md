@@ -4,8 +4,8 @@ Charge for an HTTP route with [x402](https://www.x402.org) payments on Stellar, 
 service. The seller signs nothing and holds no key: the buyer signs the payment, and a facilitator
 checks it, settles it and pays the network fee.
 
-The seller's side of the `exact` scheme, on axum, on hyper and on any tower server. Not published
-yet; `upto`, the buyer's side and actix-web are being built (task 0140).
+The seller's side of the `exact` and `upto` schemes, on axum, on hyper and on any tower server.
+Not published yet; the buyer's side and actix-web are being built (task 0140).
 
 ## Charge for an axum route
 
@@ -70,6 +70,67 @@ facilitator it could not read at start, the route does not run, and the next req
 That read is given at most 5 seconds. A route on a network the facilitator does not settle
 answers 500 on every request and reports `PaymentEvent::Unsupported`: watch for it in `on_event`.
 
+## Charge for what a request used
+
+A route whose cost is known only after it ran, such as one that pays for a model's tokens, is
+priced with the `upto` scheme: the buyer authorizes a maximum, the route says what the request
+used, and that amount is settled, from nothing up to the maximum.
+
+```rust,no_run
+use axum::{routing::get, Json, Router};
+use serde_json::{json, Value};
+use stellar_x402::axum::PaymentGate;
+use stellar_x402::{Facilitator, Network, Price, SettlementOverrides};
+
+async fn summary() -> (SettlementOverrides, Json<Value>) {
+    let used = 1250; // in the token's base units: 0.000125 USDC
+    (SettlementOverrides::base_units(used), Json(json!({ "summary": "…" })))
+}
+
+# async fn app(facilitator: Facilitator) -> Result<Router, Box<dyn std::error::Error>> {
+let gate = PaymentGate::connect(facilitator).await?;
+let metered = gate.charge_up_to(
+    Network::Testnet,
+    "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+    Price::usdc("0.001")?, // the most one request costs
+)?;
+Ok(Router::new().route("/summary", get(summary).route_layer(metered)))
+# }
+```
+
+`SettlementOverrides` sets the `Settlement-Overrides` header on the route's answer, the one
+`@x402/express`'s `setSettlementOverrides` sets; the gate reads it, takes it off the answer and
+asks the facilitator to settle that amount. Outside axum a route sets the header itself:
+`SettlementOverrides::HEADER` and `to_header()`. The value is upstream's, `{"amount": "…"}` with
+base units (`"1250"`), a share of the maximum with at most two decimals (`"50%"`, rounded down) or
+dollars for a price in the network's USDC (`"$0.0005"`, also `SettlementOverrides::usdc`).
+
+- A route that sets no header is settled for the maximum.
+- An amount of zero settles nothing: the facilitator sends no transaction, and the buyer's
+  `PAYMENT-RESPONSE` says `amount: "0"` with an empty `transaction`.
+- An amount over the maximum, or one that is not an amount, is not settled: the buyer gets 402
+  with the reason in `PAYMENT-RESPONSE`, after the route ran, and the seller
+  `PaymentEvent::OverridesRefused`. A plain amount is digits only; upstream also takes what
+  JavaScript's `BigInt` reads (`-5`, `0x10`, spaces, an empty text) and sends it to `/settle` as
+  written.
+- The header counts on an `exact` route too, as with upstream, where a facilitator refuses any
+  amount but the price.
+
+The amount is authorized on chain by a key called the receiver authorizer, which the buyer binds
+its payment to. `charge_up_to` uses the facilitator's own (facilitator-delegated mode): the 402
+names the key the facilitator lists as `extra.receiverAuthorizer` in `/supported`, and the seller
+still holds no key. The seller trusts that facilitator to settle the amount it was asked for and
+no more. The mode where the seller signs each amount with its own key is being built.
+
+**The route needs a facilitator that lists `upto` with that key.** One that does not stops the
+seller at start (`GateError::Unsupported`, or `NoReceiverAuthorizer` when the key is missing); a
+lazy gate answers 500 on every request and reports `PaymentEvent::Unsupported`. A gate keeps the
+`/supported` it read, so a seller sees a facilitator's new scheme after a restart. Our facilitator
+does not list `upto` yet (task 0015): it verifies `upto` payments on testnet behind a flag and
+settles none.
+
+`upto` pays an account (`G…`) or a contract (`C…`), not a muxed account (`M…`).
+
 ## What a request gets
 
 The same answer, for the same request and the same facilitator answer, as `@x402/express` 2.34.0
@@ -86,6 +147,7 @@ messages word for word. A 402 with an `error` repeats it in the body, `{"error":
 | A facilitator answer over 1 MiB                                            | 402, `error: "http response body too large: limit 1048576 bytes"`; the route does not run                                                                                                   |
 | A valid payment, and the route answers below 400                           | the route's answer, with `PAYMENT-RESPONSE` and the transaction's hash                                                                                                                      |
 | A valid payment, and the route answers 400 or above                        | the route's answer; nothing is settled, so the buyer pays nothing                                                                                                                           |
+| A valid payment, and the route asks to settle more than the terms' amount  | 402, an empty body, `PAYMENT-RESPONSE` with upstream's reason; the facilitator is not asked, the route's answer is not sent                                                                 |
 | A valid payment, and the route's body breaks or is over the limit          | 500 `{"error": "Internal Server Error"}`; nothing is settled                                                                                                                                |
 | The route answered, and the facilitator won't settle or can't              | 402, an empty body, `PAYMENT-RESPONSE` with the reason (for an error status, upstream's message); the route's answer is not sent                                                            |
 | The facilitator answers `settlement_pending` with a transaction hash       | `/settle` is asked once more, as upstream does, and that answer counts. A second `settlement_pending` is 402 while the transaction may still land: the buyer can pay and get nothing        |
@@ -138,6 +200,8 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 | `Facilitator::with_timeout(duration)`   | the longest one call may take; 90 s unless set. One paid request can make three calls, `/verify` and `/settle` twice after a `settlement_pending`: 270 s plus the route on the defaults, so size a proxy's timeout to that                       |
 | `PaymentGate::base_url(url)`            | the seller's public address: the 402 and the catalog's listing name the resource by it. Without it the URL is `http://{Host}{path}`, wrong behind a proxy that ends TLS, and any buyer can choose the `Host`; a listed route behind TLS needs it |
 | `PaymentGate::on_event(observe)`        | settlements, the facilitator's refusals and its failures, for logs and metrics                                                                                                                                                                   |
+| `PaymentGate::charge_up_to(…)`          | a route priced with `upto`: `price` is the most a request costs, and the route says what it used                                                                                                                                                 |
+| `SettlementOverrides::base_units(n)`    | what a route asks to settle, returned before its answer in axum; `usdc("0.0005")` for a decimal of USDC                                                                                                                                          |
 | `Price::usdc("0.001")`                  | USDC as a decimal, read as text and never as a float; at most 7 decimals                                                                                                                                                                         |
 | `Price::token(contract, base_units)`    | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
 | `PaidRoute::description(text)`          | what the route gives, in a sentence: the 402's `resource.description`, shown by the catalog                                                                                                                                                      |
@@ -147,8 +211,8 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 | `PaidRoute::listing(Listing::query(…))` | the `bazaar` block; `Listing::json_body` for POST, PUT and PATCH. The catalog lists the route at the 402's URL: see `base_url`                                                                                                                   |
 | `Extension<Payer>` in a handler         | the account that paid, as `/verify` named it; the only way a handler learns who paid                                                                                                                                                             |
 
-A mistyped `payTo` or token contract, and a network the facilitator does not settle on, stop the
-seller at start; a lazy gate finds the network on its first request.
+A mistyped `payTo` or token contract, and a scheme or a network the facilitator does not settle,
+stop the seller at start; a lazy gate finds them on its first request.
 
 A listed route with a path parameter, such as `/assets/{id}/price`, is one listing and not one per
 asset: its 402 names the template (`routeTemplate: "/assets/:id/price"`) and the request's value
