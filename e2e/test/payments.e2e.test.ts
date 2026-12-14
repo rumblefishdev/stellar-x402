@@ -6,6 +6,7 @@ import { signPayment, terms } from "../src/payment.js";
 import {
   frontRun,
   fundedAccount,
+  horizonCaughtUp,
   mergeAway,
   transactionSucceeded,
   trustUsdc,
@@ -35,10 +36,15 @@ describe("payments: exact on testnet", () => {
     ]);
   });
 
-  /** Runs `act` and checks that it moved nothing out of the payer's account. */
+  /**
+   * Runs `act` and checks that it moved nothing out of the payer's account. Both reads wait for
+   * Horizon to reach the RPC's ledger, so neither sees a ledger the facilitator is already past.
+   */
   async function costsNothing(act: () => Promise<void>) {
+    await horizonCaughtUp();
     const before = await xlmBalance(payer.publicKey());
     await act();
+    await horizonCaughtUp();
     expect(await xlmBalance(payer.publicKey())).toBe(before);
   }
 
@@ -176,8 +182,9 @@ describe("payments: exact on testnet", () => {
   it("refuses a payment another transaction landed first: nonce_consumed_elsewhere", async () => {
     const asked = terms(payTo.publicKey());
     const signed = await signPayment(payer, asked);
-    // The front-run pays the amount itself; after it, neither route may move anything more.
-    await frontRun(signed, runner);
+    // The front-run pays the amount itself; after it, neither route may move anything more. Wait
+    // for Horizon to hold it, so the balance read before the routes already includes it.
+    expect(await transactionSucceeded(await frontRun(signed, runner))).toBe(true);
     await costsNothing(async () => {
       const verified = await verify(signed, asked);
       expect(verified.body).toMatchObject({
@@ -201,6 +208,10 @@ describe("payments: exact on testnet", () => {
 describe("payments: a USDC payTo without its trustline", () => {
   it("refuses it with payto_trustline_missing, and moves nothing", async () => {
     const buyer = usdcBuyer();
+    expect(
+      await usdcBalance(buyer.publicKey),
+      "the e2e buyer in .env.e2e-testnet needs testnet USDC (https://faucet.circle.com)",
+    ).toBeGreaterThan(0n);
     const payer = Keypair.fromSecret(buyer.secret);
     const seller = await fundedAccount();
     await trustUsdc(seller);
@@ -209,6 +220,7 @@ describe("payments: a USDC payTo without its trustline", () => {
     const signed = await signPayment(payer, asked);
     await untrustUsdc(seller);
 
+    await horizonCaughtUp();
     const before = await usdcBalance(buyer.publicKey);
     const verified = await verify(signed, asked);
     expect(verified.body).toMatchObject({
@@ -220,6 +232,7 @@ describe("payments: a USDC payTo without its trustline", () => {
       success: false,
       errorReason: "invalid_exact_stellar_payto_trustline_missing",
     });
+    await horizonCaughtUp();
     expect(await usdcBalance(buyer.publicKey)).toBe(before);
   });
 });

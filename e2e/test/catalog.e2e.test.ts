@@ -56,9 +56,28 @@ describe("catalog: listing", () => {
   });
 
   it("pages with limit and offset, and clamps a limit above 100", async () => {
-    const [one, two] = await Promise.all([list("limit=2&offset=0"), list("limit=2&offset=2")]);
-    const seen = new Set(one.body.items.map((i) => i.resource));
-    for (const item of two.body.items) expect(seen.has(item.resource)).toBe(false);
+    // Two pages of 2 must be the first 4 in order. A seller settling between the reads shifts
+    // them, so a read that disagrees with the page of 4 is read again.
+    const names = (a: { body: { items: { resource: string }[] } }) =>
+      a.body.items.map((i) => i.resource);
+    let pages: string[][] = [];
+    let total = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [one, two, four] = await Promise.all([
+        list("limit=2&offset=0"),
+        list("limit=2&offset=2"),
+        list("limit=4&offset=0"),
+      ]);
+      pages = [[...names(one), ...names(two)], names(four)];
+      total = four.body.pagination.total;
+      if (pages[0]!.join() === pages[1]!.join()) break;
+    }
+    // At least 3, or the second page is empty and offset is never exercised.
+    expect(total, "the deployed catalog needs 3 listings to check paging").toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(pages[1]).toHaveLength(Math.min(4, total));
+    expect(pages[0]).toEqual(pages[1]);
     const clamped = await list("limit=5000");
     expect(clamped.status).toBe(200);
     expect(clamped.body.pagination.limit).toBe(100);

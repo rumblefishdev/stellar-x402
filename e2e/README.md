@@ -14,6 +14,8 @@ need USDC, which friendbot doesn't give: the MCP area, since every deployed sell
 the payments area's USDC trustline case. They use the buyer in `.env.e2e-testnet` at the repo root
 (`E2E_BUYER_PUBLIC`, `E2E_BUYER_SECRET`), the same one `apps/mcp-local/e2e` uses; a run pays
 0.001 USDC. A refused payment must move nothing, and the suite checks the payer's balance for that.
+Those checks read the buyer's whole balance, so don't run the suite while anything else pays with
+the same buyer, such as another `pnpm e2e` or `apps/mcp-local/e2e`.
 
 `pnpm e2e` builds the MCP CLI first.
 
@@ -21,6 +23,10 @@ the payments area's USDC trustline case. They use the buyer in `.env.e2e-testnet
 | --------------------- | ------------------------------------------ |
 | `E2E_FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` |
 | `E2E_ENV_FILE`        | `.env.e2e-testnet` at the repo root        |
+
+`E2E_FACILITATOR_URL` points the service, payment and catalog areas at another facilitator, such
+as a local one. The MCP area is skipped then: the deployed seller it pays settles through the
+deployed facilitator whatever the variable says.
 
 ## Areas
 
@@ -31,4 +37,4 @@ the payments area's USDC trustline case. They use the buyer in `.env.e2e-testnet
 | `test/catalog.e2e.test.ts`  | `/discovery/resources` pages and filters, `/discovery/search` ranks and pages on its cursor                                                                         | malformed `limit`, `offset`, `network`, misspelled filters, a missing or blank query, a foreign cursor: 400                                                                                            |
 | `test/mcp.e2e.test.ts`      | the MCP server lists and searches the deployed catalog, reads a seller's terms, and pays a deployed seller through the deployed facilitator                         | over the per-call limit, a seller asking more than its listing, a plain-HTTP URL: refused, nothing paid                                                                                                |
 
-`upto` follows once 0015 adds its `/settle`. Not part of `pnpm test`.
+`upto` follows once 0015 adds its `/settle` (0182). Not part of `pnpm test`.

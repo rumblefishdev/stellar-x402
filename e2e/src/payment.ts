@@ -6,7 +6,8 @@ import { NETWORK, XLM_SAC_TESTNET } from "./testnet.js";
 
 /**
  * A seller's terms for an `exact` payment of `amount` base units of `asset` to `payTo`: by
- * default stroops of testnet XLM.
+ * default stroops of testnet XLM. The client signs for 300 s (60 ledgers): the facilitator wants 4
+ * left at `/verify`, and a test may land a transaction and wait for Horizon twice before it.
  */
 export function terms(
   payTo: string,
@@ -19,7 +20,7 @@ export function terms(
     asset,
     amount,
     payTo,
-    maxTimeoutSeconds: 60,
+    maxTimeoutSeconds: 300,
     extra: { areFeesSponsored: true },
   };
 }

@@ -90,6 +90,10 @@ export async function frontRun(payload: PaymentPayload, runner: Keypair): Promis
   const tx = await soroban.prepareTransaction(built);
   tx.sign(runner);
   const sent = await soroban.sendTransaction(tx);
+  if (sent.status !== "PENDING") {
+    const reason = sent.errorResult?.result().switch().name ?? "";
+    throw new Error(`the RPC refused the front-run ${sent.hash}: ${sent.status} ${reason}`);
+  }
   const landed = await soroban.pollTransaction(sent.hash, { attempts: 40 });
   if (landed.status !== "SUCCESS") throw new Error(`the front-run ${sent.hash} ${landed.status}`);
   return sent.hash;
@@ -124,6 +128,23 @@ async function horizonTransaction(hash: string) {
       if (!notYet || Date.now() > deadline) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
+  }
+}
+
+/**
+ * Waits until Horizon has ingested the ledger after the one the RPC is on now: the facilitator
+ * may confirm through its other RPC, which can be a ledger ahead of this one. A refused `/settle` answers
+ * without a transaction to wait for, and the facilitator confirms through the RPC: a balance read
+ * after this includes anything that landed by then, so "nothing moved" can't be read too early.
+ */
+export async function horizonCaughtUp(): Promise<void> {
+  const { sequence } = await soroban.getLatestLedger();
+  const deadline = Date.now() + HORIZON_LAG_MS;
+  for (;;) {
+    const { records } = await horizon.ledgers().order("desc").limit(1).call();
+    if ((records[0]?.sequence ?? 0) >= sequence + 1) return;
+    if (Date.now() > deadline) throw new Error(`Horizon hasn't reached ledger ${sequence + 1}`);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
 }
 

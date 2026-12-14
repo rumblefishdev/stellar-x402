@@ -5,9 +5,15 @@ import type {
   VerifyResponse,
 } from "@x402/core/types";
 
-/** The facilitator under test: the deployed testnet one unless `E2E_FACILITATOR_URL` names another. */
+/** The deployed testnet facilitator. */
+export const DEPLOYED_FACILITATOR_URL = "https://x402-facilitator.sorobanscan.com";
+
+/**
+ * The facilitator under test: the deployed testnet one unless `E2E_FACILITATOR_URL` names another.
+ * An empty value counts as unset.
+ */
 export const FACILITATOR_URL = (
-  process.env.E2E_FACILITATOR_URL ?? "https://x402-facilitator.sorobanscan.com"
+  process.env.E2E_FACILITATOR_URL || DEPLOYED_FACILITATOR_URL
 ).replace(/\/$/, "");
 
 /** An HTTP answer: its status and its body, parsed when it is JSON. */

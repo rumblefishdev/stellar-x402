@@ -9,11 +9,12 @@ import { fileURLToPath } from "node:url";
  */
 export function usdcBuyer(): { publicKey: string; secret: string } {
   const file =
-    process.env.E2E_ENV_FILE ?? fileURLToPath(new URL("../../.env.e2e-testnet", import.meta.url));
+    process.env.E2E_ENV_FILE || fileURLToPath(new URL("../../.env.e2e-testnet", import.meta.url));
   const values = new Map<string, string>();
   for (const line of readFileSync(file, "utf8").split("\n")) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
-    if (match) values.set(match[1]!, match[2]!);
+    // `KEY=value`, with an optional `export ` and the value in matching quotes or none.
+    const match = /^(?:export\s+)?([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (match) values.set(match[1]!, match[2]!.trim().replace(/^(["'])(.*)\1$/, "$2"));
   }
   const publicKey = values.get("E2E_BUYER_PUBLIC");
   const secret = values.get("E2E_BUYER_SECRET");
