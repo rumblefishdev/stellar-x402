@@ -1176,8 +1176,8 @@ verify hash file`, run it again with `-force` and record that it needed it; `-fo
    curl -s "https://horizon-testnet.stellar.org/accounts/$addr" | jq -c '[.signers[] | {key, weight}]'
    ```
 
-   The address is `GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP`, and Horizon lists
-   it as a signer of its own account.
+   The address is the one `feeAccounts` gives testnet (`infra/envs/production.json`), and Horizon
+   lists it as a signer of its own account.
 
 9. **Reads of the secret that weren't drills,** in CloudTrail's 90 days (the read-only profile is
    enough; it pages slowly, a few minutes):
