@@ -61,5 +61,8 @@ export const verify = (
   headers?: Record<string, string>,
 ) => call<VerifyResponse>("/verify", { body: paymentRequest(payload, requirements), headers });
 
-export const settle = (payload: PaymentPayload, requirements: PaymentRequirements) =>
-  call<SettleResponse>("/settle", { body: paymentRequest(payload, requirements) });
+export const settle = (
+  payload: PaymentPayload,
+  requirements: PaymentRequirements,
+  headers?: Record<string, string>,
+) => call<SettleResponse>("/settle", { body: paymentRequest(payload, requirements), headers });

@@ -1,7 +1,7 @@
 import type { SupportedResponse } from "@x402/core/types";
 import { Keypair } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import { call } from "../src/facilitator.js";
+import { call, DEPLOYED_FACILITATOR_URL, FACILITATOR_URL } from "../src/facilitator.js";
 import { terms } from "../src/payment.js";
 
 describe("service: what the facilitator answers before any payment", () => {
@@ -19,7 +19,8 @@ describe("service: what the facilitator answers before any payment", () => {
     const { status, body } = await call<Record<string, unknown>>("/health");
     expect(status).toBe(200);
     expect(body).toMatchObject({ ready: true, signer: "ok", listed: true });
-    expect(body.commit).toMatch(/^[0-9a-f]{40}$/);
+    // `GIT_COMMIT` is set by the deployed image only: a local facilitator names no commit.
+    if (FACILITATOR_URL === DEPLOYED_FACILITATOR_URL) expect(body.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("answers an unknown route with 404 not_found", async () => {
@@ -28,9 +29,10 @@ describe("service: what the facilitator answers before any payment", () => {
     expect(body).toEqual({ error: "not_found" });
   });
 
-  it("refuses a /verify body that isn't JSON with a 400", async () => {
-    const { status } = await call("/verify", { rawBody: "{not json" });
+  it("refuses a /verify body that isn't JSON with 400 bad_request", async () => {
+    const { status, body } = await call("/verify", { rawBody: "{not json" });
     expect(status).toBe(400);
+    expect(body).toEqual({ error: "bad_request" });
   });
 
   it("refuses a /verify body that isn't an x402 v2 request with 400 bad_request", async () => {

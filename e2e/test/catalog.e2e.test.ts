@@ -119,6 +119,8 @@ describe("catalog: search", () => {
 
     const next = await search(`query=price%20of%20an%20asset&limit=1&cursor=${cursor}`);
     expect(next.status).toBe(200);
+    // The first page gave a cursor, so there is a next result.
+    expect(next.body.resources.length).toBeGreaterThan(0);
     for (const listing of next.body.resources) {
       expect(listing.resource).not.toBe(body.resources[0]!.resource);
     }
@@ -131,11 +133,29 @@ describe("catalog: search", () => {
     expect(body.pagination).toEqual({ limit: 0, cursor: null });
   });
 
-  it("refuses a missing or blank query, a query too long, and a cursor it didn't write", async () => {
+  it("refuses a missing or blank query, a query too long, a malformed cursor and a misspelled parameter", async () => {
     await refused("/discovery/search", "query");
     await refused("/discovery/search?query=%20%20", "query");
     await refused(`/discovery/search?query=${"a".repeat(2001)}`, "query");
     await refused("/discovery/search?query=weather&cursor=not-a-cursor", "cursor");
     await refused("/discovery/search?query=weather&Limit=5", "Limit");
+  });
+
+  it("refuses a well-formed cursor from another ranking", async () => {
+    // A real cursor, rewritten as if words alone had ranked its page: it parses, but its rank has
+    // another scale than the fused ranking the server uses (ADR 0014).
+    const { body } = await search("query=price%20of%20an%20asset&limit=1");
+    expect(body.partialResults, "the search model must answer to rank fused").toBe(false);
+    const cursor = body.pagination.cursor;
+    expect(cursor).toEqual(expect.any(String));
+    const position = JSON.parse(Buffer.from(cursor!, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(position).toMatchObject({ ranking: "fused" });
+    const words = Buffer.from(
+      JSON.stringify({ ...position, ranking: "words", model: undefined }),
+    ).toString("base64url");
+    await refused(`/discovery/search?query=price%20of%20an%20asset&cursor=${words}`, "cursor");
   });
 });

@@ -33,9 +33,7 @@ export async function fundedAccount(): Promise<Keypair> {
 export async function xlmBalance(account: string): Promise<bigint | undefined> {
   try {
     const { balances } = await horizon.loadAccount(account);
-    const native = balances.find((b) => b.asset_type === "native")!.balance;
-    const [whole, fraction = ""] = native.split(".");
-    return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+    return units(balances.find((b) => b.asset_type === "native")!.balance);
   } catch (error) {
     if ((error as { response?: { status?: number } }).response?.status === 404) return undefined;
     throw error;
@@ -106,8 +104,7 @@ export async function usdcBalance(account: string): Promise<bigint> {
     (b) => "asset_code" in b && b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER,
   );
   if (!usdc) throw new Error(`${account} has no testnet USDC trustline`);
-  const [whole, fraction = ""] = usdc.balance.split(".");
-  return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+  return units(usdc.balance);
 }
 
 /** How long Horizon may take to ingest a ledger the RPC already confirmed. */
@@ -132,10 +129,10 @@ async function horizonTransaction(hash: string) {
 }
 
 /**
- * Waits until Horizon has ingested the ledger after the one the RPC is on now: the facilitator
- * may confirm through its other RPC, which can be a ledger ahead of this one. A refused `/settle` answers
- * without a transaction to wait for, and the facilitator confirms through the RPC: a balance read
- * after this includes anything that landed by then, so "nothing moved" can't be read too early.
+ * Waits until Horizon has ingested the ledger after the one the RPC is on now, since the
+ * facilitator may confirm through its other RPC, which can be a ledger ahead of this one. A refused
+ * `/settle` gives no transaction to wait for, so a check that nothing moved reads the balance after
+ * this, once anything that landed by then is in it.
  */
 export async function horizonCaughtUp(): Promise<void> {
   const { sequence } = await soroban.getLatestLedger();
@@ -160,6 +157,43 @@ export async function feeAccount(hash: string): Promise<string> {
 export async function transactionSucceeded(hash: string): Promise<boolean> {
   return (await horizonTransaction(hash)).successful;
 }
+
+/**
+ * The amounts the transaction credited, as Horizon's effects record them: a Stellar Asset Contract
+ * transfer to an account shows as `account_credited`. Read them to see who received a payment
+ * when the receiver's balance may move for other reasons too.
+ */
+export async function credits(
+  hash: string,
+): Promise<{ account: string; asset: string; amount: bigint }[]> {
+  await horizonTransaction(hash);
+  const { records } = await horizon.effects().forTransaction(hash).limit(200).call();
+  return records
+    .filter((effect) => effect.type === "account_credited")
+    .map((effect) => {
+      const credited = effect as unknown as {
+        account: string;
+        amount: string;
+        asset_type: string;
+        asset_code?: string;
+        asset_issuer?: string;
+      };
+      const asset =
+        credited.asset_type === "native"
+          ? "native"
+          : `${credited.asset_code}:${credited.asset_issuer}`;
+      return { account: credited.account, asset, amount: units(credited.amount) };
+    });
+}
+
+/** A Horizon amount ("0.0010000") in atomic units (7 decimals). */
+function units(amount: string): bigint {
+  const [whole, fraction = ""] = amount.split(".");
+  return BigInt(whole!) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+}
+
+/** Testnet USDC as Horizon names an asset in an effect: its code and issuer. */
+export const USDC_ASSET = `USDC:${USDC_ISSUER}`;
 
 /** Merges `account` into `into`: the account no longer exists, and can receive nothing. */
 export async function mergeAway(account: Keypair, into: string): Promise<string> {

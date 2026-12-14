@@ -4,7 +4,7 @@ title: "Add the upto area to the e2e suite, once the deployed facilitator settle
 type: FEATURE
 status: backlog
 related_adr: []
-related_tasks: ["0116", "0015", "0058"]
+related_tasks: ["0116", "0015", "0058", "0178", "0109"]
 tags: [tests, e2e, upto, priority-medium, effort-medium, dev-tools]
 links: []
 history:
@@ -12,6 +12,10 @@ history:
     status: backlog
     who: bstruzyk
     note: "Spawned from 0116 future work: its upto area waits on 0015."
+  - date: "2026-12-14"
+    status: backlog
+    who: bstruzyk
+    note: "karczuRF's review of PR #357: 0015's missing criteria, the fee ceiling, delegated mode's key, the zero amount's signal, and 0178 and 0109 as dependencies."
 ---
 
 # Add the upto area to the e2e suite, once the deployed facilitator settles upto
@@ -24,17 +28,19 @@ it in `/supported`. Once it does, add the `upto` area against the deployed testn
 
 ## Context
 
-- **Starts after 0015** (okarcz), which itself waits on 0034 (the Stellar `upto` spec upstream).
-  Until `/supported` on `https://x402-facilitator.sorobanscan.com` lists `upto` on
-  `stellar:testnet`, there is nothing deployed to test.
+- **Starts after 0015** (okarcz) is deployed, which itself waits on 0034 (the Stellar `upto` spec
+  upstream). Until `/supported` on `https://x402-facilitator.sorobanscan.com` lists `upto` on
+  `stellar:testnet`, there is nothing deployed to test. That listing waits on 0178 (the catalog's
+  schemes column) and 0109 (the proxy's TTL alarm) as well as 0015, and the `scheme=upto`
+  catalog checks wait on 0178.
 - 0116 left this as its one open acceptance criterion: every area of the project has a positive
   and a negative path against the deployed facilitator.
 - `contracts/upto-proxy/e2e` (0058) tests the contract directly and stays apart (0116, "Scripts and
   the suite"). Its `world.ts` and `upto.ts` show how a client and the receiver authorizer sign;
   read them before writing the client side here.
-- Two of the suite's checks assume `upto` isn't settled, and change with 0015:
-  `e2e/test/catalog.e2e.test.ts` expects `scheme=upto` to list nothing, on `/discovery/resources`
-  and on `/discovery/search`.
+- Three of the suite's checks assume `upto` isn't settled, and change with 0015, all in
+  `e2e/test/catalog.e2e.test.ts`: `scheme=upto` lists nothing on `/discovery/resources` and on
+  `/discovery/search`, and every offer on the default page of `/discovery/resources` is `exact`.
 
 ## Implementation
 
@@ -42,10 +48,17 @@ it in `/supported`. Once it does, add the `upto` area against the deployed testn
   every refusal also sent to `/settle` and checked to move nothing.
 - Positive: an `upto` payment verifies and settles for an actual amount below its maximum, and
   only the actual amount moves; `/supported` lists `upto` on testnet.
-- Negative, from 0015's acceptance criteria: an allowance that outlives the payment window or
-  ends before it, a settlement above the allowance, a caller that doesn't own the offer in
-  facilitator-delegated mode, a repeated settlement.
-- A zero-amount settlement submits nothing (0015): check no transaction is sent.
+- Negative, from 0015's acceptance criteria, at `/verify`: an allowance that outlives the payment
+  window or ends before the deadline, a signature expiry that differs from the allowance expiry,
+  `from` equal to the facilitator, a token other than the requirements' asset.
+- The fee ceiling (0015): a settlement whose simulated fee is between 250,000 and 500,000
+  stroops is accepted.
+- Facilitator-delegated mode (0015): the client's own zero-amount `/settle` and a stranger's
+  `/settle` at the ceiling are both refused before anything is recorded. That needs an API key
+  linked to the offer's `payTo` (ADR 0018) on testnet, so the env file gains one.
+- A zero-amount settlement submits nothing (0015): the answer's `transaction` is `""`, and no
+  balance or nonce changes on chain.
+- Beyond 0015's criteria: a settlement above the allowance, a repeated settlement.
 - Change the catalog checks above to what the catalog holds for `upto` once it is settled.
 - The suite's `README.md` and 0116's area table: `upto`'s row.
 

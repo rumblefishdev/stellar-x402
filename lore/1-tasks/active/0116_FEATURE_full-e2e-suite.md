@@ -74,8 +74,8 @@ area is then skipped, since the deployed seller settles through the deployed fac
 | Area | Positive | Negative |
 |------|----------|----------|
 | Service | `/supported` lists `exact` on testnet, `/health` is ready | unknown route 404, malformed `/verify` body 400, pubnet body without a key 401 |
-| Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger; two concurrent `/settle` of one payment send one transaction; a made-up API key on testnet stops nothing | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice, its payload under other terms, `/verify` of a settled payment, a front-run landed first, a USDC `payTo` whose trustline is removed |
-| Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a foreign cursor: 400 |
+| Payments (`exact`) | a signed payment verifies, settles, and moves the amount on the ledger; two concurrent `/settle` of one payment send one transaction; a made-up API key on testnet stops nothing, at `/verify` and `/settle` | wrong amount, wrong recipient, a `payTo` merged away after signing, a payment settled twice, its payload under other terms, `/verify` of a settled payment, a front-run landed first, a USDC `payTo` whose trustline is removed, then merged away |
+| Catalog | `/discovery/resources` pages and filters, `/discovery/search` ranks by meaning and pages on its cursor | malformed or misspelled parameters, a blank query, a malformed cursor, a cursor from another ranking: 400 |
 | MCP | the MCP server lists and searches the deployed catalog, reads a seller's terms, pays a deployed seller through the deployed facilitator | over the per-call limit, a seller asking more than its listing, a plain-HTTP URL: refused, nothing paid |
 | `upto` | 0182, after 0015 | 0182, after 0015 |
 
@@ -90,9 +90,9 @@ already settled. No script is removed: the suite takes over the cases it can run
 | Script | Taken into the suite | Stays in the script, and why |
 |--------|----------------------|------------------------------|
 | `apps/facilitator/test/live/settle-smoke.ts` | the same payload with other terms, two concurrent `/settle` of one payment, `/verify` of a settled payment | RPC failover and fee-account thresholds (A) |
-| `apps/facilitator/test/live/api-key-smoke.ts` | a made-up key on testnet stops nothing | a registered and a revoked key need the registry and the operator's script (A) |
+| `apps/facilitator/test/live/api-key-smoke.ts` | a made-up key on testnet stops nothing, at `/verify` and `/settle` | a registered and a revoked key need the registry and the operator's script (A) |
 | `apps/facilitator/test/live/nonce-consumed-elsewhere.ts` | a front-run landed before `/verify` | the on-chain race needs a wrapped `sendTransaction` (A) |
-| `apps/facilitator/test/live/payto-trustline-missing.ts` | a USDC `payTo` whose trustline is removed after signing | the clients' own checks before signing are the SDK's (B) |
+| `apps/facilitator/test/live/payto-trustline-missing.ts` | a USDC `payTo` whose trustline is removed after signing, then merged away | the clients' own checks before signing are the SDK's (B) |
 | `apps/facilitator/test/live/verify-smoke.ts` | its valid payment, already covered | the channel check needs a config of its own (A) |
 | `apps/facilitator/test/live/pay-to-balance-missing.ts` | — | needs `MAX_FEE_STROOPS=100000`; the deployed ceiling doesn't refuse (A) |
 | `apps/facilitator/test/live/catalog-smoke.ts` | — | the seller must be reachable by the facilitator, so both run locally (A) |
@@ -167,6 +167,13 @@ already settled. No script is removed: the suite takes over the cases it can run
      seller settles through the deployed one whatever the variable says.
    - Two reads of the changing catalog that must agree (the paging test's pages, `list_resources`
      against `/discovery/resources`) are read again, up to 3 times, when they don't.
+   - karczuRF's review of PR #357: the made-up key is sent to `/settle` too, and the payment
+     settles; the USDC `payTo` is also merged away (only USDC names the trustline after a merge,
+     decision 4); a cursor from another ranking is refused as well as a malformed one; the
+     concurrent settle checks `payTo`'s gain, and the MCP payment the seller's credit, read from
+     the transaction's Horizon effects because others pay the deployed seller too; `/verify` of a
+     settled payment pins `nonce_consumed_elsewhere`; `/health`'s `commit` is checked against the
+     deployed facilitator only (`GIT_COMMIT` is unset on a local run).
 
 ## Future Work
 

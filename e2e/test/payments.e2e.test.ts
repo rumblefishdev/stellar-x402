@@ -1,4 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
+import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { beforeAll, describe, expect, it } from "vitest";
 import { usdcBuyer } from "../src/buyer.js";
 import { settle, verify } from "../src/facilitator.js";
@@ -110,6 +111,7 @@ describe("payments: exact on testnet", () => {
   it("verifies, settles and moves the amount, then answers a repeat with already_settled", async () => {
     const asked = terms(payTo.publicKey(), "1000");
     const signed = await signPayment(payer, asked);
+    await horizonCaughtUp();
     const [payerBefore, payToBefore] = await Promise.all([
       xlmBalance(payer.publicKey()),
       xlmBalance(payTo.publicKey()),
@@ -149,16 +151,23 @@ describe("payments: exact on testnet", () => {
         errorReason: "settle_exact_stellar_nonce_already_used",
         transaction: hash,
       });
-      // And the settled payment no longer verifies.
+      // And the settled payment no longer verifies: its nonce is used on chain.
       const again = await verify(signed, asked);
-      expect(again.body.isValid).toBe(false);
+      expect(again.body).toMatchObject({
+        isValid: false,
+        invalidReason: "invalid_exact_stellar_payload_nonce_consumed_elsewhere",
+      });
     });
   });
 
   it("settles one payment sent to /settle twice at once in one transaction", async () => {
     const asked = terms(payTo.publicKey(), "1000");
     const signed = await signPayment(payer, asked);
-    const before = await xlmBalance(payer.publicKey());
+    await horizonCaughtUp();
+    const [payerBefore, payToBefore] = await Promise.all([
+      xlmBalance(payer.publicKey()),
+      xlmBalance(payTo.publicKey()),
+    ]);
 
     const answers = await Promise.all([settle(signed, asked), settle(signed, asked)]);
     const bodies = answers.map((answer) => answer.body);
@@ -168,15 +177,29 @@ describe("payments: exact on testnet", () => {
     ]);
     expect(bodies[0]!.transaction).toBe(bodies[1]!.transaction);
     expect(await transactionSucceeded(bodies[0]!.transaction)).toBe(true);
-    expect(await xlmBalance(payer.publicKey())).toBe(before! - 1000n);
+    expect(await xlmBalance(payer.publicKey())).toBe(payerBefore! - 1000n);
+    expect(await xlmBalance(payTo.publicKey())).toBe(payToBefore! + 1000n);
   });
 
-  it("takes a made-up API key on testnet as no key: the payment still verifies", async () => {
-    const asked = terms(payTo.publicKey());
+  it("takes a made-up API key on testnet as no key: the payment verifies and settles", async () => {
+    const asked = terms(payTo.publicKey(), "1000");
     const signed = await signPayment(payer, asked);
-    const verified = await verify(signed, asked, { authorization: "Bearer e2e-not-a-key" });
+    const key = { authorization: "Bearer e2e-not-a-key" };
+    const verified = await verify(signed, asked, key);
     expect(verified.status).toBe(200);
     expect(verified.body).toMatchObject({ isValid: true, payer: payer.publicKey() });
+
+    await horizonCaughtUp();
+    const [payerBefore, payToBefore] = await Promise.all([
+      xlmBalance(payer.publicKey()),
+      xlmBalance(payTo.publicKey()),
+    ]);
+    const settled = await settle(signed, asked, key);
+    expect(settled.status).toBe(200);
+    expect(settled.body).toMatchObject({ success: true, payer: payer.publicKey() });
+    expect(await transactionSucceeded(settled.body.transaction)).toBe(true);
+    expect(await xlmBalance(payer.publicKey())).toBe(payerBefore! - 1000n);
+    expect(await xlmBalance(payTo.publicKey())).toBe(payToBefore! + 1000n);
   });
 
   it("refuses a payment another transaction landed first: nonce_consumed_elsewhere", async () => {
@@ -201,38 +224,57 @@ describe("payments: exact on testnet", () => {
 });
 
 /**
- * A USDC `payTo` that loses its trustline after the payment is signed: the case XLM can't show
- * (decision 4), refused with the facilitator's own reason. The payer is the e2e run's USDC buyer
- * (`usdcBuyer`); the payment is refused, so its USDC doesn't move.
+ * A USDC `payTo` that loses its trustline after the payments are signed, then is merged away: the
+ * cases XLM can't show (decision 4), refused with the facilitator's own reason. The payer is the
+ * e2e run's USDC buyer (`usdcBuyer`); both payments are refused, so its USDC doesn't move.
  */
 describe("payments: a USDC payTo without its trustline", () => {
-  it("refuses it with payto_trustline_missing, and moves nothing", async () => {
-    const buyer = usdcBuyer();
+  let buyer: { publicKey: string; secret: string };
+  let seller: Keypair;
+  let asked: PaymentRequirements;
+  /** Two payments, signed while the trustline is there, so the client's simulation passes. */
+  let signed: PaymentPayload[];
+
+  beforeAll(async () => {
+    buyer = usdcBuyer();
     expect(
       await usdcBalance(buyer.publicKey),
       "the e2e buyer in .env.e2e-testnet needs testnet USDC (https://faucet.circle.com)",
     ).toBeGreaterThan(0n);
     const payer = Keypair.fromSecret(buyer.secret);
-    const seller = await fundedAccount();
+    seller = await fundedAccount();
     await trustUsdc(seller);
-    const asked = terms(seller.publicKey(), "1", USDC_SAC_TESTNET);
-    // Signed while the trustline is there, so the client's simulation passes; then it goes.
-    const signed = await signPayment(payer, asked);
+    asked = terms(seller.publicKey(), "1", USDC_SAC_TESTNET);
+    signed = [await signPayment(payer, asked), await signPayment(payer, asked)];
     await untrustUsdc(seller);
+  });
 
+  /** Sends the payment to both routes: refused with payto_trustline_missing, nothing moved. */
+  async function refusedForTrustline(payment: PaymentPayload) {
     await horizonCaughtUp();
     const before = await usdcBalance(buyer.publicKey);
-    const verified = await verify(signed, asked);
+    const verified = await verify(payment, asked);
     expect(verified.body).toMatchObject({
       isValid: false,
       invalidReason: "invalid_exact_stellar_payto_trustline_missing",
     });
-    const settled = await settle(signed, asked);
+    const settled = await settle(payment, asked);
     expect(settled.body).toMatchObject({
       success: false,
       errorReason: "invalid_exact_stellar_payto_trustline_missing",
     });
     await horizonCaughtUp();
     expect(await usdcBalance(buyer.publicKey)).toBe(before);
+  }
+
+  it("refuses it with payto_trustline_missing, and moves nothing", async () => {
+    await refusedForTrustline(signed[0]!);
+  });
+
+  // XLM to a merged account answers upstream's simulation_failed; USDC names the trustline.
+  it("refuses it with payto_trustline_missing once payTo is merged away, and moves nothing", async () => {
+    await mergeAway(seller, (await fundedAccount()).publicKey());
+    expect(await xlmBalance(seller.publicKey())).toBeUndefined();
+    await refusedForTrustline(signed[1]!);
   });
 });

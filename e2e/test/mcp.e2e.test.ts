@@ -6,7 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, DEPLOYED_FACILITATOR_URL, FACILITATOR_URL } from "../src/facilitator.js";
 import { usdcBuyer } from "../src/buyer.js";
 import { type McpServer, startMcp } from "../src/mcp.js";
-import { feeAccount, horizonCaughtUp, transactionSucceeded, usdcBalance } from "../src/testnet.js";
+import {
+  credits,
+  feeAccount,
+  horizonCaughtUp,
+  transactionSucceeded,
+  USDC_ASSET,
+  usdcBalance,
+} from "../src/testnet.js";
 
 /** A deployed seller in the deployed catalog: the price of XLM, 0.001 testnet USDC. */
 const PRICE_URL = "https://prices-api.sorobanscan.com/x402/v1/assets/native/price";
@@ -197,6 +204,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const supported = await call<SupportedResponse>("/supported");
       const facilitatorKey = supported.body.signers["stellar:*"]![0];
       const server = await start(paying());
+      await horizonCaughtUp();
       const before = await usdcBalance(buyer.publicKey);
 
       const { isError, value } = await server.call<Paid>("call_paid_http", {
@@ -216,6 +224,11 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       // The deployed facilitator sponsored the fee: the seller settles through it.
       expect(await feeAccount(hash)).toBe(facilitatorKey);
       expect(await usdcBalance(buyer.publicKey)).toBe(before - BigInt(PRICE));
+      // Others pay the deployed seller too, so its balance can't show this payment: the
+      // transaction's own credits can.
+      expect(await credits(hash)).toEqual([
+        { account: listing.accepts[0]!.payTo, asset: USDC_ASSET, amount: BigInt(PRICE) },
+      ]);
     });
   },
 );
