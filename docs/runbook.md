@@ -51,6 +51,8 @@ portal's backend, below).
 | `x402-router@production`            | the router, the public address of every network           |
 | `x402-router-deploy@production`     | its deploy (a oneshot, started by `deploy-app.sh router`) |
 | `x402-watchdog@testnet.timer`       | every 30 s, restarts an `unhealthy` facilitator           |
+| `x402-deploy@pubnet`                | mainnet's deploy, refused in CI until 0171                |
+| `x402-watchdog@pubnet.timer`        | as testnet's, not enabled until 0171                      |
 | `amazon-cloudwatch-agent`           | the CloudWatch agent, as `cwagent`                        |
 | `x402-cloudwatch-credentials.timer` | every hour, the agent's 12-hour AWS keys                  |
 | `x402-host-probe.timer`             | every minute, the host's signals as metrics               |
@@ -153,7 +155,7 @@ in a planned break, with the services it touches stopped.
 Then check that each container kept what its compose file drops (task 0091):
 
 ```sh
-for p in x402-production x402-tunnel-production x402-portal-production x402-openbao; do  # one each: repeated label filters must all match
+for p in x402-production x402-pubnet x402-tunnel-production x402-portal-production x402-router-production x402-openbao; do  # one each: repeated label filters must all match
   sudo docker ps -q --filter label=com.docker.compose.project=$p
 done | xargs -r sudo docker inspect --format \
   '{{.Name}} user={{.Config.User}} drop={{.HostConfig.CapDrop}} add={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}}'
@@ -551,19 +553,20 @@ deploy by hand on the server (Deploy, above).
 
 - **A new host key,** after a reinstall: CI refuses the server, as it should. Read the new
   `/etc/ssh/ssh_host_ed25519_key.pub` on the server itself, through Hetzner's console or a session
-  you trust, never from a scan; pin it in `HOST_KEY` by pull request, and record its fingerprint in
-  task 0026's history.
-- **A leaked or lost deploy key:**
-  1. On a leak, cut the old key off at once; workflow deploys stop until step 3. It is
-     `x402-deploy`'s file, not the one of `deploy`, the admin user, in `/home/deploy`:
-     `sudo truncate -s 0 /var/lib/x402-deploy/.ssh/authorized_keys`.
+  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-production.yml`
+  (testnet's deploy) and `deploy-app.yml` (every other), and record its fingerprint in task 0026's
+  history.
+- **A leaked or lost deploy key,** here testnet's; each deploy has its own key, on its own line:
+  1. On a leak, cut the old key off at once: delete its line, the one that names its script; its
+     deploys stop until step 3, and the others go on. It is `x402-deploy`'s file, not the one of
+     `deploy`, the admin user, in `/home/deploy`:
+     `sudo sed -i '\#"/srv/x402/testnet/deploy.sh"#d' /var/lib/x402-deploy/.ssh/authorized_keys`.
   2. Make a new pair as in "Before the first deploy": the private half into `DEPLOY_SSH_KEY`, the
      public half into `deploy/ansible/files/deploy-production.pub` by pull request.
   3. Once that is on `deploy/production`, run the playbook from it (The playbook, above), then
      **Run workflow** on `deploy/production`: the merge's own deploy failed on the old key, and
-     nothing else starts one. The playbook writes the new key into
-     `authorized_keys`, which then holds only that one. Record its fingerprint in task 0026's
-     history.
+     nothing else starts one. The playbook writes `authorized_keys` whole, from the repo's public
+     halves. Record the new key's fingerprint in task 0026's history.
 
 ## OpenBao
 
