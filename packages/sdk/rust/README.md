@@ -4,12 +4,12 @@ Charge for an HTTP route with [x402](https://www.x402.org) payments on Stellar, 
 service. The seller signs nothing and holds no key: the buyer signs the payment, and a facilitator
 checks it, settles it and pays the network fee.
 
-Part 1 of the Rust SDK (task 0136): the seller's side of the `exact` scheme. Not published yet; the
-buyer's side, `upto` and more frameworks are part 2 (task 0140).
+The seller's side of the `exact` scheme, on axum, on hyper and on any tower server. Not published
+yet; `upto`, the buyer's side and actix-web are being built (task 0140).
 
 ## Charge for an axum route
 
-Not on crates.io before part 2, so from this repository:
+Not on crates.io yet, so from this repository:
 
 ```toml
 stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop" }
@@ -72,7 +72,7 @@ answers 500 on every request and reports `PaymentEvent::Unsupported`: watch for 
 
 ## What a request gets
 
-The same answer, for the same request and the same facilitator answer, as `@x402/express` 2.31.0
+The same answer, for the same request and the same facilitator answer, as `@x402/express` 2.34.0
 gives: status, `PAYMENT-REQUIRED`, `PAYMENT-RESPONSE`, `Cache-Control` and body, its error
 messages word for word. A 402 with an `error` repeats it in the body, `{"error": "…"}`.
 
@@ -80,11 +80,13 @@ messages word for word. A 402 with an `error` repeats it in the body, `{"error":
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No payment, or a `PAYMENT-SIGNATURE` nobody can read                       | 402, the terms in `PAYMENT-REQUIRED`, `error: "Payment required"`; a browser gets upstream's HTML page instead of the JSON body                                                             |
 | A payment made for other terms                                             | 402, `error: "No matching payment requirements"`; the facilitator is not asked                                                                                                              |
+| A payment that echoes other extensions than the 402 advertised             | 402, `error: "extension_echo_mismatch"`; the facilitator is not asked                                                                                                                       |
 | A payment the facilitator refuses, its verdict sent with 200               | 402, `error` is its reason code; its message goes to the seller's `on_event` only                                                                                                           |
 | A facilitator answer with an error status (400, 401, 429, 503, …)          | 402, `error` is upstream's, e.g. `Facilitator verify failed (503): {"error":"rpc_unavailable"}`, or for a verdict sent with an error status `"<reason>: <message>"`; the route does not run |
 | A facilitator answer over 1 MiB                                            | 402, `error: "http response body too large: limit 1048576 bytes"`; the route does not run                                                                                                   |
 | A valid payment, and the route answers below 400                           | the route's answer, with `PAYMENT-RESPONSE` and the transaction's hash                                                                                                                      |
 | A valid payment, and the route answers 400 or above                        | the route's answer; nothing is settled, so the buyer pays nothing                                                                                                                           |
+| A valid payment, and the route's body breaks or is over the limit          | 500 `{"error": "Internal Server Error"}`; nothing is settled                                                                                                                                |
 | The route answered, and the facilitator won't settle or can't              | 402, an empty body, `PAYMENT-RESPONSE` with the reason (for an error status, upstream's message); the route's answer is not sent                                                            |
 | The facilitator answers `settlement_pending` with a transaction hash       | `/settle` is asked once more, as upstream does, and that answer counts. A second `settlement_pending` is 402 while the transaction may still land: the buyer can pay and get nothing        |
 | A lazy gate's first read of `/supported` fails                             | 502 and upstream's message when the answer is late or can't be read, else 500 `{"error": "Internal Server Error"}`; the route does not run                                                  |
@@ -101,16 +103,27 @@ not keep it.
 
 The payment is checked, the route runs and the payment is settled inside the request. A buyer who
 disconnects ends all three where they are: during `/settle` the facilitator may still move the
-money with no event to say so, and after the route ran its work is not paid for. Settling apart
-from the request is part 2's.
+money with no event to say so, and after the route ran its work is not paid for.
 
-The payment is settled once the route's answer has its status and headers, before its body is
-sent. A streamed body that breaks halfway is still paid for: the buyer gets 200 and
-`PAYMENT-RESPONSE`, then a body that ends early. Upstream's middleware holds the whole body before
-it settles; holding it here is part 2's too.
+The route's whole answer is held before the payment is settled, as upstream's middleware holds
+it, so a body that breaks before its end is not paid for: the buyer gets 500, nothing is settled,
+and the seller gets `PaymentEvent::BodyFailed`. The same goes for an answer over the limit,
+2 MiB unless `PaidRoute::body_limit` sets another. A held answer's trailers are dropped. A route
+that must stream, such as server-sent events or a large download, says so with
+`PaidRoute::streamed()`: it is settled once its answer has its status and headers, the body is
+passed on as it comes, and a stream that breaks halfway is still paid for.
+
+A payment that echoes other extensions than the 402 advertised gets 402
+`extension_echo_mismatch` before the facilitator is asked, by upstream's rule: the echoed `info`
+must hold everything the advertised `info` holds.
+
+When `/settle` answers 503 `no_lease` or `shutting_down` (a deploy, nothing sent) with a
+`Retry-After`, the gate does not ask again: the buyer gets 402 after the route ran, as from
+`@x402/express`, and pays again with a new request.
 
 The 402 is held equal to what `@x402/express` sends for the same route: a test compares the two
-(`tests/fixtures/payment-required-upstream.json`, captured from 2.28.0; 2.31.0 sends the same).
+(`tests/fixtures/payment-required-upstream.json`, captured from 2.28.0; 2.31.0 sends the same,
+and 2.34.0 changes nothing in what builds it).
 
 What the seller gets that upstream's middleware does not pass on, through
 `PaymentGate::on_event`: the facilitator's message with each refusal, its own code (`extra`, such
@@ -129,6 +142,8 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 | `Price::token(contract, base_units)`    | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
 | `PaidRoute::description(text)`          | what the route gives, in a sentence: the 402's `resource.description`, shown by the catalog                                                                                                                                                      |
 | `PaidRoute::mime_type(type)`            | the media type of the route's answer: the 402's `resource.mimeType`                                                                                                                                                                              |
+| `PaidRoute::body_limit(bytes)`          | the most of the route's answer that is held while the payment is settled; 2 MiB unless set. An answer over it gets 500 and is not settled                                                                                                        |
+| `PaidRoute::streamed()`                 | for a route that must stream: settled on its status and headers, the body passed on as it comes; a stream that breaks is still paid for                                                                                                          |
 | `PaidRoute::listing(Listing::query(…))` | the `bazaar` block; `Listing::json_body` for POST, PUT and PATCH. The catalog lists the route at the 402's URL: see `base_url`                                                                                                                   |
 | `Extension<Payer>` in a handler         | the account that paid, as `/verify` named it; the only way a handler learns who paid                                                                                                                                                             |
 
@@ -163,10 +178,18 @@ stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch =
 ```
 
 `PaidRoute` is the layer, for a service that takes an `http::Request` and answers an
-`http::Response` whose body can be made from bytes (`From<Bytes>`). It puts `Payer` in the
-request's extensions and passes the service's own error on. It knows no router: the 402 names the
-resource by the request's own path, and a listing gets no `routeTemplate`. The feature `axum` is
-this layer plus what axum's router leaves in a request, `MatchedPath` and `OriginalUri`.
+`http::Response` whose body can be made from bytes (`From<Bytes>`), as `Full<Bytes>` can. It puts
+`Payer` in the request's extensions and passes the service's own error on. It knows no router:
+the 402 names the resource by the request's own path, a listing gets no `routeTemplate`, and the
+layer goes on the route's service alone, so the server answers a method the route does not have
+before the layer sees it. The feature `axum` is this layer plus what axum's router leaves in a
+request, `MatchedPath` and `OriginalUri`.
+
+`examples/weather_hyper.rs` is the weather seller on hyper alone:
+
+```bash
+SELLER_ADDRESS=G... cargo run --no-default-features --features tower --example weather_hyper
+```
 
 With `default-features = false` and no feature the crate has the gate and its parts
 (`PaymentRequired`, `PaymentPayload`, `Facilitator`) and no `http`, tower or axum.
