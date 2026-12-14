@@ -4,8 +4,12 @@
 //! settles the payment that follows through a facilitator. The seller signs nothing and holds no
 //! key: the buyer signs, and the facilitator pays the network fee.
 //!
-//! With the feature `axum`, on by default, [`axum::PaymentGate`] does all of it as a layer on a
-//! route. Without it, the same parts are here to build on: the 402 answer ([`PaymentRequired`]) with its `bazaar`
+//! [`PaymentGate`] does all of it for a route, in two halves a web framework's integration calls
+//! around the route: [`PaidRoute::before`] and [`PaidRoute::after`]. With the feature `tower` a
+//! [`PaidRoute`] is a tower layer on the `http` crate's types ([`tower`]); the feature `axum`, on
+//! by default, adds what axum's router knows about a request ([`axum`]).
+//!
+//! The parts are here to build on too: the 402 answer ([`PaymentRequired`]) with its `bazaar`
 //! listing ([`Listing`]), the buyer's payment ([`PaymentPayload`]) and the facilitator's client
 //! ([`Facilitator`]).
 
@@ -13,13 +17,19 @@
 pub mod axum;
 mod bazaar;
 mod facilitator;
+mod gate;
 mod network;
 mod payment;
 mod price;
 mod terms;
+#[cfg(feature = "tower")]
+pub mod tower;
 
 pub use bazaar::Listing;
 pub use facilitator::{Facilitator, FacilitatorError, SettleResponse, VerifyResponse};
+pub use gate::{
+    After, Answer, Asked, Before, GateError, PaidRoute, Payer, PaymentEvent, PaymentGate, Verified,
+};
 pub use network::Network;
 pub use payment::{PaymentHeaderError, PaymentPayload};
 pub use price::{Price, PriceError};

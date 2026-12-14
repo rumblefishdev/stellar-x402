@@ -71,7 +71,6 @@ impl PaymentRequirements {
         })
     }
 
-    #[cfg(feature = "axum")]
     pub(crate) fn network(&self) -> Network {
         self.network
     }
@@ -160,7 +159,6 @@ impl PaymentRequired {
     }
 
     /// Sets `error`, or leaves it out as upstream does for a refusal without a reason.
-    #[cfg(feature = "axum")]
     pub(crate) fn with_reason(mut self, reason: Option<&str>) -> Self {
         self.error = reason.map(str::to_owned);
         self
