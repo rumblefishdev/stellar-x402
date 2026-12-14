@@ -9,10 +9,13 @@ use crate::{Listing, Network, Price};
 
 const X402_VERSION: u8 = 2;
 const EXACT: &str = "exact";
+const UPTO: &str = "upto";
 /// Upstream's default: how long a buyer's signed payment stays valid.
 const MAX_TIMEOUT_SECONDS: u64 = 300;
 /// The one field upstream's Stellar scheme copies from the facilitator's `/supported`.
 const ARE_FEES_SPONSORED: &str = "areFeesSponsored";
+/// The key that authorizes the actual amount of an `upto` payment when it is settled.
+const RECEIVER_AUTHORIZER: &str = "receiverAuthorizer";
 
 /// Why terms were refused. The address is left out: it may be a secret key pasted by mistake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -22,6 +25,8 @@ pub enum AddressError {
     PayTo,
     #[error("the token is not a Stellar contract (C…) address")]
     Token,
+    #[error("an upto payment is paid to an account (G…) or a contract (C…), not a muxed account")]
+    MuxedPayTo,
 }
 
 /// One way to pay for a resource: the scheme, the network, the token, the amount and who is paid.
@@ -48,7 +53,42 @@ impl PaymentRequirements {
         pay_to: impl Into<String>,
         price: Price,
     ) -> Result<Self, AddressError> {
+        Self::of(EXACT, network, pay_to.into(), price)
+    }
+
+    /// Terms of the `upto` scheme: the buyer authorizes at most `max` to `pay_to` on `network`,
+    /// and the seller settles what the request used, from nothing up to `max`.
+    ///
+    /// `pay_to` is an account (`G…`) or a contract (`C…`): the scheme pays no muxed account.
+    /// The terms name no receiver authorizer yet: [`Self::with_supported`] adds the
+    /// facilitator's.
+    pub fn upto(
+        network: Network,
+        pay_to: impl Into<String>,
+        max: Price,
+    ) -> Result<Self, AddressError> {
         let pay_to = pay_to.into();
+        if matches!(
+            Strkey::from_string(&pay_to),
+            Ok(Strkey::MuxedAccountEd25519(_))
+        ) {
+            return Err(AddressError::MuxedPayTo);
+        }
+        let mut terms = Self::of(UPTO, network, pay_to, max)?;
+        // The scheme's own rule, whatever the facilitator says: the buyer never pays a fee.
+        terms.extra = Some(Map::from_iter([(
+            ARE_FEES_SPONSORED.to_owned(),
+            Value::Bool(true),
+        )]));
+        Ok(terms)
+    }
+
+    fn of(
+        scheme: &str,
+        network: Network,
+        pay_to: String,
+        price: Price,
+    ) -> Result<Self, AddressError> {
         let asset = price.asset_on(network);
         let payable = matches!(
             Strkey::from_string(&pay_to),
@@ -61,7 +101,7 @@ impl PaymentRequirements {
             return Err(AddressError::Token);
         }
         Ok(Self {
-            scheme: EXACT.to_owned(),
+            scheme: scheme.to_owned(),
             network,
             amount: price.amount().to_string(),
             asset,
@@ -71,13 +111,55 @@ impl PaymentRequirements {
         })
     }
 
+    /// The scheme's name on the wire: `exact` or `upto`.
+    pub(crate) fn scheme(&self) -> &'static str {
+        match self.is_upto() {
+            true => UPTO,
+            false => EXACT,
+        }
+    }
+
+    pub(crate) fn is_upto(&self) -> bool {
+        self.scheme == UPTO
+    }
+
+    /// The amount in the token's base units: the price, or the most an `upto` payment settles.
+    pub(crate) fn amount(&self) -> &str {
+        &self.amount
+    }
+
+    /// These terms as `/settle` gets them for an `upto` payment: `amount` is what to settle.
+    pub(crate) fn with_amount(mut self, amount: String) -> Self {
+        self.amount = amount;
+        self
+    }
+
+    /// The decimals of the terms' token when the crate knows them: 7 for the network's USDC, as
+    /// upstream's `getAssetDecimals` knows its default asset and no other.
+    pub(crate) fn decimals(&self) -> Option<usize> {
+        (self.asset == self.network.usdc()).then_some(crate::price::USDC_DECIMALS)
+    }
+
     pub(crate) fn network(&self) -> Network {
         self.network
     }
 
-    /// Adds what the facilitator says about these terms' scheme and network: whether it pays the
-    /// network fee. A buyer's client reads it before it signs.
+    /// Adds what the facilitator says about these terms' scheme and network. A buyer's client
+    /// reads it before it signs.
+    ///
+    /// For `exact`, whether the facilitator pays the network fee. For `upto`, the facilitator's
+    /// receiver authorizer: the key the buyer binds its authorization to, and with which the
+    /// facilitator authorizes the amount the seller asks it to settle.
     pub fn with_supported(mut self, supported: &Supported) -> Self {
+        if self.is_upto() {
+            if let Some(authorizer) = supported.receiver_authorizer(&self) {
+                let authorizer = Value::String(authorizer.to_owned());
+                self.extra
+                    .get_or_insert_with(Map::new)
+                    .insert(RECEIVER_AUTHORIZER.to_owned(), authorizer);
+            }
+            return self;
+        }
         let sponsored = supported
             .kind_of(&self)
             .and_then(|kind| kind.extra.as_ref()?.get(ARE_FEES_SPONSORED)?.as_bool());
@@ -210,8 +292,30 @@ pub struct Supported {
 
 impl Supported {
     /// Whether the facilitator verifies and settles payments for `terms`: their scheme, on their
-    /// network.
+    /// network. For `upto` it must name its receiver authorizer too, see
+    /// [`Self::receiver_authorizer`].
     pub fn supports(&self, terms: &PaymentRequirements) -> bool {
+        match terms.is_upto() {
+            true => self.receiver_authorizer(terms).is_some(),
+            false => self.kind_of(terms).is_some(),
+        }
+    }
+
+    /// The key the facilitator authorizes the amount of an `upto` payment with on the terms'
+    /// network: `extra.receiverAuthorizer` of its `upto` entry, an account (`G…`) or a contract
+    /// (`C…`). `None` when the facilitator lists no `upto` there, or names no such key.
+    pub fn receiver_authorizer(&self, terms: &PaymentRequirements) -> Option<&str> {
+        let extra = self.kind_of(terms)?.extra.as_ref()?;
+        let authorizer = extra.get(RECEIVER_AUTHORIZER)?.as_str()?;
+        matches!(
+            Strkey::from_string(authorizer),
+            Ok(Strkey::PublicKeyEd25519(_) | Strkey::Contract(_))
+        )
+        .then_some(authorizer)
+    }
+
+    /// Whether the facilitator lists the terms' scheme on their network at all.
+    pub(crate) fn lists(&self, terms: &PaymentRequirements) -> bool {
         self.kind_of(terms).is_some()
     }
 

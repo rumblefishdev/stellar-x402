@@ -11,8 +11,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::{
-    AddressError, Facilitator, FacilitatorError, Listing, Network, PaymentPayload, PaymentRequired,
-    PaymentRequirements, Price, ResourceInfo, SettleResponse, Supported, VerifyResponse,
+    overrides, AddressError, Facilitator, FacilitatorError, Listing, Network, PaymentPayload,
+    PaymentRequired, PaymentRequirements, Price, ResourceInfo, SettleResponse, Supported,
+    VerifyResponse,
 };
 
 const PAYMENT_REQUIRED: &str = "PAYMENT-REQUIRED";
@@ -33,8 +34,17 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub enum GateError {
     #[error(transparent)]
     Facilitator(#[from] FacilitatorError),
-    #[error("the facilitator does not settle the exact scheme on {network}")]
-    Unsupported { network: Network },
+    #[error("the facilitator does not settle the {scheme} scheme on {network}")]
+    Unsupported {
+        /// `exact` or `upto`.
+        scheme: &'static str,
+        network: Network,
+    },
+    #[error(
+        "the facilitator names no receiver authorizer for upto on {network}, \
+         so it cannot be asked to settle what a request used"
+    )]
+    NoReceiverAuthorizer { network: Network },
     #[error(transparent)]
     Address(#[from] AddressError),
 }
@@ -59,9 +69,15 @@ pub enum PaymentEvent<'a> {
     /// when the facilitator's answer could not be read or came too late. For the first read of a
     /// [`PaymentGate::lazy`] gate: 502 for those two, else 500.
     FacilitatorFailed(&'a FacilitatorError),
-    /// The facilitator of a [`PaymentGate::lazy`] gate answered, and does not settle the `exact`
-    /// scheme on the route's network. The route did not run; the buyer got 500, on every request.
+    /// The facilitator of a [`PaymentGate::lazy`] gate answered, and does not settle the route's
+    /// scheme on the route's network; for `upto`, also when it names no receiver authorizer. The
+    /// route did not run; the buyer got 500, on every request.
     Unsupported(Network),
+    /// The route answered without an error status and asked, in its `Settlement-Overrides`
+    /// header, to settle an amount that cannot be: over the terms' amount, or not an amount. The
+    /// text is the reason the buyer got, in a 402 with a failed `PAYMENT-RESPONSE`. Nothing was
+    /// settled.
+    OverridesRefused(&'a str),
     /// The route answered without an error status, and its body broke before its end or was
     /// over [`PaidRoute::body_limit`]. Nothing was settled; the buyer got 500.
     BodyFailed(&'a BodyError),
@@ -160,10 +176,40 @@ impl PaymentGate {
         pay_to: impl Into<String>,
         price: Price,
     ) -> Result<PaidRoute, GateError> {
-        let terms = PaymentRequirements::exact(network, pay_to, price)?;
-        let known = self.supported.get();
-        if known.is_some_and(|supported| !supported.supports(&terms)) {
-            return Err(GateError::Unsupported { network });
+        self.route(PaymentRequirements::exact(network, pay_to, price)?)
+    }
+
+    /// What charges a route for what each request used, from nothing up to `max`, with the
+    /// `upto` scheme: the buyer authorizes `max`, the route says what it used with
+    /// [`SettlementOverrides`](crate::SettlementOverrides), and that amount is settled. A route
+    /// that says nothing is settled for `max`.
+    ///
+    /// The amount is authorized at settlement by the facilitator's own key, the receiver
+    /// authorizer it names in `/supported`, so the seller holds no key here either; the seller
+    /// trusts the facilitator to settle the amount it was asked for.
+    ///
+    /// Fails as [`Self::charge`] does, and when the facilitator lists `upto` without that key.
+    /// `pay_to` is an account (`G…`) or a contract (`C…`), not a muxed account.
+    pub fn charge_up_to(
+        &self,
+        network: Network,
+        pay_to: impl Into<String>,
+        max: Price,
+    ) -> Result<PaidRoute, GateError> {
+        self.route(PaymentRequirements::upto(network, pay_to, max)?)
+    }
+
+    /// A route for `terms`, refused when the facilitator is known not to settle them.
+    fn route(&self, terms: PaymentRequirements) -> Result<PaidRoute, GateError> {
+        let network = terms.network();
+        if let Some(supported) = self.supported.get() {
+            if !supported.lists(&terms) {
+                let scheme = terms.scheme();
+                return Err(GateError::Unsupported { scheme, network });
+            }
+            if !supported.supports(&terms) {
+                return Err(GateError::NoReceiverAuthorizer { network });
+            }
         }
         Ok(PaidRoute {
             gate: self.clone(),
@@ -244,6 +290,17 @@ impl Verified {
     pub fn payer(&self) -> Option<&str> {
         self.payer.as_deref()
     }
+}
+
+/// What the gate reads of the route's answer. A header that is not text is `None`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Answered<'a> {
+    pub status: u16,
+    /// The `Cache-Control` header.
+    pub cache_control: Option<&'a str>,
+    /// The `Settlement-Overrides` header, which the integration takes off the answer whatever
+    /// the gate decides: it is the route's word to the gate, not to the buyer.
+    pub settlement_overrides: Option<&'a str>,
 }
 
 /// What [`PaidRoute::after`] decided about the route's answer.
@@ -403,19 +460,28 @@ impl PaidRoute {
         internal_error()
     }
 
-    /// The second half: settles the payment when the route answered without an error. `status`
-    /// and `cache_control` are the route's answer's.
-    pub async fn after(
-        &self,
-        verified: Verified,
-        status: u16,
-        cache_control: Option<&str>,
-    ) -> After {
+    /// The second half: settles the payment when the route answered without an error, for the
+    /// terms' amount or for the one the route's `Settlement-Overrides` header asks.
+    pub async fn after(&self, verified: Verified, answered: &Answered<'_>) -> After {
         // The route refused or failed: nothing was sold, so nothing is settled.
-        if !sold(status) {
+        if !sold(answered.status) {
             return After::Unsettled;
         }
+        let cache_control = answered.cache_control;
         let Verified { payment, terms, .. } = verified;
+        let asked = answered.settlement_overrides.map_or(Ok(None), |header| {
+            overrides::resolve(header, terms.amount(), terms.decimals())
+        });
+        let terms = match asked {
+            Ok(Some(amount)) => terms.with_amount(amount),
+            Ok(None) => terms,
+            // As upstream: the route ran, and the buyer gets 402 with the reason.
+            Err(reason) => {
+                self.emit(PaymentEvent::OverridesRefused(&reason));
+                let failed = SettleResponse::failed(reason, terms.network().as_str());
+                return After::Answer(settlement_failed(&failed));
+            }
+        };
         match self.gate.facilitator.settle(&payment, &terms).await {
             Ok(settled) if settled.success => {
                 self.emit(PaymentEvent::Settled(&settled));

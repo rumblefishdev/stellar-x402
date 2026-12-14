@@ -1,0 +1,599 @@
+{
+  "supported": {
+    "kinds": [
+      {
+        "x402Version": 2,
+        "scheme": "exact",
+        "network": "stellar:testnet",
+        "extra": {
+          "areFeesSponsored": true
+        }
+      },
+      {
+        "x402Version": 2,
+        "scheme": "upto",
+        "network": "stellar:testnet",
+        "extra": {
+          "areFeesSponsored": true,
+          "receiverAuthorizer": "GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"
+        }
+      }
+    ],
+    "extensions": [],
+    "signers": {
+      "stellar:*": ["GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"]
+    }
+  },
+  "terms": {
+    "scheme": "upto",
+    "network": "stellar:testnet",
+    "amount": "10000",
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+      "areFeesSponsored": true,
+      "receiverAuthorizer": "GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"
+    }
+  },
+  "cases": [
+    {
+      "name": "none",
+      "scheme": "upto",
+      "header": null,
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "atomic",
+      "scheme": "upto",
+      "header": "{\"amount\":\"1250\"}",
+      "routeStatus": 200,
+      "settledAmount": "1250",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "1250"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "the-maximum",
+      "scheme": "upto",
+      "header": "{\"amount\":\"10000\"}",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "zero",
+      "scheme": "upto",
+      "header": "{\"amount\":\"0\"}",
+      "routeStatus": 200,
+      "settledAmount": "0",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "",
+        "network": "stellar:testnet",
+        "amount": "0"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "over-the-maximum",
+      "scheme": "upto",
+      "header": "{\"amount\":\"10001\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Settlement override amount \"10001\" resolves to 10001 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "errorMessage": "Settlement override amount \"10001\" resolves to 10001 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "percent",
+      "scheme": "upto",
+      "header": "{\"amount\":\"50%\"}",
+      "routeStatus": 200,
+      "settledAmount": "5000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "5000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "percent-two-decimals",
+      "scheme": "upto",
+      "header": "{\"amount\":\"12.34%\"}",
+      "routeStatus": 200,
+      "settledAmount": "1234",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "1234"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "percent-floored",
+      "scheme": "upto",
+      "header": "{\"amount\":\"33.33%\"}",
+      "routeStatus": 200,
+      "settledAmount": "3333",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "3333"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "percent-three-decimals",
+      "scheme": "upto",
+      "header": "{\"amount\":\"12.345%\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Cannot convert 12.345% to a BigInt",
+        "errorMessage": "Cannot convert 12.345% to a BigInt",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "percent-over",
+      "scheme": "upto",
+      "header": "{\"amount\":\"100.01%\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Settlement override amount \"100.01%\" resolves to 10001 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "errorMessage": "Settlement override amount \"100.01%\" resolves to 10001 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "percent-hundred",
+      "scheme": "upto",
+      "header": "{\"amount\":\"100%\"}",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "dollars",
+      "scheme": "upto",
+      "header": "{\"amount\":\"$0.0005\"}",
+      "routeStatus": 200,
+      "settledAmount": "5000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "5000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "dollars-truncated",
+      "scheme": "upto",
+      "header": "{\"amount\":\"$0.00012345678\"}",
+      "routeStatus": 200,
+      "settledAmount": "1234",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "1234"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "dollars-over",
+      "scheme": "upto",
+      "header": "{\"amount\":\"$0.002\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Settlement override amount \"$0.002\" resolves to 20000 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "errorMessage": "Settlement override amount \"$0.002\" resolves to 20000 atomic units, which exceeds the authorized maximum of 10000 in PaymentRequirements.",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "negative",
+      "scheme": "upto",
+      "header": "{\"amount\":\"-5\"}",
+      "routeStatus": 200,
+      "settledAmount": "-5",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "-5"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "empty",
+      "scheme": "upto",
+      "header": "{\"amount\":\"\"}",
+      "routeStatus": 200,
+      "settledAmount": "",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "not-a-number",
+      "scheme": "upto",
+      "header": "{\"amount\":\"abc\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Cannot convert abc to a BigInt",
+        "errorMessage": "Cannot convert abc to a BigInt",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "a-decimal",
+      "scheme": "upto",
+      "header": "{\"amount\":\"0.5\"}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Cannot convert 0.5 to a BigInt",
+        "errorMessage": "Cannot convert 0.5 to a BigInt",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "a-json-number",
+      "scheme": "upto",
+      "header": "{\"amount\":500}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "rawAmount.match is not a function",
+        "errorMessage": "rawAmount.match is not a function",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "spaces",
+      "scheme": "upto",
+      "header": "{\"amount\":\" 1250 \"}",
+      "routeStatus": 200,
+      "settledAmount": " 1250 ",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": " 1250 "
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "leading-plus",
+      "scheme": "upto",
+      "header": "{\"amount\":\"+1250\"}",
+      "routeStatus": 200,
+      "settledAmount": "+1250",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "+1250"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "hex",
+      "scheme": "upto",
+      "header": "{\"amount\":\"0x10\"}",
+      "routeStatus": 200,
+      "settledAmount": "0x10",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "0x10"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "no-amount-field",
+      "scheme": "upto",
+      "header": "{\"other\":\"1\"}",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "amount-null",
+      "scheme": "upto",
+      "header": "{\"amount\":null}",
+      "routeStatus": 200,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 402,
+      "paymentResponse": {
+        "success": false,
+        "errorReason": "Cannot read properties of null (reading 'match')",
+        "errorMessage": "Cannot read properties of null (reading 'match')",
+        "network": "stellar:testnet",
+        "transaction": ""
+      },
+      "overridesHeaderSent": false,
+      "body": {}
+    },
+    {
+      "name": "not-json",
+      "scheme": "upto",
+      "header": "amount=1250",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "json-string",
+      "scheme": "upto",
+      "header": "\"1250\"",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "json-array",
+      "scheme": "upto",
+      "header": "[\"1250\"]",
+      "routeStatus": 200,
+      "settledAmount": "10000",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "10000"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "error-status",
+      "scheme": "upto",
+      "header": "{\"amount\":\"1250\"}",
+      "routeStatus": 400,
+      "settledAmount": null,
+      "payloadKeptTheMaximum": null,
+      "status": 400,
+      "paymentResponse": null,
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    },
+    {
+      "name": "exact/atomic",
+      "scheme": "exact",
+      "header": "{\"amount\":\"1250\"}",
+      "routeStatus": 200,
+      "settledAmount": "1250",
+      "payloadKeptTheMaximum": true,
+      "status": 200,
+      "paymentResponse": {
+        "success": true,
+        "payer": "GAZQTB6FZ6O7GPATG3OXCV5PPI3Y62RVF7GEKXF3P53VJPLKLBQSZFKG",
+        "transaction": "6bd72a6ef6a77a7dc08e501bd4849b6c28ad88cceabb51a4fd105673949412a2",
+        "network": "stellar:testnet",
+        "amount": "1250"
+      },
+      "overridesHeaderSent": false,
+      "body": {
+        "ok": true
+      }
+    }
+  ]
+}
