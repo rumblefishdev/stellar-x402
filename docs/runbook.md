@@ -2973,7 +2973,7 @@ logged before, and a rollback to the old layout reads them again.
 # OpenBao, on the config with mainnet's listener: here, since `/settle` is down anyway, and before
 # the facilitator, whose start signs once, so its `signer` ok below shows that OpenBao signs.
 sudo systemctl restart x402-openbao
-sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao bao status'   # Sealed false
+sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao bao status'   # Sealed false, a few seconds after the start
 sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock' && echo ok
 sudo systemctl start x402-db-testnet@testnet   # up to 60 s, until Postgres accepts connections
 sudo systemctl start x402@testnet
