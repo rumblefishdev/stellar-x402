@@ -42,28 +42,34 @@ history:
 
 ## Summary
 
-Find the bid that gets a settlement into the next mainnet ledger under today's load (S3 in the
-[settlement scaling analysis](../../../../docs/x402-settlement-scaling-en.md)). 0007 step 8 built
-`feeEscalation` but deliberately did not measure it on mainnet.
+Find the bid that gets a settlement into the next mainnet ledger (S3 in the
+[settlement scaling analysis](../../../../docs/x402-settlement-scaling-en.md)), and recommend the
+mainnet values of `feeEscalation` and `maxFeeStroops`. Measured on 2026-12-14 from closed ledgers,
+with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-closed-ledgers.md).
 
-## Context
+## Result
 
-- Mainnet is about 81% full on average, mostly with KALE bots bidding 100–200 stroops. A
-  200-stroop bid loses in about half the ledgers.
-- **Unexplained fees from 0007.** On testnet, the unpipelined 120-channel run averaged 50,442
-  stroops per settlement, some at 81,924. Every other run stayed at about 41,000. The step 8
-  control pair is recorded in 0007.
+- **A bid of 200 stroops per operation is enough.** It finds room in the next ledger in 99% of
+  cases, a bid of 100 in 80%. 1,000 and 10,000 do no better than 200.
+- **The remaining 1% are dear periods,** from one ledger to about five minutes. No bid we allow buys
+  a way through them by price.
+- **The 81,924-stroop testnet charges were rent,** an extension of the test token's instance that 102
+  settlements in one ledger each paid for.
 
-## Implementation
+## Recommended for mainnet
 
-- Send real settlements on mainnet at 3 bids (200, 500 and 1,000 stroops). Record the ledgers
-  between send and inclusion, and the fee charged.
-- Repeat at different times of day.
-- Explain the 81,924-stroop charges: look at their ledgers' transaction sets and inclusion fees.
-- Recommend defaults for `feeEscalation` (`factor`, `max`) and `maxFeeStroops`.
+- **`feeEscalation`: off,** as it is now. Its default maximum of 1,000 gains nothing over 200.
+- **`maxFeeStroops`: 250,000,** as it is now. The bid takes 400 of it, so rent decides it, not the
+  fee market. Payments that create a C-address balance stay refused (about 443,000, see
+  [pubnet rent](../../../3-wiki/R-pubnet-new-balance-rent.md)); a higher ceiling for `upto` is 0015's.
+- **The automatic bid stays.** To decide: raise its floor from 100 to 200. It is 200 today only
+  because of how the RPC counts fee bumps, and falls to 100 when `getFeeStats` has never answered.
+  The charge follows the ledger's base fee, so a higher floor costs nothing in calm ledgers.
 
 ## Acceptance Criteria
 
-- [ ] A bid → delay → fee table for mainnet
-- [ ] The 81,924-stroop testnet charges explained
-- [ ] Recommended `feeEscalation` and `maxFeeStroops` defaults
+- [x] A bid → delay → fee table for mainnet (the delay is modelled from closed ledgers)
+- [x] The 81,924-stroop testnet charges explained
+- [x] Recommended `feeEscalation` and `maxFeeStroops` defaults
+- [ ] The floor of the automatic bid decided, and the documents that wait for this task's values
+      (ADR 0003, ADR 0007, the spine, `config.ts`) updated

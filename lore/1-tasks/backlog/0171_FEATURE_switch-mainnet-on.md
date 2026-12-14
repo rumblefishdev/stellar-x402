@@ -155,8 +155,9 @@ hub sees from that moment.
     start.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
-  - The fee values from 0010 need a way in: neither compose file passes `MAX_FEE_STROOPS` or
-    `INCLUSION_FEE_STROOPS`, so mainnet would run on testnet's defaults.
+  - The fee values need no way in: 0010 recommends today's defaults for mainnet. Read what 0010
+    couldn't from the first real settlements: the time from send to inclusion, and any
+    `txInsufficientFee`.
   - Decide whether mainnet's backups share testnet's Storage Box account, path and passphrase, or
     get their own, so that neither unit can read or delete the other's.
   - Decide whether 0172's network for the tunnel lands first: the tunnel's one way out is
