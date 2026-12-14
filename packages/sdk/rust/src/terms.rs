@@ -114,7 +114,11 @@ impl PaymentRequirements {
     /// These `upto` terms with the seller's own receiver authorizer, an account (`G…`): the
     /// scheme's self-managed mode, where the seller and not the facilitator authorizes each
     /// amount. [`Self::with_supported`] then leaves it as it is.
-    pub fn with_receiver_authorizer(mut self, account: &str) -> Self {
+    ///
+    /// Inside the crate only: [`PaymentGate::charge_up_to_signed`](crate::PaymentGate) calls it
+    /// with its signer's own address, so no other text can become a receiver authorizer.
+    #[cfg(feature = "signing")]
+    pub(crate) fn with_receiver_authorizer(mut self, account: &str) -> Self {
         self.extra.get_or_insert_with(Map::new).insert(
             RECEIVER_AUTHORIZER.to_owned(),
             Value::String(account.to_owned()),
@@ -157,6 +161,18 @@ impl PaymentRequirements {
 
     pub(crate) fn network(&self) -> Network {
         self.network
+    }
+
+    /// The token's contract, `C…`.
+    #[cfg(feature = "signing")]
+    pub(crate) fn asset(&self) -> &str {
+        &self.asset
+    }
+
+    /// The account or contract that is paid.
+    #[cfg(feature = "signing")]
+    pub(crate) fn pay_to(&self) -> &str {
+        &self.pay_to
     }
 
     /// Adds what the facilitator says about these terms' scheme and network. A buyer's client

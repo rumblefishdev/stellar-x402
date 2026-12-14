@@ -20,6 +20,11 @@ use stellar_x402::{
     Buyer, BuyerError, Facilitator, GateError, Network, Price, SettlementOverrides, Signer,
     SigningError,
 };
+use stellar_xdr::curr::{
+    AccountId, Asset, ContractExecutable, ContractIdPreimage, CreateContractArgs, Hash,
+    Int128Parts, InvokeContractArgs, Limits, PublicKey, ReadXdr, ScAddress, ScVal,
+    SorobanAuthorizationEntry, SorobanAuthorizedFunction, Uint256, WriteXdr,
+};
 use support::{fixture, header_of, FakeFacilitator, Reply, PAY_TO};
 
 /// The signer whose secret seed is these 64 hex digits.
@@ -251,6 +256,69 @@ async fn a_transfer_the_token_refuses_is_not_signed() {
 
     assert!(
         matches!(&error, BuyerError::Simulation(text) if text == "HostError: Error(Contract, #13)"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_simulation_that_asks_for_a_restore_first_is_not_signed() {
+    let upstream = fixture("exact-client-upstream.json");
+    // The first simulation as it came, and an archived entry to restore before it can run.
+    let mut archived = simulations(&upstream)[0].clone();
+    archived["restorePreamble"] =
+        json!({ "minResourceFee": "100", "transactionData": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" });
+    let network = network(&upstream["rpc"]["getLatestLedger"], vec![archived], None).await;
+
+    let error = buyer(&upstream, &network)
+        .pay(&header_of(&upstream["required"]))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(&error, BuyerError::Simulation(text) if text.contains("restored first")),
+        "{error:?}"
+    );
+    // Nothing was signed: the signed transaction is what the second simulation gets.
+    assert_eq!(network.simulated.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn terms_the_buyer_cannot_read_are_passed_over_for_later_ones() {
+    let upstream = fixture("exact-client-upstream.json");
+    let case = &upstream["cases"][0];
+    let ledgers = upstream["horizon"]
+        .get(case["horizon"].as_str().unwrap())
+        .cloned();
+    let network = network(
+        &upstream["rpc"]["getLatestLedger"],
+        simulations(&upstream),
+        ledgers,
+    )
+    .await;
+    let good = upstream["required"]["accepts"][0].clone();
+    let mut unpaid_fee = good.clone();
+    unpaid_fee["extra"] = json!({ "areFeesSponsored": false });
+    let mut no_amount = good.clone();
+    no_amount["amount"] = json!("0");
+    let mut required = upstream["required"].clone();
+    required["accepts"] = json!([unpaid_fee, no_amount, good]);
+
+    let payment = buyer(&upstream, &network)
+        .pay(&header_of(&required))
+        .await
+        .unwrap();
+
+    // The payment upstream's client signs for the third entry alone.
+    assert_eq!(decoded(&payment), case["payment"]);
+
+    // With none left to read, the first entry's refusal is the one told.
+    required["accepts"] = json!([unpaid_fee, no_amount]);
+    let error = buyer(&upstream, &network)
+        .pay(&header_of(&required))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, BuyerError::Terms(why) if why.contains("areFeesSponsored")),
         "{error:?}"
     );
 }
@@ -518,6 +586,202 @@ async fn a_seller_that_cannot_sign_for_a_payment_refuses_it_before_it_serves() {
         assert_eq!(events.len(), 1, "{events:?}");
         assert!(events[0].starts_with("AuthorizationUnread("), "{events:?}");
     }
+}
+
+/// The fixture's buyer entry with `change` made to it, as a payment's payload.
+fn changed(upstream: &Value, change: impl FnOnce(&mut SorobanAuthorizationEntry)) -> Value {
+    let authorization = upstream["payments"][0]["authorization"].as_str().unwrap();
+    let raw = STANDARD.decode(authorization).unwrap();
+    let mut entry = SorobanAuthorizationEntry::from_xdr(&raw, Limits::none()).unwrap();
+    change(&mut entry);
+    json!({ "authorization": STANDARD.encode(entry.to_xdr(Limits::none()).unwrap()) })
+}
+
+/// The call an entry's root authorizes.
+fn call(entry: &mut SorobanAuthorizationEntry) -> &mut InvokeContractArgs {
+    let SorobanAuthorizedFunction::ContractFn(call) = &mut entry.root_invocation.function else {
+        panic!("the fixture's entry authorizes a contract call");
+    };
+    call
+}
+
+/// Changes the arguments of `call`.
+fn args(call: &mut InvokeContractArgs, change: impl FnOnce(&mut Vec<ScVal>)) {
+    let mut args = call.args.to_vec();
+    change(&mut args);
+    call.args = args.try_into().unwrap();
+}
+
+/// Changes the `approve` under an entry's root.
+fn approve(entry: &mut SorobanAuthorizationEntry, change: impl FnOnce(&mut InvokeContractArgs)) {
+    let mut under = entry.root_invocation.sub_invocations.to_vec();
+    let SorobanAuthorizedFunction::ContractFn(approve) = &mut under[0].function else {
+        panic!("the fixture's entry approves an allowance");
+    };
+    change(approve);
+    entry.root_invocation.sub_invocations = under.try_into().unwrap();
+}
+
+fn address(strkey: &str) -> ScAddress {
+    match Strkey::from_string(strkey).unwrap() {
+        Strkey::PublicKeyEd25519(key) => {
+            ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(Uint256(key.0))))
+        }
+        Strkey::Contract(contract) => ScAddress::Contract(Hash(contract.0)),
+        other => panic!("{other:?} is no account or contract"),
+    }
+}
+
+/// The seller's facilitator found each of these valid, as one that checks less than ours might:
+/// the seller signs for none of them, by the rule a facilitator's `/verify` follows.
+#[tokio::test]
+async fn a_seller_signs_for_no_entry_but_the_one_its_terms_ask_for() {
+    let upstream = fixture("receiver-authorization-upstream.json");
+    const CONTRACT: &str = "invalid_upto_stellar_payload_wrong_contract";
+    const MISMATCH: &str = "invalid_upto_stellar_payload_auth_mismatch";
+    // Another account and another contract than any the terms name.
+    let other = "GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP";
+    let usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+    let amount = |value: i128| {
+        ScVal::I128(Int128Parts {
+            hi: (value >> 64) as i64,
+            lo: value as u64,
+        })
+    };
+    type Change = Box<dyn FnOnce(&mut SorobanAuthorizationEntry)>;
+    let root = |index: usize, value: ScVal| -> Change {
+        Box::new(move |entry| args(call(entry), |args| args[index] = value))
+    };
+    let allowance = |index: usize, value: ScVal| -> Change {
+        Box::new(move |entry| approve(entry, |approve| args(approve, |args| args[index] = value)))
+    };
+    let cases: Vec<(&str, &str, Change)> = vec![
+        (
+            "another function",
+            CONTRACT,
+            Box::new(|entry| call(entry).function_name = "settle".try_into().unwrap()),
+        ),
+        (
+            "another contract",
+            CONTRACT,
+            Box::new(|entry| call(entry).contract_address = address(usdc)),
+        ),
+        (
+            "no function of a contract",
+            CONTRACT,
+            Box::new(|entry| {
+                entry.root_invocation.function =
+                    SorobanAuthorizedFunction::CreateContractHostFn(CreateContractArgs {
+                        contract_id_preimage: ContractIdPreimage::Asset(Asset::Native),
+                        executable: ContractExecutable::StellarAsset,
+                    });
+            }),
+        ),
+        (
+            "an argument less",
+            MISMATCH,
+            Box::new(|entry| args(call(entry), |args| drop(args.pop()))),
+        ),
+        (
+            "an argument more",
+            MISMATCH,
+            Box::new(|entry| args(call(entry), |args| args.push(ScVal::U32(1)))),
+        ),
+        (
+            "another token",
+            MISMATCH,
+            root(0, ScVal::Address(address(other))),
+        ),
+        (
+            "another receiver",
+            MISMATCH,
+            root(1, ScVal::Address(address(other))),
+        ),
+        (
+            "another receiver authorizer",
+            MISMATCH,
+            root(2, ScVal::Address(address(other))),
+        ),
+        ("another maximum", MISMATCH, root(3, amount(10_001))),
+        (
+            "no approve",
+            MISMATCH,
+            Box::new(|entry| entry.root_invocation.sub_invocations = Default::default()),
+        ),
+        (
+            "two approves",
+            MISMATCH,
+            Box::new(|entry| {
+                let mut under = entry.root_invocation.sub_invocations.to_vec();
+                under.push(under[0].clone());
+                entry.root_invocation.sub_invocations = under.try_into().unwrap();
+            }),
+        ),
+        (
+            "another function under it",
+            MISMATCH,
+            Box::new(|entry| {
+                approve(entry, |approve| {
+                    approve.function_name = "transfer".try_into().unwrap()
+                })
+            }),
+        ),
+        (
+            "an approve of another token",
+            MISMATCH,
+            Box::new(|entry| approve(entry, |approve| approve.contract_address = address(other))),
+        ),
+        (
+            "an approve from another account",
+            MISMATCH,
+            allowance(0, ScVal::Address(address(other))),
+        ),
+        (
+            "an approve to another spender",
+            MISMATCH,
+            allowance(1, ScVal::Address(address(other))),
+        ),
+        (
+            "an approve of another amount",
+            MISMATCH,
+            allowance(2, amount(9_999)),
+        ),
+        (
+            "an expiration that is no ledger",
+            MISMATCH,
+            allowance(3, ScVal::U64(1_000_000)),
+        ),
+        (
+            "an approve with an argument more",
+            MISMATCH,
+            Box::new(|entry| {
+                approve(entry, |approve| {
+                    args(approve, |args| args.push(ScVal::U32(1)))
+                })
+            }),
+        ),
+    ];
+    for (name, reason, change) in cases {
+        let seller = seller(&upstream, facilitator(json!({})).await).await;
+
+        let response = seller.pay(changed(&upstream, change), None).await;
+
+        assert_eq!(response.status(), 402, "{name}");
+        let required = decoded(response.headers()["payment-required"].to_str().unwrap());
+        assert_eq!(required["error"], reason, "{name}");
+        // Nothing was served, and nothing settled.
+        assert_eq!(seller.fake.paths(), ["/supported", "/verify"], "{name}");
+        let events = seller.events.lock().unwrap().clone();
+        assert_eq!(events.len(), 1, "{name}: {events:?}");
+        assert!(
+            events[0].starts_with("AuthorizationUnread("),
+            "{name}: {events:?}"
+        );
+    }
+    // The entry as it is, through the same helper: signed for.
+    let seller = seller(&upstream, facilitator(json!({})).await).await;
+    let response = seller.pay(changed(&upstream, |_| {}), None).await;
+    assert_eq!(response.status(), 200);
 }
 
 #[tokio::test]

@@ -152,10 +152,12 @@ where
     let cache_control = text(answered.headers(), &CACHE_CONTROL).map(str::to_owned);
     // The route's word to the gate, never sent to the buyer.
     let overrides = answered.headers_mut().remove(&SETTLEMENT_OVERRIDES).next();
+    // Not text: passed on as it reads, so that the gate tells the seller it was ignored.
+    let overrides = overrides.map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
     let answer = Answered {
         status,
         cache_control: cache_control.as_deref(),
-        settlement_overrides: overrides.as_ref().and_then(|value| value.to_str().ok()),
+        settlement_overrides: overrides.as_deref(),
     };
     let Some(limit) = paid.holds_body(status) else {
         // An error status, or a route that streams: the body goes on as it comes.

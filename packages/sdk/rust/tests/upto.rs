@@ -43,7 +43,7 @@ struct Seller {
 
 /// A seller with `GET /metered`, priced up to 0.001 USDC, and `GET /exact`, priced at it. Both
 /// answer `{"ok":true}` with the status in `?status=`, and set `Settlement-Overrides` to
-/// `?overrides=` when it is there. `GET /typed` says what it used with the crate's own type.
+/// `?overrides=` when it is there, or to bytes that are no text for `?opaque`. `GET /typed` says what it used with the crate's own type.
 async fn seller(fake: FakeFacilitator) -> Seller {
     let gate = PaymentGate::connect(Facilitator::new(&fake.url).unwrap())
         .await
@@ -67,6 +67,11 @@ async fn seller_behind(fake: FakeFacilitator, gate: PaymentGate) -> Seller {
         let mut headers = HeaderMap::new();
         if let Some(overrides) = query.get("overrides") {
             let value = HeaderValue::from_str(overrides).unwrap();
+            headers.insert("settlement-overrides", value);
+        }
+        // A value that is no text: HTTP lets a header hold such bytes.
+        if query.contains_key("opaque") {
+            let value = HeaderValue::from_bytes(b"{\"amount\":\"1250\"}\xff").unwrap();
             headers.insert("settlement-overrides", value);
         }
         let status = query
@@ -220,6 +225,22 @@ async fn what_a_route_asks_to_settle_is_settled_as_upstream_settles_it() {
             continue;
         }
         assert_eq!(response.status().as_u16(), case["status"], "{name}");
+        // A header that asks for no amount settles the maximum, as upstream's does, and the
+        // seller alone is told: a route that meters did not mean it.
+        let ignored = ["no-amount-field", "not-json", "json-string", "json-array"].contains(&name);
+        let told: Vec<String> = seller.events.lock().unwrap().clone();
+        let told: Vec<&String> = told
+            .iter()
+            .filter(|event| event.starts_with("OverridesIgnored("))
+            .collect();
+        match ignored {
+            true => {
+                let header = case["header"].as_str().unwrap();
+                assert_eq!(told, [&format!("OverridesIgnored({header:?})")], "{name}");
+                assert_eq!(case["settledAmount"], "10000", "{name}");
+            }
+            false => assert!(told.is_empty(), "{name}: {told:?}"),
+        }
         assert_eq!(
             settled,
             case["settledAmount"]
@@ -271,6 +292,26 @@ async fn a_route_says_what_it_used_with_the_crates_own_type() {
     let free = decoded(&response, "payment-response").unwrap();
     assert_eq!(free["amount"], "0");
     assert_eq!(free["transaction"], "");
+}
+
+#[tokio::test]
+async fn a_settlement_overrides_header_that_is_no_text_settles_the_maximum_and_is_reported() {
+    let seller = seller(facilitator().await).await;
+
+    let response = seller.pay("/metered", &[("opaque", "")]).await;
+
+    assert_eq!(response.status(), 200);
+    assert!(!response.headers().contains_key("settlement-overrides"));
+    assert_eq!(
+        seller.sent("/settle")[0]["paymentRequirements"]["amount"],
+        "10000"
+    );
+    let events = seller.events.lock().unwrap().clone();
+    assert_eq!(
+        events[0], "OverridesIgnored(\"{\\\"amount\\\":\\\"1250\\\"}\u{fffd}\")",
+        "{events:?}"
+    );
+    assert_eq!(events.len(), 2, "{events:?}");
 }
 
 #[test]
@@ -417,6 +458,37 @@ async fn a_lazy_gate_answers_500_for_an_upto_route_the_facilitator_does_not_sett
         ["Unsupported(Testnet)"]
     );
     // The `exact` route beside it is sold as before.
+    let exact = reqwest::get(format!("{}/exact", seller.url)).await.unwrap();
+    assert_eq!(exact.status(), 402);
+}
+
+#[tokio::test]
+async fn a_lazy_gate_answers_500_for_an_upto_route_without_a_receiver_authorizer() {
+    // Listed, and no key named to authorize the amount: a connected gate refuses the route at
+    // start, a lazy one on each request.
+    let fake = FakeFacilitator::start().await;
+    fake.supported_replies(Reply::json(
+        200,
+        json!({ "kinds": [
+            { "x402Version": 2, "scheme": "exact", "network": "stellar:testnet",
+              "extra": { "areFeesSponsored": true } },
+            { "x402Version": 2, "scheme": "upto", "network": "stellar:testnet",
+              "extra": { "areFeesSponsored": true } }
+        ] }),
+    ));
+    let gate = PaymentGate::lazy(Facilitator::new(&fake.url).unwrap());
+    let seller = seller_behind(fake, gate).await;
+
+    let response = reqwest::get(format!("{}/metered", seller.url))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 500);
+    assert_eq!(seller.served.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        seller.events.lock().unwrap().as_slice(),
+        ["Unsupported(Testnet)"]
+    );
     let exact = reqwest::get(format!("{}/exact", seller.url)).await.unwrap();
     assert_eq!(exact.status(), 402);
 }

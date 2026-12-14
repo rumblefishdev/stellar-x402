@@ -13,7 +13,8 @@
 //! (`PaymentGate::charge_up_to_signed`) in place of the facilitator's.
 //!
 //! [`PaymentGate`] does all of it for a route, in two halves a web framework's integration calls
-//! around the route: [`PaidRoute::before`] and [`PaidRoute::after`]. With the feature `tower` a
+//! around the route: [`PaidRoute::before`] and [`PaidRoute::after`], with the route's whole body
+//! read between them ([`PaidRoute::holds_body`]). With the feature `tower` a
 //! [`PaidRoute`] is a tower layer on the `http` crate's types ([`tower`]); the feature `axum`, on
 //! by default, adds what axum's router knows about a request ([`axum`]). With the feature `actix`
 //! it is actix-web middleware (`stellar_x402::actix`).

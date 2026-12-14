@@ -36,6 +36,15 @@ impl Network {
             Network::Pubnet => "Public Global Stellar Network ; September 2015",
         }
     }
+
+    /// The canonical UptoProxy contract, where the `upto` scheme's spec names one for the
+    /// network ("Canonical UptoProxy Deployments"): testnet only so far.
+    pub(crate) fn upto_proxy(self) -> Option<&'static str> {
+        match self {
+            Network::Testnet => Some("CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X"),
+            Network::Pubnet => None,
+        }
+    }
 }
 
 impl std::fmt::Display for Network {

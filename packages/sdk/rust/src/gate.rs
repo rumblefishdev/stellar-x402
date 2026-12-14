@@ -78,9 +78,16 @@ pub enum PaymentEvent<'a> {
     /// text is the reason the buyer got, in a 402 with a failed `PAYMENT-RESPONSE`. Nothing was
     /// settled.
     OverridesRefused(&'a str),
+    /// The route answered without an error status, with a `Settlement-Overrides` header that
+    /// asks for no amount: not a JSON object, or one without `amount`. The text is the header's.
+    /// The terms' whole amount was then asked of `/settle`, as upstream does: on an `upto` route
+    /// the buyer pays the maximum, which a route that meters and misspells the header does not
+    /// mean.
+    OverridesIgnored(&'a str),
     /// On a route of [`PaymentGate::charge_up_to_signed`]: the facilitator found the payment
-    /// valid, and the gate could not sign the amount for it, since it cannot read the buyer's
-    /// authorization. The route did not run; the buyer got 402.
+    /// valid, and the gate did not sign an amount for it, since it cannot read the buyer's
+    /// authorization or that authorization is not for the route's terms. The route did not run;
+    /// the buyer got 402.
     #[cfg(feature = "signing")]
     AuthorizationUnread(&'a crate::SigningError),
     /// The route answered without an error status, and its body broke before its end or was
@@ -326,14 +333,17 @@ impl Verified {
     }
 }
 
-/// What the gate reads of the route's answer. A header that is not text is `None`.
-#[derive(Debug, Clone, Copy, Default)]
+/// What the gate reads of the route's answer. Every field is set: there is no default, since a
+/// status left at zero would count as an answer that is paid for.
+#[derive(Debug, Clone, Copy)]
 pub struct Answered<'a> {
     pub status: u16,
-    /// The `Cache-Control` header.
+    /// The `Cache-Control` header; `None` when it is not text.
     pub cache_control: Option<&'a str>,
     /// The `Settlement-Overrides` header, which the integration takes off the answer whatever
-    /// the gate decides: it is the route's word to the gate, not to the buyer.
+    /// the gate decides: it is the route's word to the gate, not to the buyer. A value that is
+    /// not text is passed with its other bytes replaced, not left out, so that the gate can
+    /// tell the seller it was ignored ([`PaymentEvent::OverridesIgnored`]).
     pub settlement_overrides: Option<&'a str>,
 }
 
@@ -374,6 +384,12 @@ impl PaidRoute {
     /// unless set. The whole body is held first, as upstream's middleware holds it, so a body
     /// that breaks before its end is not paid for. An answer over the limit is not settled
     /// either: the buyer gets 500 and the seller [`PaymentEvent::BodyFailed`].
+    ///
+    /// The limit is on bytes, not on time: the gate waits for the body's end however long it
+    /// takes, as upstream's middleware does, while the payment's window runs (the terms'
+    /// `maxTimeoutSeconds`, 300 seconds, and the expiry the buyer signed). A route slower than
+    /// that is served in full and then not settled. Make such a route [`Self::streamed`], or
+    /// answer sooner.
     pub fn body_limit(mut self, bytes: usize) -> Self {
         self.body_limit = Some(bytes);
         self
@@ -382,6 +398,9 @@ impl PaidRoute {
     /// For a route that must stream its answer, such as server-sent events or a large download:
     /// the payment is settled once the answer has its status and headers, and the body is then
     /// passed on as it comes, without a limit. A stream that breaks halfway is still paid for.
+    ///
+    /// Also for a route whose whole answer can take longer than the terms' `maxTimeoutSeconds`:
+    /// held, it would be settled only after the payment's window has closed.
     pub fn streamed(mut self) -> Self {
         self.body_limit = None;
         self
@@ -474,10 +493,13 @@ impl PaidRoute {
         #[cfg(feature = "signing")]
         if let Err(error) = self.authorized(&payment, &terms, terms.amount()) {
             self.emit(PaymentEvent::AuthorizationUnread(&error));
+            // The reasons a facilitator's `/verify` gives for the same entries.
             let reason = match error {
                 crate::SigningError::Credentials => {
                     "invalid_upto_stellar_payload_unsupported_credential_type"
                 }
+                crate::SigningError::Contract => "invalid_upto_stellar_payload_wrong_contract",
+                crate::SigningError::Mismatch => "invalid_upto_stellar_payload_auth_mismatch",
                 _ => "invalid_upto_stellar_payload_malformed",
             };
             return Before::Answer(payment_required(&required.with_error(reason)));
@@ -490,7 +512,8 @@ impl PaidRoute {
     }
 
     /// The seller's authorization of `amount` for `payment`, as base64 XDR, on a route of
-    /// [`PaymentGate::charge_up_to_signed`]; `None` on any other route.
+    /// [`PaymentGate::charge_up_to_signed`]; `None` on any other route. `terms` are the route's
+    /// own, with the maximum as their amount.
     #[cfg(feature = "signing")]
     fn authorized(
         &self,
@@ -506,7 +529,7 @@ impl PaidRoute {
         let authorization = payment.authorization().ok_or(malformed.clone())?;
         let amount = amount.parse::<i128>().map_err(|_| malformed)?;
         authorizer
-            .receiver_authorization(terms.network(), authorization, amount)
+            .receiver_authorization(terms, authorization, amount)
             .map(Some)
     }
 
@@ -539,9 +562,16 @@ impl PaidRoute {
         let asked = answered.settlement_overrides.map_or(Ok(None), |header| {
             overrides::resolve(header, terms.amount(), terms.decimals())
         });
-        let terms = match asked {
-            Ok(Some(amount)) => terms.with_amount(amount),
-            Ok(None) => terms,
+        let amount = match asked {
+            Ok(Some(amount)) => amount,
+            // As upstream: a header that asks for no amount settles the terms' own. The buyer
+            // sees no difference, so the seller is told.
+            Ok(None) => {
+                if let Some(header) = answered.settlement_overrides {
+                    self.emit(PaymentEvent::OverridesIgnored(header));
+                }
+                terms.amount().to_owned()
+            }
             // As upstream: the route ran, and the buyer gets 402 with the reason.
             Err(reason) => {
                 self.emit(PaymentEvent::OverridesRefused(&reason));
@@ -550,7 +580,7 @@ impl PaidRoute {
             }
         };
         #[cfg(feature = "signing")]
-        let payment = match self.authorized(&payment, &terms, terms.amount()) {
+        let payment = match self.authorized(&payment, &terms, &amount) {
             Ok(Some(entry)) => payment.with_receiver_authorization(entry),
             Ok(None) => payment,
             // `before` signed for the same payment, so only an amount that is no number is left.
@@ -561,6 +591,7 @@ impl PaidRoute {
                 return After::Answer(settlement_failed(&failed));
             }
         };
+        let terms = terms.with_amount(amount);
         match self.gate.facilitator.settle(&payment, &terms).await {
             Ok(settled) if settled.success => {
                 self.emit(PaymentEvent::Settled(&settled));
