@@ -20,6 +20,8 @@ the router sends each request to the right one:
   `facilitator_unavailable` with `Retry-After: 5`, never a list short of a network, which a
   seller's server would take as the truth at its start.
 
+A path matches as on a facilitator: in any letter case, with or without one slash at its end.
+
 A stop works as a facilitator's (ADR 0011): from the signal a new `/settle` gets 503
 `shutting_down` with `Retry-After: 5`, the other routes are still served, the settles in flight get
 their answers, and then the router closes; requests still open get 15 s before their connections
