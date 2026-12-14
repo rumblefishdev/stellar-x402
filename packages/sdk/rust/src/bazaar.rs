@@ -213,6 +213,11 @@ mod tests {
             ("/a b/{id}", "/a b/1"),
             ("/../{id}", "/../1"),
             ("/a/{id}/", "/a/1/"),
+            // actix-web's patterns that axum does not write: a parameter with its own
+            // expression, and a tail.
+            ("/a/{id:\\d+}", "/a/1"),
+            ("/files/{tail:.*}", "/files/a"),
+            ("/files/{tail}*", "/files/a"),
         ] {
             assert_eq!(named(pattern, path), None, "{pattern}");
         }

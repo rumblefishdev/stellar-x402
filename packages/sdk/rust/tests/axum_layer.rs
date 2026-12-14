@@ -71,8 +71,9 @@ mod server {
         .await
     }
 
-    pub async fn stream(paid: PaidRoute, breaks: bool) -> String {
-        let stream = move || async move { axum::body::Body::new(TwoChunks::new(breaks)) };
+    pub async fn stream(paid: PaidRoute, status: u16, breaks: bool) -> String {
+        let status = StatusCode::from_u16(status).unwrap();
+        let stream = move || async move { (status, axum::body::Body::new(TwoChunks::new(breaks))) };
         serve(Router::new().route("/stream", get(stream).route_layer(paid))).await
     }
 
@@ -154,7 +155,7 @@ async fn a_method_the_route_does_not_have_gets_405_and_no_terms() {
 
 #[tokio::test]
 async fn a_head_request_is_paid_for_as_its_get_route_is() {
-    // axum answers HEAD with the GET handler; `@x402/core` 2.31.0 charges for it the same way.
+    // axum answers HEAD with the GET handler; `@x402/core` 2.34.0 charges for it the same way.
     let seller = seller().await;
     let url = format!("{}/weather?city=Warsaw", seller.url);
     let client = reqwest::Client::new();
