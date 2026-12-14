@@ -1,7 +1,7 @@
 //! The `bazaar` extension: a route's request to be listed in a facilitator's catalog.
 //!
 //! The block is built as upstream's `declareDiscoveryExtension` and
-//! `bazaarResourceServerExtension` build it (`@x402/extensions` 2.31.0), so a catalog that reads
+//! `bazaarResourceServerExtension` build it (`@x402/extensions` 2.34.0), so a catalog that reads
 //! theirs reads ours.
 
 use serde_json::{json, Map, Value};
