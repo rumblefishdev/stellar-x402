@@ -19,10 +19,11 @@
 #   ansible-playbook -i inventory.ini playbook.yaml
 #
 # It enables the units, but none of mainnet's (task 0171), and starts none but the timers of the
-# watchdog, the host probe and the rotation: the units need their encrypted credentials first, and the agent its certificate
-# (runbook). A changed unit or compose file takes effect at that unit's next restart, so a run
-# never restarts the facilitator. The CloudWatch agent and the metrics agent alone restart, when
-# their config changed: no container waits on either, and the metrics agent's WAL covers the gap.
+# watchdog, the host probe and the rotation: the units need their encrypted credentials first, and
+# the agent its certificate (runbook). A changed unit or compose file takes effect at that unit's
+# next restart, so a run never restarts the facilitator. The CloudWatch agent and the metrics agent
+# alone restart, when their config changed: no container waits on either, and the metrics agent's
+# WAL covers the gap.
 - name: x402 on the server
   hosts: x402
   become: true
