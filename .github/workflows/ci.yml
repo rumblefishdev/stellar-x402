@@ -137,6 +137,8 @@ jobs:
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features actix
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --all-features
+      # What a release would upload: packaged, and built from the package. Uploads nothing.
+      - run: cargo publish --dry-run --manifest-path packages/sdk/rust/Cargo.toml --locked
       # The oldest Rust the crate promises, `rust-version` in its Cargo.toml, with Cargo.lock's
       # versions: every set above without `actix`, which needs Rust 1.88 (actix-web 4.14).
       - uses: dtolnay/rust-toolchain@master
