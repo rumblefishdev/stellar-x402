@@ -174,8 +174,8 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
   carry. `plans` prints every row: owner, plan, when, by whom and the note. The new key is printed
-  to stdout and nowhere else; errors go to stderr with exit code 1. The production compose file
-  has no service for it yet: pubnet's services come with 0126 (runbook, "Account plans").
+  to stdout and nowhere else; errors go to stderr with exit code 1. On the
+  server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
 
 ## Spend budgets and breakers
 

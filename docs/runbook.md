@@ -91,16 +91,17 @@ deploy.
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.
 Run it again at once, to the end. The CloudWatch agent's and the metrics agent's restarts come at
-the run's end, and the second run, which finds their files already new, asks for neither: after
-it, `sudo systemctl restart amazon-cloudwatch-agent x402-metrics`. A promotion that renames
-something a unit and its files share
-(task 0126's) runs its first playbook in a planned break, with the services it touches stopped.
+the run's end, and systemd's reload after the units are copied; the second run, which finds the
+files already new, may ask for neither. So after it:
+`sudo systemctl daemon-reload && sudo systemctl restart amazon-cloudwatch-agent x402-metrics`. A
+promotion that renames something a unit and its files share (task 0126's) runs its first playbook
+in a planned break, with the services it touches stopped.
 
 **A change under `deploy/`** reaches the server in this order:
 
 1. The pull request to `deploy/production` merges. Its image job starts at once, since the
-   workflow ignores only `lore/**`, `docs/**`, `**/*.md` and the portal's own app, page and
-   workflow (The portal's backend); its `deploy` job then waits for the
+   workflow ignores only `lore/**`, `docs/**`, `**/*.md`, the portal's and the router's own files,
+   `deploy/pubnet/**` and their workflows (`paths-ignore` in `deploy-production.yml`); its `deploy` job then waits for the
    production environment's approval. Approved before step 2, it runs with the files already on
    the server, so a change under `deploy/` must still work with the old ones until step 3. When
    it can't, for example a new credential the new image reads, split it into two pull requests:
@@ -433,8 +434,8 @@ undoing.
   ```
 
 - **Testnet first,** outside mainnet's busy hours and away from 00:00 UTC, when the production
-  ClickHouse on the same disks writes the most. Once mainnet joins, one deploy migrates every
-  network, so "testnet first" means running it by hand on testnet (below) before the deploy.
+  ClickHouse on the same disks writes the most. Each network's deploy migrates its own
+  database alone (ADR 0016), so testnet's deploy goes first.
 - **Progress:** each step logs as it ends and every 50 backfill batches. An index build, a
   `VALIDATE` or a wait for another run's lock is quiet until task 0080, so read what it does
   before stopping it:
@@ -2987,7 +2988,9 @@ sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.t
 ```
 
 If OpenBao doesn't start or stays sealed, put its old files back and go on: testnet needs nothing
-of the new ones, and mainnet's listener waits for another day.
+of the new ones, and mainnet's listener waits for another day. The next playbook run would copy the
+new ones back, for OpenBao to start on at its next restart: before it, take the listener and its
+volume out of `deploy/openbao/` by pull request.
 
 ```sh
 sudo sh -c 'cd /srv/x402/openbao && cp -p compose.yaml.before compose.yaml && cp -p config.hcl.before config.hcl'
@@ -3141,12 +3144,13 @@ After the promotion that brings it, in this order:
    sign and fails without paying; `/verify` goes on. `bao status` must say `Sealed false`: the
    socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
 3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
-   init's is revoked; then OpenBao, step 4, with `n=pubnet` and without its `secrets enable` line,
-   and step 5's revoke. The two AppRole credentials land in `/srv/x402/pubnet/creds`. The key's
+   init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
+   `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials land in `/srv/x402/pubnet/creds`. The key's
    account holds nothing until 0171 funds it.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
-   `postgres-password.pubnet`. Its RPC URL list is no credential and comes with 0171.
+   `postgres-password.pubnet`. Its RPC URL list is no credential and comes with 0171, and so do
+   the values of its `.env`: its address is step 3's, its channels are made in 0171.
 5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and

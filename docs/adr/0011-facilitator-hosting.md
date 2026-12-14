@@ -140,10 +140,11 @@ a whole zone, to Cloudflare on the Free plan.
   110 GiB, and ours used 181 MiB.
 - **Testnet and mainnet share OpenBao, the router and the tunnel,** never a facilitator process,
   a database, a key or a channel set (AD-12, [ADR 0016](0016-a-facilitator-per-network.md)).
-- **No container publishes a port on the host,** and each environment gets three Docker networks
-  of its own, all part of its compose project:
-  - `x402-<environment>-edge`: `cloudflared` and the facilitator only. Both reach the internet
-    through it: `cloudflared` to Cloudflare, the facilitator to its RPC URLs;
+- **No container publishes a port on the host,** and each network's unit has three Docker networks
+  of its own, all part of its compose project (testnet's keep `production` in their names until
+  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016):
+  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. On testnet's
+    are also `cloudflared`, for its own way to Cloudflare, and the portal;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
     services only, with no route out. Only the facilitator and a network's migration
     service hold that network's database password. With a unit per network (ADR 0016), each
@@ -338,12 +339,12 @@ One request or one stop must never outlast the layer in front of it:
     (ADR 0016) other than this image's and the previous good one's, each with the name its image
     was pulled under, since the disk is shared. If the restart fails or
     either doesn't come, it puts `digest.good` back into `digest`, restarts again and fails.
-  - The first deploy has no `digest.good`, so it fails into the alarms. When `ready` fails
-    because of a dependency, the previous image does no better: the deploy fails and the
-    facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
+  - The first deploy has no `digest.good`, so it fails into the alarms. The script
+    then stops the unit and removes `digest`, and with neither file `x402@` is skipped, at a boot
+    too (0126). When `ready` fails because of a dependency on a later deploy, the previous image
+    does no better: the deploy fails and the facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
     checks the RPC networks and the channels before it starts the HTTP server and exits with
-    `startup_failed`, so the unit crash-loops until the deploy's 120 s are over. The deploy then
-    stops the unit and removes `digest`, and without one `x402@` is skipped, at a boot too.
+    `startup_failed`, so the unit crash-loops until its start limit leaves it `failed`.
     `/health` then doesn't answer at all, and the uptime probe counts that as down (0027).
   - Migrating before the stop and that rollback are both safe: a failed transactional migration
     leaves the schema as it was, a failed online one leaves the steps it finished, which the next
@@ -840,7 +841,7 @@ One request or one stop must never outlast the layer in front of it:
 ## Rationale
 
 - **The capacity is already paid for.** The server has a lot of free RAM and disk, and our
-  containers are limited to 2.625 GiB today and 3.625 GiB with mainnet's database. Running there
+  containers are limited to 2.625 GiB today and 4.875 GiB with mainnet's unit. Running there
   costs about €0 more, against about $60–70 a month on testnet and $150 on mainnet for ECS
   Fargate.
 - **It meets both hard rules.** Compose stops the old container first, and the grace period has no

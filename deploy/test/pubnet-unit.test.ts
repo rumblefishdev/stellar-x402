@@ -79,6 +79,12 @@ describe("mainnet's units", () => {
     for (const [, name] of required) expect(code(db)).toMatch(new RegExp(`[= ]${name}=unused\\b`));
   });
 
+  test("the database's is mainnet's only unit file: no WAL push or backup until task 0171", () => {
+    expect(readdirSync(join(DEPLOY, "systemd")).filter((f) => f.includes("pubnet"))).toEqual([
+      "x402-db-pubnet@.service",
+    ]);
+  });
+
   test.each(["x402@.service", "x402-deploy@.service"])("%s, shared, names no testnet", (name) => {
     expect(code(read(`systemd/${name}`))).not.toContain("testnet");
   });
@@ -102,6 +108,10 @@ test("OpenBao's socket for mainnet is testnet's under mainnet's name, in a volum
   expect(volume("pubnet")).toBe(renamed(volume("testnet")!));
   for (const n of ["testnet", "pubnet"])
     expect(compose).toContain(`      - ${n}-socket:/run/openbao/${n}\n`);
+});
+
+test("the metrics agent scrapes no mainnet target until task 0171", () => {
+  expect(code(read("metrics/prometheus.yml"))).not.toContain("pubnet");
 });
 
 describe("the playbook, for mainnet", () => {
@@ -167,7 +177,9 @@ describe("mainnet's deploy workflow", () => {
   const workflow = readFileSync(join(DEPLOY, "../.github/workflows/deploy-pubnet.yml"), "utf8");
 
   test("runs only by hand, and refuses in a first job until task 0171", () => {
-    expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:\n/m);
+    expect(workflow).toMatch(
+      /^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}digest:\n {8}.*\n {8}required: true\n/m,
+    );
     expect(workflow).not.toMatch(/^ {2}push:/m);
     expect(workflow).toMatch(/^ {2}refuse:\n(?: {4}.*\n)* {10}exit 1\n/m);
     expect(workflow).toMatch(/^ {2}deploy:\n {4}needs: refuse\n/m);
