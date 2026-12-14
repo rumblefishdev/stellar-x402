@@ -144,9 +144,10 @@ a whole zone, to Cloudflare on the Free plan.
   of its own, all part of its compose project (testnet's keep `production` in their names until
   task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016):
   - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. On testnet's
-    are also `cloudflared`, for its own way to Cloudflare, and the portal;
+    are also `cloudflared`, for its own way to Cloudflare, pgBackRest, for the Storage Box, and the
+    portal;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
-    services only, with no route out. Only the facilitator and a network's migration
+    services only, and on testnet's the portal, with no route out. Only the facilitator and a network's migration
     service hold that network's database password. With a unit per network (ADR 0016), each
     network has its own database network, so a facilitator or migration service reaches only
     its own network's Postgres;
@@ -376,8 +377,9 @@ One request or one stop must never outlast the layer in front of it:
     Docker restart, such as a `docker-ce` upgrade, first stops them through their own
     `ExecStop`, so the facilitator drains with its full grace instead of `dockerd`'s 15 s, and
     starts them again afterwards.
-  - Production deploys on a push to `deploy/production` unless only `lore/**`, `docs/**` or
-    Markdown files changed, or by hand. A deploy is a pull request from `develop` to
+  - Production deploys on a push to `deploy/production` unless only `lore/**`, `docs/**`,
+    Markdown files or the files of a unit with a deploy of its own changed (`paths-ignore`), or by
+    hand. A deploy is a pull request from `develop` to
     `deploy/production`. `develop` stays open for direct pushes such as lore status changes.
   - The SSH key is a secret of the `production` GitHub environment, which carries the rules the
     OIDC trust policy used to: deployment branches limited to `deploy/production`, which is

@@ -20,6 +20,6 @@ ExecStopPost=/usr/local/libexec/x402/x402-deploy %i stopped
 # by hand ends on the last good image, and the next deploy continues the migration from its
 # markers.
 TimeoutStartSec=60min
-# Above x402@'s own 200 s: ExecStopPost waits for a stopped first deploy's facilitator to drain, and
-# removes `digest` after it, so the next boot doesn't start that image.
+# Above the facilitator's 180 s drain: ExecStopPost waits for a stopped first deploy's facilitator
+# and removes `digest` only after it, since the stop reads it.
 TimeoutStopSec=210
