@@ -2,7 +2,8 @@
 id: "0140"
 title: "Rust crate, part 2: upto, the buyer side, more frameworks and crates.io"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: ["0001"]
 related_tasks: ["0136", "0015", "0034", "0041", "0102", "0165"]
@@ -17,6 +18,12 @@ history:
     note: >
       Spawned from 0136 when it started: the Milestone 2 plan carries the crate's second half to
       Tranche #3, and no task held it.
+  - date: "2026-12-14"
+    status: active
+    who: akot
+    note: >
+      Started. The shape of `upto` is fixed by PR #344 and the spec in x402-foundation/x402#3781;
+      the facilitator's `/settle` for `upto` (0015) is still to come.
 ---
 
 # Rust crate, part 2: upto, the buyer side, more frameworks and crates.io
