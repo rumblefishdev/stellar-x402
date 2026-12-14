@@ -126,6 +126,29 @@ One after another, each to `develop`:
   around a plain service with `Bytes` as its body. 120 tests with axum, 71 with `tower` alone, 68
   with no feature. CI checks the three sets, on 1.97.1 and on 1.81.
 
+### PR 2: the echo check, the whole body, hyper
+
+- `PaymentPayload::echoes` (`src/payment.rs`) is upstream's `validateExtensions`; the gate answers
+  402 `extension_echo_mismatch` between the terms' match and `/verify`.
+  `tests/fixtures/extension-echo-upstream.json` holds the verdicts of `@x402/core` 2.34.0 on 25
+  echoes of the 402 in `payment-required-upstream.json`; the test runs the same 25.
+- The tower layer reads the route's whole answer, up to `PaidRoute::body_limit` (2 MiB unless
+  set), before it settles. A body that breaks, or is over the limit, gets 500, is not settled and
+  reports `PaymentEvent::BodyFailed`. `PaidRoute::streamed()` is the way out: settled on the
+  status and headers, as part 1 settled every route.
+- Upstream on the same routes (`@x402/express` 2.34.0 behind a fake facilitator, 2026-12-14): a
+  route that writes and then ends is held and settled; one that writes and then throws gets
+  express's 500 and no `/settle`; one that destroys the connection, or never ends, gets no
+  `/settle` either. The crate's 500 carries upstream's `{"error": "Internal Server Error"}`,
+  express's its own HTML page.
+- `examples/weather_hyper.rs`: the weather seller on hyper 1 alone, built with
+  `--no-default-features --features tower`. Run against the testnet facilitator, unpaid: 402
+  with the terms and the `bazaar` block, the browser's page, 405 for `POST` and `OPTIONS`, 404
+  elsewhere. Its paid run comes with PR 4's buyer.
+- 2.31.0 to 2.34.0, by a diff of `@x402/core`'s and `@x402/extensions`' server builds: nothing
+  that words an answer to the buyer changed, so the rustdoc and the README now name 2.34.0.
+- 130 tests with axum, 74 with `tower` alone, 71 with no feature.
+
 ## Design Decisions
 
 ### From Plan
@@ -152,6 +175,22 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
    buffering (PR 2 checks the crate against it); the 402 and the facilitator's wording are the
    same. The repo's TypeScript stays on 2.31.0; dependabot's #329 would raise it to 2.33.0.
 
+5. **The body limit is 2 MiB unless the seller sets one**, axum's own default for a request's
+   body; upstream holds without a limit. Over it the buyer gets 500 and nothing is settled,
+   as for a body that breaks: the gate cannot send part of an answer and then charge for it, and
+   settling first would be part 1's order again. A seller with larger answers raises the limit or
+   marks the route `streamed`.
+6. **A held answer loses its trailers**, since the layer rebuilds the body from its bytes. A route
+   that sends trailers is `streamed`.
+7. **Echoed numbers are compared by value**, so `14` equals `14.0`: upstream compares what
+   JavaScript read from JSON, where both are one number. serde_json would tell them apart.
+8. **Only `bazaar` and `builder-code` are known to the echo check.** Upstream also has fields a
+   registered extension marks as dynamic (`sign-in-with-x`, `offer-receipt`) and an additive
+   array for a builder code the server advertises; the crate advertises neither, so an echo of
+   them is taken as it is, as upstream takes an extension the server did not advertise.
+9. **The hyper example picks its route by hand**, and answers 405 before the layer: the layer on
+   the whole service would answer 402 to a `POST` or a browser's `OPTIONS` (0136, decision 17).
+
 ## Acceptance Criteria
 
 - [ ] Given a route priced with `upto`, when an unmodified x402 client pays it, then the server
@@ -162,8 +201,10 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
       `@x402/stellar` builds from the same input; or the buyer side is dropped in writing
 - [ ] Given each framework the task names, when its example server runs, then it charges for a
       route as part 1's example does
-- [ ] Given a paid route whose streamed body breaks before it ends, when the server answers, then
+- [x] Given a paid route whose streamed body breaks before it ends, when the server answers, then
       nothing is settled, as with upstream's middleware; or the README says why it still is
+      (PR 2: `a_body_that_breaks_before_its_end_is_not_settled`, and the run of upstream 2.34.0
+      on the same route)
 - [ ] The crate is on crates.io under Apache-2.0, its docs build on docs.rs, and a release is one
       documented step
 - [ ] The dependencies pass the licence audit, and CI builds and tests every feature

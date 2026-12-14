@@ -1,7 +1,7 @@
 //! The client of a facilitator's three routes: `/supported`, `/verify` and `/settle`.
 //!
-//! It reads the facilitator's answers as `@x402/core` 2.31.0's `HTTPFacilitatorClient` reads
-//! them, so the axum layer can answer the buyer as `@x402/express` 2.31.0 does: the same
+//! It reads the facilitator's answers as `@x402/core` 2.34.0's `HTTPFacilitatorClient` reads
+//! them, so the axum layer can answer the buyer as `@x402/express` 2.34.0 does: the same
 //! refusals and the same errors, word for word.
 
 use std::time::Duration;

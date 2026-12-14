@@ -28,11 +28,12 @@
 //! facilitator, then the route runs, and only when the route answers without an error is the
 //! payment settled: a request the route refuses costs the buyer nothing.
 //!
-//! The payment is settled once the route's answer has its status and headers, before its body is
-//! sent: a streamed body that breaks halfway is still paid for. Upstream's middleware holds the
-//! whole body before it settles; doing the same is part 2's (task 0140).
+//! The route's whole answer is held, up to [`PaidRoute::body_limit`], before the payment is
+//! settled, as upstream's middleware holds it: a body that breaks before its end is not paid for.
+//! A route that must stream says so with [`PaidRoute::streamed`], and is settled once its answer
+//! has its status and headers.
 //!
-//! Every answer the layer gives the buyer is the one `@x402/express` 2.31.0 gives for the same
+//! Every answer the layer gives the buyer is the one `@x402/express` 2.34.0 gives for the same
 //! request and the same facilitator answer: status, `PAYMENT-REQUIRED`, `PAYMENT-RESPONSE`,
 //! `Cache-Control` and body, its error messages word for word.
 //!
@@ -44,7 +45,7 @@
 use ::axum::extract::{MatchedPath, OriginalUri};
 use ::axum::http::{Request, Uri};
 
-pub use crate::gate::{GateError, PaidRoute, Payer, PaymentEvent, PaymentGate};
+pub use crate::gate::{BodyError, GateError, PaidRoute, Payer, PaymentEvent, PaymentGate};
 pub use crate::tower::PaidService;
 
 /// The request's URI as the buyer sent it and the pattern of the route that matched it, when
