@@ -403,7 +403,7 @@ One request or one stop must never outlast the layer in front of it:
   by itself (above).
 - **An Ansible playbook in `deploy/ansible/` provisions the server's x402 parts:** the `x402`
   user, `/srv/x402/<environment>/`, the systemd units and timers, the compose files,
-  `deploy.sh`, the deploy user's one `sudo` rule and its `authorized_keys` forced command,
+  `deploy.sh`, the deploy user's `sudo` rules and `authorized_keys`, one line of each per deploy,
   `cloudflared`, and the pgBackRest and CloudWatch agent config. An admin runs it, as the
   explorer's own playbook is run, from a reviewed commit on `deploy/production`; never from
   `develop`, which takes unreviewed pushes (0091). It touches only x402's parts, never the server's
