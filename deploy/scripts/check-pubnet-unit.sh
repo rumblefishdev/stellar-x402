@@ -2,8 +2,8 @@
 # The rehearsal of mainnet's unit (ADR 0016, task 0126), on this machine: OpenBao from its own
 # compose file and config, testnet's unit and mainnet's beside it from theirs, each with its own
 # database, OpenBao socket, AppRole, Transit key, fee account and channels, and the router in
-# front. Mainnet's unit runs on testnet's values (NETWORK_PUBNET=stellar:testnet), as the
-# rehearsal does; nothing reaches the server or mainnet. Then:
+# front. Mainnet's unit runs on testnet's values, its network set by this check's override file;
+# nothing reaches the server or mainnet. Then:
 #   - each facilitator is ready, listed and signing, as its deploy waits for;
 #   - a testnet payment settles through the router, and one through mainnet's unit, each fee paid
 #     by its own unit's key;
@@ -50,10 +50,10 @@ mkdir "$s/openbao" "$s/testnet" "$s/pubnet"
 
 # Each project with this run's secrets, WAL folder and published port; the compose files publish
 # none, so an override file adds one on loopback for the payments and the probes. It also names
-# this run's RPC URL list: each compose file reads its network's from the file beside it (0117),
-# and mainnet's unit runs here on testnet's values.
+# this run's RPC URL list: each compose file reads its network's from the file beside it (0117).
+# Mainnet's says stellar:testnet too, since its compose file says stellar:pubnet.
 printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14021:4021"]\nsecrets:\n  rpc-urls.testnet:\n    file: %s/testnet/rpc-urls.testnet\n' "$s" > "$s/testnet.override.yaml"
-printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14022:4021"]\nsecrets:\n  rpc-urls.pubnet:\n    file: %s/pubnet/rpc-urls.pubnet\n' "$s" > "$s/pubnet.override.yaml"
+printf 'services:\n  facilitator:\n    ports: ["127.0.0.1:14022:4021"]\n    environment:\n      NETWORK: stellar:testnet\nsecrets:\n  rpc-urls.pubnet:\n    file: %s/pubnet/rpc-urls.pubnet\n' "$s" > "$s/pubnet.override.yaml"
 printf 'services:\n  router:\n    ports: ["127.0.0.1:14020:4021"]\n' > "$s/router.override.yaml"
 bc() { SECRETS_DIR=$s/openbao docker compose -f openbao/compose.yaml "$@"; }
 tc() { SECRETS_DIR=$s/testnet WAL_DIR_TESTNET=$s/wal-testnet docker compose -f testnet/compose.yaml -f "$s/testnet.override.yaml" "$@"; }
@@ -63,7 +63,6 @@ rc() { APP_IMAGE=$router_image docker compose -f production/router.compose.yaml 
 for n in TESTNET PUBNET; do
   export "FACILITATOR_ADDRESS_$n=unset" "CHANNELS_$n=unset" "OPENBAO_KEY_$n=unset" "OPENBAO_KEY_VERSION_$n=1"
 done
-export NETWORK_PUBNET=stellar:testnet
 
 cleanup() {
   status=$?
