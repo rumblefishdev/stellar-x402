@@ -123,22 +123,28 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --manifest-path packages/sdk/rust/Cargo.toml --all --check
       # With the axum layer, with no feature and with the tower layer alone: the core must build
-      # without a framework, and the tower layer without axum. `--locked`: a stale Cargo.lock
-      # fails here and not only on 1.81.
+      # without a framework, and the tower layer without axum. Then with `signing`, beside axum
+      # (every feature) and alone. `--locked`: a stale Cargo.lock fails here and not only on 1.81.
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features tower -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --features signing -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features signing -- -D warnings
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features tower
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --features signing
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
       # The oldest Rust the crate promises, `rust-version` in its Cargo.toml, with Cargo.lock's
-      # versions, for the same three sets of features.
+      # versions, for the same five sets of features.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.81.0
       - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked
       - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
       - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features tower
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --features signing
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
 
   contracts:
     runs-on: ubuntu-latest
