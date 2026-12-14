@@ -46,6 +46,7 @@ for p in x402-openbao x402-production x402-pubnet x402-router-production; do
 done
 door=x402-check-door
 if docker container inspect "$door" > /dev/null 2>&1; then fail "$door exists; this check makes and removes its own"; fi
+started=
 made=
 networks=
 for n in x402-metrics-testnet x402-metrics-pubnet x402-router-testnet x402-router-pubnet x402-entry "$door"; do
@@ -75,28 +76,29 @@ cleanup() {
   status=$?
   trap '' INT TERM # a second Ctrl-C must not leave half of it behind
   if [ "$status" -ne 0 ]; then
-    for at in tc pc rc bc; do
+    for at in $started; do
       echo "-- $at: state and last lines" >&2
       $at ps --all --format '{{.Name}}: {{.Status}}' >&2 || true
       $at logs --no-color --tail 20 >&2 || true
     done
   fi
-  # --volumes: the sockets' tmpfs volumes each project names; the external ones go below.
+  # Only the projects this run started, the last first. --volumes: the sockets' tmpfs volumes each
+  # project names; the external ones go below.
   docker rm --force "$door" > /dev/null 2>&1 || true
-  rc down --timeout 30 > /dev/null 2>&1 || true
-  tc --profile migrate down --volumes --timeout 30 > /dev/null 2>&1 || true
-  pc --profile migrate down --volumes --timeout 30 > /dev/null 2>&1 || true
-  bc down --volumes --timeout 30 > /dev/null 2>&1 || true
+  for at in $started; do $at --profile migrate down --volumes --timeout 30 > /dev/null 2>&1 || true; done
+  # What is left, by name. The containers first: Compose needs the files removed below.
+  left=$(docker ps --all --filter "name=^$door\$" --format '{{.Names}}')
+  for at in $started; do left="$left $($at --profile migrate ps --all --format '{{.Name}}')"; done
   for v in $made; do docker volume rm "$v" > /dev/null 2>&1 || true; done
   for n in $networks; do docker network rm "$n" > /dev/null 2>&1 || true; done
   # The secrets belong to the containers' users now; root in a container removes them.
   docker run --rm -v "$s:/s" --entrypoint sh alpine:3 -c 'rm -rf /s/*' > /dev/null 2>&1 || true
   rmdir "$s" "$repo/deploy/secrets" 2> /dev/null || true
-  left=
   for v in $made; do if docker volume inspect "$v" > /dev/null 2>&1; then left="$left $v"; fi; done
   for n in $networks; do if docker network inspect "$n" > /dev/null 2>&1; then left="$left $n"; fi; done
   if [ -e "$s" ]; then left="$left $s"; fi
-  [ -z "$left" ] || fail "not removed, remove by hand:$left"
+  left=$(echo $left)
+  [ -z "$left" ] || fail "not removed, remove by hand: $left"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -128,6 +130,7 @@ vol() {
 }
 vol x402-openbao-data
 vol x402-openbao-audit
+started=bc
 bc up --detach --quiet-pull openbao
 # A loop that counts, not `timeout`: macOS has none.
 within() {
@@ -200,6 +203,7 @@ start() {
   vol "$volume"
   docker run --rm --user 0 -v "$volume:/v" --entrypoint chown alpine:3 5432:5432 /v
   docker run --rm --user 0 -v "$s:/s" --entrypoint sh alpine:3 -c "mkdir /s/wal-$n && chown 5432:5432 /s/wal-$n && chmod 0700 /s/wal-$n"
+  started="$c $started"
   $c up --detach --no-deps --quiet-pull "postgres-$n"
   within 60 "$n's Postgres isn't ready" $c exec -T "postgres-$n" pg_isready --quiet
   $c --profile migrate run --rm -T --pull never "migrate-$n" > /dev/null
@@ -220,10 +224,12 @@ ready tc testnet
 ready pc mainnet
 
 echo "== the router"
+started="rc $started"
 rc up --detach --pull never router
 # The payments' way in from this machine, beside the units: 14020 to the router where the tunnel
 # reaches it, 14022 to mainnet's facilitator where the router will. The units publish no port, as
-# on the server: Docker lets every network reach a published port (measured on Docker 29).
+# on the server: Docker lets every network reach a published port (measured on Docker 29), so the
+# way in itself is open to both facilitators, here only; the probes below ask the units directly.
 docker create --name "$door" --network "$door" --publish 127.0.0.1:14020:14020 --publish 127.0.0.1:14022:14022 \
   --entrypoint node "$facilitator_image" -e '
     const net = require("net");
