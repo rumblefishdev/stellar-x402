@@ -10,8 +10,7 @@
 #   SECRETS_DIR        the decrypted credentials, /run/x402/pubnet unless set (local runs);
 #                      not the RPC URL list, always ./rpc-urls.pubnet beside this file (0117)
 #   WAL_DIR_PUBNET     mainnet's WAL folder, /var/lib/x402/wal/pubnet unless set (local runs)
-#   NETWORK_PUBNET, FACILITATOR_ADDRESS_PUBNET, CHANNELS_PUBNET, OPENBAO_KEY_PUBNET,
-#   OPENBAO_KEY_VERSION_PUBNET
+#   FACILITATOR_ADDRESS_PUBNET, CHANNELS_PUBNET, OPENBAO_KEY_PUBNET, OPENBAO_KEY_VERSION_PUBNET
 #                      this directory's .env (see the facilitator's environment below)
 name: x402-pubnet
 
@@ -25,9 +24,7 @@ services:
     cpus: 1
     stop_grace_period: 180s
     environment:
-      # From this directory's .env, never a default: stellar:pubnet once 0171 starts it, and
-      # stellar:testnet for the rehearsal on testnet's values (ADR 0016). Unset, nothing starts.
-      NETWORK: ${NETWORK_PUBNET:?set in this directory's .env}
+      NETWORK: stellar:pubnet
       # The router dials facilitator-pubnet:4021 once 0171 adds it to its table
       # (apps/router/src/main.ts).
       PORT: "4021"

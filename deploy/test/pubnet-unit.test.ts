@@ -23,15 +23,11 @@ describe("mainnet's compose file", () => {
   const PUBNET = code(read("pubnet/compose.yaml"));
   const TESTNET = code(read("testnet/compose.yaml"));
 
-  test("is testnet's under mainnet's names, but its network, its subnets and no pgBackRest yet", () => {
+  test("is testnet's under mainnet's names, but its subnets and no pgBackRest yet", () => {
     const expected = renamed(TESTNET)
       .replace(
         /^ {2}(pgbackrest-pubnet|pgbackrest-lock-pubnet|storage-box-ssh-key|pgbackrest-cipher\.conf):\n( {4}.*\n)+/gm,
         "",
-      )
-      .replace(
-        "NETWORK: stellar:pubnet",
-        "NETWORK: ${NETWORK_PUBNET:?set in this directory's .env}",
       )
       .replace("172.31.200.0/28", "172.31.200.80/28")
       .replace("172.31.200.16/28", "172.31.200.96/28")
@@ -69,7 +65,7 @@ describe("mainnet's units", () => {
   const db = read("systemd/x402-db-pubnet@.service");
 
   test("the database's is testnet's under mainnet's names", () => {
-    const settings = (text: string) => code(text).replace(/^(Description|Environment)=.*\n/gm, "");
+    const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
     expect(settings(db)).toBe(settings(renamed(read("systemd/x402-db-testnet@.service"))));
   });
 
