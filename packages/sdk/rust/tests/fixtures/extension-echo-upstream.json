@@ -1,0 +1,1128 @@
+{
+  "advertised": {
+    "bazaar": {
+      "info": {
+        "input": {
+          "type": "http",
+          "queryParams": {
+            "city": "Warsaw"
+          },
+          "method": "GET"
+        },
+        "output": {
+          "type": "json",
+          "example": {
+            "city": "Warsaw",
+            "tempC": 14
+          }
+        }
+      },
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "http"
+              },
+              "method": {
+                "type": "string",
+                "enum": ["GET"]
+              },
+              "queryParams": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"]
+              }
+            },
+            "required": ["type", "method"],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "example": {
+                "type": "object"
+              }
+            },
+            "required": ["type"]
+          }
+        },
+        "required": ["input"]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "no extensions field",
+      "extensions": null,
+      "valid": true
+    },
+    {
+      "name": "an empty extensions object",
+      "extensions": {},
+      "valid": true
+    },
+    {
+      "name": "the advertised block, unchanged",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "the block with its keys in another order",
+      "extensions": {
+        "bazaar": {
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          },
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "info only, without the schema",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "another schema: the schema is not compared",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "changed": true
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a key the buyer added inside info",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET",
+              "note": "mine"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a key the buyer added next to info",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          },
+          "note": "mine"
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a changed value inside info",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Paris"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a changed method",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "POST"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a missing key inside info",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a missing output",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "an integer written as a decimal",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a number changed",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 15
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a number as a string",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": "14"
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a null in place of an object",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": null,
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "an array in place of an object",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": [],
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "the bazaar block as a string",
+      "extensions": {
+        "bazaar": "bazaar"
+      },
+      "valid": false
+    },
+    {
+      "name": "the bazaar block as null",
+      "extensions": {
+        "bazaar": null
+      },
+      "valid": false
+    },
+    {
+      "name": "the info without its wrapper",
+      "extensions": {
+        "bazaar": {
+          "input": {
+            "type": "http",
+            "queryParams": {
+              "city": "Warsaw"
+            },
+            "method": "GET"
+          },
+          "output": {
+            "type": "json",
+            "example": {
+              "city": "Warsaw",
+              "tempC": 14
+            }
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "an extension the seller did not advertise",
+      "extensions": {
+        "other": {
+          "info": {
+            "anything": 1
+          }
+        },
+        "bazaar": {
+          "info": {
+            "input": {
+              "type": "http",
+              "queryParams": {
+                "city": "Warsaw"
+              },
+              "method": "GET"
+            },
+            "output": {
+              "type": "json",
+              "example": {
+                "city": "Warsaw",
+                "tempC": 14
+              }
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "http"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["GET"]
+                  },
+                  "queryParams": {
+                    "type": "object",
+                    "properties": {
+                      "city": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["city"]
+                  }
+                },
+                "required": ["type", "method"],
+                "additionalProperties": false
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "example": {
+                    "type": "object"
+                  }
+                },
+                "required": ["type"]
+              }
+            },
+            "required": ["input"]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "only an extension the seller did not advertise",
+      "extensions": {
+        "other": {
+          "info": {
+            "anything": 1
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a builder code with the server's field",
+      "extensions": {
+        "builder-code": {
+          "info": {
+            "a": "seller",
+            "s": ["buyer"]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "name": "a builder code with the buyer's field only",
+      "extensions": {
+        "builder-code": {
+          "info": {
+            "s": ["buyer"]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "name": "a builder code that is not an object",
+      "extensions": {
+        "builder-code": "x"
+      },
+      "valid": true
+    }
+  ]
+}
