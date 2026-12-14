@@ -321,6 +321,10 @@ impl PaidRoute {
             let required = required.with_error("No matching payment requirements");
             return Before::Answer(payment_required(&required));
         }
+        if !payment.echoes(&required) {
+            let required = required.with_error("extension_echo_mismatch");
+            return Before::Answer(payment_required(&required));
+        }
 
         let verified = match self.gate.facilitator.verify(&payment, &terms).await {
             Ok(verified) => verified,

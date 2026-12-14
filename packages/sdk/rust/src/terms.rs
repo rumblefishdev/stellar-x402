@@ -188,6 +188,11 @@ impl PaymentRequired {
         self
     }
 
+    /// The extensions this answer advertises, by name.
+    pub(crate) fn extensions(&self) -> &Map<String, Value> {
+        &self.extensions
+    }
+
     /// The value of the `PAYMENT-REQUIRED` header: this answer as JSON, in base64.
     pub fn to_header(&self) -> String {
         let json =
