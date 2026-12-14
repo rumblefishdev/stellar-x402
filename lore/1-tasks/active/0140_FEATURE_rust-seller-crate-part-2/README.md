@@ -207,6 +207,7 @@ and 6 are #356, each on the one before. The notes below keep the six parts' name
 | The same, an earlier run of the same test | `40a56f6551fc2e4ae760e1be848ed8f00762ae878ed744b98fbe513533c70ab8` | 6245273 |
 | `upto`, self-managed: the crate signs 250 of at most 1000; `settle_upto` on the canonical UptoProxy, submitted by `live/upto-self-managed.mjs` | `fd6e210284fdd2c5297d88e719be556607b258229f194ce24b3c58584bb35b17` | 6245333 |
 | The same with the buyer's entry in `AddressV2` credentials, 400 of at most 1000 | `ee381c4926decb9f4bb6f45b38344b46841a6f97be5c2d2e4282bcee3bf31f0a` | 6245371 |
+| `upto`, self-managed, after the review: the crate checks the buyer's entry against its terms (decision 40) and then signs 250 of at most 1000 | `b06f6c021f8904f05b8b8c2a2ec9c3e92738d5cbd0719ae4aab9d27fb2e6c22f` | 6247528 |
 
 The two `upto` rows are not the first acceptance criterion's hash: no facilitator settled them.
 `live/upto-self-managed.mjs` stands in for one on chain: a buyer signs the scheme's entry with the
@@ -361,6 +362,44 @@ is given on standard input (`docker compose -p <name> -f - up -d < compose.yaml`
   alone (`curve25519-dalek`, `ed25519-dalek`, `subtle`), Zlib alone (`foldhash`), and
   BSD-3-Clause as a part (`encoding_rs`). The Tranche #3 audit document is the evidence task's.
 
+### Review of #350, #353 and #356 (karczuRF, 2026-12-14)
+
+Twenty-seven points, none blocking, all taken; the code changes are decisions 40 to 44.
+
+- **#350.** The README's "Without axum" is three steps, with `holds_body` and `body_failed`
+  between `before` and `after`. The hold's lack of a time limit is written next to `body_limit`
+  and `streamed` and in the README (the terms' `maxTimeoutSeconds` is 300 s). `echoes`' doc names
+  the builder code's `a`. New tests: an error status with a breaking body or one over the limit
+  goes out as it comes, on axum, actix-web and the bare tower layer; the default limit at exactly
+  2 MiB and one byte more; a breaking body and one over the limit with the feature `tower` alone,
+  called after `poll_ready`. "Any tower server" is gone from the README, the changelog and the
+  guide. The Develop loop stops at the first failure. The hyper example's 405 has `Allow`. The
+  test comments name 2.34.
+- **#353.** Decisions 40 to 43. New tests: eighteen well-formed entries that are not the terms'
+  (another function, contract, token, receiver, authorizer or maximum, an argument more or less,
+  no `approve`, two, or one that differs in any argument), each refused before the route with
+  the facilitator's reason; a simulation with `restorePreamble`; a lazy gate whose facilitator
+  lists `upto` without a receiver authorizer; a header that names no amount, for the four such
+  cases of upstream's fixture and for bytes that are no text. The README says a zero amount is
+  what the spec allows and what our facilitator does once 0015 lands, and its table has the
+  self-managed refusals and every `OverridesRefused` case.
+- **#356.** The guide clones `develop`, names the Rust it was followed on, adds `serde_json` and
+  says what mainnet changes besides the network. The release workflow publishes only a commit
+  that is on `develop`, after CI's lint and tests for every feature set and the build on 1.81;
+  the changelog check reads the version as text. CI lints `signing,actix` without `tower`. New
+  tests: a streamed route whose settlement is refused gets 402 on both frameworks; actix-web's
+  `{id:\d+}` and `{tail:.*}` get no template. The local `/verify` test asserts the whole outcome
+  it states (`unsupported_scheme`, 402), so it fails once 0015 settles `upto`.
+
+Checked after the fixes (2026-12-14): `cargo fmt --check`; clippy `-D warnings` and tests for
+seven feature sets (150, 74, 80, 75, 133, 134 and 222 passed, none failed); rustdoc with
+`-D warnings`; `cargo +1.81.0 check --locked` for the five sets without actix. On testnet: the
+three `exact` payments of `a_rust_buyer` through the public facilitator
+(`b9c9d7f8…7a3e` axum, `b9b0fff3…4b14` actix-web, `580130d5…76a8` hyper) and one self-managed
+`upto` settlement with the new check (the table of PR 4, last row). Not run again: the local
+facilitator's `/verify` (its process was stopped); the fixture's entries, signed by the SDK, pass
+the same check.
+
 ## Design Decisions
 
 ### From Plan
@@ -492,6 +531,7 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 27. **The seller checks nothing of the buyer's entry against its terms** (`to`, the maximum, the
     authorizer): `/verify` does, and a signature over other arguments than the facilitator
     submits authorizes nothing. A lying facilitator can serve a seller unpaid in any mode.
+    _Replaced on review by decision 40._
 28. **Self-managed needs the facilitator to list `upto`, and no key of its.** `Supported::supports`
     asks for the facilitator's receiver authorizer only when the terms name none
     (`PaymentRequirements::with_receiver_authorizer`), and `with_supported` leaves the seller's
@@ -539,6 +579,31 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 39. **No new audit tool.** The licences are counted with `cargo metadata`, as the tranche audits
     count them; `cargo-deny` in CI would be a new dependency of the build for a check made at
     each tranche boundary.
+40. **A self-managed seller checks the buyer's entry against its own terms before it serves**
+    (karczuRF's review of #353; replaces decision 27). The entry is already decoded to be signed
+    for, so the check costs nothing, and self-managed mode is the one sold on not depending on
+    one facilitator. The rule is the one our facilitator's `/verify` follows (PR #344,
+    `verify-upto.ts`): `settle_upto` on the network's canonical UptoProxy, for the terms' token,
+    `payTo` and maximum, with the seller's key as the receiver authorizer, and under it one
+    `approve(payer, proxy, maximum, ledger)` on that token with nothing under it. The reasons are
+    the facilitator's too, `…_wrong_contract` and `…_auth_mismatch`, and not `…_malformed` as the
+    review suggested: a buyer then reads one reason for one fault whoever refused. Only testnet
+    has a canonical UptoProxy in the spec, so on pubnet any contract passes: the signature is
+    bound to that contract and moves nothing of the seller's.
+41. **A `Settlement-Overrides` header that names no amount is reported, and settles as before**
+    (`PaymentEvent::OverridesIgnored`, review of #353). The wire answer stays upstream's. A header
+    that is not text is no longer dropped by the integrations: they pass it with its other bytes
+    replaced, so it is reported too, and one that still reads as JSON with a broken amount is
+    refused like any amount that is no number.
+42. **The buyer passes over terms it cannot read** for a later `exact` entry, and tells the first
+    entry's refusal when none is left (review of #353). Upstream's client takes the first entry
+    of its scheme and network and fails on it.
+43. **Two public items are gone before the first release** (review of #353):
+    `PaymentRequirements::with_receiver_authorizer` is the crate's own, since it took any text and
+    any scheme, and `Answered` has no `Default`, since a status of zero counts as sold.
+44. **The review's fixes are commits on top of the stack, in #356**, and not spread over the three
+    branches: part 5 moved the layer's tests to `tests/layer/requests.rs`, so a fix under it would
+    conflict in every commit above, and the three merge one after another anyway.
 
 ## Future Work
 

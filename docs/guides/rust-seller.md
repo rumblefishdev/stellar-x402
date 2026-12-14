@@ -30,7 +30,9 @@ to set up. [USDC](#charge-in-usdc) needs one step more.
 
 ## 2. The seller
 
-Rust 1.81 or newer.
+A current stable Rust: this page was followed on 1.97. A new project has no lock file, so cargo
+picks the newest dependencies, and several of them need Rust 1.82 to 1.87. The crate itself builds
+on 1.81 with older ones: [its README](../../packages/sdk/rust/README.md#develop) says how.
 
 ```bash
 cargo new paid-weather && cd paid-weather
@@ -138,10 +140,11 @@ curl -s -D - -o /dev/null http://localhost:4020/weather \
 ## 4. Pay
 
 Any x402 client for Stellar can pay this. The crate has one; run it from a clone of the
-repository, in a second terminal:
+repository's `develop` branch, in a second terminal. The first run there installs the Rust the
+crate pins (1.97.1, through `rust-toolchain.toml`), when rustup has not got it yet.
 
 ```bash
-git clone https://github.com/rumblefishdev/stellar-x402 && cd stellar-x402/packages/sdk/rust
+git clone -b develop https://github.com/rumblefishdev/stellar-x402 && cd stellar-x402/packages/sdk/rust
 BUYER_SECRET=S... cargo run --features signing --example buyer -- http://localhost:4020/weather
 ```
 
@@ -200,7 +203,7 @@ let paid = paid
     .listing(Listing::query(json!({ "city": "Warsaw" })).output(json!({ "tempC": 14 })));
 ```
 
-It is listed after its first settled payment. The seller is told whether the catalog took it, in
+This needs `serde_json = "1"` in `Cargo.toml`. The route is listed after its first settled payment. The seller is told whether the catalog took it, in
 `PaymentEvent::Settled`, and behind a proxy it must say its public address
 (`PaymentGate::base_url`): the catalog lists the route at the URL the 402 names.
 
@@ -210,10 +213,13 @@ In the [crate's README](../../packages/sdk/rust/README.md):
 
 - a route whose price is known only after it ran, such as one that pays for a model's tokens
   ("Charge for what a request used");
-- the same seller on actix-web, on hyper, or on any tower server;
+- the same seller on actix-web, or on hyper through the tower layer;
 - every answer a buyer can get, and what the seller is told about each
   (`PaymentGate::on_event`);
 - the settings for production: the facilitator's API key and timeout, the public URL, how much of
   an answer is held until it is paid.
 
-Mainnet is `Network::Pubnet` with a mainnet facilitator; nothing else in the code changes.
+Mainnet is `Network::Pubnet` with a mainnet facilitator, and two things more: a price in a
+mainnet token (`TESTNET_XLM` above is testnet's contract; `Price::usdc` follows the network), and
+the facilitator's API key (`Facilitator::with_api_key`), which pubnet's `/verify` and `/settle`
+ask for.

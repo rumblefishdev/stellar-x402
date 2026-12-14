@@ -4,8 +4,8 @@ Charge for an HTTP route with [x402](https://www.x402.org) payments on Stellar, 
 service. The seller signs nothing and holds no key: the buyer signs the payment, and a facilitator
 checks it, settles it and pays the network fee.
 
-The seller's side of the `exact` and `upto` schemes, on axum, on actix-web, on hyper and on any
-tower server; with the feature `signing`, the buyer's side of `exact` too.
+The seller's side of the `exact` and `upto` schemes, on axum, on actix-web and on hyper (a tower
+layer on the `http` crate's types); with the feature `signing`, the buyer's side of `exact` too.
 
 New to it? [A seller's first paid request on testnet](https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/guides/rust-seller.md)
 takes about fifteen minutes.
@@ -113,8 +113,13 @@ base units (`"1250"`), a share of the maximum with at most two decimals (`"50%"`
 dollars for a price in the network's USDC (`"$0.0005"`, also `SettlementOverrides::usdc`).
 
 - A route that sets no header is settled for the maximum.
-- An amount of zero settles nothing: the facilitator sends no transaction, and the buyer's
-  `PAYMENT-RESPONSE` says `amount: "0"` with an empty `transaction`.
+- So is one whose header asks for no amount, as with upstream: a value that is not a JSON
+  object, or an object without `amount` (`{"amout":"1250"}`). The buyer then pays the maximum,
+  and only the seller is told: `PaymentEvent::OverridesIgnored` with the header's text. Watch
+  for it on a route that meters.
+- An amount of zero is asked of `/settle` like any other. By the scheme's spec the facilitator
+  then sends no transaction, and the buyer's `PAYMENT-RESPONSE` says `amount: "0"` with an empty
+  `transaction`; our facilitator does so once it settles `upto` (task 0015).
 - An amount over the maximum, or one that is not an amount, is not settled: the buyer gets 402
   with the reason in `PAYMENT-RESPONSE`, after the route ran, and the seller
   `PaymentEvent::OverridesRefused`. A plain amount is digits only; upstream also takes what
@@ -161,10 +166,15 @@ let metered = gate.charge_up_to_signed(
   that is paid or another one. An account behind a contract (`C…`) cannot sign here.
 - The facilitator must list `upto` for the network; a receiver authorizer of its own is not
   needed.
-- The buyer's payment is read before the route runs. One the gate cannot sign for (not one
-  authorization entry for `settle_upto`, or credentials the scheme refuses) gets 402 with the
-  scheme's `invalid_upto_stellar_payload_malformed` or `…_unsupported_credential_type`, and the
-  seller `PaymentEvent::AuthorizationUnread`.
+- The buyer's payment is read before the route runs, and checked against the route's own terms
+  by the rule a facilitator's `/verify` follows, so the seller serves for no payment it would
+  not sign for, whatever its facilitator let through. The entry must authorize `settle_upto` on
+  the network's canonical UptoProxy (testnet has one; where the spec names none, any contract
+  passes), for the terms' token, `payTo` and maximum, with the seller's key as the receiver
+  authorizer, and under it the one `approve` of that maximum to the proxy. Any other gets 402
+  with the scheme's reason and the seller `PaymentEvent::AuthorizationUnread`:
+  `invalid_upto_stellar_payload_malformed` (not one authorization entry),
+  `…_unsupported_credential_type`, `…_wrong_contract` or `…_auth_mismatch`.
 - Asking `/settle` twice for one payment and amount sends the same signature: the entry's nonce
   is made from the buyer's entry and the amount.
 
@@ -178,22 +188,25 @@ The same answer, for the same request and the same facilitator answer, as `@x402
 gives: status, `PAYMENT-REQUIRED`, `PAYMENT-RESPONSE`, `Cache-Control` and body, its error
 messages word for word. A 402 with an `error` repeats it in the body, `{"error": "…"}`.
 
-| Request                                                                    | Answer                                                                                                                                                                                      |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No payment, or a `PAYMENT-SIGNATURE` nobody can read                       | 402, the terms in `PAYMENT-REQUIRED`, `error: "Payment required"`; a browser gets upstream's HTML page instead of the JSON body                                                             |
-| A payment made for other terms                                             | 402, `error: "No matching payment requirements"`; the facilitator is not asked                                                                                                              |
-| A payment that echoes other extensions than the 402 advertised             | 402, `error: "extension_echo_mismatch"`; the facilitator is not asked                                                                                                                       |
-| A payment the facilitator refuses, its verdict sent with 200               | 402, `error` is its reason code; its message goes to the seller's `on_event` only                                                                                                           |
-| A facilitator answer with an error status (400, 401, 429, 503, …)          | 402, `error` is upstream's, e.g. `Facilitator verify failed (503): {"error":"rpc_unavailable"}`, or for a verdict sent with an error status `"<reason>: <message>"`; the route does not run |
-| A facilitator answer over 1 MiB                                            | 402, `error: "http response body too large: limit 1048576 bytes"`; the route does not run                                                                                                   |
-| A valid payment, and the route answers below 400                           | the route's answer, with `PAYMENT-RESPONSE` and the transaction's hash                                                                                                                      |
-| A valid payment, and the route answers 400 or above                        | the route's answer; nothing is settled, so the buyer pays nothing                                                                                                                           |
-| A valid payment, and the route asks to settle more than the terms' amount  | 402, an empty body, `PAYMENT-RESPONSE` with upstream's reason; the facilitator is not asked, the route's answer is not sent                                                                 |
-| A valid payment, and the route's body breaks or is over the limit          | 500 `{"error": "Internal Server Error"}`; nothing is settled                                                                                                                                |
-| The route answered, and the facilitator won't settle or can't              | 402, an empty body, `PAYMENT-RESPONSE` with the reason (for an error status, upstream's message); the route's answer is not sent                                                            |
-| The facilitator answers `settlement_pending` with a transaction hash       | `/settle` is asked once more, as upstream does, and that answer counts. A second `settlement_pending` is 402 while the transaction may still land: the buyer can pay and get nothing        |
-| A lazy gate's first read of `/supported` fails                             | 502 and upstream's message when the answer is late or can't be read, else 500 `{"error": "Internal Server Error"}`; the route does not run                                                  |
-| A facilitator answer that is not JSON, not what the route returns, or late | 502, `{"error": "Facilitator verify returned invalid JSON: …"}` or `… request timed out after 90000ms`                                                                                      |
+| Request                                                                    | Answer                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No payment, or a `PAYMENT-SIGNATURE` nobody can read                       | 402, the terms in `PAYMENT-REQUIRED`, `error: "Payment required"`; a browser gets upstream's HTML page instead of the JSON body                                                                                                                                                             |
+| A payment made for other terms                                             | 402, `error: "No matching payment requirements"`; the facilitator is not asked                                                                                                                                                                                                              |
+| A payment that echoes other extensions than the 402 advertised             | 402, `error: "extension_echo_mismatch"`; the facilitator is not asked                                                                                                                                                                                                                       |
+| A payment the facilitator refuses, its verdict sent with 200               | 402, `error` is its reason code; its message goes to the seller's `on_event` only                                                                                                                                                                                                           |
+| A facilitator answer with an error status (400, 401, 429, 503, …)          | 402, `error` is upstream's, e.g. `Facilitator verify failed (503): {"error":"rpc_unavailable"}`, or for a verdict sent with an error status `"<reason>: <message>"`; the route does not run                                                                                                 |
+| A facilitator answer over 1 MiB                                            | 402, `error: "http response body too large: limit 1048576 bytes"`; the route does not run                                                                                                                                                                                                   |
+| A valid payment, and the route answers below 400                           | the route's answer, with `PAYMENT-RESPONSE` and the transaction's hash                                                                                                                                                                                                                      |
+| A valid payment, and the route answers 400 or above                        | the route's answer; nothing is settled, so the buyer pays nothing                                                                                                                                                                                                                           |
+| A valid payment, and the route asks to settle an amount that cannot be     | 402, an empty body, `PAYMENT-RESPONSE` with upstream's reason; the facilitator is not asked, the route's answer is not sent. More than the terms' amount, text that is no amount (`"abc"`, `"0.5"`), `null` or a JSON number, or dollars for a token whose decimals the crate does not know |
+| A valid payment, and the route's `Settlement-Overrides` names no amount    | the route's answer, settled for the terms' whole amount, as upstream settles it; the seller gets `PaymentEvent::OverridesIgnored`                                                                                                                                                           |
+| Self-managed `upto`: a valid payment the seller's key does not sign for    | 402 before the route runs, `error` is the scheme's `invalid_upto_stellar_payload_malformed`, `…_unsupported_credential_type`, `…_wrong_contract` or `…_auth_mismatch`                                                                                                                       |
+| Self-managed `upto`: the amount to settle cannot be signed after the route | 402, an empty body, `PAYMENT-RESPONSE` with `invalid_upto_stellar_payload_receiver_authorization`; the facilitator is not asked                                                                                                                                                             |
+| A valid payment, and the route's body breaks or is over the limit          | 500 `{"error": "Internal Server Error"}`; nothing is settled                                                                                                                                                                                                                                |
+| The route answered, and the facilitator won't settle or can't              | 402, an empty body, `PAYMENT-RESPONSE` with the reason (for an error status, upstream's message); the route's answer is not sent                                                                                                                                                            |
+| The facilitator answers `settlement_pending` with a transaction hash       | `/settle` is asked once more, as upstream does, and that answer counts. A second `settlement_pending` is 402 while the transaction may still land: the buyer can pay and get nothing                                                                                                        |
+| A lazy gate's first read of `/supported` fails                             | 502 and upstream's message when the answer is late or can't be read, else 500 `{"error": "Internal Server Error"}`; the route does not run                                                                                                                                                  |
+| A facilitator answer that is not JSON, not what the route returns, or late | 502, `{"error": "Facilitator verify returned invalid JSON: …"}` or `… request timed out after 90000ms`                                                                                                                                                                                      |
 
 The facilitator's answers are read as upstream's client reads them: at most 1 MiB (a longer one is
 402, not 502), checked against its schemas, and a `PAYMENT-RESPONSE` with only the fields its
@@ -215,6 +228,12 @@ and the seller gets `PaymentEvent::BodyFailed`. The same goes for an answer over
 that must stream, such as server-sent events or a large download, says so with
 `PaidRoute::streamed()`: it is settled once its answer has its status and headers, the body is
 passed on as it comes, and a stream that breaks halfway is still paid for.
+
+The hold has a limit in bytes and none in time, as upstream's has none: the gate waits for the
+body's end while the payment's window runs (the terms' `maxTimeoutSeconds`, 300 seconds, and the
+expiry the buyer signed). A route that takes longer than that is served in full and then fails at
+`/settle`. Such a route, and a server-sent-events route written for part 1 of this crate, must be
+`streamed()`, or answer sooner.
 
 A payment that echoes other extensions than the 402 advertised gets 402
 `extension_echo_mismatch` before the facilitator is asked, by upstream's rule: the echoed `info`
@@ -250,7 +269,7 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 | `Price::token(contract, base_units)`             | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
 | `PaidRoute::description(text)`                   | what the route gives, in a sentence: the 402's `resource.description`, shown by the catalog                                                                                                                                                      |
 | `PaidRoute::mime_type(type)`                     | the media type of the route's answer: the 402's `resource.mimeType`                                                                                                                                                                              |
-| `PaidRoute::body_limit(bytes)`                   | the most of the route's answer that is held while the payment is settled; 2 MiB unless set. An answer over it gets 500 and is not settled                                                                                                        |
+| `PaidRoute::body_limit(bytes)`                   | the most of the route's answer that is held while the payment is settled; 2 MiB unless set. An answer over it gets 500 and is not settled. No limit in time: a route slower than the terms' 300 s is `streamed()`                                |
 | `PaidRoute::streamed()`                          | for a route that must stream: settled on its status and headers, the body passed on as it comes; a stream that breaks is still paid for                                                                                                          |
 | `PaidRoute::listing(Listing::query(…))`          | the `bazaar` block; `Listing::json_body` for POST, PUT and PATCH. The catalog lists the route at the 402's URL: see `base_url`                                                                                                                   |
 | `Extension<Payer>` in a handler                  | the account that paid, as `/verify` named it; the only way a handler learns who paid                                                                                                                                                             |
@@ -266,20 +285,26 @@ is listed by each URL that is paid.
 
 ## Without axum
 
-The gate itself knows no web framework. A paid request is two calls around the route, and every
+The gate itself knows no web framework. A paid request is three steps around the route, and every
 answer to the buyer is worded inside them, the facilitator's failures included:
 
 1. `PaidRoute::before(&Asked { method, target, host, payment_signature, .. })` with what the
    request asked. It answers `Before::Answer(answer)`, to send in place of the route (the 402 and
    its terms, a refusal, a facilitator's failure: a status, headers and a body), or
    `Before::Run(verified)`: the facilitator found the payment valid, so run the route.
-2. `PaidRoute::after(verified, &Answered { status, cache_control, settlement_overrides })` with
+2. `PaidRoute::holds_body(status)` with the status of the route's answer. `Some(limit)`: read the
+   whole body first, up to `limit` bytes, and if it breaks or is longer send what
+   `PaidRoute::body_failed(verified, error)` answers (500) and stop: nothing is settled. `None`
+   (an error status, or a route that is `streamed()`): pass the body on as it comes. `after` does
+   not check that the body was read, so an integration that skips this step settles on the status
+   and headers and charges for a body that breaks.
+3. `PaidRoute::after(verified, &Answered { status, cache_control, settlement_overrides })` with
    the route's answer's status, `Cache-Control` and `Settlement-Overrides` (which the caller takes
    off the answer). It answers `After::Unsettled` (the route answered 400 or above: send its
    answer as it is), `After::Paid(headers)` (settled: send the route's answer with these headers
    set) or `After::Answer(answer)` (not settled: send this in place of the route's answer).
 
-The feature `tower` is those two calls as a tower layer on the `http` crate's types, with no axum
+The feature `tower` is those three steps as a tower layer on the `http` crate's types, with no axum
 in the build:
 
 ```toml
@@ -373,8 +398,9 @@ let paid = http
 ```
 
 `Buyer::pay` takes the 402's `PAYMENT-REQUIRED` header and returns the `PAYMENT-SIGNATURE` header
-to ask again with. It pays the first `exact` terms on a Stellar network, in any SEP-41 token the
-account holds. The buyer signs one authorization entry and no transaction, and pays no fee: the
+to ask again with. It pays the first `exact` terms on a Stellar network that it can read (an entry
+with an amount that is no number, or a fee the buyer would pay, is passed over for a later one),
+in any SEP-41 token the account holds. The buyer signs one authorization entry and no transaction, and pays no fee: the
 seller's facilitator sends the transfer. `examples/buyer.rs` pays one URL:
 
 ```bash
@@ -424,7 +450,7 @@ cargo fmt --all --check
 for features in "" "--no-default-features" "--no-default-features --features tower" \
   "--no-default-features --features signing" "--no-default-features --features actix" \
   "--all-features"; do
-  cargo clippy --all-targets $features -- -D warnings && cargo test $features
+  cargo clippy --all-targets $features -- -D warnings && cargo test $features || exit 1
 done
 # A payment on testnet through the public facilitator, for a seller on axum, on hyper and on
 # actix-web (new friendbot accounts, 0.0001 XLM each):
@@ -452,9 +478,10 @@ A release is one step: push the tag `rust-v<version>` for the commit of `develop
 git tag rust-v0.1.0 origin/develop && git push origin rust-v0.1.0
 ```
 
-`.github/workflows/release-rust-crate.yml` then checks that the tag names the version in
-`Cargo.toml` and that `CHANGELOG.md` has it, runs the tests with every feature, and publishes the
-crate to crates.io. docs.rs builds the documentation from the published crate, with every feature.
+`.github/workflows/release-rust-crate.yml` then checks that the tagged commit is on `develop`,
+that the tag names the version in `Cargo.toml` and that `CHANGELOG.md` has it, lints and tests
+every feature set as CI does (the build on Rust 1.81 included), and publishes the crate to
+crates.io. A tag on any other commit publishes nothing. docs.rs builds the documentation from the published crate, with every feature.
 
 Before the tag, in a pull request like any change: the new `version` in `Cargo.toml` (and
 `Cargo.lock`, which `cargo check` updates), and the version's entry in `CHANGELOG.md`. CI runs
