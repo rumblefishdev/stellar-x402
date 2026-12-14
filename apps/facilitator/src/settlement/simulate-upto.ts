@@ -11,6 +11,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { RpcUnavailableError } from "@stellar-x402/signer-pool";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { settlementInclusionFee } from "./fees.js";
 import type { UptoTerms } from "./verify-upto.js";
@@ -84,7 +85,9 @@ export type UptoSimulated =
 
 /**
  * Simulates the payment at its maximum and judges the result. A failed RPC call throws, so the
- * payment gets no verdict, as for every other read.
+ * payment gets no verdict, as for every other read: `/verify` answers 503 and the seller may ask
+ * again. A missing account of the facilitator's own throws too, but as a plain error, a 500: it is
+ * a misconfiguration that no retry fixes, and the `http-500` alarm is the one that should fire.
  */
 export async function simulateUpto(
   deps: UptoSimulateDeps,
@@ -94,7 +97,9 @@ export async function simulateUpto(
   const kind = await deps.assets.kind(terms.token);
   if (kind !== "sac") {
     if (!deps.assets.confirmed(terms.token)) {
-      throw new Error(`the kind of token ${terms.token} couldn't be read`);
+      // `asset-kinds` answers an unconfirmed `wasm` after an RPC error or its timeout: a passing
+      // fault, so a 503 the seller may retry, like any other read that got no answer.
+      throw new RpcUnavailableError(`the kind of token ${terms.token} couldn't be read`);
     }
     return refuse(
       UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
@@ -113,7 +118,8 @@ export async function simulateUpto(
   const source = enforcing ? terms.receiverAuthorizer : deps.facilitator;
   const sequence = await deps.sequence(source);
   if (sequence === undefined) {
-    // The facilitator's own account missing is its fault, not the payment's: no verdict.
+    // The facilitator's own account missing is its fault, not the payment's: no verdict, and a
+    // 500 rather than a 503, since only fixing the deploy helps (see above).
     if (delegated || !enforcing) throw new Error(`the draft's source ${source} doesn't exist`);
     return refuse(
       UPTO_SIMULATION_REASONS.simulationFailed,

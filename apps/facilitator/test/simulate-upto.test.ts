@@ -9,6 +9,7 @@ import {
   xdr,
   type Transaction,
 } from "@stellar/stellar-sdk";
+import { RpcUnavailableError } from "@stellar-x402/signer-pool";
 import { describe, expect, it, vi } from "vitest";
 import { settlementInclusionFee } from "../src/settlement/fees.js";
 import {
@@ -232,6 +233,13 @@ describe("simulateUpto, facilitator-delegated", () => {
       simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
     ).rejects.toThrow("doesn't exist");
   });
+
+  it("throws a plain error (a 500) when the facilitator's own account is missing", async () => {
+    const t = terms();
+    const { deps } = setup(success(), { sequence: async () => undefined });
+    const result = simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true });
+    await expect(result).rejects.not.toBeInstanceOf(RpcUnavailableError);
+  });
 });
 
 describe("simulateUpto, self-managed with a G seller", () => {
@@ -389,14 +397,14 @@ describe("simulateUpto, the token", () => {
     expect(simulate).not.toHaveBeenCalled();
   });
 
-  it("throws, giving no verdict, when the token's kind couldn't be read", async () => {
+  it("gives no verdict (a 503) when the token's kind couldn't be read", async () => {
     const t = terms();
     const { deps } = setup(success(), {
       assets: { kind: async () => "wasm", confirmed: () => false },
     });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).rejects.toThrow("couldn't be read");
+    const result = simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true });
+    await expect(result).rejects.toBeInstanceOf(RpcUnavailableError);
+    await expect(result).rejects.toThrow("couldn't be read");
   });
 });
 
