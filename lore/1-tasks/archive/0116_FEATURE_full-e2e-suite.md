@@ -2,7 +2,7 @@
 id: "0116"
 title: "Full end-to-end suite of the project, with positive and negative paths"
 type: FEATURE
-status: active
+status: completed
 owner: bstruzyk
 milestone: 2
 related_adr: ["0009"]
@@ -18,6 +18,14 @@ history:
     status: active
     who: bstruzyk
     note: "Started."
+  - date: "2026-12-14"
+    status: completed
+    who: bstruzyk
+    note: >
+      Closed after PR #357 merged (approved; karczuRF's 12 review points fixed). `e2e/`
+      (@stellar-x402/e2e): 4 areas, 32 cases, 32/32 on testnet in 202 s against the deployed
+      facilitator; CI green. Four live scripts' outside cases taken over, none removed. The upto
+      area is deferred to 0182, after 0015, so the first criterion stays open there.
 ---
 
 # Full end-to-end suite of the project, with positive and negative paths
@@ -109,7 +117,7 @@ already settled. No script is removed: the suite takes over the cases it can run
 
 ## Acceptance Criteria
 
-- [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator (every area but `upto`; `upto` deferred to 0182, after 0015)
+- [ ] Each area of the project has a positive and a negative end-to-end path against the deployed testnet facilitator (every area but `upto`; `upto` deferred to 0182, after 0015; the task closed with this open, by the owner's choice, 2026-12-14)
 - [x] Today's end-to-end and live scripts are either part of the suite or have a stated reason to stay apart
 
 ## Design Decisions
@@ -174,6 +182,25 @@ already settled. No script is removed: the suite takes over the cases it can run
      the transaction's Horizon effects because others pay the deployed seller too; `/verify` of a
      settled payment pins `nonce_consumed_elsewhere`; `/health`'s `commit` is checked against the
      deployed facilitator only (`GIT_COMMIT` is unset on a local run).
+
+## Implementation Notes
+
+- `e2e/` (`@stellar-x402/e2e`): `src/` (facilitator calls, testnet accounts and Horizon reads,
+  payment signing, the USDC buyer, the MCP client) and four `test/*.e2e.test.ts`: service 7,
+  payments 9, catalog 8, MCP 8 cases. Run with `pnpm e2e`; no `test` script, so CI doesn't run it.
+- Last run: 32/32 in 202 s on testnet (2026-12-14), at the commit PR #357 merged.
+- `CLAUDE.md`'s Tests section names the e2e packages as the exception to `test/live/`.
+- No existing test was changed. The lockfile moved `@modelcontextprotocol/sdk`'s `express` from
+  5.2.1 to 5.3.0 for every package using the SDK (noted in PR #357).
+
+## Issues Encountered
+
+- **Horizon lags the RPC**: balance reads right after a settle or a refusal could miss a payment;
+  fixed by `horizonCaughtUp` (decision 8). Not a facilitator bug.
+- **60 s signing windows refused on slow ledgers** (`signature_expiration_too_soon`): signed for
+  300 s instead (decision 8).
+- **The CI gate needs Postgres**: `pnpm test` fails in the facilitator package with ECONNREFUSED
+  on port 15432 when Docker is down; `docker compose up -d` fixes it. Unrelated to this task.
 
 ## Future Work
 
