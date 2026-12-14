@@ -31,7 +31,7 @@ describe("feeSettings (AD-10)", () => {
 
   it("refuses fee settings a number can't hold", () => {
     const tooLarge = String(BigInt(Number.MAX_SAFE_INTEGER) + 1n);
-    for (const name of ["MAX_FEE_STROOPS", "INCLUSION_FEE_STROOPS"]) {
+    for (const name of ["MAX_FEE_STROOPS", "INCLUSION_FEE_STROOPS", "UPTO_MAX_FEE_STROOPS"]) {
       expect(() => parseConfig({ ...env, [name]: tooLarge }), name).toThrow(ConfigError);
     }
     // Every spend budget, an account plan's included, must hold one settlement at the ceiling.
@@ -48,6 +48,8 @@ describe("feeSettings (AD-10)", () => {
       ].map((name) => [name, max]),
     );
     const plans = { ACCOUNT_PLANS: `free:1000:${max}` };
-    expect(() => parseConfig({ ...env, ...budgets, ...plans, MAX_FEE_STROOPS: max })).not.toThrow();
+    // `upto`'s ceiling is at least the `exact` one, so it rises with it.
+    const fees = { MAX_FEE_STROOPS: max, UPTO_MAX_FEE_STROOPS: max };
+    expect(() => parseConfig({ ...env, ...budgets, ...plans, ...fees })).not.toThrow();
   });
 });
