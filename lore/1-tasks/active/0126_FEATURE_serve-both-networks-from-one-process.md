@@ -90,9 +90,7 @@ The eight PRs are merged (2026-12-14). In this order:
    router).
 2. On the server: the promotion, testnet's planned break, the router's first deploy and the switch
    of the address to it (runbook, Moving testnet to /srv/x402/testnet and The router).
-3. After the break, testnet's deploy goes through `deploy-app.yml`, as mainnet's, the portal's and
-   the router's do, instead of its own copy of the job in `deploy-production.yml`.
-4. A day after the break, in one PR:
+3. A day after the break, in one PR:
    - the one-off code of testnet's move goes: the playbook's guard, the removal of the old files,
      the disabling of the old units, and their tests in `testnet-dir.test.ts`;
    - testnet's unused EMF metrics channel goes: its directory and symlink in the playbook and its

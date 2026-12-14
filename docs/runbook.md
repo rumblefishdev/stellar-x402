@@ -103,7 +103,7 @@ in a planned break, with the services it touches stopped.
 
 1. The pull request to `deploy/production` merges. Its image job starts at once, since the
    workflow ignores only `lore/**`, `docs/**`, `**/*.md`, the portal's and the router's own files,
-   `deploy/pubnet/**` and their workflows (`paths-ignore` in `deploy-production.yml`); its `deploy` job then waits for the
+   `deploy/pubnet/**`, their workflows and the shared `deploy-app.yml` (`paths-ignore` in `deploy-production.yml`); its `deploy` job then waits for the
    production environment's approval. Approved before step 2, it runs with the files already on
    the server, so a change under `deploy/` must still work with the old ones until step 3. When
    it can't, for example a new credential the new image reads, split it into two pull requests:
@@ -309,7 +309,7 @@ or remove it after the restart.
   (`gh secret set DEPLOY_SSH_KEY --env production < deploy-production`), then
   `shred -u deploy-production`.
 - The host key: the server's `/etc/ssh/ssh_host_ed25519_key.pub`, read on the server, into
-  `HOST_KEY` in `.github/workflows/deploy-production.yml` and `deploy-app.yml` by pull request.
+  `HOST_KEY` in `.github/workflows/deploy-app.yml`, the job of every deploy, by pull request.
 - The server's address: the repository's secret `DEPLOY_HOST`, one for every deploy (a variable would
   print it in every run's public log). An environment's secret of the same name wins over it,
   so a new environment gets none, and the old copies in `production` and `production-portal` are
@@ -556,9 +556,10 @@ deploy by hand on the server (Deploy, above).
 
 - **A new host key,** after a reinstall: CI refuses the server, as it should. Read the new
   `/etc/ssh/ssh_host_ed25519_key.pub` on the server itself, through Hetzner's console or a session
-  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-production.yml`
-  (testnet's deploy) and `deploy-app.yml` (every other), and record its fingerprint in task 0026's
-  history.
+  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-app.yml` (the
+  job of every deploy), and record its fingerprint in task 0026's history. Once that is on
+  `deploy/production`, start testnet's and the router's deploys with **Run workflow**: a change to
+  `deploy-app.yml` alone starts only the portal's.
 - **A leaked or lost deploy key,** here testnet's; each deploy has its own key, on its own line:
   1. On a leak, cut the old key off at once: delete its line; its deploys stop until step 3, and
      the others go on. It is `x402-deploy`'s file, not the one of `deploy`, the admin user, in
