@@ -132,7 +132,7 @@ const facilitatorServer = await main(
     LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
     DATABASE_URL: process.env.DATABASE_URL,
-    RPC_URLS: process.env.RPC_URLS,
+    RPC_URLS: process.env.RPC_URLS ?? RPC_URL,
     INCLUSION_FEE_STROOPS: process.env.INCLUSION_FEE_STROOPS,
   },
   { write },

@@ -16,7 +16,6 @@ import { requiresApiKey } from "./http/api-key.js";
  * Numeric defaults are interim testnet values; mainnet fee values come from task 0010.
  */
 
-const DEFAULT_TESTNET_RPC = "https://soroban-testnet.stellar.org";
 /** Largest delay `setTimeout` accepts; longer ones fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 /**
@@ -164,20 +163,18 @@ const envSchema = z
     /** The commit the image was built from (its Dockerfile); unset on a local run. */
     GIT_COMMIT: z.string().optional(),
     /**
-     * Comma-separated, tried in order, at most 3: the pool and the ledger and fee-stats reads
+     * Required, comma-separated, tried in order, at most 3: the pool and the ledger and fee-stats reads
      * move to the next on a failure and stay there. Upstream verify (one scheme per URL) fails over
      * on its own and returns to the first once a probe finds it healthy (AD-3). Each URL adds 10 s
      * to upstream verify's worst case, twice that with fee-stats bids, which `/settle`'s budget
      * must hold (ADR 0011).
      */
-    RPC_URLS: list
-      .pipe(
-        z
-          .array(z.string().refine(isHttpUrl, "must be http(s) URLs without credentials"))
-          .min(1, "must list at least one URL")
-          .max(MAX_RPC_URLS, `must list at most ${MAX_RPC_URLS} URLs`),
-      )
-      .optional(),
+    RPC_URLS: list.pipe(
+      z
+        .array(z.string().refine(isHttpUrl, "must be http(s) URLs without credentials"))
+        .min(1, "must list at least one URL")
+        .max(MAX_RPC_URLS, `must list at most ${MAX_RPC_URLS} URLs`),
+    ),
 
     /**
      * The OpenBao key's own account, the fee account and the channels' signer (ADR 0013). Startup
@@ -346,15 +343,11 @@ const envSchema = z
     BREAKER_FAILURES: z.string().optional(),
     BREAKER_COOLDOWN_MS: z.string().optional(),
   })
-  .refine((env) => env.RPC_URLS !== undefined || env.NETWORK === STELLAR_NETWORKS.testnet, {
-    message: "is required outside testnet",
-    path: ["RPC_URLS"],
-  })
   // Upstream's RPC client refuses http outside testnet, which would make every `/verify` a 500.
   .refine(
     (env) =>
       env.NETWORK === STELLAR_NETWORKS.testnet ||
-      (env.RPC_URLS ?? []).every((url) => url.startsWith("https:")),
+      env.RPC_URLS.every((url) => url.startsWith("https:")),
     { message: "must be https outside testnet", path: ["RPC_URLS"] },
   )
   // Under the fee bump the bid is paid twice (AD-10), and the ceiling also pays the resource fee,
@@ -579,7 +572,7 @@ function readFileSettings(
       problems.push(`${name}_FILE can't be read (${(error as NodeJS.ErrnoException).code})`);
       continue;
     }
-    // Refused, not read as unset: an empty RPC_URLS would quietly start on testnet's public RPC.
+    // Named as the file it is: read as unset, it would be reported as a setting nobody gave.
     if (!value.trim()) problems.push(`${name}_FILE is empty`);
     read[name] = value;
   }
@@ -627,7 +620,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,
-    rpcUrls: e.RPC_URLS ?? [DEFAULT_TESTNET_RPC],
+    rpcUrls: e.RPC_URLS,
     signer: {
       address: e.FACILITATOR_ADDRESS,
       socketPath: e.OPENBAO_SOCKET,

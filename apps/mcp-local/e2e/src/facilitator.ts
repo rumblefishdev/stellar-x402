@@ -8,6 +8,7 @@ import { startSearchModel } from "../../../facilitator/test/search-model.js";
 import { friendbot } from "./horizon.js";
 
 const SERVER = fileURLToPath(new URL("../../../facilitator/dist/server.js", import.meta.url));
+const RPC_URL = "https://soroban-testnet.stellar.org";
 
 /**
  * Starts our facilitator, built, so the example seller's payments don't depend on a public service:
@@ -20,7 +21,7 @@ export async function startFacilitator(databaseUrl: string) {
   const key = Keypair.random();
   await friendbot(key.publicKey());
 
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const server = new rpc.Server(RPC_URL);
   const channel = Keypair.random();
   const setup = buildCreateChannelsTx({
     funder: await server.getAccount(key.publicKey()),
@@ -42,6 +43,7 @@ export async function startFacilitator(databaseUrl: string) {
       DATABASE_URL: databaseUrl,
       CLIENT_IP: "socket",
       CHANNELS: channel.publicKey(),
+      RPC_URLS: RPC_URL,
       SEARCH_MODEL_URL: searchModel.url,
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",

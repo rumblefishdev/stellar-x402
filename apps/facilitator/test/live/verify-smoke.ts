@@ -94,7 +94,7 @@ async function verifyWith(
     DATABASE_URL: databaseUrl,
     LOG_LEVEL: "info",
     MIN_VALIDITY_LEDGERS: process.env.MIN_VALIDITY_LEDGERS,
-    RPC_URLS: process.env.RPC_URLS,
+    RPC_URLS: process.env.RPC_URLS ?? "https://soroban-testnet.stellar.org",
     // Required by the config; /verify never asks the search model, so nothing listens here.
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
   });
