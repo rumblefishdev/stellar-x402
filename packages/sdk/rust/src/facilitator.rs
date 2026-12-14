@@ -126,7 +126,6 @@ impl FacilitatorError {
 
     /// Whether upstream throws this as a `FacilitatorResponseError`, which its middleware answers
     /// with 502. It answers every other error with 402.
-    #[cfg(feature = "axum")]
     pub(crate) fn is_response_error(&self) -> bool {
         matches!(
             self,
@@ -243,7 +242,6 @@ impl SettleResponse {
 
     /// Upstream's answer for a settlement its client could not make: the error's message as the
     /// reason, nothing sent.
-    #[cfg(feature = "axum")]
     pub(crate) fn failed(message: String, network: &str) -> Self {
         Self {
             success: false,
@@ -342,7 +340,6 @@ impl Facilitator {
     }
 
     /// This client with `limit` as its timeout, when that is the shorter one.
-    #[cfg(feature = "axum")]
     pub(crate) fn within(&self, limit: Duration) -> Self {
         Self {
             timeout: self.timeout.min(limit),
