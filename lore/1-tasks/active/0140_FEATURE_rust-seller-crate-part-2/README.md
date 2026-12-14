@@ -6,7 +6,7 @@ status: active
 owner: akot
 milestone: 3
 related_adr: ["0001"]
-related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165"]
+related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165", "0182"]
 tags: [sdk, rust, seller, priority-medium, effort-medium, platform]
 links:
   - ../../../../docs/rfp/07-x402-facilitator-bazaar.md
@@ -211,8 +211,8 @@ prints what the gate sends to `/settle`), and the script submits `settle_upto` w
 contract took the crate's signature and moved the amount the seller signed, not the maximum.
 
 **Not run: `/verify` live against a local facilitator with `UPTO_VERIFY=true`** (scope point 2).
-The session's machine has no PostgreSQL and no Docker to start a facilitator with, and the public
-one has the flag off. What stands in: the fixture tests for what `/verify` and `/settle` are sent,
+A facilitator needs PostgreSQL and OpenBao; the session's machine has neither, its user cannot
+reach the Docker daemon, and the public facilitator has the flag off. What stands in: the fixture tests for what `/verify` and `/settle` are sent,
 and the two settlements above, which check on chain everything `/verify` simulates. Left for
 whoever has a local facilitator: start it with `UPTO_VERIFY=true`, a seller with
 `charge_up_to_signed` against it, and send a signed `upto` payment (the buyer's entry of
@@ -515,6 +515,27 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 39. **No new audit tool.** The licences are counted with `cargo metadata`, as the tranche audits
     count them; `cargo-deny` in CI would be a new dependency of the build for a check made at
     each tranche boundary.
+
+## Future Work
+
+What is left of this task, and what it waits for:
+
+- **The `upto` hash through our facilitator** (the first criterion): waits for 0015's later
+  slices (`/settle` for `upto`, then `/supported` listing it after 0178 and 0109). Then: a seller
+  with `charge_up_to` against the facilitator, an unmodified client's payment, the hash here.
+- **`/verify` live with `UPTO_VERIFY=true`** (scope point 2): for whoever has a local facilitator
+  from PR #344, as PR 4's "Not run" describes.
+- **The publication** (the crates.io criterion): the owner's account and token, then the tag
+  `rust-v0.1.0`, after the task's pull requests are merged.
+- **For akot to confirm:** decision 10 (a route the facilitator does not settle does not start),
+  decision 21 (the buyer's kind of credentials), decision 30 (the feature `actix` needs Rust 1.88).
+
+Spawned:
+
+- **0182**: the Rust buyer pays with `upto` and signs the newer address credentials.
+
+Elsewhere already: a receiver authorizer behind a contract is 0146; the TypeScript `upto`
+helpers are 0163; the seller guide's other parts are 0075.
 
 ## Acceptance Criteria
 
