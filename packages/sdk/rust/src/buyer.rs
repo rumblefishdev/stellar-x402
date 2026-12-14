@@ -1,0 +1,486 @@
+//! The buyer's side of the `exact` scheme (feature `signing`): from a seller's 402 to the
+//! payment that answers it.
+//!
+//! [`Buyer::pay`] does what `@x402/stellar`'s client does, request for request: it reads the
+//! latest ledger from a Soroban RPC, has the token's `transfer` simulated, signs the one
+//! authorization entry the transfer needs and has it simulated again. The buyer signs no
+//! transaction and pays no fee: the facilitator sends the transfer in a transaction of its own.
+//!
+//! One difference: upstream's client from 2.34 on asks the RPC for the newer kind of address
+//! credentials (`AddressV2`), and this one for the first kind, which is what it signs. A
+//! facilitator takes either.
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Map, Value};
+use stellar_strkey::Strkey;
+use stellar_xdr::curr::{
+    HostFunction, InvokeContractArgs, InvokeHostFunctionOp, Memo, MuxedAccount, Operation,
+    OperationBody, Preconditions, ScVal, SequenceNumber, SorobanAuthorizationEntry,
+    SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, TimeBounds,
+    TimePoint, Transaction, TransactionEnvelope, TransactionExt, TransactionV1Envelope, Uint256,
+    VecM,
+};
+
+use crate::signing::{entry, fit, i128_val, sc_address, symbol, xdr};
+use crate::{Network, Signer, SigningError};
+
+/// Upstream's client builds its transaction with the SDK's defaults: a fee of 100 stroops and
+/// 300 seconds to live. The facilitator replaces both; they only have to be there.
+const BASE_FEE: u32 = 100;
+const TRANSACTION_SECONDS: u64 = 300;
+/// Upstream's `DEFAULT_ESTIMATED_LEDGER_SECONDS`, when Horizon does not say.
+const LEDGER_SECONDS: u64 = 5;
+/// Upstream's `HORIZON_LEDGERS_SAMPLE_SIZE`.
+const LEDGERS_SAMPLED: usize = 20;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A buyer: an account's key, and where to read the network.
+#[derive(Debug, Clone)]
+pub struct Buyer {
+    signer: Signer,
+    http: reqwest::Client,
+    rpc_url: Option<String>,
+    horizon_url: Option<String>,
+    /// Unix seconds, in place of the clock: a test's way to a payment it can compare.
+    now: Option<u64>,
+}
+
+/// Why a 402 could not be paid.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum BuyerError {
+    #[error("the PAYMENT-REQUIRED header is not base64 JSON of x402 version 2")]
+    NotTerms,
+    #[error("the 402 offers no exact payment on a Stellar network")]
+    NoTerms,
+    #[error("the terms cannot be paid: {0}")]
+    Terms(String),
+    #[error("{0} has no default Soroban RPC: set Buyer::rpc_url")]
+    NoRpc(Network),
+    #[error(transparent)]
+    Signing(#[from] SigningError),
+    #[error("the Soroban RPC could not be asked for {method}: {reason}")]
+    Rpc {
+        method: &'static str,
+        reason: String,
+    },
+    /// The token refused the transfer in simulation: no trustline, too low a balance, a wrong
+    /// contract. The text is the RPC's.
+    #[error("the transfer failed in simulation: {0}")]
+    Simulation(String),
+    /// The simulation asked for another signature than the buyer's for its own transfer. Signing
+    /// what an RPC returns unread would let a lying one have anything signed.
+    #[error("the simulation asked for something else to be signed than the buyer's transfer")]
+    UnexpectedAuthorization,
+}
+
+/// The terms of one `exact` payment, as the buyer reads them.
+struct Terms<'a> {
+    network: Network,
+    asset: &'a str,
+    pay_to: &'a str,
+    amount: i128,
+    max_timeout_seconds: u64,
+}
+
+impl Buyer {
+    /// A buyer that pays from `signer`'s account. On testnet it reads SDF's public RPC and
+    /// Horizon unless told otherwise; pubnet has no public RPC, so [`Self::rpc_url`] must name
+    /// one.
+    pub fn new(signer: Signer) -> Self {
+        Self {
+            signer,
+            http: reqwest::Client::new(),
+            rpc_url: None,
+            horizon_url: None,
+            now: None,
+        }
+    }
+
+    /// The Soroban RPC to read the ledger from and simulate on.
+    pub fn rpc_url(mut self, url: impl Into<String>) -> Self {
+        self.rpc_url = Some(url.into());
+        self
+    }
+
+    /// The Horizon to read the pace of ledgers from, for how long the signature lasts. When it
+    /// cannot be read the pace is taken as 5 seconds, as upstream's client takes it.
+    pub fn horizon_url(mut self, url: impl Into<String>) -> Self {
+        self.horizon_url = Some(url.into().trim_end_matches('/').to_owned());
+        self
+    }
+
+    /// Fixes the clock at `unix_seconds`, so a test gets the same payment every time.
+    #[doc(hidden)]
+    pub fn at(mut self, unix_seconds: u64) -> Self {
+        self.now = Some(unix_seconds);
+        self
+    }
+
+    /// The account that pays.
+    pub fn address(&self) -> &str {
+        self.signer.address()
+    }
+
+    /// Answers a 402: `payment_required` is the value of its `PAYMENT-REQUIRED` header, and the
+    /// result the value of the `PAYMENT-SIGNATURE` header to send the request again with.
+    ///
+    /// Pays the first `exact` terms on a Stellar network. Nothing leaves the buyer's account
+    /// here: the payment is a signed authorization, and it is the seller's facilitator that
+    /// settles it, once, within the terms' `maxTimeoutSeconds`.
+    pub async fn pay(&self, payment_required: &str) -> Result<String, BuyerError> {
+        let required = STANDARD
+            .decode(payment_required.trim())
+            .ok()
+            .and_then(|json| serde_json::from_slice::<Map<String, Value>>(&json).ok())
+            .filter(|required| required.get("x402Version").and_then(Value::as_u64) == Some(2))
+            .ok_or(BuyerError::NotTerms)?;
+        let accepted = required
+            .get("accepts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|terms| terms["scheme"] == "exact" && network_of(terms).is_some())
+            .ok_or(BuyerError::NoTerms)?;
+        let transaction = self.transaction(&read(accepted)?).await?;
+        // The payment as upstream's `x402Client` builds it: the terms it was made for, and the
+        // 402's resource and extensions echoed.
+        let mut payment = Map::new();
+        payment.insert("x402Version".to_owned(), json!(2));
+        payment.insert("payload".to_owned(), json!({ "transaction": transaction }));
+        for echoed in ["extensions", "resource"] {
+            if let Some(value) = required.get(echoed) {
+                payment.insert(echoed.to_owned(), value.clone());
+            }
+        }
+        payment.insert("accepted".to_owned(), accepted.clone());
+        let json = serde_json::to_vec(&payment).expect("JSON values only");
+        Ok(STANDARD.encode(json))
+    }
+
+    /// The transfer's envelope as base64 XDR, with the buyer's signed authorization in it.
+    async fn transaction(&self, terms: &Terms<'_>) -> Result<String, BuyerError> {
+        let network = terms.network;
+        let rpc = match (&self.rpc_url, network) {
+            (Some(url), _) => url.as_str(),
+            (None, Network::Testnet) => "https://soroban-testnet.stellar.org",
+            (None, Network::Pubnet) => return Err(BuyerError::NoRpc(network)),
+        };
+        let from = self.signer.address();
+        let transfer = InvokeContractArgs {
+            contract_address: sc_address(terms.asset)?,
+            function_name: symbol("transfer"),
+            args: fit(vec![
+                ScVal::Address(sc_address(from)?),
+                ScVal::Address(sc_address(terms.pay_to)?),
+                i128_val(terms.amount),
+            ]),
+        };
+        let invocation = SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(transfer.clone()),
+            sub_invocations: VecM::default(),
+        };
+
+        let latest = self.ask(rpc, "getLatestLedger", Value::Null).await?;
+        let ledger = latest["sequence"]
+            .as_u64()
+            .and_then(|sequence| u32::try_from(sequence).ok())
+            .ok_or_else(|| unread("getLatestLedger", "no ledger sequence in the answer"))?;
+        let pace = self.ledger_seconds(network).await;
+        let lasts = terms.max_timeout_seconds.div_ceil(pace);
+        let expiration = u32::try_from(u64::from(ledger) + lasts)
+            .map_err(|_| BuyerError::Terms("maxTimeoutSeconds is past the last ledger".into()))?;
+
+        let now = self.now.unwrap_or_else(|| {
+            let since = SystemTime::now().duration_since(UNIX_EPOCH);
+            since.map_or(0, |since| since.as_secs())
+        });
+        let draft = envelope(&transfer, Vec::new(), now + TRANSACTION_SECONDS);
+        let recorded = self.simulate(rpc, &draft).await?;
+        // The one entry to sign: the buyer's own, for exactly this transfer and nothing under it.
+        let [auth] = recorded.auth.as_slice() else {
+            return Err(BuyerError::UnexpectedAuthorization);
+        };
+        let SorobanCredentials::Address(credentials) = &auth.credentials else {
+            return Err(BuyerError::UnexpectedAuthorization);
+        };
+        if credentials.address != sc_address(from)? || auth.root_invocation != invocation {
+            return Err(BuyerError::UnexpectedAuthorization);
+        }
+        let signed = self
+            .signer
+            .sign(network, credentials.nonce, expiration, invocation);
+
+        // Simulated again with the signature, as upstream does, and the envelope is the second
+        // simulation's: its footprint and fee are the ones the signed transfer needs.
+        let draft = envelope(&transfer, vec![signed], now + TRANSACTION_SECONDS);
+        let first = with_data(&draft, &recorded.transaction_data)?;
+        let enforced = self.simulate(rpc, &first).await?;
+        let last = with_data(&draft, &enforced.transaction_data)?;
+        Ok(STANDARD.encode(last))
+    }
+
+    /// Upstream's `getEstimatedLedgerCloseTimeSeconds`: the mean gap of Horizon's latest 20
+    /// ledgers, rounded up, or 5 seconds when Horizon does not answer with two ledgers.
+    async fn ledger_seconds(&self, network: Network) -> u64 {
+        let horizon = match (&self.horizon_url, network) {
+            (Some(url), _) => url.as_str(),
+            (None, Network::Testnet) => "https://horizon-testnet.stellar.org",
+            (None, Network::Pubnet) => "https://horizon.stellar.org",
+        };
+        let url = format!("{horizon}/ledgers?limit={LEDGERS_SAMPLED}&order=desc");
+        let read = async {
+            let response = self.http.get(url).timeout(TIMEOUT).send().await.ok()?;
+            let page: Value = response.error_for_status().ok()?.json().await.ok()?;
+            let records = page["_embedded"]["records"].as_array()?;
+            if records.len() < 2 {
+                return None;
+            }
+            let newest = unix_millis(records.first()?["closed_at"].as_str()?)?;
+            let oldest = unix_millis(records.last()?["closed_at"].as_str()?)?;
+            let gaps = u64::try_from(records.len() - 1).ok()?;
+            // Milliseconds over (gaps × 1000), rounded up: the mean in seconds, rounded up.
+            Some(newest.checked_sub(oldest)?.div_ceil(gaps * 1000))
+        };
+        read.await
+            .filter(|seconds| *seconds > 0)
+            .unwrap_or(LEDGER_SECONDS)
+    }
+
+    async fn simulate(&self, rpc: &str, envelope: &[u8]) -> Result<Simulated, BuyerError> {
+        const METHOD: &str = "simulateTransaction";
+        // Upstream's client (2.34) asks for the second kind of address credentials here and
+        // signs whichever kind comes back. This crate signs the first kind, so it asks for it:
+        // both are valid payments, and the RPC's default may change.
+        let transaction = STANDARD.encode(envelope);
+        let params = json!({ "transaction": transaction, "useUpgradedAuth": false });
+        let result = self.ask(rpc, METHOD, params).await?;
+        if let Some(error) = result.get("error").and_then(Value::as_str) {
+            return Err(BuyerError::Simulation(error.to_owned()));
+        }
+        if result
+            .get("restorePreamble")
+            .is_some_and(|it| !it.is_null())
+        {
+            return Err(BuyerError::Simulation(
+                "an archived ledger entry must be restored first".to_owned(),
+            ));
+        }
+        let data = result["transactionData"].as_str();
+        let transaction_data = data
+            .and_then(|data| STANDARD.decode(data).ok())
+            .filter(|data| data.len() >= 8)
+            .ok_or_else(|| unread(METHOD, "no transaction data in the answer"))?;
+        let auth = result["results"][0]["auth"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|auth| {
+                let raw = auth.as_str().and_then(|auth| STANDARD.decode(auth).ok());
+                let raw = raw.ok_or(SigningError::Malformed("the transfer"))?;
+                entry(&raw, "the transfer")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Simulated {
+            auth,
+            transaction_data,
+        })
+    }
+
+    /// One JSON-RPC call; the result, or why there is none.
+    async fn ask(
+        &self,
+        rpc: &str,
+        method: &'static str,
+        params: Value,
+    ) -> Result<Value, BuyerError> {
+        let mut call = json!({ "jsonrpc": "2.0", "id": 1, "method": method });
+        if !params.is_null() {
+            call["params"] = params;
+        }
+        let failed = |reason: String| BuyerError::Rpc { method, reason };
+        let response = self
+            .http
+            .post(rpc)
+            .timeout(TIMEOUT)
+            .json(&call)
+            .send()
+            .await;
+        let response = response.map_err(|error| failed(error.without_url().to_string()))?;
+        let status = response.status();
+        let answer: Value = response
+            .json()
+            .await
+            .map_err(|_| failed(format!("status {status}, and the answer is not JSON")))?;
+        if let Some(error) = answer.get("error") {
+            return Err(failed(
+                error["message"].as_str().unwrap_or("an error").to_owned(),
+            ));
+        }
+        match answer.get("result") {
+            Some(result) => Ok(result.clone()),
+            None => Err(failed(format!("status {status}, and no result"))),
+        }
+    }
+}
+
+/// What the buyer reads of a simulation.
+struct Simulated {
+    auth: Vec<SorobanAuthorizationEntry>,
+    /// The `SorobanTransactionData` as the RPC sent it, kept as bytes: the envelope carries it
+    /// unread, so a layout newer than this crate's XDR passes through.
+    transaction_data: Vec<u8>,
+}
+
+fn unread(method: &'static str, reason: &str) -> BuyerError {
+    BuyerError::Rpc {
+        method,
+        reason: reason.to_owned(),
+    }
+}
+
+fn network_of(terms: &Value) -> Option<Network> {
+    match terms["network"].as_str()? {
+        "stellar:testnet" => Some(Network::Testnet),
+        "stellar:pubnet" => Some(Network::Pubnet),
+        _ => None,
+    }
+}
+
+/// Upstream's `validateCreateAndSignPaymentInput`, and its refusal of terms whose fee the buyer
+/// would pay.
+fn read(terms: &Value) -> Result<Terms<'_>, BuyerError> {
+    let refuse = |why: &str| BuyerError::Terms(why.to_owned());
+    let text = |field: &str| {
+        terms[field]
+            .as_str()
+            .ok_or_else(|| refuse(&format!("no {field}")))
+    };
+    let network = network_of(terms).ok_or_else(|| refuse("not a Stellar network"))?;
+    let amount = text("amount")?;
+    let plain = !amount.is_empty() && amount.bytes().all(|byte| byte.is_ascii_digit());
+    let amount = amount
+        .parse::<i128>()
+        .ok()
+        .filter(|amount| plain && *amount > 0);
+    let amount = amount.ok_or_else(|| refuse("the amount is not a positive whole number"))?;
+    let asset = text("asset")?;
+    if !matches!(Strkey::from_string(asset), Ok(Strkey::Contract(_))) {
+        return Err(refuse("the asset is not a contract address"));
+    }
+    if terms["extra"]["areFeesSponsored"] != true {
+        return Err(refuse(
+            "the facilitator does not pay the fee (areFeesSponsored)",
+        ));
+    }
+    let max_timeout_seconds = terms["maxTimeoutSeconds"].as_u64().filter(|it| *it > 0);
+    Ok(Terms {
+        network,
+        asset,
+        pay_to: text("payTo")?,
+        amount,
+        max_timeout_seconds: max_timeout_seconds.ok_or_else(|| refuse("no maxTimeoutSeconds"))?,
+    })
+}
+
+/// The transaction upstream's client builds around the transfer: from the all-zero account with
+/// sequence 1, since the facilitator sends the transfer in a transaction of its own; one
+/// operation, no memo, no signature, no Soroban data yet.
+fn envelope(
+    transfer: &InvokeContractArgs,
+    auth: Vec<SorobanAuthorizationEntry>,
+    max_time: u64,
+) -> Vec<u8> {
+    xdr(&TransactionEnvelope::Tx(TransactionV1Envelope {
+        tx: Transaction {
+            source_account: MuxedAccount::Ed25519(Uint256([0; 32])),
+            fee: BASE_FEE,
+            seq_num: SequenceNumber(1),
+            cond: Preconditions::Time(TimeBounds {
+                min_time: TimePoint(0),
+                max_time: TimePoint(max_time),
+            }),
+            memo: Memo::None,
+            operations: fit(vec![Operation {
+                source_account: None,
+                body: OperationBody::InvokeHostFunction(InvokeHostFunctionOp {
+                    host_function: HostFunction::InvokeContract(transfer.clone()),
+                    auth: fit(auth),
+                }),
+            }]),
+            ext: TransactionExt::V0,
+        },
+        signatures: VecM::default(),
+    }))
+}
+
+/// `envelope` with a simulation's Soroban data as the transaction's extension and the data's
+/// resource fee added to the fee, as the SDK's `assembleTransaction` leaves it.
+///
+/// Done on the bytes. The envelope ends with the extension's arm (0, four bytes) and the count of
+/// signatures (0, four bytes); its fee is the four bytes after the envelope's type (4) and the
+/// source account (36); and the data's resource fee is its last eight bytes.
+fn with_data(envelope: &[u8], data: &[u8]) -> Result<Vec<u8>, BuyerError> {
+    let resource_fee = i64::from_be_bytes(data[data.len() - 8..].try_into().expect("eight bytes"));
+    let fee = u32::try_from(resource_fee)
+        .ok()
+        .and_then(|fee| fee.checked_add(BASE_FEE))
+        .ok_or_else(|| unread("simulateTransaction", "a resource fee that is no fee"))?;
+    let mut bytes = envelope[..envelope.len() - 8].to_vec();
+    bytes[40..44].copy_from_slice(&fee.to_be_bytes());
+    bytes.extend_from_slice(&1u32.to_be_bytes());
+    bytes.extend_from_slice(data);
+    bytes.extend_from_slice(&0u32.to_be_bytes());
+    Ok(bytes)
+}
+
+/// Milliseconds since 1970 of a UTC time as Horizon writes it, `2026-12-14T11:59:48Z`, with or
+/// without a fraction of a second.
+fn unix_millis(time: &str) -> Option<u64> {
+    let time = time.strip_suffix('Z')?;
+    let (date, clock) = time.split_once('T')?;
+    let mut date = date.split('-').map(|part| part.parse::<u64>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    let (clock, fraction) = clock.split_once('.').unwrap_or((clock, "0"));
+    let mut clock = clock.split(':').map(|part| part.parse::<u64>().ok());
+    let (hour, minute, second) = (clock.next()??, clock.next()??, clock.next()??);
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let millis = format!("{fraction:0<3}").get(..3)?.parse::<u64>().ok()?;
+    // Days since 1970-01-01 in the Gregorian calendar, the year counted from March.
+    let year = if month <= 2 { year - 1 } else { year };
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + day_of_year - 719_468;
+    Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000 + millis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unix_millis;
+
+    #[test]
+    fn a_horizon_time_is_read_to_the_millisecond() {
+        assert_eq!(unix_millis("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(
+            unix_millis("2027-01-15T08:00:00.000Z"),
+            Some(1_800_000_000_000)
+        );
+        assert_eq!(
+            unix_millis("2027-01-15T07:59:54.95Z"),
+            Some(1_799_999_994_950)
+        );
+        assert_eq!(unix_millis("2024-02-29T23:59:59Z"), Some(1_709_251_199_000));
+        assert_eq!(unix_millis("2024-03-01T00:00:00Z"), Some(1_709_251_200_000));
+        for broken in [
+            "",
+            "2027-01-15",
+            "2027-01-15T08:00:00",
+            "2027-13-01T00:00:00Z",
+        ] {
+            assert_eq!(unix_millis(broken), None, "{broken}");
+        }
+    }
+}

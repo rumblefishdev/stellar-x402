@@ -27,6 +27,17 @@ impl Network {
     }
 }
 
+#[cfg(feature = "signing")]
+impl Network {
+    /// The network's passphrase, which every signature on it is bound to.
+    pub(crate) fn passphrase(self) -> &'static str {
+        match self {
+            Network::Testnet => "Test SDF Network ; September 2015",
+            Network::Pubnet => "Public Global Stellar Network ; September 2015",
+        }
+    }
+}
+
 impl std::fmt::Display for Network {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
