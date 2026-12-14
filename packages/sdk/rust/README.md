@@ -4,9 +4,8 @@ Charge for an HTTP route with [x402](https://www.x402.org) payments on Stellar, 
 service. The seller signs nothing and holds no key: the buyer signs the payment, and a facilitator
 checks it, settles it and pays the network fee.
 
-The seller's side of the `exact` and `upto` schemes, on axum, on hyper and on any tower server;
-with the feature `signing`, the buyer's side of `exact` too. Not published yet; actix-web is being
-built (task 0140).
+The seller's side of the `exact` and `upto` schemes, on axum, on actix-web, on hyper and on any
+tower server; with the feature `signing`, the buyer's side of `exact` too. Not published yet.
 
 ## Charge for an axum route
 
@@ -297,6 +296,55 @@ SELLER_ADDRESS=G... cargo run --no-default-features --features tower --example w
 With `default-features = false` and no feature the crate has the gate and its parts
 (`PaymentRequired`, `PaymentPayload`, `Facilitator`) and no `http`, tower or axum.
 
+## On actix-web
+
+The feature `actix` makes a `PaidRoute` actix-web middleware:
+
+```toml
+stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop", default-features = false, features = ["actix"] }
+```
+
+```rust,ignore
+use actix_web::{web, App, HttpServer};
+use stellar_x402::actix::PaymentGate;
+
+let gate = PaymentGate::connect(facilitator).await?;
+let paid = gate.charge(Network::Testnet, "G…", Price::usdc("0.001")?)?;
+HttpServer::new(move || {
+    App::new().route("/weather", web::get().to(weather).wrap(paid.clone()))
+})
+```
+
+`examples/weather_actix.rs` is the weather seller on actix-web:
+
+```bash
+SELLER_ADDRESS=G... cargo run --no-default-features --features actix --example weather_actix
+```
+
+The answers are the ones the axum layer gives: the same requests are run against both
+(`tests/layer/requests.rs`, 52 of them), and a payment was settled on testnet through each. What
+is actix-web's own:
+
+- **The middleware goes on the route, after `.to(…)`**: `web::get().to(handler).wrap(paid)`, the
+  counterpart of axum's `route_layer`. Then a method the route does not have gets actix-web's
+  405 and is not charged. On a resource, a scope or the `App`, `wrap` answers 402 to any method.
+  The other order, `.wrap(paid).to(handler)`, panics when the route is built.
+- **`HEAD` is not `GET`.** axum answers `HEAD` with the `GET` handler and the layer charges for
+  it; actix-web answers 405 unless the route is registered for `HEAD` too.
+- A handler reads who paid with `Option<web::ReqData<Payer>>`, and says what an `upto` request
+  used with `HttpResponse::Ok().insert_header(SettlementOverrides::base_units(1250))`.
+- A listed route's template comes from the pattern actix-web matched, a scope's prefix
+  included. A pattern with a regex (`{id:\d+}`) or a tail (`{tail:.*}`) gets none: such a route
+  is listed by each URL that is paid.
+- Make the gate once, before `HttpServer::new`, and clone the `PaidRoute` into the factory: every
+  worker then shares one read of `/supported`.
+
+**The feature needs Rust 1.88 or newer** (1.89 with the versions in `Cargo.lock`), where the rest
+of the crate builds with 1.81. It asks for actix-web 4.14 or newer for two reasons. actix-web's
+last version for older Rust is 4.12.1 (2025-11), and the fixes since, a request-smuggling fix in
+actix-http 3.12.1 among them, need 1.88. And before 4.14 a route built `.wrap(paid).to(handler)`
+was served without the middleware, unpaid and without a word.
+
 ## Pay a 402
 
 The feature `signing` adds the buyer's side of the `exact` scheme: from a seller's 402 to the
@@ -352,16 +400,20 @@ self-managed seller reads either in a buyer's `upto` payment.
 ```bash
 cd packages/sdk/rust
 cargo fmt --all --check
-# With axum (the default), with no feature, with the tower layer alone, and both with signing.
+# With axum (the default), with no feature, with the tower layer alone, with signing or actix
+# alone, and with every feature.
 for features in "" "--no-default-features" "--no-default-features --features tower" \
-  "--features signing" "--no-default-features --features signing"; do
+  "--no-default-features --features signing" "--no-default-features --features actix" \
+  "--all-features"; do
   cargo clippy --all-targets $features -- -D warnings && cargo test $features
 done
-# A payment on testnet, through the public facilitator (new friendbot accounts, 0.0001 XLM):
-cargo test --features signing --test testnet a_rust_buyer -- --ignored --nocapture
+# A payment on testnet through the public facilitator, for a seller on axum, on hyper and on
+# actix-web (new friendbot accounts, 0.0001 XLM each):
+cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 ```
 
-The oldest supported Rust is 1.81, with the versions in `Cargo.lock`. Newer versions of several
+The oldest supported Rust is 1.81, with the versions in `Cargo.lock`, for every feature but
+`actix` ([1.88](#on-actix-web)). Newer versions of several
 dependencies (`idna_adapter`, `stellar-strkey` 1.0) need 1.82 to 1.87. A seller on 1.81 sets
 `rust-version = "1.81"` in its own `Cargo.toml`, resolves its `Cargo.lock` with cargo 1.84 or
 newer, which then picks versions that fit it:
