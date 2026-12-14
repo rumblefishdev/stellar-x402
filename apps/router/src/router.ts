@@ -15,6 +15,8 @@ export interface RouterOptions {
   networks: Record<string, string>;
   /** The network `/discovery/*` without a `network` uses, and whose `/health` sets the status. */
   defaultNetwork: string;
+  /** The networks whose facilitator takes a seller's API key on `/verify` and `/settle`. */
+  keyNetworks: string[];
 }
 
 /** The facilitator's own healthcheck waits 5 s for `/health`; the router asks the same way. */
@@ -51,7 +53,7 @@ export interface Router {
   stop(): Promise<void>;
 }
 
-export function createRouter({ networks, defaultNetwork }: RouterOptions): Router {
+export function createRouter({ networks, defaultNetwork, keyNetworks }: RouterOptions): Router {
   // The table's own entries only: a network named `constructor` is one the router doesn't serve.
   const served = (network: string) => Object.hasOwn(networks, network);
   // Without it a `/discovery` request and a payment the router can't read would get no answer.
@@ -107,16 +109,20 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
             if (settlesInFlight === 0) settlesDone();
           });
         }
-        const network = paymentNetwork(body);
         // Not JSON, compressed, or naming no network: the default network's facilitator answers
         // it, as it answers any malformed request.
-        if (network === undefined) return await forward(req, res, defaultNetwork, body);
+        const network = paymentNetwork(body) ?? defaultNetwork;
         // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
         if (!served(network)) return sendJson(res, 200, unserved(path, network));
+        // A seller sends one key whatever the network. A facilitator that takes none must not see
+        // it: someone who broke into that one could use the key on the network that does.
+        if (!keyNetworks.includes(network)) delete req.headers.authorization;
         return await forward(req, res, network, body);
       }
       if (path.startsWith("/discovery/")) {
         const network = url.searchParams.get("network") ?? defaultNetwork;
+        // No network takes an API key here.
+        delete req.headers.authorization;
         return await forward(req, res, served(network) ? network : defaultNetwork);
       }
       if (path === "/health") return await health(res);

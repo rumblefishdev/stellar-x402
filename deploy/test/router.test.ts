@@ -244,6 +244,15 @@ describe("testnet's facilitator on the router network", () => {
     expect(url.hostname).toBe(ALIAS);
     expect(url.port).toBe(port);
   });
+
+  // The router drops the key for any other network, so a facilitator that asks for one there would
+  // refuse every payment.
+  test("the router passes an API key on to the network whose facilitator requires one, no other", () => {
+    const main = readFileSync(join(REPO, "apps/router/src/main.ts"), "utf8");
+    const apiKey = readFileSync(join(REPO, "apps/facilitator/src/http/api-key.ts"), "utf8");
+    expect(main).toContain('const KEY_NETWORKS = ["stellar:pubnet"];');
+    expect(apiKey).toContain("=> network === STELLAR_NETWORKS.pubnet;");
+  });
 });
 
 describe("the router network", () => {

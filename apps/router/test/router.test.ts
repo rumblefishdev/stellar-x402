@@ -70,7 +70,11 @@ async function deadUrl(): Promise<string> {
 
 async function startRouter(networks: Record<string, string>, defaultNetwork = TESTNET) {
   const { createRouter } = await import("../src/router.js");
-  const { server }: { server: http.Server } = createRouter({ networks, defaultNetwork });
+  const { server }: { server: http.Server } = createRouter({
+    networks,
+    defaultNetwork,
+    keyNetworks: [PUBNET],
+  });
   return listen(server);
 }
 
@@ -108,7 +112,7 @@ function paymentBody(network: unknown): string {
 }
 
 describe("1. /verify and /settle are forwarded to the requirements' network", () => {
-  it("forwards method, path, query, headers and body unchanged and returns the answer unchanged", async () => {
+  it("forwards method, path, query, headers with the API key, and body unchanged and returns the answer unchanged", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
     const pubnet = await startFake((_req, res) => {
       res.writeHead(200, { "content-type": "application/json", "x-facilitator": "pubnet" });
@@ -242,6 +246,89 @@ describe("2. a payment the router can't read goes, unchanged, to the default net
       }
       expect(testnet.seen).toHaveLength(unreadable.length);
       expect(pubnet.seen).toHaveLength(0);
+    });
+  }
+
+  const defaults: [string, string | undefined][] = [
+    [TESTNET, undefined],
+    [PUBNET, "Bearer sk_test_key"],
+  ];
+  for (const [defaultNetwork, authorization] of defaults) {
+    it(`${authorization ? "keeps" : "drops"} the API key when the default network is ${defaultNetwork}`, async () => {
+      const facilitator = await startFake((_req, res) => json(res, 400, { error: "bad_request" }));
+      const router = await startRouter({ [defaultNetwork]: facilitator.url }, defaultNetwork);
+
+      for (const path of ["/verify", "/settle"]) {
+        for (const [, body, headers] of unreadable) {
+          await send(router, "POST", path, body, {
+            "content-type": "application/json",
+            authorization: "Bearer sk_test_key",
+            ...headers,
+          });
+          const seen = facilitator.seen.at(-1)!;
+          expect(seen.headers.authorization).toBe(authorization);
+          expect(seen.body.equals(Buffer.from(body))).toBe(true);
+        }
+      }
+      expect(facilitator.seen).toHaveLength(2 * unreadable.length);
+    });
+  }
+});
+
+// A seller's API key is a secret of the network that takes keys, so no other facilitator sees it.
+describe("2a. the API key reaches only a /verify or /settle of a network that takes keys", () => {
+  const headers = {
+    "content-type": "application/json",
+    authorization: "Bearer sk_test_key",
+    "cf-connecting-ip": "203.0.113.7",
+  };
+
+  it("/settle for pubnet arrives with it", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, {}));
+    const pubnet = await startFake((_req, res) => json(res, 200, {}));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    await send(router, "POST", "/settle", paymentBody(PUBNET), headers);
+
+    expect(pubnet.seen).toHaveLength(1);
+    expect(pubnet.seen[0]!.headers).toMatchObject(headers);
+    expect(testnet.seen).toHaveLength(0);
+  });
+
+  for (const path of ["/verify", "/settle", "/Settle/"]) {
+    it(`${path} for testnet arrives without it, the other headers and the body unchanged`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, {}));
+      const pubnet = await startFake((_req, res) => json(res, 200, {}));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+      const body = paymentBody(TESTNET);
+
+      await send(router, "POST", path, body, headers);
+
+      expect(testnet.seen).toHaveLength(1);
+      const seen = testnet.seen[0]!;
+      expect(seen.headers.authorization).toBeUndefined();
+      expect(seen.headers["cf-connecting-ip"]).toBe("203.0.113.7");
+      expect(seen.headers["content-type"]).toBe("application/json");
+      expect(seen.body.equals(Buffer.from(body))).toBe(true);
+      expect(pubnet.seen).toHaveLength(0);
+    });
+  }
+
+  for (const path of [
+    "/discovery/resources?network=stellar%3Apubnet",
+    "/Discovery/Resources/?network=stellar%3Apubnet",
+    "/discovery/search?query=weather",
+  ]) {
+    it(`${path} arrives at pubnet without it`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, {}));
+      const pubnet = await startFake((_req, res) => json(res, 200, {}));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url }, PUBNET);
+
+      await send(router, "GET", path, undefined, headers);
+
+      expect(pubnet.seen.map((s) => s.url)).toEqual([path]);
+      expect(pubnet.seen[0]!.headers.authorization).toBeUndefined();
+      expect(pubnet.seen[0]!.headers["cf-connecting-ip"]).toBe("203.0.113.7");
     });
   }
 });
@@ -857,6 +944,7 @@ describe("stopping", () => {
     const router: { server: http.Server; stop: () => Promise<void> } = createRouter({
       networks,
       defaultNetwork: TESTNET,
+      keyNetworks: [PUBNET],
     });
     const url = await listen(router.server);
     return { url, stop: router.stop };
@@ -1022,7 +1110,11 @@ describe("a table of networks without the default network", () => {
       const { createRouter } = await import("../src/router.js");
 
       expect(() =>
-        createRouter({ networks: { [TESTNET]: testnet.url }, defaultNetwork: name }),
+        createRouter({
+          networks: { [TESTNET]: testnet.url },
+          defaultNetwork: name,
+          keyNetworks: [PUBNET],
+        }),
       ).toThrow(name);
     });
   }
