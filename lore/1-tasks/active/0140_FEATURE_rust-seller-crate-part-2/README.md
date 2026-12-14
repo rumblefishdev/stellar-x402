@@ -231,6 +231,50 @@ whoever has a local facilitator: start it with `UPTO_VERIFY=true`, a seller with
 - `/supported` lists `upto` after 0178 and 0109; until then a route priced with `upto` does not
   start against our facilitator (decision 10).
 
+### PR 5: actix-web
+
+- **Checked before building** (the two questions of the task's start):
+  - _Can the route's pattern be read?_ Yes: `ServiceRequest::match_pattern()` gives it wherever
+    the middleware is placed, before the route runs, a scope's prefix included
+    (`/v1/assets/{id}/price`). A pattern with a regex (`{id:\d+}`) or a tail (`{tail:.*}`) gets no
+    `routeTemplate` from the crate, so such a route is listed by each URL paid; a resource with
+    several patterns reports the first.
+  - _Do its dependencies fit Rust 1.81?_ Only an old one: actix-web 4.12.1 with actix-http 3.11.2
+    (2025-11) is the newest that builds with 1.81. Everything since needs 1.88 or 1.89, the
+    request-smuggling fix of actix-http 3.12.1 included. Decision 30.
+- The feature `actix`: `PaidRoute` is actix-web middleware (`src/actix.rs`), on the same core as
+  the tower layer. It holds the route's body with `to_bytes_limited`, reads and takes off
+  `Settlement-Overrides`, and leaves `Payer` in the request for `web::ReqData<Payer>`.
+- `examples/weather_actix.rs`, the weather seller. Started against the public testnet
+  facilitator it answered 402 with the facilitator's terms and the `bazaar` block, and 405 to
+  POST, OPTIONS and HEAD.
+- **The axum layer's requests run against both frameworks.** They moved from
+  `tests/axum_layer.rs` to `tests/layer/requests.rs`, which a framework's test crate includes
+  with its own way to serve the three sellers (`mod server`). 52 requests, all pass on both,
+  with no change to an expectation. What each framework answers in its own way is in its own
+  file:
+
+  | Request | axum (`route_layer`) | actix-web (`.to(…).wrap(…)`) |
+  | --- | --- | --- |
+  | POST or OPTIONS to a GET route | 405, not charged | 405 with `Allow: GET`, not charged |
+  | HEAD to a GET route | served by the GET handler and charged, the listing says `HEAD` | 405, not charged; charged when the route is registered for HEAD |
+  | The middleware given before the handler | does not apply | `.wrap(paid).to(handler)` panics when built (served unpaid before 4.14) |
+  | What a route used (`upto`) | `(SettlementOverrides, answer)` | `.insert_header(SettlementOverrides::…)` |
+
+- `tests/testnet.rs` pays through a seller on each integration. On 2026-12-14, through the public
+  testnet facilitator, 0.0001 XLM each:
+
+  | Seller on | Transaction |
+  | --- | --- |
+  | axum | `fc0c690c410efc0c65bc5fa66594bfb92d8b3c379d820aeda2ca3f043a49e586` |
+  | hyper (the tower layer alone) | `28752ccc04a5cfdde4dd5d9591fcc115f9e7e05a7af6873e4456123f41605533` |
+  | actix-web | `cbfd6242be0acf222fade76a72425c64d53f3803b1e88515eee89417fab1a040` |
+
+- CI's `sdk-rust` job: `actix` alone and `--all-features` are linted and tested; the 1.81 check
+  keeps every set without `actix`.
+- 56 tests in `tests/actix_layer.rs` (52 shared, 4 of actix-web's own), 54 in
+  `tests/axum_layer.rs` as before the move.
+
 ## Design Decisions
 
 ### From Plan
@@ -369,6 +413,26 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 29. **The live test pays in XLM through its token contract**, with new friendbot accounts, as
     `apps/facilitator/test/live/pay-through.ts` does: testnet USDC comes from Circle's faucet,
     and the test must run on any machine.
+30. **The feature `actix` needs Rust 1.88 or newer; every other feature stays on 1.81.** The
+    crate asks for actix-web 4.14 or newer, and `Cargo.lock` holds 4.23.1 with actix-http 3.23.0
+    (Rust 1.89). The other way, keeping 1.81 for `actix` too, means a lock on actix-web 4.12.1:
+    the last for Rust below 1.88, a year without security fixes, a request-smuggling fix among
+    those it lacks. A seller on actix-web is on a current Rust anyway to have those. The floor is
+    4.14 and not 4.13 for the second reason: before 4.14, `web::get().wrap(mw).to(handler)`
+    dropped the middleware silently, so a paid route was served unpaid; since 4.14 it panics when
+    built. 39 more crates in `Cargo.lock` (a second `http`, 0.2, among them), no existing entry
+    changed, and `cargo update` keeps actix-web where it is (the floor leaves the resolver no
+    1.81-compatible version to fall back to). Licences: MIT or Apache-2.0, one with a
+    BSD-3-Clause part (`encoding_rs`), one Zlib (`foldhash`): inside the M1 audit's list. CI
+    checks 1.81 for every set of features without `actix`. **akot to confirm.**
+31. **`PaidRoute` is the actix-web middleware itself**, as it is the tower layer: no second type
+    to keep equal. It goes on the route after `.to(…)`, axum's `route_layer`.
+32. **No dev-dependency on actix-web.** Its tests and example use the optional dependency and
+    start `HttpServer` under tokio, so a build without the feature compiles no actix crate.
+33. **One set of requests for every integration** (`tests/layer/requests.rs`), included by each
+    framework's test crate. A new integration passes the set by writing three small servers.
+34. **`SettlementOverrides` is an actix-web header pair** (`TryIntoHeaderPair`), the counterpart
+    of axum's `IntoResponseParts`.
 
 ## Acceptance Criteria
 
@@ -387,8 +451,13 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
       `tests/testnet.rs`; `a_buyer_signs_the_payment_upstreams_client_signs` compares the whole
       payment with `@x402/stellar` 2.34.0's on the same answers. On the real network the two
       differ in the kind of credentials: decision 21)
-- [ ] Given each framework the task names, when its example server runs, then it charges for a
+- [x] Given each framework the task names, when its example server runs, then it charges for a
       route as part 1's example does
+      (hyper: PR 2, `examples/weather_hyper.rs`; actix-web: PR 5, `examples/weather_actix.rs`.
+      Both examples answer the public testnet facilitator's terms, and a payment through each
+      integration was settled on testnet by `tests/testnet.rs`: PR 5's table. The examples price
+      in USDC, which the session's accounts do not hold, so the settled payments are the test's
+      XLM ones on the same layers)
 - [x] Given a paid route whose streamed body breaks before it ends, when the server answers, then
       nothing is settled, as with upstream's middleware; or the README says why it still is
       (PR 2: `a_body_that_breaks_before_its_end_is_not_settled`, and the run of upstream 2.34.0
@@ -396,4 +465,6 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 - [ ] The crate is on crates.io under Apache-2.0, its docs build on docs.rs, and a release is one
       documented step
 - [ ] The dependencies pass the licence audit, and CI builds and tests every feature
+      (CI: done in PR 5, `--all-features` and each feature alone. The audit of the whole tree is
+      PR 6's; each PR recorded the licences of what it added, decisions 19 and 30)
 - [ ] The seller guide has a Rust page that a new seller can follow to a paid request on testnet
