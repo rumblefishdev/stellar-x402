@@ -5,11 +5,18 @@ service. The seller signs nothing and holds no key: the buyer signs the payment,
 checks it, settles it and pays the network fee.
 
 The seller's side of the `exact` and `upto` schemes, on axum, on actix-web, on hyper and on any
-tower server; with the feature `signing`, the buyer's side of `exact` too. Not published yet.
+tower server; with the feature `signing`, the buyer's side of `exact` too.
+
+New to it? [A seller's first paid request on testnet](https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/guides/rust-seller.md)
+takes about fifteen minutes.
 
 ## Charge for an axum route
 
-Not on crates.io yet, so from this repository:
+```toml
+stellar-x402 = "0.1"
+```
+
+Until 0.1.0 is on crates.io, from this repository:
 
 ```toml
 stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop" }
@@ -395,6 +402,18 @@ other SDKs), and the crate signs the first kind of address credentials. `@x402/s
 asks the RPC for the newer kind (`AddressV2`) and signs that; a facilitator takes either, and a
 self-managed seller reads either in a buyer's `upto` payment.
 
+## Versions
+
+- Before 1.0 a minor version (0.1 to 0.2) may change the API, and a patch version (0.1.0 to
+  0.1.1) does not: it fixes and adds. From 1.0 on, semantic versioning.
+- The enums marked `#[non_exhaustive]` (`PaymentEvent`, `GateError` and the other errors) may gain
+  a variant in a patch version.
+- The oldest supported Rust, 1.81 (1.88 for the feature `actix`), is raised only in a minor
+  version, and the changelog says so.
+- The buyer-facing answers are held equal to one version of `@x402/express`, 2.34.0 for 0.1.
+  Moving to a newer one changes what a buyer reads, so it comes in a minor version.
+- `CHANGELOG.md` has what changed in each version.
+
 ## Develop
 
 ```bash
@@ -424,3 +443,23 @@ CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update
 
 and builds with 1.81. Cargo 1.81 does not read that setting, and without `rust-version` the
 resolver aims at the cargo it runs on.
+
+## Release
+
+A release is one step: push the tag `rust-v<version>` for the commit of `develop` to release.
+
+```bash
+git tag rust-v0.1.0 origin/develop && git push origin rust-v0.1.0
+```
+
+`.github/workflows/release-rust-crate.yml` then checks that the tag names the version in
+`Cargo.toml` and that `CHANGELOG.md` has it, runs the tests with every feature, and publishes the
+crate to crates.io. docs.rs builds the documentation from the published crate, with every feature.
+
+Before the tag, in a pull request like any change: the new `version` in `Cargo.toml` (and
+`Cargo.lock`, which `cargo check` updates), and the version's entry in `CHANGELOG.md`. CI runs
+`cargo publish --dry-run` on every push, which packages the crate and builds the package without
+uploading it, so a crate that cannot be published does not reach `develop`.
+
+Once, before the first release: the crates.io account that owns `stellar-x402` makes an API token
+and puts it in the repository's `crates-io` environment as `CARGO_REGISTRY_TOKEN`.
