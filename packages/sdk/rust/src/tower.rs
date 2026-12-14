@@ -23,8 +23,8 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use tower_layer::Layer;
 use tower_service::Service;
 
-use crate::gate::{After, Answer, Asked, Before};
-use crate::{BodyError, PaidRoute, Payer};
+use crate::gate::{After, Answer, Answered, Asked, Before};
+use crate::{BodyError, PaidRoute, Payer, SettlementOverrides};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -109,7 +109,14 @@ where
         },
     };
     let cache_control = text(&answered.headers, CACHE_CONTROL).map(str::to_owned);
-    match paid.after(verified, status, cache_control.as_deref()).await {
+    // The route's word to the gate, never sent to the buyer.
+    let overrides = answered.headers.remove(SettlementOverrides::HEADER);
+    let answer = Answered {
+        status,
+        cache_control: cache_control.as_deref(),
+        settlement_overrides: overrides.as_ref().and_then(|value| value.to_str().ok()),
+    };
+    match paid.after(verified, &answer).await {
         After::Unsettled => Ok(Response::from_parts(answered, body)),
         After::Paid(headers) => {
             set(&mut answered.headers, headers);
