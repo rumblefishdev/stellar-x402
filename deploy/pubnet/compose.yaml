@@ -2,7 +2,7 @@
 # database and migration service, as testnet's (deploy/testnet/compose.yaml) with mainnet's own
 # names, networks, volumes and credentials; nothing here is testnet's. Ready and switched off until
 # task 0171: no unit of it is enabled, and the code refuses stellar:pubnet at start. 0171 adds
-# pgBackRest and the push of its WAL folder. Each service but the
+# the RPC URL list, pgBackRest and the push of its WAL folder. Each service but the
 # search model has a systemd unit of its own (`deploy/systemd`), so none has a restart policy, and
 # none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
 #

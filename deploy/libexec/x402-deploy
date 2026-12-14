@@ -47,9 +47,11 @@ if [ "${2:-}" = stopped ]; then
   elif [ "${SERVICE_RESULT:-}" != success ] && [ ! -s digest.good ]; then
     # A first deploy stopped by hand or by the cap: nothing to go back to, so as a failed one
     # below, the unit stays skipped instead of restarting the image it was trying.
+    # `digest` goes first, and nothing waits for the stop: a drain can outlast this step's own cap
+    # (systemd's 90 s), which would leave `digest` for the next boot to start.
     say "the deploy ended with ${SERVICE_RESULT:-no result} and there is no digest.good; x402@$env stays stopped" >&2
-    systemctl stop "x402@$env" || true
     rm -f digest
+    systemctl stop --no-block "x402@$env" || true
   fi
   exit 0
 fi
