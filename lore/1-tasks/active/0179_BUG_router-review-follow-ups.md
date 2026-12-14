@@ -2,7 +2,8 @@
 id: "0179"
 title: "Keep sellers' API keys off testnet behind the router, and close ADR 0016's review"
 type: BUG
-status: backlog
+status: active
+owner: karolkow
 milestone: 3
 related_adr: ["0007", "0011", "0016"]
 related_tasks: ["0044", "0121", "0126", "0171"]
@@ -18,6 +19,12 @@ history:
     note: >
       Spawned from the review of #305 (ADR 0016), re-checked on develop after #314 merged: the
       findings that neither #314 nor #321 covers. Parts 1 and 2 block 0171.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Started with what 0171 needs first: parts 1 to 4, and the e2e tests that don't match the
+      router's answers since it took the public address on 2026-12-14.
 ---
 
 # Keep sellers' API keys off testnet behind the router, and close ADR 0016's review
