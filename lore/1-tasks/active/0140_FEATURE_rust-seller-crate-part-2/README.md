@@ -275,6 +275,68 @@ whoever has a local facilitator: start it with `UPTO_VERIFY=true`, a seller with
 - 56 tests in `tests/actix_layer.rs` (52 shared, 4 of actix-web's own), 54 in
   `tests/axum_layer.rs` as before the move.
 
+### PR 6: the release prepared, the guide page, the licence audit
+
+- **Nothing is published.** `cargo publish` was not run, and nothing was done on crates.io; the
+  name `stellar-x402` is free there (2026-12-14). The owner publishes after the task is merged
+  and closed.
+- **Prepared:** version 0.1.0; `publish = false` gone; `homepage`, `documentation`, keywords and
+  categories; `LICENSE` (Apache-2.0) and `CHANGELOG.md` in the crate; the repository's resolver
+  setting and toolchain pin left out of the package; docs.rs set to document every feature.
+- **`cargo publish --dry-run --locked`** packages 47 files (118 KiB compressed), builds the
+  package and stops before the upload. It flagged four yanked versions in `Cargo.lock`
+  (`serde`, `serde_core`, `serde_derive` 1.0.229, `pin-project-lite` 0.2.17), now moved to
+  1.0.230 and 0.2.19.
+- **A release is one step**: push the tag `rust-v<version>`.
+  `.github/workflows/release-rust-crate.yml` checks the tag against `Cargo.toml` and the
+  changelog, tests every feature and publishes, with the owner's token from the `crates-io`
+  environment. Without the token the step fails and nothing is released. The README's
+  "Release" and "Versions" say the rest. CI runs the dry run on every push.
+- **Left to the owner (akot): the crates.io account.** Which account (or team) owns
+  `stellar-x402`, its API token in the `crates-io` environment as `CARGO_REGISTRY_TOKEN`, and the
+  environment's rules. The workflow was not run: it needs the tag and the token.
+- **docs.rs:** `RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps` is clean; docs.rs
+  itself builds only a published crate.
+- **The guide page:** `docs/guides/rust-seller.md`, a seller's first paid request on testnet,
+  with `examples/quickstart.rs` as its seller. Followed to the letter on 2026-12-14: a new
+  project with the page's `Cargo.toml` (the crate from `develop` by git) and `main.rs`, two
+  friendbot accounts, the 402 read, and the payment by `examples/buyer.rs`: transaction
+  `be5cd8e108c15201ec4c5e942d3b187d126eeb1479a833542fd28c463c106a01`. Step 4's clone has the
+  buyer example once PR 4 (#353) is on `develop`.
+- **The licence audit** of the crate's whole tree, by the method of
+  `docs/scf/milestone-2-license-audit.md` with `--all-features`: 226 crates from crates.io, none
+  under AGPL, GPL, SSPL or without a licence. Tranche #2 had 159; the growth is the features
+  `signing` (28) and `actix` (39).
+
+  | License expression | Crates |
+  | --- | --- |
+  | MIT OR Apache-2.0 (and its spellings) | 145 |
+  | MIT | 31 |
+  | Unicode-3.0 | 19 |
+  | Apache-2.0 | 6 |
+  | BSD-3-Clause | 3 |
+  | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 3 |
+  | Unlicense OR MIT | 2 |
+  | ISC | 2 |
+  | Zlib OR MIT OR Apache-2.0 | 2 |
+  | Apache-2.0 OR ISC OR MIT | 2 |
+  | BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
+  | Zlib | 1 |
+  | MIT AND BSD-3-Clause | 1 |
+  | CDLA-Permissive-2.0 | 1 |
+  | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 1 |
+  | Apache-2.0 OR BSL-1.0 | 1 |
+  | MIT OR Apache-2.0 OR BSD-1-Clause | 1 |
+  | Apache-2.0 AND ISC | 1 |
+  | (MIT OR Apache-2.0) AND Unicode-3.0 | 1 |
+  | (Apache-2.0 OR MIT) AND BSD-3-Clause | 1 |
+  | **Total** | **226** |
+
+  LGPL appears only as one option of three in `r-efi`, used under MIT or Apache-2.0, and
+  `webpki-roots` is under CDLA-Permissive-2.0, both as at Tranche #2. New since then: BSD-3-Clause
+  alone (`curve25519-dalek`, `ed25519-dalek`, `subtle`), Zlib alone (`foldhash`), and
+  BSD-3-Clause as a part (`encoding_rs`). The Tranche #3 audit document is the evidence task's.
+
 ## Design Decisions
 
 ### From Plan
@@ -434,6 +496,26 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 34. **`SettlementOverrides` is an actix-web header pair** (`TryIntoHeaderPair`), the counterpart
     of axum's `IntoResponseParts`.
 
+35. **The Rust page is in this repository, `docs/guides/rust-seller.md`.** 0075 holds the seller
+    guide and has not settled its place (`docs/`, the example's README, or a pull request to
+    `stellar/stellar-docs`), and the TypeScript page does not exist yet. A page under
+    `docs/guides/` is where a guide in this repository would go, it can be moved or lifted into
+    stellar-docs whole, and 0075's history now points at it. It covers the paid request; getting
+    listed is 0075's subject and is named only as a next step.
+36. **The guide charges in testnet XLM, through its token contract.** Friendbot's accounts can
+    then sell and pay with nothing else: no trustline, no faucet. USDC is the first "Next" step,
+    with the trustline check 0094 recommends.
+37. **The first version is 0.1.0, released by a tag `rust-v<version>`**, and the version policy
+    is in the README: before 1.0 a minor version may break, the oldest Rust and the upstream
+    version the answers follow change only in a minor version.
+38. **CI runs `cargo publish --dry-run` on every push**, so a change that makes the crate
+    unpublishable (a file the package lacks, a dependency by path) fails its pull request and not
+    the release. The dry run does not mind a version that is already on crates.io (checked with
+    cargo 1.97.1), so it keeps passing between releases.
+39. **No new audit tool.** The licences are counted with `cargo metadata`, as the tranche audits
+    count them; `cargo-deny` in CI would be a new dependency of the build for a check made at
+    each tranche boundary.
+
 ## Acceptance Criteria
 
 - [ ] Given a route priced with `upto`, when an unmodified x402 client pays it, then the server
@@ -464,7 +546,12 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
       on the same route)
 - [ ] The crate is on crates.io under Apache-2.0, its docs build on docs.rs, and a release is one
       documented step
-- [ ] The dependencies pass the licence audit, and CI builds and tests every feature
-      (CI: done in PR 5, `--all-features` and each feature alone. The audit of the whole tree is
-      PR 6's; each PR recorded the licences of what it added, decisions 19 and 30)
-- [ ] The seller guide has a Rust page that a new seller can follow to a paid request on testnet
+      (open: prepared in PR 6 and not published, by the owner's decision of 2026-12-14. Done: the
+      licence and metadata, the dry run, the docs with every feature, the release as one tag.
+      Waits for: the owner's crates.io account and token, then the tag)
+- [x] The dependencies pass the licence audit, and CI builds and tests every feature
+      (the audit: PR 6's table, 226 crates, none copyleft-only or unlicensed. CI: PR 5,
+      `--all-features` and each feature alone)
+- [x] The seller guide has a Rust page that a new seller can follow to a paid request on testnet
+      (PR 6: `docs/guides/rust-seller.md`, followed to the letter to transaction
+      `be5cd8e1…6a01`; decision 35 for where it is)
