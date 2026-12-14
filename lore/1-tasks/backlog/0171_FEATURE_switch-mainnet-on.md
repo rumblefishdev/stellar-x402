@@ -75,7 +75,9 @@ hub sees from that moment.
   "Mainnet's unit", steps 3 to 6). Then its funded account and channels.
 - Before the first deploy, a check that our workflow built the image: today a deploy takes any
   digest of our image name. The workflow that builds the image signs or attests it, and mainnet's
-  deploy verifies that for its digest and refuses without it.
+  deploy verifies that for its digest and refuses without it. The router's image and deploy get
+  the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
+  could answer a seller `success` for a payment that never settled (from 0126).
 - Mainnet's deploy takes only a digest that testnet's deploy finished with: a step in
   `deploy-pubnet.yml` looks for it among the successful deployments of the `production`
   environment, which records each digest, and refuses without it. It doesn't show that a payment
