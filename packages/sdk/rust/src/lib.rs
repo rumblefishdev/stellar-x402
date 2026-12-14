@@ -28,7 +28,8 @@ pub mod tower;
 pub use bazaar::Listing;
 pub use facilitator::{Facilitator, FacilitatorError, SettleResponse, VerifyResponse};
 pub use gate::{
-    After, Answer, Asked, Before, GateError, PaidRoute, Payer, PaymentEvent, PaymentGate, Verified,
+    After, Answer, Asked, Before, BodyError, GateError, PaidRoute, Payer, PaymentEvent,
+    PaymentGate, Verified,
 };
 pub use network::Network;
 pub use payment::{PaymentHeaderError, PaymentPayload};

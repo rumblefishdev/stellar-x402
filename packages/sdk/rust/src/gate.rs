@@ -23,6 +23,9 @@ const CONTENT_TYPE: &str = "Content-Type";
 /// facilitator's timeout allows `/verify` and `/settle`: a request without a payment costs its
 /// sender nothing, so it must not hold the seller for long.
 const LAZY_READ: Duration = Duration::from_secs(5);
+/// How much of a route's answer the gate holds unless [`PaidRoute::body_limit`] says otherwise:
+/// 2 MiB, axum's own default for a request's body.
+const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 /// Why a gate or a paid route could not be made.
 #[derive(Debug, thiserror::Error)]
@@ -59,6 +62,19 @@ pub enum PaymentEvent<'a> {
     /// The facilitator of a [`PaymentGate::lazy`] gate answered, and does not settle the `exact`
     /// scheme on the route's network. The route did not run; the buyer got 500, on every request.
     Unsupported(Network),
+    /// The route answered without an error status, and its body broke before its end or was
+    /// over [`PaidRoute::body_limit`]. Nothing was settled; the buyer got 500.
+    BodyFailed(&'a BodyError),
+}
+
+/// Why the body of a route's answer could not be held until its end.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum BodyError {
+    #[error("the route's answer is over the {limit} bytes the gate holds")]
+    TooLarge { limit: usize },
+    #[error("the route's answer broke before its end: {0}")]
+    Broken(String),
 }
 
 type OnEvent = Arc<dyn Fn(&PaymentEvent<'_>) + Send + Sync>;
@@ -155,6 +171,7 @@ impl PaymentGate {
             description: None,
             mime_type: None,
             listing: None,
+            body_limit: Some(BODY_LIMIT),
         })
     }
 }
@@ -169,6 +186,9 @@ pub struct PaidRoute {
     description: Option<String>,
     mime_type: Option<String>,
     listing: Option<Listing>,
+    /// How much of the route's answer is held before the payment is settled; `None` for a route
+    /// that streams.
+    body_limit: Option<usize>,
 }
 
 /// What the gate reads of a request. A header that is not text is `None`, as if it were absent.
@@ -256,6 +276,23 @@ impl PaidRoute {
     /// 402 names: set [`PaymentGate::base_url`] for a route behind a proxy that ends TLS.
     pub fn listing(mut self, listing: Listing) -> Self {
         self.listing = Some(listing);
+        self
+    }
+
+    /// The most bytes of the route's answer that are held while the payment is settled: 2 MiB
+    /// unless set. The whole body is held first, as upstream's middleware holds it, so a body
+    /// that breaks before its end is not paid for. An answer over the limit is not settled
+    /// either: the buyer gets 500 and the seller [`PaymentEvent::BodyFailed`].
+    pub fn body_limit(mut self, bytes: usize) -> Self {
+        self.body_limit = Some(bytes);
+        self
+    }
+
+    /// For a route that must stream its answer, such as server-sent events or a large download:
+    /// the payment is settled once the answer has its status and headers, and the body is then
+    /// passed on as it comes, without a limit. A stream that breaks halfway is still paid for.
+    pub fn streamed(mut self) -> Self {
+        self.body_limit = None;
         self
     }
 
@@ -349,6 +386,23 @@ impl PaidRoute {
         })
     }
 
+    /// How many bytes of the route's answer to hold before [`Self::after`]: the whole body must be
+    /// read first, and [`Self::body_failed`] called if it breaks or is longer. `None` when the
+    /// answer goes on as it comes: an error status, which is not settled, or a route that is
+    /// [`Self::streamed`].
+    pub fn holds_body(&self, status: u16) -> Option<usize> {
+        self.body_limit.filter(|_| sold(status))
+    }
+
+    /// In place of [`Self::after`] when the body of the route's answer could not be held whole.
+    /// Nothing is settled: the payment is given up, and the answer to send is 500, as a route
+    /// that fails gets from upstream's middleware.
+    pub fn body_failed(&self, verified: Verified, error: BodyError) -> Answer {
+        drop(verified);
+        self.emit(PaymentEvent::BodyFailed(&error));
+        internal_error()
+    }
+
     /// The second half: settles the payment when the route answered without an error. `status`
     /// and `cache_control` are the route's answer's.
     pub async fn after(
@@ -358,7 +412,7 @@ impl PaidRoute {
         cache_control: Option<&str>,
     ) -> After {
         // The route refused or failed: nothing was sold, so nothing is settled.
-        if (400..600).contains(&status) {
+        if !sold(status) {
             return After::Unsettled;
         }
         let Verified { payment, terms, .. } = verified;
@@ -387,13 +441,18 @@ impl PaidRoute {
     }
 }
 
+/// Whether a route that answers `status` sold what it charges for: not when it refused or failed.
+fn sold(status: u16) -> bool {
+    !(400..600).contains(&status)
+}
+
 /// Upstream's `isWebBrowser`: a request that takes HTML from a browser's user agent.
 fn from_a_browser(asked: &Asked<'_>) -> bool {
     asked.accept.unwrap_or("").contains("text/html")
         && asked.user_agent.unwrap_or("").contains("Mozilla")
 }
 
-/// `@x402/core` 2.31.0's `FALLBACK_PAYWALL_HTML` (Apache-2.0, x402 Foundation): the page a browser
+/// `@x402/core` 2.34.0's `FALLBACK_PAYWALL_HTML` (Apache-2.0, x402 Foundation): the page a browser
 /// gets for a scheme without an in-browser paywall, as Stellar is upstream.
 const PAYWALL_PAGE: &str = r#"<!DOCTYPE html>
 <html>
@@ -450,7 +509,7 @@ fn json_answer(status: u16, body: &Value) -> Answer {
     }
 }
 
-/// 402 with the terms, and the refusal's reason in the body too, as `@x402/core` 2.31.0's
+/// 402 with the terms, and the refusal's reason in the body too, as `@x402/core` 2.34.0's
 /// `createHTTPResponse`. No cache may keep it.
 fn payment_required(required: &PaymentRequired) -> Answer {
     let body = match required.error() {
@@ -482,7 +541,8 @@ fn facilitator_error(error: &FacilitatorError) -> Answer {
 }
 
 /// Upstream's `sendInternalError`: its answer to a facilitator it could not read at start, for
-/// every failure that `facilitator_error` does not answer.
+/// every failure that `facilitator_error` does not answer. Also the answer when a route's body
+/// could not be held.
 fn internal_error() -> Answer {
     json_answer(500, &json!({ "error": "Internal Server Error" }))
 }
