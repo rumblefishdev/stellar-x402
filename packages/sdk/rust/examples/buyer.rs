@@ -1,6 +1,7 @@
 //! Pays for one request to an x402 seller on Stellar testnet with the `exact` scheme.
 //!
-//! Asks the URL, and when the answer is 402 signs the payment its terms ask for and asks again.
+//! Asks the URL, and when the answer is 402 says what its terms ask for, signs the payment when
+//! that is within `MAX_AMOUNT`, and asks again.
 //! The account needs the token the seller prices in: for `examples/weather.rs` a USDC trustline
 //! and 0.001 testnet USDC (from Circle's faucet).
 //!
@@ -12,11 +13,16 @@
 //! | -------------- | ------------------------------------- | ---------------------------------------------- |
 //! | `BUYER_SECRET` | required                              | secret seed of the testnet account to pay from |
 //! | `RPC_URL`      | `https://soroban-testnet.stellar.org` | Soroban RPC to simulate the transfer on        |
+//! | `MAX_AMOUNT`   | `100000`                              | the most to pay, in the token's base units     |
 
 use std::env;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use stellar_x402::{Buyer, Signer};
+use stellar_x402::{Buyer, Offer, Signer};
+
+/// The most the example pays unless `MAX_AMOUNT` says otherwise: 0.01 of a token with 7
+/// decimals, as USDC and XLM have.
+const MAX_AMOUNT: u128 = 100_000;
 
 #[tokio::main]
 async fn main() {
@@ -47,6 +53,21 @@ async fn pay() -> Result<(), Box<dyn std::error::Error>> {
         .get("payment-required")
         .ok_or("a 402 without the PAYMENT-REQUIRED header")?
         .to_str()?;
+    // The seller names the amount, the token and the account: read them before signing.
+    let limit = match env::var("MAX_AMOUNT") {
+        Ok(limit) => limit
+            .parse()
+            .map_err(|_| "MAX_AMOUNT is base units, a whole number")?,
+        Err(_) => MAX_AMOUNT,
+    };
+    let offer = Offer::from_header(required)?;
+    eprintln!(
+        "asked for {} base units of {} to {}",
+        offer.amount, offer.asset, offer.pay_to
+    );
+    if offer.amount > limit {
+        return Err(format!("more than MAX_AMOUNT ({limit}): not paid").into());
+    }
     let payment = buyer.pay(required).await?;
 
     let paid = http
