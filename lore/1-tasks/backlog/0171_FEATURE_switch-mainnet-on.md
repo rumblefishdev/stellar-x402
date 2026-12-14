@@ -100,8 +100,9 @@ hub sees from that moment.
   - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
     that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
     `networks`: give each network its own readiness signal before the default changes. The
-    conformance gate reads `commit` from the top of `/health` and pays on testnet: point it at
-    `networks["stellar:testnet"]`.
+    conformance gate already reads testnet's own part (0179).
+  - The e2e suite expects `invalid_network` for pubnet at the deployed address
+    (`e2e/test/service.e2e.test.ts`, 0179): drop that test and let its two 401 tests run there.
   - A body the router can't read a network from goes to the default network's facilitator, so
     from the switch on mainnet's process answers, and counts, malformed traffic.
   - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
@@ -206,6 +207,8 @@ hub sees from that moment.
   needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
   only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
   testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
+  The router sends testnet no key (0179): if testnet is to check one, add it to `KEY_NETWORKS`
+  in `apps/router/src/main.ts` first.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the

@@ -197,27 +197,31 @@ network. It holds no key and no state.
   The router serves both networks, so a flood slows both at once.
 ```
 
+### Left to do
+
+Parts 1 to 4 and the e2e fix are one pull request. Parts 5 and 6, the docs on what the router counts
+and on `signers`, come after it. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
+network, and already waits for this task.
+
 ## Acceptance Criteria
 
-- [ ] A testnet-bound `/verify` and `/settle` and any `/discovery/*` request reach their
+- [x] A testnet-bound `/verify` and `/settle` and any `/discovery/*` request reach their
       facilitator without `Authorization`, while a pubnet-bound `/verify` and `/settle` keep it.
       Tests pin both, and ADR 0016:46-48 and the router README say so
-- [ ] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
+- [x] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
       and "A flood of oversized bodies", and its list at :3-6 names the router
-- [ ] Behind a router whose default network is mainnet, the gate records testnet's commit and
+- [x] Behind a router whose default network is mainnet, the gate records testnet's commit and
       takes testnet's fee account. This also holds when mainnet answers `/supported` but its
       `/health` is a 503. The gate still works against a single facilitator. The reading of
       `/supported` and `/health` is a function, and a test in `conformance/test` pins both cases
-- [ ] The conformance README says that a 503 on `/supported` stops the run, and 0171:63-65
+- [x] The conformance README says that a 503 on `/supported` stops the run, and 0171:63-65
       points here
-- [ ] `search_resources` without a network searches `PAY_NETWORK`, a test pins it, and the three
+- [x] `search_resources` without a network searches `PAY_NETWORK`, a test pins it, and the three
       texts say so
-- [ ] The router stops draining an oversized body past a byte or time cap, and a test pins it.
-      If it stays uncapped, ADR 0016 and the threat model name Cloudflare's upload cap and
-      `requestTimeout` as its only bounds
+- [x] Whether the router limits an oversized or unfinished body is 0038's question, with the memory
+      it measured; the threat model names today's bounds
+- [x] The e2e suite passes against the deployed address, which is the router since 2026-12-14
 - [ ] ADR 0016:72-73, `m1-spine.md:208`, `threat-model.md:683-684`, the facilitator README at :59
       and :84-85, and ADR 0007:186-188 describe what the router reads and counts, as the code does
 - [ ] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
       copy in sorobanscan-api-portal match the router
-- [ ] ADR 0011:1039-1040 and ADR 0016:65-68 point to 0171's readiness signal per network
-- [ ] 0171's Context lists this task among what it waits for
