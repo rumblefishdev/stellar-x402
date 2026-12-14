@@ -3069,15 +3069,16 @@ to `http://facilitator:4021` and check it: the old tunnel can't reach the router
 request would fail.
 
 ```sh
-curl -s https://x402-facilitator.sorobanscan.com/health   # no `networks` key: the facilitator answers
+curl -s https://x402-facilitator.sorobanscan.com/health   # `ready`, and no `networks` key: the facilitator answers
 ```
 
 Then, on the server:
 
 ```sh
+sudo systemctl stop x402-portal@production   # first: its restart would start the database again
 sudo systemctl disable --now x402-watchdog@testnet.timer x402-wal-testnet@testnet.path \
   x402-backup-testnet@testnet.timer x402@testnet x402-db-testnet@testnet
-sudo systemctl stop x402-portal@production x402-tunnel@production
+sudo systemctl stop x402-tunnel@production
 sudo docker ps --filter volume=x402-production-postgres-testnet   # the header line only, as in T+5
 sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
   x402-tunnel-production-cloudflared-1
