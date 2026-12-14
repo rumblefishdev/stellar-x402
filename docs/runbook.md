@@ -3116,11 +3116,10 @@ alarms, the router's route to it, the metrics agent's target, a deploy on every 
 code refuses `stellar:pubnet` at start until then, so a deploy with mainnet's values fails, and a
 failed first deploy stops `x402@pubnet` and removes `digest` instead of restarting it.
 
-Its `/srv/x402/pubnet/.env` names its network, with no default: Compose refuses to start any of
-its services while one of these is empty.
+Its `/srv/x402/pubnet/.env` has no defaults: Compose refuses to start any of its services while
+one of these is empty.
 
 ```sh
-NETWORK_PUBNET=              # stellar:pubnet, from 0171
 FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
 OPENBAO_KEY_PUBNET=stellar-pubnet
@@ -3129,11 +3128,11 @@ OPENBAO_KEY_VERSION_PUBNET=1
 
 ### Setting it up
 
-After the promotion that brings it, in this order:
+The first two after the promotion that brings it:
 
 1. **The playbook** (The playbook). It makes `/srv/x402/pubnet`, its `creds`, its log files and
    its database volume, copies its compose file and `deploy.sh`, and adds mainnet's sudo rule and,
-   once committed, its deploy key. It creates mainnet's two networks to the router and the
+   once step 5 has committed it, its deploy key. It creates mainnet's two networks to the router and the
    metrics agent (`x402-router-pubnet`, `x402-metrics-pubnet`). It enables nothing of mainnet's,
    and restarts the metrics agent, which joins the second, and the CloudWatch agent, whose config
    gained mainnet's files: a gap of seconds in each. The router joins `x402-router-pubnet` at its
@@ -3143,14 +3142,18 @@ After the promotion that brings it, in this order:
    in a quiet minute: until OpenBao has unsealed itself, a few seconds, testnet's `/settle` can't
    sign and fails without paying; `/verify` goes on. `bao status` must say `Sealed false`: the
    socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
+
+The rest comes with task 0171, once 0100 has settled whether the server has a TPM: nothing uses it
+before, and a credential made earlier would be encrypted twice.
+
 3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
    init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
-   `sudo -i`, `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials land in `/srv/x402/pubnet/creds`. The key's
-   account holds nothing until 0171 funds it.
+   `sudo -i`, `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials
+   land in `/srv/x402/pubnet/creds`.
 4. **Its other credentials,** as testnet's (Credentials), with `.pubnet` names in
    `/srv/x402/pubnet/creds`: `database-url.pubnet` (its own password, to `postgres-pubnet`) and
-   `postgres-password.pubnet`. Its RPC URL list is no credential and comes with 0171, and so do
-   the values of its `.env`: its address is step 3's, its channels are made in 0171.
+   `postgres-password.pubnet`. Its RPC URL list is no credential. Then its `.env`, with step 3's
+   address and its channels.
 5. **Its deploy key and environment,** as the portal's (The portal's backend, step 7), with these
    names: `deploy-pubnet` for the pair, `deploy/ansible/files/deploy-pubnet.pub` (then the
    playbook again), the environment `production-pubnet` with `production`'s reviewers and
@@ -3158,8 +3161,8 @@ After the promotion that brings it, in this order:
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
-No unit of mainnet's runs after these; 0171 enables them. The unit is rehearsed off the server,
-never on it (ADR 0016).
+No unit of mainnet's runs after the first two; 0171 enables them. The unit is rehearsed off the
+server, never on it (ADR 0016).
 
 ## Not here yet
 
