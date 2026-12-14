@@ -28,18 +28,25 @@ tower = [
 # The tower layer with what axum's router knows: `stellar_x402::axum`. On unless a seller on
 # another framework turns the default features off.
 axum = ["tower", "dep:axum"]
+# Signs Soroban authorization entries with an account's key: the buyer's side of `exact`
+# (`stellar_x402::Buyer`) and a seller's own receiver authorizer for `upto`.
+signing = ["dep:ed25519-dalek", "dep:sha2", "dep:stellar-xdr"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["matched-path", "original-uri"], optional = true }
 base64 = "0.22"
 bytes = { version = "1", optional = true }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"], optional = true }
 http = { version = "1", optional = true }
 http-body = { version = "1", optional = true }
 http-body-util = { version = "0.1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { version = "0.10", optional = true }
 stellar-strkey = "0.0.16"
+# 22.2 is the newest that builds with Rust 1.81; see the README's "Signing" for what it lacks.
+stellar-xdr = { version = "22.2", default-features = false, features = ["curr", "std"], optional = true }
 thiserror = "2"
 tower-layer = { version = "0.3", optional = true }
 tower-service = { version = "0.3", optional = true }
@@ -59,3 +66,7 @@ required-features = ["axum"]
 [[example]]
 name = "weather_hyper"
 required-features = ["tower"]
+
+[[example]]
+name = "buyer"
+required-features = ["signing"]

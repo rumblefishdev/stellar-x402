@@ -8,6 +8,10 @@
 //! request pays what it used ([`PaymentGate::charge_up_to`] and [`SettlementOverrides`], the
 //! `upto` scheme).
 //!
+//! With the feature `signing` the crate also signs: a `Buyer` pays a seller's 402 with the
+//! `exact` scheme, and a seller may authorize each `upto` amount with its own key
+//! (`PaymentGate::charge_up_to_signed`) in place of the facilitator's.
+//!
 //! [`PaymentGate`] does all of it for a route, in two halves a web framework's integration calls
 //! around the route: [`PaidRoute::before`] and [`PaidRoute::after`]. With the feature `tower` a
 //! [`PaidRoute`] is a tower layer on the `http` crate's types ([`tower`]); the feature `axum`, on
@@ -20,17 +24,23 @@
 #[cfg(feature = "axum")]
 pub mod axum;
 mod bazaar;
+#[cfg(feature = "signing")]
+mod buyer;
 mod facilitator;
 mod gate;
 mod network;
 mod overrides;
 mod payment;
 mod price;
+#[cfg(feature = "signing")]
+mod signing;
 mod terms;
 #[cfg(feature = "tower")]
 pub mod tower;
 
 pub use bazaar::Listing;
+#[cfg(feature = "signing")]
+pub use buyer::{Buyer, BuyerError};
 pub use facilitator::{Facilitator, FacilitatorError, SettleResponse, VerifyResponse};
 pub use gate::{
     After, Answer, Answered, Asked, Before, BodyError, GateError, PaidRoute, Payer, PaymentEvent,
@@ -40,6 +50,8 @@ pub use network::Network;
 pub use overrides::SettlementOverrides;
 pub use payment::{PaymentHeaderError, PaymentPayload};
 pub use price::{Price, PriceError};
+#[cfg(feature = "signing")]
+pub use signing::{Signer, SigningError};
 pub use terms::{
     AddressError, PaymentRequired, PaymentRequirements, ResourceInfo, Supported, SupportedKind,
 };

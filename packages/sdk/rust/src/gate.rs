@@ -78,6 +78,11 @@ pub enum PaymentEvent<'a> {
     /// text is the reason the buyer got, in a 402 with a failed `PAYMENT-RESPONSE`. Nothing was
     /// settled.
     OverridesRefused(&'a str),
+    /// On a route of [`PaymentGate::charge_up_to_signed`]: the facilitator found the payment
+    /// valid, and the gate could not sign the amount for it, since it cannot read the buyer's
+    /// authorization. The route did not run; the buyer got 402.
+    #[cfg(feature = "signing")]
+    AuthorizationUnread(&'a crate::SigningError),
     /// The route answered without an error status, and its body broke before its end or was
     /// over [`PaidRoute::body_limit`]. Nothing was settled; the buyer got 500.
     BodyFailed(&'a BodyError),
@@ -199,6 +204,30 @@ impl PaymentGate {
         self.route(PaymentRequirements::upto(network, pay_to, max)?)
     }
 
+    /// [`Self::charge_up_to`] in the scheme's self-managed mode (feature `signing`): each amount
+    /// is authorized by `authorizer`, a key of the seller's own, and not by the facilitator's.
+    /// The 402 names that key's account as the receiver authorizer, and after the route answered
+    /// the gate signs the amount with it and sends the signature with `/settle`.
+    ///
+    /// No facilitator can then settle more than the seller signed, and a buyer's open
+    /// authorization can be settled through another facilitator. The key moves no funds, but its
+    /// account must exist on the network: a facilitator simulates the settlement from it. A
+    /// facilitator that relays no self-managed payments refuses each one at `/verify`.
+    #[cfg(feature = "signing")]
+    pub fn charge_up_to_signed(
+        &self,
+        network: Network,
+        pay_to: impl Into<String>,
+        max: Price,
+        authorizer: crate::Signer,
+    ) -> Result<PaidRoute, GateError> {
+        let terms = PaymentRequirements::upto(network, pay_to, max)?
+            .with_receiver_authorizer(authorizer.address());
+        let mut route = self.route(terms)?;
+        route.authorizer = Some(authorizer);
+        Ok(route)
+    }
+
     /// A route for `terms`, refused when the facilitator is known not to settle them.
     fn route(&self, terms: PaymentRequirements) -> Result<PaidRoute, GateError> {
         let network = terms.network();
@@ -218,6 +247,8 @@ impl PaymentGate {
             mime_type: None,
             listing: None,
             body_limit: Some(BODY_LIMIT),
+            #[cfg(feature = "signing")]
+            authorizer: None,
         })
     }
 }
@@ -235,6 +266,9 @@ pub struct PaidRoute {
     /// How much of the route's answer is held before the payment is settled; `None` for a route
     /// that streams.
     body_limit: Option<usize>,
+    /// The seller's own receiver authorizer, for an `upto` route in self-managed mode.
+    #[cfg(feature = "signing")]
+    authorizer: Option<crate::Signer>,
 }
 
 /// What the gate reads of a request. A header that is not text is `None`, as if it were absent.
@@ -436,11 +470,44 @@ impl PaidRoute {
             let required = required.with_reason(verified.invalid_reason.as_deref());
             return Before::Answer(payment_required(&required));
         }
+        // A seller that signs the amount finds out now, before it serves, whether it can.
+        #[cfg(feature = "signing")]
+        if let Err(error) = self.authorized(&payment, &terms, terms.amount()) {
+            self.emit(PaymentEvent::AuthorizationUnread(&error));
+            let reason = match error {
+                crate::SigningError::Credentials => {
+                    "invalid_upto_stellar_payload_unsupported_credential_type"
+                }
+                _ => "invalid_upto_stellar_payload_malformed",
+            };
+            return Before::Answer(payment_required(&required.with_error(reason)));
+        }
         Before::Run(Verified {
             payment,
             terms,
             payer: verified.payer,
         })
+    }
+
+    /// The seller's authorization of `amount` for `payment`, as base64 XDR, on a route of
+    /// [`PaymentGate::charge_up_to_signed`]; `None` on any other route.
+    #[cfg(feature = "signing")]
+    fn authorized(
+        &self,
+        payment: &PaymentPayload,
+        terms: &PaymentRequirements,
+        amount: &str,
+    ) -> Result<Option<String>, crate::SigningError> {
+        const WHAT: &str = "the upto scheme's settle_upto";
+        let Some(authorizer) = &self.authorizer else {
+            return Ok(None);
+        };
+        let malformed = crate::SigningError::Malformed(WHAT);
+        let authorization = payment.authorization().ok_or(malformed.clone())?;
+        let amount = amount.parse::<i128>().map_err(|_| malformed)?;
+        authorizer
+            .receiver_authorization(terms.network(), authorization, amount)
+            .map(Some)
     }
 
     /// How many bytes of the route's answer to hold before [`Self::after`]: the whole body must be
@@ -478,6 +545,18 @@ impl PaidRoute {
             // As upstream: the route ran, and the buyer gets 402 with the reason.
             Err(reason) => {
                 self.emit(PaymentEvent::OverridesRefused(&reason));
+                let failed = SettleResponse::failed(reason, terms.network().as_str());
+                return After::Answer(settlement_failed(&failed));
+            }
+        };
+        #[cfg(feature = "signing")]
+        let payment = match self.authorized(&payment, &terms, terms.amount()) {
+            Ok(Some(entry)) => payment.with_receiver_authorization(entry),
+            Ok(None) => payment,
+            // `before` signed for the same payment, so only an amount that is no number is left.
+            Err(error) => {
+                self.emit(PaymentEvent::AuthorizationUnread(&error));
+                let reason = "invalid_upto_stellar_payload_receiver_authorization".to_owned();
                 let failed = SettleResponse::failed(reason, terms.network().as_str());
                 return After::Answer(settlement_failed(&failed));
             }

@@ -64,6 +64,22 @@ impl PaymentPayload {
         }
     }
 
+    /// The buyer's signed authorization of an `upto` payment, as base64 XDR.
+    #[cfg(feature = "signing")]
+    pub(crate) fn authorization(&self) -> Option<&str> {
+        self.0.get("payload")?.get("authorization")?.as_str()
+    }
+
+    /// The payment as `/settle` gets it in the `upto` scheme's self-managed mode: with the
+    /// seller's own authorization of the amount beside the buyer's.
+    #[cfg(feature = "signing")]
+    pub(crate) fn with_receiver_authorization(mut self, entry: String) -> Self {
+        if let Some(Value::Object(payload)) = self.0.get_mut("payload") {
+            payload.insert("receiverAuthorization".to_owned(), Value::String(entry));
+        }
+        self
+    }
+
     /// Whether the extensions the payment echoes are the ones `required` advertised, by
     /// upstream's rule (`validateExtensions` in `@x402/core`): for each extension the payment
     /// names that the seller advertised, the echoed `info` holds everything the advertised `info`

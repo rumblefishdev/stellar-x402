@@ -111,6 +111,21 @@ impl PaymentRequirements {
         })
     }
 
+    /// These `upto` terms with the seller's own receiver authorizer, an account (`G…`): the
+    /// scheme's self-managed mode, where the seller and not the facilitator authorizes each
+    /// amount. [`Self::with_supported`] then leaves it as it is.
+    pub fn with_receiver_authorizer(mut self, account: &str) -> Self {
+        self.extra.get_or_insert_with(Map::new).insert(
+            RECEIVER_AUTHORIZER.to_owned(),
+            Value::String(account.to_owned()),
+        );
+        self
+    }
+
+    fn receiver_authorizer(&self) -> Option<&Value> {
+        self.extra.as_ref()?.get(RECEIVER_AUTHORIZER)
+    }
+
     /// The scheme's name on the wire: `exact` or `upto`.
     pub(crate) fn scheme(&self) -> &'static str {
         match self.is_upto() {
@@ -152,6 +167,9 @@ impl PaymentRequirements {
     /// facilitator authorizes the amount the seller asks it to settle.
     pub fn with_supported(mut self, supported: &Supported) -> Self {
         if self.is_upto() {
+            if self.receiver_authorizer().is_some() {
+                return self;
+            }
             if let Some(authorizer) = supported.receiver_authorizer(&self) {
                 let authorizer = Value::String(authorizer.to_owned());
                 self.extra
@@ -292,10 +310,11 @@ pub struct Supported {
 
 impl Supported {
     /// Whether the facilitator verifies and settles payments for `terms`: their scheme, on their
-    /// network. For `upto` it must name its receiver authorizer too, see
-    /// [`Self::receiver_authorizer`].
+    /// network. For `upto` terms that name no receiver authorizer of their own it must name its
+    /// own too, see [`Self::receiver_authorizer`].
     pub fn supports(&self, terms: &PaymentRequirements) -> bool {
-        match terms.is_upto() {
+        let delegated = terms.is_upto() && terms.receiver_authorizer().is_none();
+        match delegated {
             true => self.receiver_authorizer(terms).is_some(),
             false => self.kind_of(terms).is_some(),
         }
