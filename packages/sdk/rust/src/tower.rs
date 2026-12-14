@@ -3,7 +3,9 @@
 //!
 //! [`PaidRoute`] is the layer. It wraps a service that takes an `http::Request` and answers an
 //! `http::Response` whose body can be made from bytes, as `http_body_util::Full` and axum's
-//! `Body` can: the gate's own answers (the 402, a facilitator's failure) are built that way.
+//! `Body` can: the gate's own answers (the 402, a facilitator's failure) are built that way, and
+//! so is the route's answer once the layer has held it whole. A held answer's trailers are
+//! dropped; a route that sends trailers is [`PaidRoute::streamed`].
 //!
 //! The layer knows no router, so the 402 names the resource by the request's own path. The
 //! feature `axum` adds what axum's router knows: see [`crate::axum`].
@@ -16,11 +18,15 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use http::header::{HeaderName, ACCEPT, CACHE_CONTROL, HOST, USER_AGENT};
 use http::{HeaderMap, HeaderValue, Request, Response, StatusCode};
+use http_body::Body;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use tower_layer::Layer;
 use tower_service::Service;
 
 use crate::gate::{After, Answer, Asked, Before};
-use crate::{PaidRoute, Payer};
+use crate::{BodyError, PaidRoute, Payer};
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 const PAYMENT_SIGNATURE: &str = "PAYMENT-SIGNATURE";
 
@@ -47,7 +53,9 @@ where
     S: Service<Request<ReqBody>, Response = Response<ResBody>> + Clone + Send + 'static,
     S::Future: Send,
     ReqBody: Send + 'static,
-    ResBody: From<Bytes> + Send + 'static,
+    ResBody: Body + From<Bytes> + Send + 'static,
+    ResBody::Data: Send,
+    ResBody::Error: Into<BoxError>,
 {
     type Response = Response<ResBody>;
     type Error = S::Error;
@@ -73,7 +81,8 @@ async fn handle<S, ReqBody, ResBody>(
 ) -> Result<Response<ResBody>, S::Error>
 where
     S: Service<Request<ReqBody>, Response = Response<ResBody>>,
-    ResBody: From<Bytes>,
+    ResBody: Body + From<Bytes>,
+    ResBody::Error: Into<BoxError>,
 {
     let verified = match paid.before(&asked(&request)).await {
         Before::Answer(answer) => return Ok(response(answer)),
@@ -83,14 +92,28 @@ where
         request.extensions_mut().insert(Payer(payer.to_owned()));
     }
 
-    let mut answered = route.call(request).await?;
-    let status = answered.status().as_u16();
-    let cache_control = text(answered.headers(), CACHE_CONTROL).map(str::to_owned);
+    let (mut answered, body) = route.call(request).await?.into_parts();
+    let status = answered.status.as_u16();
+    // Held whole before the payment is settled, so a body that breaks is not paid for.
+    let body = match paid.holds_body(status) {
+        None => body,
+        Some(limit) => match Limited::new(body, limit).collect().await {
+            Ok(whole) => ResBody::from(whole.to_bytes()),
+            Err(error) => {
+                let error = match error.downcast_ref::<LengthLimitError>() {
+                    Some(_) => BodyError::TooLarge { limit },
+                    None => BodyError::Broken(error.to_string()),
+                };
+                return Ok(response(paid.body_failed(verified, error)));
+            }
+        },
+    };
+    let cache_control = text(&answered.headers, CACHE_CONTROL).map(str::to_owned);
     match paid.after(verified, status, cache_control.as_deref()).await {
-        After::Unsettled => Ok(answered),
+        After::Unsettled => Ok(Response::from_parts(answered, body)),
         After::Paid(headers) => {
-            set(answered.headers_mut(), headers);
-            Ok(answered)
+            set(&mut answered.headers, headers);
+            Ok(Response::from_parts(answered, body))
         }
         After::Answer(answer) => Ok(response(answer)),
     }
