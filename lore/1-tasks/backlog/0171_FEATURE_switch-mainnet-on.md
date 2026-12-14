@@ -76,6 +76,10 @@ hub sees from that moment.
 - Before the first deploy, a check that our workflow built the image: today a deploy takes any
   digest of our image name. The workflow that builds the image signs or attests it, and mainnet's
   deploy verifies that for its digest and refuses without it.
+- Mainnet's deploy takes only a digest that testnet's deploy finished with: a step in
+  `deploy-pubnet.yml` looks for it among the successful deployments of the `production`
+  environment, which records each digest, and refuses without it. It doesn't show that a payment
+  settled on testnet. A deploy by hand on the server skips the step, for an emergency.
 - Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
   0038 decides what a promotion must pass first.
 - The rehearsal of mainnet's unit, `deploy/scripts/check-pubnet-unit.sh`, run again before the
@@ -156,6 +160,9 @@ hub sees from that moment.
     commands only. The runbook leaves mainnet's wallet, its backup and a restore on the server to
     0038, which lists none of them; and who tops up mainnet's account, with a stand-in, is to be
     named before mainnet (ADR 0013).
+  - Before mainnet is switched on, its fee account's top-up is written out step by step and done
+    once for real with a small amount: the runbook has two lines on it, and at the default global
+    budget the account falls from the 25 XLM alarm to 10 XLM in about 7 hours.
   - CI starts testnet's Postgres and portal from their compose files, never mainnet's database
     (`deploy/scripts/check-production-postgres.sh`); the weekly `verify` of 0169 is testnet's.
   - The router passes on a facilitator's `/supported` kinds as they come
