@@ -3064,10 +3064,21 @@ at the copy in Before; a deploy or a new credential since then is only in `/srv/
 first stop the new units and copy those back, the credentials with their dated versions and
 links. Once the cleanup ran, this copy-back is the only rollback: the old files are gone.
 
+If the public address already goes to the router (The router, The switch), first set its route back
+to `http://facilitator:4021` and check it: the old tunnel can't reach the router, so every public
+request would fail.
+
+```sh
+curl -s https://x402-facilitator.sorobanscan.com/health   # no `networks` key: the facilitator answers
+```
+
+Then, on the server:
+
 ```sh
 sudo systemctl disable --now x402-watchdog@testnet.timer x402-wal-testnet@testnet.path \
   x402-backup-testnet@testnet.timer x402@testnet x402-db-testnet@testnet
 sudo systemctl stop x402-portal@production x402-tunnel@production
+sudo docker ps --filter volume=x402-production-postgres-testnet   # the header line only, as in T+5
 sudo docker rm x402-production-facilitator-1 x402-production-postgres-testnet-1 \
   x402-tunnel-production-cloudflared-1
 sudo cp -p /srv/x402/testnet/.env /srv/x402/testnet/digest /srv/x402/testnet/digest.good \
@@ -3076,9 +3087,8 @@ sudo sh -c 'cd /srv/x402/testnet/creds && cp -a ./* /srv/x402/production/creds/'
 ```
 
 Then the playbook from `deploy/production`'s commit before the promotion
-(`git switch --detach origin/deploy/production^1`, the rest as in The playbook): it copies the old
-files back, re-enables the `@production` instances and the old agent config. Start them as in T+0's
-rollback.
+(`git switch --detach 56c3b77a`, the rest as in The playbook): it copies the old files back,
+re-enables the `@production` instances and the old agent config. Start them as in T+0's rollback.
 
 **Cleanup, a day later,** once testnet ran a night's backup from the new directory (`backup-age`
 OK): testnet's leftovers in the shared unit's directories.

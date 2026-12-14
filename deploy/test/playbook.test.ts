@@ -148,6 +148,17 @@ describe("the playbook", () => {
     ]);
   });
 
+  // A check run copies no unit, so it would fail at a unit the server doesn't have yet. The
+  // facilitator's are there since the first deploy.
+  test("a check run skips the units that this run would add", () => {
+    for (const name of [
+      "The portal's unit, enabled at boot",
+      "The router's unit, enabled at boot",
+      "The router's watchdog timer, enabled and started",
+    ])
+      expect(task(name), name).toContain("when: not (ansible_check_mode and units is changed)");
+  });
+
   // Postgres and pgBackRest run as 5432 (ADR 0011, task 0026): the number is reserved on the host,
   // and the WAL folder is theirs alone under a root-only parent.
   test("reserves 5432 for Postgres's files and makes the WAL folders", () => {
