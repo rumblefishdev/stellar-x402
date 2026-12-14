@@ -12,13 +12,14 @@ import type { SorobanRpc } from "@stellar-x402/signer-pool";
 import { getNetworkPassphrase } from "@x402/stellar";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import type { IsNonceUsed } from "./nonce-used.js";
+import type { UptoSimulated, UptoSimulation } from "./simulate-upto.js";
 
 /**
  * `/verify` for `upto` (task 0015), the rules in the spec's "Facilitator Verification Rules": the
  * protocol fields, the client's one auth entry and its tree, the time bounds, the facilitator's
- * safety and the nonce. The simulation (the spec's §6) is the next slice, with the settlement that
- * builds the same call, so a `C…` client's signature is not checked here yet. `createChecker`
- * reaches this only while `UPTO_VERIFY` is on, and `/settle` refuses `upto` until then.
+ * safety and the nonce, then the simulation at the maximum (the spec's §6, `simulate-upto.ts`),
+ * which checks a `C…` client's signature in facilitator-delegated mode. `createChecker` reaches
+ * this only while `UPTO_VERIFY` is on, and `/settle` refuses `upto` until then.
  */
 
 /** The canonical UptoProxy per network (spec, "Canonical UptoProxy Deployments"). */
@@ -78,6 +79,8 @@ export interface UptoVerifyDeps {
    * the read is the check, the only one for a `C…` seller, so a failure is no verdict (a 503).
    */
   nonceUsed: IsNonceUsed;
+  /** The spec's §6: `settle_upto` simulated at the maximum, last, after every cheaper check. */
+  simulate: (payment: UptoSimulation) => Promise<UptoSimulated>;
 }
 
 /** What the `upto` checks need from `createChecker`'s dependencies. */
@@ -251,7 +254,7 @@ export async function checkUpto(
     isAccount ? upto.account(payer) : undefined,
   ]);
   // §2 A G client's signature, as the host checks it, against the account's signers and medium
-  // threshold. A C client's `__check_auth` is the simulation's (the next slice).
+  // threshold. A C client's `__check_auth` is the simulation's, in facilitator-delegated mode.
   if (isAccount && !(account && accountSigned(entry, credentials, deps.network, account))) {
     return refuse(
       UPTO_REASONS.missingSignature,
@@ -311,6 +314,11 @@ export async function checkUpto(
   if (await upto.nonceUsed(payer, nonce)) {
     return refuse(UPTO_REASONS.nonceUsed, payer, "the entry's nonce is already used on chain");
   }
+
+  // §6 Simulation.
+  const delegated = upto.receiverAuthorizers.includes(receiverAuthorizer);
+  const simulated = await upto.simulate({ entry, terms, delegated });
+  if (!simulated.ok) return refuse(simulated.invalidReason, payer, simulated.invalidMessage);
   return {
     response: { isValid: true, payer },
     upto: {
@@ -318,7 +326,7 @@ export async function checkUpto(
       terms,
       payer,
       nonce,
-      delegated: upto.receiverAuthorizers.includes(receiverAuthorizer),
+      delegated,
       currentLedger: latest.sequence,
     },
   };

@@ -94,7 +94,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: false },
-      upto: { verify: false },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 
@@ -175,7 +175,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: true },
-      upto: { verify: false },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 

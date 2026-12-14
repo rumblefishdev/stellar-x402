@@ -22,7 +22,9 @@ import {
   createCloseTimeReader,
   type UptoCheckDeps,
   type UptoTerms,
+  type UptoVerifyDeps,
 } from "../src/settlement/verify-upto.js";
+import type { UptoSimulated } from "../src/settlement/simulate-upto.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
 const network = STELLAR_NETWORKS.testnet;
@@ -185,8 +187,13 @@ function setup(
     now?: bigint;
     /** The payer's account; by default each one exists with its master key alone. */
     account?: xdr.AccountEntry | null;
+    /** The simulation's verdict; a pass by default. */
+    simulated?: UptoSimulated;
   } = {},
 ) {
+  const simulate = vi.fn<UptoVerifyDeps["simulate"]>(
+    async () => overrides.simulated ?? { ok: true, minResourceFee: 22_895n },
+  );
   const nonceUsed = vi.fn<IsNonceUsed>(async () => overrides.used ?? false);
   const latest = vi.fn(async () => ({
     sequence: overrides.latest ?? CURRENT,
@@ -206,11 +213,12 @@ function setup(
           ? undefined
           : (overrides.account ?? account(Keypair.fromPublicKey(address))),
       nonceUsed,
+      simulate,
     },
   };
   const check = (p: PaymentPayload, r: PaymentRequirements = requirements()) =>
     checkUpto(deps, p, r);
-  return { check, nonceUsed, latest, deps };
+  return { check, nonceUsed, latest, deps, simulate };
 }
 
 const refused = (invalidReason: string) =>
@@ -553,9 +561,58 @@ describe("checkUpto", () => {
   });
 
   it("refuses a nonce already used on chain", async () => {
-    const { check } = setup({ used: true });
+    const { check, simulate } = setup({ used: true });
     await expect(check(payload(await entry(terms())))).resolves.toMatchObject({
       response: refused(UPTO_REASONS.nonceUsed),
+    });
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
+  describe("the simulation", () => {
+    it("runs last, with the entry, the terms and the mode", async () => {
+      const { check, simulate } = setup();
+      const signed = await entry(terms());
+      await check(payload(signed));
+      expect(simulate).toHaveBeenCalledOnce();
+      const [payment] = simulate.mock.calls[0]!;
+      expect(payment.delegated).toBe(true);
+      expect(payment.entry.toXDR("base64")).toBe(signed.toXDR("base64"));
+      expect(payment.terms).toMatchObject({
+        from: client.publicKey(),
+        to: payTo,
+        maxAmount: 1000n,
+      });
+    });
+
+    it("tells a self-managed payment's simulation it isn't delegated", async () => {
+      const { check, simulate } = setup();
+      const r = requirements({ extra: { areFeesSponsored: true, receiverAuthorizer: seller } });
+      await check(payload(await entry(terms({ receiverAuthorizer: seller }))), r);
+      expect(simulate.mock.calls[0]![0].delegated).toBe(false);
+    });
+
+    it("answers the simulation's refusal, with the payer", async () => {
+      const { check } = setup({
+        simulated: {
+          ok: false,
+          invalidReason: "invalid_upto_stellar_payload_unexpected_balance_change",
+          invalidMessage: "a third balance changes",
+        },
+      });
+      const { response, upto } = await check(payload(await entry(terms())));
+      expect(response).toEqual({
+        isValid: false,
+        invalidReason: "invalid_upto_stellar_payload_unexpected_balance_change",
+        invalidMessage: "a third balance changes",
+        payer: client.publicKey(),
+      });
+      expect(upto).toBeUndefined();
+    });
+
+    it("isn't reached when an earlier check refuses", async () => {
+      const { check, simulate } = setup({ account: null });
+      await check(payload(await entry(terms())));
+      expect(simulate).not.toHaveBeenCalled();
     });
   });
 
@@ -593,6 +650,7 @@ describe("createChecker's dispatch", () => {
           ledgerCloseSeconds: async () => CLOSE_SECONDS,
           account: async (address: string) => account(Keypair.fromPublicKey(address)),
           nonceUsed: async () => false,
+          simulate: async () => ({ ok: true as const, minResourceFee: 22_895n }),
         },
       }),
     };

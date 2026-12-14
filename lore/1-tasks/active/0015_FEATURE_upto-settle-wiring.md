@@ -101,6 +101,11 @@ history:
       Stan's approval of #340 applied: ADR 0017 decisions 5 (a missed bound reopens once the
       client's nonce is unused) and 6 (a retired receiver authorizer accepted for one window,
       ADR 0013 and 0015 amended), ADR 0018's verifier contract for C accounts, text fixes.
+  - date: "2026-12-14"
+    status: active
+    who: okarcz
+    note: >
+      Slice 2 (the simulation at /verify) decided after a testnet spike: decisions 1-5 below.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -240,6 +245,38 @@ since they touch the spec's "Receiver Authorizer Modes".
 - The catalog's `scheme` filter (from 0032) is now **0178**: it must be done before `upto`
   settlements are cataloged.
 - The `upto` e2e harness's account reads (from 0058) are now **0177**.
+
+## Decisions (slice 2, the simulation at `/verify`)
+
+Decided by okarcz on 2026-12-14, after a testnet spike (fresh accounts, the XLM SAC, the canonical
+proxy).
+
+1. **Facilitator-delegated mode simulates with enforcing auth, and signs nothing.** The draft's
+   source is the receiver authorizer (the fee account), and its authorization is a
+   source-account entry, which the transaction's signature authorizes. The simulation doesn't
+   check that signature, so the host still enforces the client's entry: the spike passed a valid
+   client, refused a stranger's signature (`Error(Auth, InvalidAction)`) and a used nonce
+   (`Error(Auth, ExistingValue)`), and refused the same entry with a draft from another account.
+   The unsigned draft sent signed by another key was refused (`txBadAuth`). A signed
+   address-credential entry at the ceiling would have left a complete call with the RPC, which
+   anyone reading it could land outside `/settle` (threat model). ADR 0017's "sign after the claim"
+   stays. Rejected: recording in both modes (breaks the spec's MUST; a `C…` client's
+   `__check_auth` only at `/settle`), and a signed entry with a short expiry.
+2. **The simulation runs straight on the RPC,** as `trustline.ts` does: no channel account, no
+   lease, no signer. The pool's only simulation is inside `submit()`, which signs and sends.
+3. **The balance check reads `stateChanges`, SAC tokens only.** The writes may be only `from`'s and
+   `payTo`'s balances by the maximum (an account entry for XLM, a trustline for an issued asset's
+   `G…` holder, a `Balance` entry for a `C…` holder, every other field unchanged), the
+   `(from, proxy)` allowance spent to 0, the host's nonce entries and TTLs. A token that isn't a
+   SAC is refused with `unexpected_balance_change` until a decoder exists for it.
+4. **The fee is checked on an enforcing simulation only.** Recording reported 624,875 stroops for a
+   call that enforcing reported at 22,895, over the 500,000 ceiling, so a self-managed payment's
+   fee waits for `/settle`'s enforcing simulation, before anything is sent.
+   `UPTO_MAX_FEE_STROOPS`, 500,000 by default and at least `MAX_FEE_STROOPS`, is `upto`'s ceiling.
+5. **Self-managed mode records with no auth entries,** sourced from the fee account: the RPC refuses
+   recording with any (`cannot set authMode to 'record' with an auth footprint`). The two recorded
+   trees must be the client's signed one and the seller's `settle_upto` call; the client's
+   signature and nonce are the earlier checks'.
 
 ## Acceptance Criteria
 
