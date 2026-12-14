@@ -35,6 +35,9 @@ export const MAX_ALLOWANCE_LEDGERS = 17_280;
  */
 export const UPTO_WINDOW_MARGIN_LEDGERS = 12;
 
+/** The largest i128, the contract's type for the maximum. */
+const I128_MAX = (1n << 127n) - 1n;
+
 export const UPTO_REASONS = {
   malformed: "invalid_upto_stellar_payload_malformed",
   unsupportedCredential: "invalid_upto_stellar_payload_unsupported_credential_type",
@@ -70,6 +73,11 @@ export interface UptoVerifyDeps {
   ledgerCloseSeconds: () => Promise<number>;
   /** A `G…` account's entry, for its signers and thresholds; `undefined` when it doesn't exist. */
   account: (address: string) => Promise<xdr.AccountEntry | undefined>;
+  /**
+   * Whether the payer's nonce is used on chain. Unlike `exact`'s lookup, a failed read throws: here
+   * the read is the check, the only one for a `C…` seller, so a failure is no verdict (a 503).
+   */
+  nonceUsed: IsNonceUsed;
 }
 
 /** What the `upto` checks need from `createChecker`'s dependencies. */
@@ -77,7 +85,6 @@ export interface UptoCheckDeps {
   network: StellarNetwork;
   facilitator: string;
   channels: readonly string[];
-  nonceUsed: IsNonceUsed;
   upto: UptoVerifyDeps;
 }
 
@@ -132,6 +139,19 @@ export async function checkUpto(
   }
   if (!/^[1-9][0-9]*$/.test(requirements.amount)) {
     return refuse(UPTO_REASONS.malformed, undefined, "the maximum must be a positive integer");
+  }
+  // The schema lets these through, and each would throw below: a 500 instead of a refusal.
+  if (BigInt(requirements.amount) > I128_MAX) {
+    return refuse(UPTO_REASONS.malformed, undefined, "the maximum must fit an i128");
+  }
+  if (!Number.isSafeInteger(requirements.maxTimeoutSeconds)) {
+    return refuse(UPTO_REASONS.malformed, undefined, "maxTimeoutSeconds must be an integer");
+  }
+  if (!StrKey.isValidContract(requirements.asset)) {
+    return refuse(UPTO_REASONS.malformed, undefined, "the asset must be a contract address");
+  }
+  if (!isAddress(requirements.payTo)) {
+    return refuse(UPTO_REASONS.malformed, undefined, "payTo must be an address");
   }
   const extra = (requirements.extra ?? {}) as Record<string, unknown>;
   if (extra.areFeesSponsored !== true) {
@@ -288,7 +308,7 @@ export async function checkUpto(
 
   // §4 Single use, on chain. The settlement record's half is `/settle`'s.
   const nonce = credentials.nonce().toString();
-  if (await deps.nonceUsed(payer, nonce)) {
+  if (await upto.nonceUsed(payer, nonce)) {
     return refuse(UPTO_REASONS.nonceUsed, payer, "the entry's nonce is already used on chain");
   }
   return {
