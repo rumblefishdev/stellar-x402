@@ -309,7 +309,7 @@ or remove it after the restart.
   (`gh secret set DEPLOY_SSH_KEY --env production < deploy-production`), then
   `shred -u deploy-production`.
 - The host key: the server's `/etc/ssh/ssh_host_ed25519_key.pub`, read on the server, into
-  `HOST_KEY` in `.github/workflows/deploy-production.yml` and `deploy-app.yml` by pull request.
+  `HOST_KEY` in `.github/workflows/deploy-app.yml`, the job of every deploy, by pull request.
 - The server's address: the repository's secret `DEPLOY_HOST`, one for every deploy (a variable would
   print it in every run's public log). An environment's secret of the same name wins over it,
   so a new environment gets none, and the old copies in `production` and `production-portal` are
@@ -556,9 +556,8 @@ deploy by hand on the server (Deploy, above).
 
 - **A new host key,** after a reinstall: CI refuses the server, as it should. Read the new
   `/etc/ssh/ssh_host_ed25519_key.pub` on the server itself, through Hetzner's console or a session
-  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-production.yml`
-  (testnet's deploy) and `deploy-app.yml` (every other), and record its fingerprint in task 0026's
-  history.
+  you trust, never from a scan; pin it in `HOST_KEY` by pull request, in `deploy-app.yml` (the
+  job of every deploy), and record its fingerprint in task 0026's history.
 - **A leaked or lost deploy key,** here testnet's; each deploy has its own key, on its own line:
   1. On a leak, cut the old key off at once: delete its line; its deploys stop until step 3, and
      the others go on. It is `x402-deploy`'s file, not the one of `deploy`, the admin user, in
