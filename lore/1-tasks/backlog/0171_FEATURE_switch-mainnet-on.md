@@ -187,8 +187,11 @@ hub sees from that moment.
   command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
   never reads one, so neither shows anything there (from 0126).
 - After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
-- The portal and its role move to mainnet's database, with the keys issued in testnet's registry
-  decided first (carry them over, or let each holder take a new one; the count is re-measured then).
+- The portal and its role move to mainnet's database, and the keys issued in testnet's registry move
+  with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
+  of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
+  sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
+  move. Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
 - The mainnet sellers are seeded into mainnet's catalog.
@@ -202,7 +205,8 @@ hub sees from that moment.
 - [ ] A mainnet payment is verified and settled through the one address, and a testnet payment still is
 - [ ] `/supported` lists both networks, and an unfiltered `/discovery/resources` answers mainnet's
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
-- [ ] The keys the hub issued before launch work, or their holders were told to take new ones
+- [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
+      owner
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill

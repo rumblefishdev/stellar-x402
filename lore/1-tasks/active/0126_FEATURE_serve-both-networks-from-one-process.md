@@ -102,7 +102,7 @@ The eight PRs are merged (2026-12-14). In this order:
 
 None on the layout. A process per network answers what `ready` reports, which database holds the
 catalog and the IP limiter's counters, and what a failed startup check stops: each process decides
-for itself. Open until 0171: the keys already issued in testnet's registry.
+for itself. The keys already issued in testnet's registry move to mainnet's unchanged (0171).
 
 ## Acceptance Criteria
 
