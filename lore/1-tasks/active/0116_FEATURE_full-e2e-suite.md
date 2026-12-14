@@ -162,7 +162,7 @@ already settled. No script is removed: the suite takes over the cases it can run
    - A balance check waits until Horizon has the ledger after the one the RPC is on
      (`horizonCaughtUp`): the facilitator confirms through the RPC, may use its other RPC a ledger
      ahead, and Horizon lags both, so "nothing moved" read at once could miss a payment that
-     landed. It costs about 5 s a check; a run takes about 170 s.
+     landed. It costs about 5 s a check; a run takes about 200 s.
    - The MCP area is skipped when `E2E_FACILITATOR_URL` names another facilitator: the deployed
      seller settles through the deployed one whatever the variable says.
    - Two reads of the changing catalog that must agree (the paging test's pages, `list_resources`
