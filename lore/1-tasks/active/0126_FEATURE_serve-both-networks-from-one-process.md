@@ -84,8 +84,9 @@ for itself. Open until 0171: the keys already issued in testnet's registry.
 ## Acceptance Criteria
 
 - [ ] The router and a process per network are ready to serve `stellar:testnet` and
-      `stellar:pubnet` on one address, each with its own channel pool, key, RPC endpoints and
-      database server; mainnet stays switched off
+      `stellar:pubnet` on one address, each with its own database server, OpenBao socket and
+      place for its key, channels and RPC endpoints; mainnet stays switched off, and 0171 fills
+      those places
 - [ ] A payment for a network a process doesn't serve is `invalid_network`
 - [ ] One network's lease lost or database down doesn't stop `/settle` on the other
 - [ ] A failed or rolled-back deploy of one network leaves the other running
@@ -118,3 +119,11 @@ for itself. Open until 0171: the keys already issued in testnet's registry.
    router on the server with the switch of the address to it; mainnet's unit, switched off, with
    its backups off until 0171; and the rehearsal of mainnet's unit on testnet. The names the break
    can't change go to 0172.
+
+### Emerged
+
+7. **Mainnet's key, AppRole, credentials, deploy key, channels and RPC URL list are made in 0171.**
+   Nothing uses them while mainnet is off, and 0100 first settles whether the server has a TPM to
+   bind the credentials to, so making them here would mean making them twice.
+8. **Mainnet's network is fixed in its compose file,** as testnet's is, not read from `.env`: only a
+   rehearsal on the server needed to set it, and the rehearsal runs off the server.
