@@ -761,8 +761,11 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   sees the client's entry and an unsigned draft, which the chain refuses without the fee account's
   signature (`txBadAuth`, testnet 2026-12-14). The fee account signs its address entry only at
   `/settle`, after it wins the claim (ADR 0017).
+  A self-managed payment to a `G…` seller is simulated the same way, from the seller's account.
 - **Residual risk:** None from `/verify`. The client's own entry is in every request, as in `exact`;
-  alone it settles nothing.
+  alone it settles nothing. One gap stays open, refused rather than leaked: with a `C…` seller
+  (task 0146) the simulation can only record, which never runs a `C…` client's `__check_auth`, so
+  `/verify` refuses a `C…` client paying a `C…` seller until 0146 finds a check.
 
 #### A copied disk or snapshot
 

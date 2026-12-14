@@ -20,20 +20,27 @@ import type { UptoTerms } from "./verify-upto.js";
  * maximum against the current ledger, straight on the RPC, never signed or sent, no channel account
  * and no lease.
  *
- * - Facilitator-delegated: enforcing, with the client's entry and the receiver authorizer's auth as
- *   a source-account entry, the draft sourced from the receiver authorizer itself. The host checks
- *   the client's signature (a `C…` client's `__check_auth` too) and its nonce, while nothing the
- *   facilitator signed leaves it: without the receiver authorizer's signature on the transaction
- *   the draft can't land (testnet spike, 2026-12-14). ADR 0017's "sign after the claim" holds.
- * - Self-managed: recording, with no auth entries (the RPC refuses recording with any), the draft
- *   sourced from the fee account. The two recorded trees must be the client's signed one and the
- *   receiver authorizer's `settle_upto` call; the signature and the nonce are `checkUpto`'s.
+ * - A `G…` receiver authorizer, the fee account (facilitator-delegated) or the seller's own account
+ *   (self-managed): enforcing, with the client's entry and the receiver authorizer's auth as a
+ *   source-account entry, the draft sourced from the receiver authorizer itself. The simulation
+ *   doesn't check the transaction's signature, so the host checks the client's signature (a `C…`
+ *   client's `__check_auth` too) and its nonce, while nothing anyone signed for the receiver leaves
+ *   it: without the receiver authorizer's signature on the transaction the draft can't land, and a
+ *   draft from another account is refused (testnet spikes, 2026-12-14). ADR 0017's "sign after the
+ *   claim" holds.
+ * - A `C…` receiver authorizer (self-managed, task 0146), which can't be a transaction's source:
+ *   recording, with no auth entries (the RPC refuses recording with any), the draft sourced from the
+ *   fee account. The two recorded trees must be the client's signed one and the receiver
+ *   authorizer's `settle_upto` call; a `G…` client's signature and every nonce are `checkUpto`'s. A
+ *   `C…` client is refused here: recording never runs its `__check_auth`.
  *
- * Both modes: only SAC tokens (their balance entries are known), and the state changes may be only
- * `from`'s and `to`'s balances by the maximum, the `(from, proxy)` allowance, nonce entries and
- * TTLs. The fee ceiling is checked on the enforcing simulation only: recording overestimates the
- * resource fee (624,875 against 22,895 stroops for one call on testnet), so a self-managed
- * payment's fee is `/settle`'s check, before anything is sent.
+ * Both: only SAC tokens (their balance entries are known), and the state changes may be only
+ * `from`'s and `to`'s balances by the maximum, the `(from, proxy)` allowance, the nonce entries of
+ * `from` and the receiver authorizer, and TTLs. A `C…` wallet that writes its own storage in
+ * `__check_auth` is refused for now (task 0146 decides more). The fee ceiling is checked on the
+ * enforcing simulation only: recording overestimates the resource fee (624,875 against 22,895
+ * stroops for one call on testnet), so with a `C…` receiver authorizer the fee is `/settle`'s check,
+ * before anything is sent.
  */
 
 export const UPTO_SIMULATION_REASONS = {
@@ -67,6 +74,7 @@ export interface UptoSimulateDeps {
 export interface UptoSimulation {
   entry: xdr.SorobanAuthorizationEntry;
   terms: UptoTerms;
+  /** Facilitator-delegated: the receiver authorizer is the facilitator's own account. */
   delegated: boolean;
 }
 
@@ -94,12 +102,27 @@ export async function simulateUpto(
     );
   }
 
-  const source = delegated ? terms.receiverAuthorizer : deps.facilitator;
+  // A `G…` receiver authorizer sources the draft and authorizes as its source account.
+  const enforcing = StrKey.isValidEd25519PublicKey(terms.receiverAuthorizer);
+  if (!enforcing && StrKey.isValidContract(terms.from)) {
+    return refuse(
+      UPTO_SIMULATION_REASONS.simulationFailed,
+      "a C… client's signature can't be checked at /verify when the receiver authorizer is a C… account",
+    );
+  }
+  const source = enforcing ? terms.receiverAuthorizer : deps.facilitator;
   const sequence = await deps.sequence(source);
-  if (sequence === undefined) throw new Error(`the draft's source ${source} doesn't exist`);
+  if (sequence === undefined) {
+    // The facilitator's own account missing is its fault, not the payment's: no verdict.
+    if (delegated || !enforcing) throw new Error(`the draft's source ${source} doesn't exist`);
+    return refuse(
+      UPTO_SIMULATION_REASONS.simulationFailed,
+      `the receiver authorizer's account ${source} doesn't exist`,
+    );
+  }
   const args = settleArgs(terms, terms.maxAmount);
   const receiverTree = invocation(deps.proxy, "settle_upto", args);
-  const auth = delegated
+  const auth = enforcing
     ? [
         payment.entry,
         new xdr.SorobanAuthorizationEntry({
@@ -122,7 +145,7 @@ export async function simulateUpto(
     .setTimeout(0)
     .build();
 
-  const sim = await deps.simulate(draft, delegated ? "enforce" : "record");
+  const sim = await deps.simulate(draft, enforcing ? "enforce" : "record");
   if (rpc.Api.isSimulationError(sim)) return simulationError(sim.error);
   if (rpc.Api.isSimulationRestore(sim)) {
     return refuse(
@@ -134,7 +157,7 @@ export async function simulateUpto(
     return refuse(UPTO_SIMULATION_REASONS.simulationFailed, "unexpected simulation response");
   }
 
-  if (!delegated) {
+  if (!enforcing) {
     const recorded = (sim.result?.auth ?? []).map((a) => ({
       credentials: a.credentials(),
       tree: a.rootInvocation().toXDR("base64"),
@@ -162,6 +185,7 @@ export async function simulateUpto(
     token: terms.token,
     from: terms.from,
     to: terms.to,
+    receiverAuthorizer: terms.receiverAuthorizer,
     amount: terms.maxAmount,
     proxy: deps.proxy,
     passphrase: deps.passphrase,
@@ -169,7 +193,7 @@ export async function simulateUpto(
   if (problem) return refuse(UPTO_SIMULATION_REASONS.unexpectedBalanceChange, problem);
 
   const minResourceFee = BigInt(sim.minResourceFee);
-  if (delegated) {
+  if (enforcing) {
     const total = minResourceFee + BigInt(settlementInclusionFee(await deps.inclusionFee()));
     if (total > BigInt(deps.maxFeeStroops)) {
       return refuse(
@@ -201,6 +225,7 @@ interface Expected {
   token: string;
   from: string;
   to: string;
+  receiverAuthorizer: string;
   amount: bigint;
   proxy: string;
   passphrase: string;
@@ -210,8 +235,8 @@ interface Expected {
  * Why the simulated writes are more than the spec allows, or `undefined` when they are exactly:
  * `from`'s and `to`'s SAC balances by `-amount` and `+amount` (an account entry for XLM, a
  * trustline for an issued asset's `G…` holder, a `Balance` entry for a `C…` holder), the
- * `(from, proxy)` allowance, the host's nonce entries and TTL entries. Every other field of a
- * balance entry must stay the same.
+ * `(from, proxy)` allowance, the host's nonce entries of `from` and the receiver authorizer, and
+ * TTL entries. Every other field of a balance entry must stay the same.
  */
 export function balanceProblem(
   changes: readonly rpc.Api.LedgerEntryChange[] | undefined,
@@ -290,8 +315,12 @@ function contractDataProblem(
 ): string | undefined {
   const contract = Address.fromScAddress(key.contract()).toString();
   const k = key.key();
-  // The host's nonce entries, under the address that authorized (temporary, created).
+  // The host's nonce entries, under the address that authorized (temporary, created): only the
+  // payment's own parties authorize.
   if (k.switch() === xdr.ScValType.scvLedgerKeyNonce()) {
+    if (contract !== expected.from && contract !== expected.receiverAuthorizer) {
+      return `a nonce entry of ${contract}, neither from nor the receiver authorizer, is written`;
+    }
     return key.durability() === xdr.ContractDataDurability.temporary() && !change.before
       ? undefined
       : `a nonce entry of ${contract} is written other than created`;
@@ -370,9 +399,10 @@ function trustlineContract(asset: xdr.TrustLineAsset, passphrase: string): strin
 }
 
 /**
- * The host's auth errors as the spec's codes: a used nonce, and a signature the host refuses (a
- * `G…` client's is `checkUpto`'s first, so this is mostly a `C…` client's `__check_auth`). The
- * error string doesn't say which contract raised a contract error, so every other failure is
+ * The host's auth errors as the spec's codes: a used nonce, and an authorization the host refuses
+ * (a `G…` client's signature is `checkUpto`'s first, so this is mostly a `C…` client's
+ * `__check_auth`; the error doesn't say whose, so the message doesn't either). The error string
+ * doesn't say which contract raised a contract error, so every other failure is
  * `simulation_failed` with the RPC's first line.
  */
 function simulationError(error: string): UptoSimulated {
@@ -383,7 +413,7 @@ function simulationError(error: string): UptoSimulated {
   if (/Error\(Auth, /.test(error)) {
     return refuse(
       UPTO_SIMULATION_REASONS.missingSignature,
-      `the host refuses the client's authorization: ${first}`,
+      `the host refuses an authorization of the payment: ${first}`,
     );
   }
   return refuse(UPTO_SIMULATION_REASONS.simulationFailed, first);

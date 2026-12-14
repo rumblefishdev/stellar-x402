@@ -394,6 +394,19 @@ describe("parseConfig", () => {
     ).toEqual(["UPTO_VERIFY is only allowed on testnet", PUBNET_REFUSED]);
   });
 
+  it("keeps upto's fee ceiling at least MAX_FEE_STROOPS only while UPTO_VERIFY is on (0015)", () => {
+    const fees = { MAX_FEE_STROOPS: "600000", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...minimal, ...fees, UPTO_VERIFY: "true" })).toEqual([
+      "UPTO_MAX_FEE_STROOPS must be at least MAX_FEE_STROOPS",
+    ]);
+    expect(
+      parseConfig({ ...minimal, ...fees, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "600000" })
+        .upto,
+    ).toEqual({ verify: true, maxFeeStroops: 600_000 });
+    // Elsewhere the setting does nothing, so raising MAX_FEE_STROOPS alone still starts.
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "600000" }).upto.maxFeeStroops).toBe(500_000);
+  });
+
   it("requires a postgres:// DATABASE_URL, without echoing it", () => {
     expect(problems({ ...minimal, DATABASE_URL: undefined })).toEqual(["DATABASE_URL is required"]);
     expect(problems({ ...minimal, DATABASE_URL: "mysql://u:secret@db/x" })).toEqual([

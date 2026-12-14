@@ -18,7 +18,8 @@ import type { UptoSimulated, UptoSimulation } from "./simulate-upto.js";
  * `/verify` for `upto` (task 0015), the rules in the spec's "Facilitator Verification Rules": the
  * protocol fields, the client's one auth entry and its tree, the time bounds, the facilitator's
  * safety and the nonce, then the simulation at the maximum (the spec's §6, `simulate-upto.ts`),
- * which checks a `C…` client's signature in facilitator-delegated mode. `createChecker` reaches
+ * which checks a `C…` client's signature whenever the receiver authorizer is a `G…` account (and
+ * refuses a `C…` client otherwise). `createChecker` reaches
  * this only while `UPTO_VERIFY` is on, and `/settle` refuses `upto` until then.
  */
 
@@ -254,7 +255,8 @@ export async function checkUpto(
     isAccount ? upto.account(payer) : undefined,
   ]);
   // §2 A G client's signature, as the host checks it, against the account's signers and medium
-  // threshold. A C client's `__check_auth` is the simulation's, in facilitator-delegated mode.
+  // threshold. A C client's `__check_auth` is the simulation's (enforcing with a G receiver
+  // authorizer; a C receiver authorizer can't source the draft, so a C client is refused there).
   if (isAccount && !(account && accountSigned(entry, credentials, deps.network, account))) {
     return refuse(
       UPTO_REASONS.missingSignature,
