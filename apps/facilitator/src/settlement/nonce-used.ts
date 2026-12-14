@@ -11,7 +11,7 @@ export const NONCE_CONSUMED_REASON = "invalid_exact_stellar_payload_nonce_consum
 /** The same for a settlement that was already claimed: its record ends with this code. */
 export const NONCE_CONSUMED_SETTLE_REASON = "settle_exact_stellar_nonce_consumed_elsewhere";
 
-/** Whether the payer's nonce is used on chain; `false` too when it couldn't be read. */
+/** Whether the payer's nonce is used on chain; `false` too when it couldn't be read, unless strict. */
 export type IsNonceUsed = (payer: string, nonce: string) => Promise<boolean>;
 
 /**
@@ -24,11 +24,16 @@ export type IsNonceUsed = (payer: string, nonce: string) => Promise<boolean>;
  * RPC URL down in that second. The same happens when the URL that answers is a few ledgers behind
  * the one where the other transaction used the nonce: it shows no entry yet. Healthy URLs agree to
  * within a ledger, and nothing here checks the answer's `latestLedger`; an accepted risk.
+ *
+ * With `strict`, a failed read is logged and thrown instead: for `upto` the read is the check
+ * itself, so "couldn't read" must not pass as "unused". `FallbackRpc`'s `RpcUnavailableError`
+ * reaches `/verify`, which answers 503 with no verdict.
  */
 export function createNonceLookup(
   rpc: Pick<SorobanRpc, "getLedgerEntries">,
   network: string,
   logger: Pick<Logger, "warn">,
+  { strict = false }: { strict?: boolean } = {},
 ): IsNonceUsed {
   return async (payer, nonce) => {
     try {
@@ -45,6 +50,7 @@ export function createNonceLookup(
       return entries.length > 0;
     } catch (error) {
       logger.warn("nonce_lookup_failed", { network, error });
+      if (strict) throw error;
       return false;
     }
   };

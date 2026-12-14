@@ -181,7 +181,7 @@ export function buildChecks(
     // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
     assets: createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] }),
     rpc,
-    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc) }),
+    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, logger) }),
   };
 }
 
@@ -193,6 +193,7 @@ export function buildChecks(
 function buildUptoChecks(
   config: Config,
   rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries">,
+  logger: Pick<Logger, "warn">,
 ): UptoVerifyDeps {
   const proxy = UPTO_PROXY[config.network];
   if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
@@ -211,6 +212,7 @@ function buildUptoChecks(
       const { entries } = await rpc.getLedgerEntries(key);
       return entries[0]?.val.account();
     },
+    nonceUsed: createNonceLookup(rpc, config.network, logger, { strict: true }),
   };
 }
 

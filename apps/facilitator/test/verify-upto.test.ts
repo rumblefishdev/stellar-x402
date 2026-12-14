@@ -196,7 +196,6 @@ function setup(
     network,
     facilitator,
     channels: [channel],
-    nonceUsed,
     upto: {
       proxy,
       receiverAuthorizers: [facilitator],
@@ -206,6 +205,7 @@ function setup(
         overrides.account === null
           ? undefined
           : (overrides.account ?? account(Keypair.fromPublicKey(address))),
+      nonceUsed,
     },
   };
   const check = (p: PaymentPayload, r: PaymentRequirements = requirements()) =>
@@ -263,6 +263,22 @@ describe("checkUpto", () => {
       await expect(check(p, requirements({ amount: "0" }))).resolves.toMatchObject({
         response: refused(UPTO_REASONS.malformed),
       });
+    });
+
+    // The schema lets each through, and each would throw deeper in: a 500 instead of a refusal.
+    it.each([
+      ["a maximum past i128", { amount: (1n << 127n).toString() }],
+      ["a fractional maxTimeoutSeconds", { maxTimeoutSeconds: 0.5 }],
+      ["an asset that isn't a contract", { asset: "USDC" }],
+      ["an account as the asset", { asset: payTo }],
+      ["a payTo that isn't an address", { payTo: "0xabc" }],
+    ] as const)("refuses %s as malformed", async (_, override) => {
+      const { check, nonceUsed } = setup();
+      const r = requirements(override as Partial<PaymentRequirements>);
+      await expect(check(payload(await entry(terms())), r)).resolves.toMatchObject({
+        response: refused(UPTO_REASONS.malformed),
+      });
+      expect(nonceUsed).not.toHaveBeenCalled();
     });
 
     it("refuses requirements whose fees aren't sponsored", async () => {
@@ -542,6 +558,13 @@ describe("checkUpto", () => {
       response: refused(UPTO_REASONS.nonceUsed),
     });
   });
+
+  it("gives no verdict when the nonce can't be read", async () => {
+    const { check, nonceUsed } = setup();
+    const down = new Error("rpc down");
+    nonceUsed.mockRejectedValueOnce(down);
+    await expect(check(payload(await entry(terms())))).rejects.toBe(down);
+  });
 });
 
 describe("createChecker's dispatch", () => {
@@ -569,6 +592,7 @@ describe("createChecker's dispatch", () => {
           latest: async () => ({ sequence: CURRENT, closeTime: Number(NOW) }),
           ledgerCloseSeconds: async () => CLOSE_SECONDS,
           account: async (address: string) => account(Keypair.fromPublicKey(address)),
+          nonceUsed: async () => false,
         },
       }),
     };
