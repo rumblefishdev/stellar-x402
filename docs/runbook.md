@@ -3175,8 +3175,32 @@ TPM, or a credential made earlier would be encrypted twice.
 6. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 
-No unit of mainnet's runs after the first two; 0171 enables them. The unit is rehearsed off the
-server, never on it (ADR 0016).
+No unit of mainnet's runs after the first two; 0171 enables them, after the rehearsal below.
+
+### The rehearsal
+
+`deploy/scripts/check-pubnet-unit.sh` runs mainnet's unit beside testnet's on any machine with
+Docker, never on the server (ADR 0016): OpenBao from its own compose file and config, each
+network's database, Transit key, AppRole, fee account and channels (friendbot), each facilitator
+from its own compose file, mainnet's on testnet's values, and the router. The units publish no
+port, as on the server; a container of the check's own takes the payments in. It checks that:
+
+- each facilitator is ready, listed and signing;
+- the router's container reaches both facilitators, and neither facilitator's container reaches
+  the other or the router on any of their addresses;
+- a payment settles through the router and one through mainnet's unit, each fee paid by its own
+  key's account;
+- with testnet's facilitator stopped, the router's `/health` is 503 and mainnet's unit still
+  settles; with mainnet's stopped, the router still settles.
+
+It ends on `ok` and removes every container, volume, network and secret it made, or names what it
+couldn't remove and fails. It keeps the two images it built, `x402-facilitator:check` and
+`x402-router:check`. Run it before a change to either unit is promoted, and in 0171 before mainnet
+is switched on.
+
+Not covered: the units and the deploy on a real systemd (`deploy/test` runs their scripts with
+fakes), the playbook, the server's Docker, Cloudflare, mainnet itself and its RPC URL list (both
+units read testnet's).
 
 ## Not here yet
 
