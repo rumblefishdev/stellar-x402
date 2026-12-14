@@ -8,4 +8,5 @@
 - [upto-proxy-testnet-report.md](upto-proxy-testnet-report.md): `UptoProxy` on testnet: scenarios, transactions, cost and throughput
 - [security/](security/): security review reports and resolved findings
 
-The role-based developer guide is written as a PR to `stellar/stellar-docs`.
+The role-based developer guide is written in `developer-guide/` first, then carried as a PR to
+`stellar/stellar-docs` (ADR 0001).
