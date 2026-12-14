@@ -202,7 +202,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
 
     it("pays the listed price, through the deployed facilitator, and gets the answer", async () => {
       const supported = await call<SupportedResponse>("/supported");
-      const facilitatorKey = supported.body.signers["stellar:*"]![0];
+      const facilitatorKey = supported.body.signers["stellar:testnet"]![0];
       const server = await start(paying());
       await horizonCaughtUp();
       const before = await usdcBalance(buyer.publicKey);
