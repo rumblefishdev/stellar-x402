@@ -1,7 +1,7 @@
 # x402's parts of the company Hetzner server (ADR 0011): the `x402` user, /srv/x402/testnet,
-# /srv/x402/production and /srv/x402/openbao, the compose files and deploy.sh, the systemd units
-# and their scripts, the rotation of OpenBao's audit log, and CI's deploy user with its forced
-# command and one sudo rule.
+# /srv/x402/pubnet, /srv/x402/production and /srv/x402/openbao, the compose files and deploy.sh,
+# the systemd units and their scripts, the rotation of OpenBao's audit log, and CI's deploy user,
+# with a forced command and a sudo rule for each deploy.
 # Since 0027: the CloudWatch agent and its Roles Anywhere signing helper, the files the units and
 # the host probe write under /var/log/x402, and their rotation. Since 0026's backups: Borg and
 # OpenBao's daily snapshot to the Storage Box, with its pinned host key. Since 0106: the portal
@@ -18,8 +18,8 @@
 #   ansible-playbook -i inventory.ini playbook.yaml --check --diff
 #   ansible-playbook -i inventory.ini playbook.yaml
 #
-# It enables the units and starts none but the timers of the watchdog, the host probe and the
-# rotation: the units need their encrypted credentials first, and the agent its certificate
+# It enables the units, but none of mainnet's (task 0171), and starts none but the timers of the
+# watchdog, the host probe and the rotation: the units need their encrypted credentials first, and the agent its certificate
 # (runbook). A changed unit or compose file takes effect at that unit's next restart, so a run
 # never restarts the facilitator. The CloudWatch agent and the metrics agent alone restart, when
 # their config changed: no container waits on either, and the metrics agent's WAL covers the gap.

@@ -134,8 +134,8 @@ a whole zone, to Cloudflare on the Free plan.
   under 100 long texts at once (2026-11-25); amd64 follows the first deploy. The facilitator
   starts it but never waits for it: without the model, search ranks by words alone.
 - **The limits add up to 2.375 GiB for production with testnet's database and the search model,**
-  2.625 GiB with OpenBao; mainnet's facilitator and database add 1.5 GiB (ADR 0016). They are
-  ceilings; testnet uses less. On
+  2.625 GiB with OpenBao; mainnet's facilitator, database and search model add 2.25 GiB (ADR
+  0016). They are ceilings; testnet uses less. On
   2026-11-19 the server had 125 GiB of RAM, every container's limit together came to about
   110 GiB, and ours used 181 MiB.
 - **Testnet and mainnet share OpenBao, the router and the tunnel,** never a facilitator process,
@@ -314,10 +314,11 @@ One request or one stop must never outlast the layer in front of it:
     entry fixes its network: `command="/srv/x402/testnet/deploy.sh",restrict`. The script
     reads only an image digest from `SSH_ORIGINAL_COMMAND` and refuses anything but `sha256:` and
     64 hex digits.
-  - The deploy user isn't in the `docker` group. It may write the environment's `digest.next`
-    and run one command through `sudo`, `systemctl start x402-deploy@<environment>`. A second
-    environment would share the user, the forced command keeping each key to its environment; a
-    user per environment is a question for then (0038).
+  - The deploy user isn't in the `docker` group. It may write each deploy's own `digest.next`
+    and run, through `sudo`, only the start of each deploy's unit: a network's
+    (`systemctl start x402-deploy@<network>`), the portal's and the router's. One user serves
+    every deploy, and the forced command keeps each key to its own; a user per network is
+    0038's question.
   - **The deploy itself is a unit, `x402-deploy@<environment>.service`** (a oneshot, as root), so a
     cancelled job or a dropped runner can't cut it between stopping the old facilitator and
     starting the new one. `deploy.sh` checks the digest, then, holding a `flock` on `digest.next`,
@@ -341,7 +342,8 @@ One request or one stop must never outlast the layer in front of it:
     because of a dependency, the previous image does no better: the deploy fails and the
     facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
     checks the RPC networks and the channels before it starts the HTTP server and exits with
-    `startup_failed`, so the unit crash-loops until its start limit leaves it `failed`.
+    `startup_failed`, so the unit crash-loops until the deploy's 120 s are over. The deploy then
+    stops the unit and removes `digest`, and without one `x402@` is skipped, at a boot too.
     `/health` then doesn't answer at all, and the uptime probe counts that as down (0027).
   - Migrating before the stop and that rollback are both safe: a failed transactional migration
     leaves the schema as it was, a failed online one leaves the steps it finished, which the next

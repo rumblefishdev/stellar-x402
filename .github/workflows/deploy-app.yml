@@ -1,7 +1,8 @@
-# The deploy job of an app of the shared unit (ADR 0016), called by its workflow
-# (deploy-portal-production.yml), which keeps its triggers, paths, queue and image build: sends the
-# image digest over SSH to the app's deploy key's forced command (deploy/production/deploy-app.sh
-# <app>), which waits for the server's deploy unit, then records the digest on the environment's
+# The deploy job of an app of the shared unit or of mainnet's facilitator (ADR 0016), called by its
+# workflow (deploy-portal-production.yml, deploy-router-production.yml, deploy-pubnet.yml), which
+# keeps its triggers, paths, queue and image build: sends the image digest over SSH to the deploy
+# key's forced command (deploy/production/deploy-app.sh <app>, deploy/pubnet/deploy.sh), which
+# waits for the server's deploy unit, then records the digest on the environment's
 # deployment. A job of a called workflow names the environment itself, and its secrets come from
 # it when the caller passes `secrets: inherit` (docs.github.com, Reuse workflows).
 #
@@ -61,7 +62,7 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
           printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          # deploy-app.sh reads only the digest and waits for the deploy unit, so this ends
+          # The forced command reads only the digest and waits for the deploy unit, so this ends
           # with its result.
           ssh -i ~/.ssh/deploy -p "$PORT" \
             -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \
