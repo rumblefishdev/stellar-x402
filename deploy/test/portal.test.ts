@@ -229,6 +229,8 @@ describe("the workflows", () => {
   });
 
   test.skipIf(STUBS)("the facilitator's outlasts a long migration and has its secrets", () => {
+    // The workflow gives its token nothing, and a called job can't have more than its caller.
+    expect(facilitators).toContain("permissions:\n      deployments: write\n    uses: ");
     expect(facilitators).toContain("digest: ${{ inputs.digest || needs.image.outputs.digest }}\n");
     expect(facilitators).toContain("timeout: 75\n");
     expect(facilitators).toContain("secrets: inherit\n");
