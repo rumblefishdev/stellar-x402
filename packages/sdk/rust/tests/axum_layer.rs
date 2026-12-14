@@ -1379,3 +1379,140 @@ async fn a_settlement_that_does_not_answer_in_time_gets_502_with_upstreams_error
         ["facilitator failed: the facilitator did not answer /settle in time"]
     );
 }
+
+/// A body of two chunks, the second of which is an error when `breaks`. The second comes a
+/// moment after the first, so a server that streams has sent its headers by then.
+struct TwoChunks {
+    sent: u8,
+    breaks: bool,
+    pause: std::pin::Pin<Box<tokio::time::Sleep>>,
+}
+
+impl TwoChunks {
+    fn new(breaks: bool) -> Self {
+        Self {
+            sent: 0,
+            breaks,
+            pause: Box::pin(tokio::time::sleep(Duration::from_millis(50))),
+        }
+    }
+}
+
+impl http_body::Body for TwoChunks {
+    type Data = axum::body::Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        use std::future::Future;
+        if self.sent == 1 && self.pause.as_mut().poll(context).is_pending() {
+            return std::task::Poll::Pending;
+        }
+        self.sent += 1;
+        std::task::Poll::Ready(match (self.sent, self.breaks) {
+            (1, _) => Some(Ok(http_body::Frame::data("first, ".into()))),
+            (2, false) => Some(Ok(http_body::Frame::data("second".into()))),
+            (2, true) => Some(Err(std::io::Error::other("the upstream hung up"))),
+            _ => None,
+        })
+    }
+}
+
+/// A seller whose paid route `GET /stream` answers in two chunks, with `paid` adjusted by `set`.
+async fn streaming_seller(
+    breaks: bool,
+    set: impl FnOnce(stellar_x402::PaidRoute) -> stellar_x402::PaidRoute,
+) -> Seller {
+    let fake = FakeFacilitator::start().await;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    let gate = PaymentGate::connect(Facilitator::new(&fake.url).unwrap())
+        .await
+        .unwrap()
+        .on_event(move |event| seen.lock().unwrap().push(format!("{event:?}")));
+    let paid = gate
+        .charge(Network::Testnet, PAY_TO, Price::usdc("0.001").unwrap())
+        .unwrap();
+    let stream = move || async move { axum::body::Body::new(TwoChunks::new(breaks)) };
+    let app = Router::new().route("/stream", get(stream).route_layer(set(paid)));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Seller {
+        url,
+        served: Arc::default(),
+        events,
+        fake,
+    }
+}
+
+#[tokio::test]
+async fn a_streamed_answer_is_held_whole_and_then_settled() {
+    let seller = streaming_seller(false, |paid| paid).await;
+
+    let response = seller.pay("/stream").await;
+
+    assert_eq!(response.status(), 200);
+    assert!(response.headers().contains_key("payment-response"));
+    assert_eq!(response.text().await.unwrap(), "first, second");
+    assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
+
+#[tokio::test]
+async fn a_body_that_breaks_before_its_end_is_not_settled() {
+    let seller = streaming_seller(true, |paid| paid).await;
+
+    let response = seller.pay("/stream").await;
+
+    // Upstream's middleware holds every write until the route ends its answer, so a route that
+    // fails halfway is answered 500 by express and never settled.
+    assert_eq!(response.status(), 500);
+    assert_eq!(response.headers().get("payment-response"), None);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({ "error": "Internal Server Error" })
+    );
+    assert_eq!(seller.asked(), ["/verify"]);
+    assert_eq!(
+        seller.events(),
+        [r#"BodyFailed(Broken("the upstream hung up"))"#]
+    );
+}
+
+#[tokio::test]
+async fn an_answer_over_the_body_limit_is_not_settled() {
+    let seller = streaming_seller(false, |paid| paid.body_limit(12)).await;
+
+    let response = seller.pay("/stream").await;
+
+    assert_eq!(response.status(), 500);
+    assert_eq!(seller.asked(), ["/verify"]);
+    assert_eq!(seller.events(), ["BodyFailed(TooLarge { limit: 12 })"]);
+}
+
+#[tokio::test]
+async fn an_answer_of_exactly_the_body_limit_is_settled() {
+    let seller = streaming_seller(false, |paid| paid.body_limit(13)).await;
+
+    let response = seller.pay("/stream").await;
+
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.unwrap(), "first, second");
+    assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
+
+#[tokio::test]
+async fn a_route_that_streams_is_settled_before_its_body_and_pays_for_a_broken_one() {
+    let seller = streaming_seller(true, |paid| paid.streamed()).await;
+
+    let response = seller.pay("/stream").await;
+
+    // The way out for a route that cannot be held: settled on its status and headers, as part 1
+    // settled every route.
+    assert_eq!(response.status(), 200);
+    assert!(response.headers().contains_key("payment-response"));
+    assert!(response.text().await.is_err(), "the body ends early");
+    assert_eq!(seller.asked(), ["/verify", "/settle"]);
+}
