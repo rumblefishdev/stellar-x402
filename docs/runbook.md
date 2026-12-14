@@ -3171,8 +3171,7 @@ The first two after the promotion that brings it:
    sign and fails without paying; `/verify` goes on. `bao status` must say `Sealed false`: the
    socket is there when it is sealed too, and `/health` keeps the `signer` of the last signature.
 
-The rest comes with task 0171: nothing uses it before. 0100 settles first whether the server has a
-TPM, or a credential made earlier would be encrypted twice.
+The rest comes with task 0171: nothing uses it before.
 
 3. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
    init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
@@ -3228,9 +3227,9 @@ units read testnet's).
   review after the mainnet deploy (0026, ADR 0013).
 - A TPM for the credentials (ADR 0013's first upgrade). Checked on 2026-11-03: the firmware
   exposes none, with no ACPI `TPM2` or `TCPA` table, no SMBIOS type 43 and no `/dev/tpm*` (ASRock
-  Rack B450D4U-V1L, BIOS L2.12, Ryzen 9 3900). Not checked: most likely the Ryzen's fTPM is off in
-  the BIOS. Turning it on needs Hetzner's KVM console and a reboot of the server the explorer
-  shares (0100, before mainnet).
+  Rack B450D4U-V1L, BIOS L2.12, Ryzen 9 3900). Read again on 2026-12-14: the server can most
+  likely have one, but turning it on probably means rebuilding the server the explorer shares.
+  Mainnet starts without it (0100).
 - pgBackRest backups, the database's restore drill and upgrade policy.
 - The agent's config under `cwagent`: the agent hands its `etc/` to `cwagent` at every start and
   its root wrapper translates it at the next one, so a compromised `cwagent` could make the agent

@@ -27,6 +27,11 @@ history:
       From #321: mainnet's key, credentials and deploy key are made here, after 0100; a deploy
       first checks that our workflow built the image; and what a comparison of mainnet's unit
       with testnet's found written nowhere.
+  - date: "2026-12-14"
+    status: backlog
+    who: karolkow
+    note: >
+      No longer waits for 0100: mainnet starts with its credentials in `host` mode, as testnet's.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -41,7 +46,7 @@ hub sees from that moment.
 ## Context
 
 - Waits for 0126, and for what decides and gates mainnet: 0038 (the availability setup), 0121 (the
-  security review), 0100 (the server's TPM), 0010 (the fee values) and 0179's parts 1 and 2 (the
+  security review), 0010 (the fee values) and 0179's parts 1 and 2 (the
   router drops a seller's API key on its way to testnet; the router's threat-model entry).
 - Follow-ups owned elsewhere: 0044 (the MCP on mainnet), 0159 (portal and hub alarms).
 
@@ -69,7 +74,7 @@ hub sees from that moment.
 - Mainnet's RPC URL list, `deploy/pubnet/rpc-urls.pubnet`: choose the providers for mainnet's
   payments, and add the playbook's copy and stamp guard as testnet's list has (0117). Mainnet's
   compose file already reads the file, so the unit can't start before it is there.
-- Mainnet's identity on the server, none of it made in 0126, so that it is made once, after 0100:
+- Mainnet's identity on the server, none of it made in 0126, since nothing used it:
   its Transit key, policy and AppRole in OpenBao, its credentials and `.env`, its deploy key, the
   `production-pubnet` environment and the stub of `deploy-pubnet.yml` on `main` (the runbook's
   "Mainnet's unit", steps 3 to 6). Then its funded account and channels.

@@ -102,7 +102,7 @@ path only.
   another network's files.
 - **Mainnet is ready and switched off when task 0126 ends.** Its directory, compose file, units,
   OpenBao socket and deploy exist on the server; its key, AppRole, credentials and deploy key are
-  made in 0171, after 0100 settles whether the server has a TPM, so none is made twice. Its
+  made in 0171, since nothing uses them before. Its
   database archives WAL into a folder of its own, but pgBackRest, its push and its backup units
   come with 0171, which creates its stanza; its RPC URL list, its signals and its alarms come with
   0171 too. The code still refuses `stellar:pubnet` at start, and no unit of mainnet's is enabled.
