@@ -166,9 +166,12 @@ let metered = gate.charge_up_to_signed(
   that is paid or another one. An account behind a contract (`C…`) cannot sign here.
 - The facilitator must list `upto` for the network; a receiver authorizer of its own is not
   needed.
-- The buyer's payment is read before the route runs, and checked against the route's own terms
-  by the rule a facilitator's `/verify` follows, so the seller serves for no payment it would
-  not sign for, whatever its facilitator let through. The entry must authorize `settle_upto` on
+- The buyer's payment is read before the route runs, and its call is checked against the route's
+  own terms as a facilitator's `/verify` checks it, so the seller serves for no payment it would
+  not sign for, whatever its facilitator let through. What stays the facilitator's word: the
+  buyer's signature, the entry's `valid_after` and `deadline`, and whether its allowance has
+  expired; a facilitator that calls such an entry valid gets the route served and no settlement.
+  The entry must authorize `settle_upto` on
   the network's canonical UptoProxy (testnet has one; where the spec names none, any contract
   passes), for the terms' token, `payTo` and maximum, with the seller's key as the receiver
   authorizer, and under it the one `approve` of that maximum to the proxy. Any other gets 402
@@ -201,7 +204,7 @@ messages word for word. A 402 with an `error` repeats it in the body, `{"error":
 | A valid payment, and the route asks to settle an amount that cannot be     | 402, an empty body, `PAYMENT-RESPONSE` with upstream's reason; the facilitator is not asked, the route's answer is not sent. More than the terms' amount, text that is no amount (`"abc"`, `"0.5"`), `null` or a JSON number, or dollars for a token whose decimals the crate does not know |
 | A valid payment, and the route's `Settlement-Overrides` names no amount    | the route's answer, settled for the terms' whole amount, as upstream settles it; the seller gets `PaymentEvent::OverridesIgnored`                                                                                                                                                           |
 | Self-managed `upto`: a valid payment the seller's key does not sign for    | 402 before the route runs, `error` is the scheme's `invalid_upto_stellar_payload_malformed`, `…_unsupported_credential_type`, `…_wrong_contract` or `…_auth_mismatch`                                                                                                                       |
-| Self-managed `upto`: the amount to settle cannot be signed after the route | 402, an empty body, `PAYMENT-RESPONSE` with `invalid_upto_stellar_payload_receiver_authorization`; the facilitator is not asked                                                                                                                                                             |
+| By hand: `after` gets a payment that another route's `before` verified     | 402, an empty body, `PAYMENT-RESPONSE` with `invalid_upto_stellar_payload_receiver_authorization`; the facilitator is not asked                                                                                                                                                             |
 | A valid payment, and the route's body breaks or is over the limit          | 500 `{"error": "Internal Server Error"}`; nothing is settled                                                                                                                                                                                                                                |
 | The route answered, and the facilitator won't settle or can't              | 402, an empty body, `PAYMENT-RESPONSE` with the reason (for an error status, upstream's message); the route's answer is not sent                                                                                                                                                            |
 | The facilitator answers `settlement_pending` with a transaction hash       | `/settle` is asked once more, as upstream does, and that answer counts. A second `settlement_pending` is 402 while the transaction may still land: the buyer can pay and get nothing                                                                                                        |
@@ -354,7 +357,7 @@ SELLER_ADDRESS=G... cargo run --no-default-features --features actix --example w
 ```
 
 The answers are the ones the axum layer gives: the same requests are run against both
-(`tests/layer/requests.rs`, 52 of them), and a payment was settled on testnet through each. What
+(`tests/layer/requests.rs`, 54 of them), and a payment was settled on testnet through each. What
 is actix-web's own:
 
 - **The middleware goes on the route, after `.to(…)`**: `web::get().to(handler).wrap(paid)`, the
@@ -390,6 +393,11 @@ stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch =
 let buyer = Buyer::new(Signer::from_secret(&std::env::var("BUYER_SECRET")?)?);
 let unpaid = http.get(url).send().await?; // 402
 let required = unpaid.headers()["payment-required"].to_str()?;
+// The seller names the amount and the token: decide before signing.
+let offer = Offer::from_header(required)?;
+if offer.asset != USDC || offer.amount > 10_000 {
+    return Err("more than this request is worth".into());
+}
 let paid = http
     .get(url)
     .header("PAYMENT-SIGNATURE", buyer.pay(required).await?)
@@ -399,9 +407,16 @@ let paid = http
 
 `Buyer::pay` takes the 402's `PAYMENT-REQUIRED` header and returns the `PAYMENT-SIGNATURE` header
 to ask again with. It pays the first `exact` terms on a Stellar network that it can read (an entry
-with an amount that is no number, or a fee the buyer would pay, is passed over for a later one),
-in any SEP-41 token the account holds. The buyer signs one authorization entry and no transaction, and pays no fee: the
-seller's facilitator sends the transfer. `examples/buyer.rs` pays one URL:
+with an amount that is no number, a fee the buyer would pay or an account the crate cannot name
+is passed over for a later one), in any SEP-41 token the account holds. The buyer signs one
+authorization entry and no transaction, and pays no fee: the seller's facilitator sends the
+transfer.
+
+**`pay` has no limit: it signs whatever the seller asks**, any amount of any token the account
+holds. `Offer::from_header` reads the same header without signing and gives the terms `pay` would
+pay (`network`, `asset`, `pay_to`, `amount` in base units), so a caller checks them first, as
+above. `examples/buyer.rs` pays one URL, says what it was asked for, and pays at most
+`MAX_AMOUNT` base units (100000 unless set):
 
 ```bash
 BUYER_SECRET=S... cargo run --features signing --example buyer -- "http://localhost:4020/weather?city=Warsaw"

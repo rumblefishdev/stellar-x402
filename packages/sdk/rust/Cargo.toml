@@ -22,8 +22,8 @@ all-features = true
 
 [features]
 default = ["axum"]
-# The tower layer, on the `http` crate's types: `stellar_x402::tower`. For hyper and for any
-# server built on tower.
+# The tower layer, on the `http` crate's types: `stellar_x402::tower`. For hyper, and for a
+# tower service on those types.
 tower = [
     "dep:bytes",
     "dep:http",

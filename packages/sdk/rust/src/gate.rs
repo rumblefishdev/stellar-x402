@@ -583,7 +583,8 @@ impl PaidRoute {
         let payment = match self.authorized(&payment, &terms, &amount) {
             Ok(Some(entry)) => payment.with_receiver_authorization(entry),
             Ok(None) => payment,
-            // `before` signed for the same payment, so only an amount that is no number is left.
+            // This route's `before` signed for the same payment, so the gate's own integrations
+            // never come here: only a payment that another route's `before` verified does.
             Err(error) => {
                 self.emit(PaymentEvent::AuthorizationUnread(&error));
                 let reason = "invalid_upto_stellar_payload_receiver_authorization".to_owned();
