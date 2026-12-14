@@ -31,8 +31,14 @@ axum = ["tower", "dep:axum"]
 # Signs Soroban authorization entries with an account's key: the buyer's side of `exact`
 # (`stellar_x402::Buyer`) and a seller's own receiver authorizer for `upto`.
 signing = ["dep:ed25519-dalek", "dep:sha2", "dep:stellar-xdr"]
+# The gate as actix-web middleware: `stellar_x402::actix`. Needs Rust 1.88 or newer, as
+# actix-web does from 4.13: see the README's "On actix-web".
+actix = ["dep:actix-web"]
 
 [dependencies]
+# From 4.14: the first that refuses a route built `.wrap(…).to(…)`, which older ones served
+# without the middleware, and past 4.12, the last without the fixes of actix-http 3.12.
+actix-web = { version = "4.14", default-features = false, optional = true }
 axum = { version = "0.8", default-features = false, features = ["matched-path", "original-uri"], optional = true }
 base64 = "0.22"
 bytes = { version = "1", optional = true }
@@ -66,6 +72,10 @@ required-features = ["axum"]
 [[example]]
 name = "weather_hyper"
 required-features = ["tower"]
+
+[[example]]
+name = "weather_actix"
+required-features = ["actix"]
 
 [[example]]
 name = "buyer"
