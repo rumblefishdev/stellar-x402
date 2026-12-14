@@ -210,13 +210,27 @@ SDK, a seller's gate from this crate signs the amount (the second test of `tests
 prints what the gate sends to `/settle`), and the script submits `settle_upto` with both. The
 contract took the crate's signature and moved the amount the seller signed, not the maximum.
 
-**Not run: `/verify` live against a local facilitator with `UPTO_VERIFY=true`** (scope point 2).
-A facilitator needs PostgreSQL and OpenBao; the session's machine has neither, its user cannot
-reach the Docker daemon, and the public facilitator has the flag off. What stands in: the fixture tests for what `/verify` and `/settle` are sent,
-and the two settlements above, which check on chain everything `/verify` simulates. Left for
-whoever has a local facilitator: start it with `UPTO_VERIFY=true`, a seller with
-`charge_up_to_signed` against it, and send a signed `upto` payment (the buyer's entry of
-`live/upto-self-managed.mjs`).
+**Not run yet: `/verify` live against a local facilitator with `UPTO_VERIFY=true`** (scope point
+2). A facilitator needs PostgreSQL with pgvector; the session's machine has none, its user cannot
+reach the Docker daemon, and the public facilitator has the flag off. Prepared for akot to run:
+
+- `live/local-facilitator.mjs` starts a facilitator from a checkout of PR #351's branch with
+  `UPTO_VERIFY=true`, as the facilitator's own `test/live/upto-verify.ts` sets one up. Run by the
+  session up to the database: the account, the channels (testnet transaction `75260eae…8d5f`),
+  the fake OpenBao and the search model start, then `connect ECONNREFUSED 127.0.0.1:15432`.
+- `live/upto-verify-local.mjs` signs a buyer's `upto` entry for each mode and runs
+  `a_local_facilitator_verifies_the_upto_payment_a_gate_sends` (`tests/testnet.rs`): a seller's
+  gate with `charge_up_to_signed`, then `charge_up_to`, sends `/verify` and `/settle` to the
+  facilitator. Run by the session against a stub that answers as the facilitator should
+  (`isValid: true`, then `unsupported_scheme`): the gate sent `payload.authorization` to
+  `/verify`, the amount used and, self-managed, `payload.receiverAuthorization` to `/settle`,
+  and answered 402 after the route.
+- The gate talks to the facilitator through a stand-in that lists `upto` at `/supported`: the
+  facilitator verifies `upto` before it lists it, and by decision 10 a gate does not start a
+  route its facilitator does not list.
+
+What stands in until the run: the fixture tests for what `/verify` and `/settle` are sent, and the
+two settlements above, which check on chain everything `/verify` simulates.
 
 **What PR #344 and PR #351 (0015) say that a seller on this crate meets:**
 
@@ -523,8 +537,8 @@ What is left of this task, and what it waits for:
 - **The `upto` hash through our facilitator** (the first criterion): waits for 0015's later
   slices (`/settle` for `upto`, then `/supported` listing it after 0178 and 0109). Then: a seller
   with `charge_up_to` against the facilitator, an unmodified client's payment, the hash here.
-- **`/verify` live with `UPTO_VERIFY=true`** (scope point 2): for whoever has a local facilitator
-  from PR #344, as PR 4's "Not run" describes.
+- **`/verify` live with `UPTO_VERIFY=true`** (scope point 2): akot runs `live/local-facilitator.mjs`
+  and `live/upto-verify-local.mjs` where Docker is at hand; the result goes under PR 4's notes.
 - **The publication** (the crates.io criterion): the owner's account and token, then the tag
   `rust-v0.1.0`, after the task's pull requests are merged.
 - **For akot to confirm:** decision 10 (a route the facilitator does not settle does not start),

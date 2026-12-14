@@ -9,8 +9,9 @@
 //! contract: testnet USDC comes only from Circle's faucet. `FACILITATOR_URL` names another
 //! facilitator than our public testnet one.
 //!
-//! The last test is one step of `upto-self-managed.mjs` in task 0140's `live/` directory, which
-//! settles an `upto` payment on testnet with the amount this crate signed.
+//! The last two tests are steps of scripts in task 0140's `live/` directory:
+//! `upto-self-managed.mjs` settles an `upto` payment on testnet with the amount this crate
+//! signed, and `upto-verify-local.mjs` has a seller's gate ask a local facilitator's `/verify`.
 // With `signing` alone there is no seller to pay.
 #![cfg(all(feature = "signing", any(feature = "tower", feature = "actix")))]
 
@@ -226,4 +227,111 @@ async fn a_seller_signs_the_amount_of_an_upto_payment_made_on_testnet() {
             .as_str()
             .unwrap()
     );
+}
+
+/// A seller's gate asks a local facilitator, started with `UPTO_VERIFY=true`, about the `upto`
+/// payment in `UPTO_AUTHORIZATION` (the buyer's signed entry), and prints what `/verify` and
+/// `/settle` answered. With `UPTO_AUTHORIZER_SECRET` the seller signs each amount itself;
+/// without it the facilitator at `FACILITATOR_ADDRESS` does.
+///
+/// The gate talks to a stand-in that lists `upto` at `/supported` and passes `/verify` and
+/// `/settle` on to `FACILITATOR_URL` as they came: the facilitator verifies `upto` before it
+/// lists it, and a gate does not start a route its facilitator does not list (decision 10).
+#[cfg(feature = "axum")]
+#[tokio::test]
+#[ignore = "a step of live/upto-verify-local.mjs; needs a local facilitator"]
+async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
+    use axum::{extract::State, http::StatusCode, routing::post, Json};
+    use std::sync::{Arc, Mutex};
+
+    type Answers = Arc<Mutex<Vec<(&'static str, Value)>>>;
+    async fn pass_on(
+        path: &'static str,
+        answers: Answers,
+        body: Value,
+    ) -> (StatusCode, Json<Value>) {
+        let facilitator = std::env::var("FACILITATOR_URL").expect("set FACILITATOR_URL");
+        let url = format!("{}/{path}", facilitator.trim_end_matches('/'));
+        let answer = reqwest::Client::new().post(url).json(&body);
+        let answer = answer.send().await.expect("the local facilitator answers");
+        let status = StatusCode::from_u16(answer.status().as_u16()).unwrap();
+        let body: Value = answer.json().await.expect("a JSON answer");
+        answers.lock().unwrap().push((path, body.clone()));
+        (status, Json(body))
+    }
+
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let authorizer = std::env::var("UPTO_AUTHORIZER_SECRET").ok();
+    let kind = match &authorizer {
+        Some(_) => serde_json::json!({}),
+        None => serde_json::json!({ "receiverAuthorizer": var("FACILITATOR_ADDRESS") }),
+    };
+    let supported = serde_json::json!({ "kinds": [
+        { "x402Version": 2, "scheme": "upto", "network": "stellar:testnet", "extra": kind }
+    ] });
+    let answers = Answers::default();
+    let stand_in = Router::new()
+        .route("/supported", get(move || async move { Json(supported) }))
+        .route(
+            "/verify",
+            post(|State(answers): State<Answers>, Json(body): Json<Value>| {
+                pass_on("verify", answers, body)
+            }),
+        )
+        .route(
+            "/settle",
+            post(|State(answers): State<Answers>, Json(body): Json<Value>| {
+                pass_on("settle", answers, body)
+            }),
+        )
+        .with_state(answers.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let stand_in_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, stand_in).await.unwrap() });
+
+    let gate = PaymentGate::connect(Facilitator::new(&stand_in_url).unwrap())
+        .await
+        .unwrap();
+    let max = Price::token(XLM, var("UPTO_MAX").parse().unwrap()).unwrap();
+    let paid = match authorizer {
+        Some(secret) => gate.charge_up_to_signed(
+            Network::Testnet,
+            var("UPTO_PAY_TO"),
+            max,
+            Signer::from_secret(&secret).unwrap(),
+        ),
+        None => gate.charge_up_to(Network::Testnet, var("UPTO_PAY_TO"), max),
+    }
+    .unwrap();
+    let used: u128 = var("UPTO_USED").parse().unwrap();
+    let route = move || async move { (stellar_x402::SettlementOverrides::base_units(used), "ok") };
+    let app = Router::new().route("/metered", get(route).route_layer(paid));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/metered", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let unpaid = reqwest::get(&url).await.unwrap();
+    let required = STANDARD.decode(unpaid.headers()["payment-required"].as_bytes());
+    let required: Value = serde_json::from_slice(&required.unwrap()).unwrap();
+    let payment = serde_json::json!({
+        "x402Version": 2,
+        "accepted": required["accepts"][0],
+        "payload": { "authorization": var("UPTO_AUTHORIZATION") }
+    });
+    let paid = reqwest::Client::new()
+        .get(&url)
+        .header("PAYMENT-SIGNATURE", support::header_of(&payment))
+        .send()
+        .await
+        .unwrap();
+
+    println!("terms={}", required["accepts"][0]);
+    println!("status={}", paid.status().as_u16());
+    let answers = answers.lock().unwrap().clone();
+    for (path, answer) in &answers {
+        println!("{path}={answer}");
+    }
+    let verify = answers.iter().find(|(path, _)| *path == "verify");
+    let verify = &verify.expect("the gate asked /verify").1;
+    assert_eq!(verify["isValid"], true, "/verify: {verify}");
 }
