@@ -46,8 +46,16 @@ tower-service = { version = "0.3", optional = true }
 
 [dev-dependencies]
 axum = "0.8"
+# For `examples/weather_hyper.rs`: a server on hyper alone.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tower = { version = "0.5", features = ["util"] }
 
 [[example]]
 name = "weather"
 required-features = ["axum"]
+
+[[example]]
+name = "weather_hyper"
+required-features = ["tower"]
