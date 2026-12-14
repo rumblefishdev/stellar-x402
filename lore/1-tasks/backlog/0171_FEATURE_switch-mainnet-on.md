@@ -194,6 +194,10 @@ hub sees from that moment.
   move. Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
+- Decide before the portal moves whether testnet stays keyless (from 0126). For `exact` it
+  needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
+  only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
+  testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
@@ -207,6 +211,7 @@ hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
+- [ ] Whether testnet needs an API key is decided and recorded in ADR 0007
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill
