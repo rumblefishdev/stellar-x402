@@ -17,6 +17,12 @@ export interface AssetKinds {
    * the policy treat a SAC as wasm and open a breaker a SAC can never have (0024).
    */
   confirmed(asset: string): boolean;
+  /**
+   * Whether the last {@link kind} read for this asset got an answer with no instance entry: the
+   * contract doesn't exist. False after an RPC error or a timeout, which tell nothing, and for an
+   * asset never asked. Doesn't change {@link confirmed}.
+   */
+  missing(asset: string): boolean;
 }
 
 /** Past this many cached kinds the oldest is forgotten, so the map can't grow without bound. */
@@ -27,7 +33,8 @@ const READ_TIMEOUT_MS_DEFAULT = 5_000;
 /**
  * Tells a SAC from a wasm token by the executable of the contract's instance entry. A known asset
  * is a SAC without a read. An answer read from the ledger is cached (bounded, oldest forgotten
- * first); an RPC error, a timeout or a missing entry answers `wasm` and is not cached, so the next
+ * first); an RPC error, a timeout or a missing entry answers `wasm` and is not cached (a missing entry is
+ * remembered apart, for {@link AssetKinds.missing}), so the next
  * call asks again and {@link AssetKinds.confirmed} stays false until a read succeeds.
  */
 export function createAssetKinds(deps: {
@@ -41,6 +48,8 @@ export function createAssetKinds(deps: {
   const readTimeoutMs = deps.readTimeoutMs ?? READ_TIMEOUT_MS_DEFAULT;
   /** Insertion order, so the first key is the oldest cached read (a `Map` keeps it). */
   const cache = new Map<string, AssetKind>();
+  /** Assets whose last read found no contract; bounded like the cache, since anyone can name one. */
+  const absent = new Set<string>();
 
   function remember(asset: string, kind: AssetKind) {
     cache.delete(asset);
@@ -51,7 +60,17 @@ export function createAssetKinds(deps: {
     }
   }
 
-  async function read(asset: string): Promise<AssetKind | undefined> {
+  function markAbsent(asset: string) {
+    absent.delete(asset);
+    absent.add(asset);
+    if (absent.size > cacheMax) {
+      const oldest = absent.values().next().value;
+      if (oldest !== undefined) absent.delete(oldest);
+    }
+  }
+
+  /** The kind read from the ledger, `"missing"` for no entry, `undefined` for a timeout. */
+  async function read(asset: string): Promise<AssetKind | "missing" | undefined> {
     const ledgerKey = xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
         contract: new Address(asset).toScAddress(),
@@ -70,7 +89,7 @@ export function createAssetKinds(deps: {
       const result = await Promise.race([deps.rpc.getLedgerEntries(ledgerKey), timeout]);
       if (result === undefined) return undefined;
       const entry = result.entries[0];
-      if (entry === undefined) return undefined;
+      if (entry === undefined) return "missing";
       const executable = entry.val.contractData().val().instance().executable();
       return executable.switch().name === "contractExecutableStellarAsset" ? "sac" : "wasm";
     } finally {
@@ -85,14 +104,21 @@ export function createAssetKinds(deps: {
       if (cached !== undefined) return cached;
       try {
         const kind = await read(asset);
+        if (kind === "missing") {
+          markAbsent(asset);
+          return "wasm";
+        }
+        absent.delete(asset);
         if (kind === undefined) return "wasm";
         remember(asset, kind);
         return kind;
       } catch {
+        absent.delete(asset);
         return "wasm";
       }
     },
     tier: (asset) => (known.has(asset) ? "known" : "other"),
     confirmed: (asset) => known.has(asset) || cache.has(asset),
+    missing: (asset) => absent.has(asset),
   };
 }

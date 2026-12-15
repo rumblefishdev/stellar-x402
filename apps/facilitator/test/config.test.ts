@@ -91,6 +91,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: false },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 
@@ -170,6 +171,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: true },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 
@@ -370,6 +372,30 @@ describe("parseConfig", () => {
         CATALOG_LIST_LOCAL: "true",
       }),
     ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
+  });
+
+  it("judges upto at /verify on testnet only, and only when asked (0015)", () => {
+    expect(parseConfig(minimal).upto.verify).toBe(false);
+    expect(parseConfig({ ...minimal, UPTO_VERIFY: "true" }).upto.verify).toBe(true);
+    expect(problems({ ...minimal, UPTO_VERIFY: "yes" })).toEqual([
+      "UPTO_VERIFY must be one of true, false",
+    ]);
+    expect(
+      problems({ ...minimal, ...pubnet, RPC_URLS: "https://rpc.example", UPTO_VERIFY: "true" }),
+    ).toEqual(["UPTO_VERIFY is only allowed on testnet", PUBNET_REFUSED]);
+  });
+
+  it("keeps upto's fee ceiling at least MAX_FEE_STROOPS only while UPTO_VERIFY is on (0015)", () => {
+    const fees = { MAX_FEE_STROOPS: "600000", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...minimal, ...fees, UPTO_VERIFY: "true" })).toEqual([
+      "UPTO_MAX_FEE_STROOPS must be at least MAX_FEE_STROOPS",
+    ]);
+    expect(
+      parseConfig({ ...minimal, ...fees, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "600000" })
+        .upto,
+    ).toEqual({ verify: true, maxFeeStroops: 600_000 });
+    // Elsewhere the setting does nothing, so raising MAX_FEE_STROOPS alone still starts.
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "600000" }).upto.maxFeeStroops).toBe(500_000);
   });
 
   it("requires a postgres:// DATABASE_URL, without echoing it", () => {
