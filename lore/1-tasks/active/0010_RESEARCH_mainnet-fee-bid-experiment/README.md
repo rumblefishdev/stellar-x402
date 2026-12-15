@@ -61,8 +61,8 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
   of ledgers (at most 491), and in spring 2025 often exactly 501. Since February 2024 it was above
   200 in 3.0% of ledgers and above 10,000 in 0.5%
   ([the whole history](notes/R-bids-from-closed-ledgers.md#the-whole-history)).
-- **The rest are dear periods,** from one ledger to three weeks in spring 2025, at about 400,000.
-  No bid we allow buys a way through them by price.
+- **The rest are dear ledgers,** usually for seconds to minutes. In three weeks of spring 2025 they
+  were 13% of ledgers, scattered, at about 400,000. No bid we allow buys a way through them by price.
 - **The 81,924-stroop testnet charges were rent,** an extension of the test token's instance that 102
   settlements in one ledger each paid for.
 
@@ -71,7 +71,8 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 - **`feeEscalation`: off,** as it is now. Its default maximum of 1,000 is below the bid of 10,000,
   so it would raise nothing.
 - **`maxFeeStroops`: 250,000,** as it is now. The bid takes 20,000 of it at most, so rent decides it, not the
-  fee market. Payments that create a C-address balance stay refused (about 443,000, see
+  fee market. That leaves 230,000 for the resource fee, where the old bid of 200 left 249,600: a
+  payment between the two is now refused, and how often one comes wasn't measured. Payments that create a C-address balance stay refused (about 443,000, see
   [pubnet rent](../../../3-wiki/R-pubnet-new-balance-rent.md)); a higher ceiling for `upto` is 0015's.
 - **The bid: a fixed 10,000 stroops per operation,** the default of `INCLUSION_FEE_STROOPS`.
   The network charges the ledger's price, so it costs more than 100 only in dear ledgers: at most

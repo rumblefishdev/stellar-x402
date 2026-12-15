@@ -4,9 +4,10 @@
 - Date: 2026-10-07, amended 2026-10-14 (task 0018: the bid counts twice), 2026-10-29 (task 0066:
   restore rent), 2026-10-30 (task 0024: payer proof, budget tiers, attributed breakers, what
   the budgets bound), 2026-11-03 (task 0024: API keys on pubnet, and the floor at 5 XLM for
-  task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted) and 2026-11-23
-  (task 0107: each account's quota and fee budget) and 2026-12-04 (task 0126: the rule in
-  either network's process, [ADR 0016](0016-a-facilitator-per-network.md))
+  task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted), 2026-11-23
+  (task 0107: each account's quota and fee budget), 2026-12-04 (task 0126: the rule in
+  either network's process, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-15 (task
+  0010: a fixed fee bid)
 
 ## Context
 

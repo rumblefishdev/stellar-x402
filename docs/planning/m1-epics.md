@@ -161,8 +161,8 @@ From the spine and ADRs, affecting how the work is split:
 - **Decisions this work depends on:** the state store (0013, ADR) is needed before real store
   adapters, and hosting, key custody, logger, metrics and alert backend (0014, ADR) are needed
   before the public testnet deployment and the gate run.
-- **Interim values:** fee escalation and `maxFeeStroops` use interim testnet values (mainnet
-  values: 0010). Numeric budgets and limits are set in config during the build and recorded with
+- **Interim values:** the fee bid and `maxFeeStroops` have their mainnet values (0010). Numeric
+  budgets and limits are set in config during the build and recorded with
   the task.
 - **Gate harness (AD-15):** the proxy's `test.config.json` and `run.sh` (port,
   `Facilitator listening`, `/health`, `/close`, forwarding) live in our repo. A script clones

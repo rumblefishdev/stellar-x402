@@ -67,8 +67,9 @@ none of these ledgers by price.
 ## The whole history
 
 Two months can miss a market that comes back. One random ledger in every 10 minutes from
-2024-02-20, when contracts went live on mainnet, to 2026-12-14: 105,620 ledgers read from the same
-archive, none failed. Each one's Soroban base fee is the price a bid had to meet.
+2024-02-20, when contracts went live on mainnet, to 2026-12-14. About 148,000 such ledgers, of which
+the 105,620 with a contract call have a Soroban price; all of those were read from the same archive.
+Each one's Soroban base fee is the price a bid had to meet.
 
 Ledgers per 10,000 whose price was above the bid:
 
@@ -82,7 +83,8 @@ Ledgers per 10,000 whose price was above the bid:
 - **June 2025:** the price was above 200 in about a third of ledgers, at most 491. A bid of 200
   waited; 500 didn't.
 - **Spring 2025:** a price of exactly 501 came up 74 times, one stroop above a bid of 500. The dear
-  ledgers cost about 384,000–435,000, above our whole ceiling of 250,000.
+  ledgers cost about 384,000–435,000, above our whole ceiling of 250,000. They came scattered over
+  the three weeks: 0–29% of a day's ledgers, at most 6 samples in a row.
 - **Not shown:** room in the ledger at that price, the wait, and what caused 2025's prices. The
   limits are higher today, so they need not come back.
 

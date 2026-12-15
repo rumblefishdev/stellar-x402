@@ -1,7 +1,8 @@
 # ADR 0003: Settle each payment as its own transaction through a channel-account pool
 
 - Status: accepted
-- Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits)
+- Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits) and
+  2026-12-15 (task 0010: a fixed fee bid)
 
 ## Context
 

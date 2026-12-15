@@ -12,7 +12,8 @@ import { requiresApiKey } from "./http/api-key.js";
  * Only `src/main.ts` reads `process.env`; everything else gets the parsed {@link Config} through
  * constructors.
  *
- * Numeric defaults are interim testnet values, except the inclusion bid, measured on mainnet (0010).
+ * Numeric defaults are interim testnet values, except the fee ceiling and the inclusion bid, which
+ * task 0010 set from mainnet's ledgers.
  */
 
 /** Largest delay `setTimeout` accepts; longer ones fire at once. */
@@ -227,7 +228,7 @@ const envSchema = z
     /**
      * Inclusion bid per operation: the most a settlement pays for its place in a ledger. The network
      * charges the ledger's own price, 100 stroops in most ledgers, however much higher the bid is.
-     * Over mainnet's history to 2026-12-15 the price was above 10,000 in 0.5% of ledgers (0010). A
+     * Over mainnet's history to 2026-12-14 the price was above 10,000 in 0.5% of ledgers (0010). A
      * settlement bids it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
      */
     INCLUSION_FEE_STROOPS: feeStroops.default("10000"),
