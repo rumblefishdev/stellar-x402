@@ -2,7 +2,8 @@
 id: "0171"
 title: "Switch mainnet on: the facilitator, the router's defaults and the portal"
 type: FEATURE
-status: backlog
+status: active
+owner: karolkow
 milestone: 3
 related_adr: ["0004", "0011", "0012", "0013", "0018"]
 related_tasks: ["0126", "0038", "0121", "0100", "0010", "0044", "0159", "0179", "0172", "0169", "0151", "0133"]
@@ -44,6 +45,11 @@ history:
     note: >
       Opening no longer waits for the security review (0121) or the phone route for alarms
       (0151): both run on their own, and the Tranche #3 evidence says why.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Started with the least a first mainnet payment needs; the rest of the list follows the opening.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
