@@ -128,6 +128,9 @@ in a planned break, with the services it touches stopped.
    gh run watch <run id> --exit-status
    ```
 
+   The run ends with the testnet payment. If only its `payment` job failed, the deploy itself is
+   done.
+
 3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
    its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
    first, which drains, so no settlement loses its database or the tunnel mid-request, then
@@ -381,10 +384,10 @@ After a deploy from GitHub, the workflow's `payment` job settles one payment on 
 public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
 requires an API key (task 0171), the job needs a testnet key in the repository secret
 `E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
-image. If testnet or friendbot was down, re-run the job: it asks the facilitator which commit it
-runs and refuses any other than its own. A rollback isn't paid for again: an older digest keeps the
-mark it earned. If settlement is broken, cancel the run if it still goes, since a rollback waits for
-it, and roll back (below).
+image. If testnet or friendbot was down, or the router was restarting, re-run the job: it asks the
+facilitator which commit it runs and refuses any other than its own. A rollback isn't paid for
+again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
+goes, since a rollback waits for it, and roll back (below).
 
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
@@ -3257,8 +3260,15 @@ between them starts the database with no push of its WAL.
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
 6. **Its first deploy,** with testnet's digest. `digest.good` says that the image started, not that a
-   payment settled through it, and a deploy by hand skips that check. So first, on the admin's
-   machine, read testnet's latest marks; go on only if the digest below is among them:
+   payment settled through it, and a deploy by hand skips that check. So first read the digest on
+   the server:
+
+   ```sh
+   sudo cat /srv/x402/testnet/digest.good
+   ```
+
+   Then, on the admin's machine, read testnet's latest marks; go on only if that digest is among
+   them:
 
    ```sh
    gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=5' --jq '.[].id' |
@@ -3267,11 +3277,10 @@ between them starts the database with no push of its WAL.
      done | grep 'paid on testnet'
    ```
 
-   Then on the server:
+   Then on the server, with that digest:
 
    ```sh
-   digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
-   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$digest" /srv/x402/pubnet/deploy.sh && echo deployed
+   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
@@ -3315,9 +3324,6 @@ Not set up yet (task 0171):
    mainnet would take an image no testnet payment settled through. Only once testnet requires an
    API key and `E2E_API_KEY` is set: until then the payment skips the key's check and its account's
    budget, which every mainnet payment passes.
-
-A deploy by hand on the server skips that check, so it stays for the first deploy and an
-emergency.
 
 ### The rehearsal
 

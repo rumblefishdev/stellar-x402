@@ -126,7 +126,7 @@ jobs:
       - name: Pay on testnet
         env:
           E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
-          # Refuses to pay through any other image: a later deploy's, or one put there by hand.
+          # Refuses to pay through another commit's image: a later deploy's, or one put there by hand.
           E2E_COMMIT: ${{ github.sha }}
         run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"
 

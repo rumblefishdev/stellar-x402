@@ -46,7 +46,9 @@
   per network (task 0077); the per-network layout before it is in git history. 2026-12-04: a
   facilitator and a database server per network behind a router on the one hostname,
   [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
-  worst-case table has no fee-stats rows (task 0010).
+  worst-case table has no fee-stats rows (task 0010); and mainnet takes only an image a testnet
+  payment settled through, with no staging environment, `production`'s reviewers for mainnet's
+  environment, and Cloudflare's Free plan (task 0171).
 
 ## Context
 
@@ -96,9 +98,8 @@ a whole zone, to Cloudflare on the Free plan.
 ### Platform and containers
 
 - **Docker Compose on the company Hetzner server, in one environment, `production`,** which
-  serves testnet now and mainnet later. A staging environment may come later (0038); nothing
-  below needs renaming for it. [ADR 0016](0016-a-facilitator-per-network.md) makes a network the
-  unit on the server.
+  serves testnet now and mainnet later. [ADR 0016](0016-a-facilitator-per-network.md) makes a
+  network the unit on the server.
   - Our files live in `/srv/x402`, outside the ClickHouse project's directory, which that
     project's deploy overwrites, and are owned by our own Linux user, `x402`.
   - Each network has its own directory, `/srv/x402/<network>/` (`/srv/x402/testnet/`,
@@ -423,8 +424,7 @@ One request or one stop must never outlast the layer in front of it:
   - The client names the network in the request (`network` in the payment requirements:
     `stellar:testnet` or `stellar:pubnet`), and the facilitator settles through that network's
     channel pool, key and RPC endpoints, in that network's own process. The hostname is the
-    `production` environment's; a staging environment would get
-    `x402-facilitator-staging.sorobanscan.com`.
+    `production` environment's.
   - Only testnet is served for now; mainnet's facilitator starts in 0171, and the router sends it
     payments after that.
   - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844, UDP
@@ -920,9 +920,9 @@ One request or one stop must never outlast the layer in front of it:
   the network in the request (tasks 0076, 0077). ADR 0016 brought back the process, directory
   and units per network, and kept the one hostname and tunnel: a router in front reads the
   network the client names.
-- **A staging environment ahead of production now.** Not yet: while production serves only
-  testnet, a deploy that breaks it costs testnet. It costs a second set of containers, a second
-  testnet channel set and its own hostname, and 0038 weighs it before mainnet joins.
+- **A staging environment ahead of production.** Rejected on 2026-12-15 (task 0171): it costs a
+  third set of containers, a second testnet channel set and its own hostname. Testnet runs each
+  image first, and a payment there comes before mainnet takes it.
 - **One database for both networks,** with the network in each record. Rejected: every table,
   key and query would need the network, and a testnet reset or restore would touch mainnet's
   records.

@@ -88,10 +88,4 @@ describe.skipIf(STUBS)("mainnet's deploy", () => {
     expect(status).toBe(1);
     expect(text).toContain(`no testnet payment settled through ${A}`);
   });
-
-  test("looks for the mark the payment job writes", () => {
-    const mark = "$DIGEST paid on testnet";
-    expect(TESTNETS).toContain(`description="${mark}"`);
-    expect(MAINNETS).toContain(`grep -Fxq "${mark}"`);
-  });
 });

@@ -29,7 +29,7 @@ describe("payments: exact on testnet", () => {
   let runner: Keypair;
 
   beforeAll(async () => {
-    // Deploy production pays only through the image it has just deployed.
+    // Deploy production pays only through the commit it has just deployed.
     if (process.env.E2E_COMMIT) {
       const health = await call<{ networks: Record<string, { commit?: string }> }>("/health");
       const running = health.body.networks["stellar:testnet"]?.commit;
