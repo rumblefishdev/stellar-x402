@@ -68,8 +68,9 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 
 ## Recommended for mainnet
 
-- **`feeEscalation`: off,** as it is now. Its default maximum of 1,000 gains nothing over 200.
-- **`maxFeeStroops`: 250,000,** as it is now. The bid takes 400 of it, so rent decides it, not the
+- **`feeEscalation`: off,** as it is now. Its default maximum of 1,000 is below the bid of 10,000,
+  so it would raise nothing.
+- **`maxFeeStroops`: 250,000,** as it is now. The bid takes 20,000 of it at most, so rent decides it, not the
   fee market. Payments that create a C-address balance stay refused (about 443,000, see
   [pubnet rent](../../../3-wiki/R-pubnet-new-balance-rent.md)); a higher ceiling for `upto` is 0015's.
 - **The bid: a fixed 10,000 stroops per operation,** the default of `INCLUSION_FEE_STROOPS`.
