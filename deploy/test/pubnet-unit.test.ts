@@ -1,44 +1,27 @@
-// Mainnet's own unit on the server (0126, ADR 0016), against testnet's: its compose file and its
-// database unit are testnet's under mainnet's names, nothing of it names testnet's, and the
-// playbook makes what it needs and enables what must come back after a reboot.
+// Mainnet's own unit on the server (0126, ADR 0016): nothing of it names testnet's, and the playbook
+// makes what it needs and enables what must come back after a reboot. parity.test.ts compares its
+// files with testnet's.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { renamed } from "./mainnets-names.js";
 import { copied, directory, enabled, param, PLAYBOOK, RENDERED } from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
 /** Without comments and blank lines: only settings count. */
 const code = (text: string) => text.replace(/^\s*#.*\n/gm, "").replace(/^\s*\n/gm, "");
-/** Testnet's text under mainnet's names. */
-const renamed = (text: string) =>
-  text
-    .replaceAll("x402-production", "x402-pubnet")
-    .replaceAll("testnet", "pubnet")
-    .replaceAll("TESTNET", "PUBNET");
 const SRV = "/srv/x402/pubnet";
 
 describe("mainnet's compose file", () => {
   const PUBNET = code(read("pubnet/compose.yaml"));
   const TESTNET = code(read("testnet/compose.yaml"));
 
-  test("is testnet's under mainnet's names, but its subnets", () => {
-    const expected = renamed(TESTNET)
-      .replace("172.31.200.0/28", "172.31.200.80/28")
-      .replace("172.31.200.16/28", "172.31.200.96/28")
-      .replace("172.31.200.48/28", "172.31.200.112/28");
-    expect(PUBNET).toBe(expected);
-  });
-
   test("names nothing of testnet's, and testnet's nothing of mainnet's", () => {
     expect(PUBNET).not.toMatch(/testnet|x402-production|x402-entry/i);
     expect(TESTNET).not.toMatch(/pubnet/i);
   });
-});
-
-test("its forced command is testnet's under its own path", () => {
-  expect(read("pubnet/deploy.sh")).toBe(renamed(read("testnet/deploy.sh")));
 });
 
 test("every subnet on the server is a /28 of 172.31.200.0/24, and no two are the same", () => {
@@ -60,38 +43,10 @@ test("every subnet on the server is a /28 of 172.31.200.0/24, and no two are the
 describe("mainnet's units", () => {
   const db = read("systemd/x402-db-pubnet@.service");
 
-  test("the database's is testnet's under mainnet's names", () => {
-    const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
-    expect(settings(db)).toBe(settings(renamed(read("systemd/x402-db-testnet@.service"))));
-  });
-
   test("the database's sets every variable the compose file requires to `unused`", () => {
     const required = [...read("pubnet/compose.yaml").matchAll(/\$\{([A-Z0-9_]+):\?/g)];
     expect(required.length).toBeGreaterThan(0);
     for (const [, name] of required) expect(code(db)).toMatch(new RegExp(`[= ]${name}=unused\\b`));
-  });
-
-  test("the WAL push's and the backup's are testnet's under mainnet's names, with stamps of their own", () => {
-    const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
-    for (const kind of ["wal-%@.path", "wal-%@.service", "backup-%@.service", "backup-%@.timer"]) {
-      const unit = (network: string) => read(`systemd/x402-${kind.replace("%", network)}`);
-      // wal-stale and backup-age read testnet's stamps: mainnet's jobs must not refresh them.
-      const expected = settings(renamed(unit("testnet"))).replaceAll(
-        "/last-ok/",
-        "/last-ok/pubnet/",
-      );
-      const own = "Environment=X402_LAST_OK=/var/lib/x402/last-ok/pubnet\n";
-      const pubnet = settings(unit("pubnet"));
-      expect(pubnet.includes(own), kind).toBe(kind === "wal-%@.service");
-      expect(pubnet.replace(own, ""), kind).toBe(expected);
-    }
-    expect(directory("/var/lib/x402/last-ok/pubnet")).toBeDefined();
-  });
-
-  test("pgBackRest's config is testnet's with mainnet's stanza", () => {
-    expect(code(read("pubnet/pgbackrest.conf"))).toBe(
-      code(renamed(read("testnet/pgbackrest.conf"))),
-    );
   });
 
   test.each(["x402@.service", "x402-deploy@.service"])("%s, shared, names no testnet", (name) => {
@@ -129,9 +84,10 @@ test("the metrics agent scrapes no mainnet target until task 0171", () => {
 });
 
 describe("the playbook, for mainnet", () => {
-  test("makes its directory, its creds and its WAL folder, Postgres's own", () => {
+  test("makes its directory, its creds, its stamps' and its WAL folder, Postgres's own", () => {
     expect(directory(SRV)).toBeDefined();
     expect(param(directory(`${SRV}/creds`) ?? "", "mode")).toBe("0700");
+    expect(directory("/var/lib/x402/last-ok/pubnet")).toBeDefined();
     expect(param(directory("/var/lib/x402/wal/pubnet") ?? "", "owner")).toBe("x402-pg");
   });
 
