@@ -240,6 +240,11 @@ hub sees from that moment.
   gate, the e2e suite, the payment a promotion settles on testnet, and the unit rehearsal.
 - The portal stays on testnet's database until mainnet is open. Until then the operator issues
   mainnet's keys by hand (`pnpm keys`), for the sellers the team runs.
+- Mainnet is first set up and left off (decided 2026-12-15): its database, backups, facilitator and
+  alarms run, and the router has no `stellar:pubnet` entry. Adding that entry opens it.
+- While it is off, settle who adds the API key to the Prices API and SorobanScan. Neither sends one
+  today (`Facilitator::new` without `with_api_key`), so both would stop selling on testnet once it
+  requires a key, and couldn't sell on mainnet.
 - After mainnet opens, decide with the portal's author; none of it blocks the opening:
   - one portal for each network, each on its own database, or one portal on both;
   - which network the keys issued so far belong to. The API hub offers them for mainnet, and the
