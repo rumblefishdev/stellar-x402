@@ -1587,6 +1587,14 @@ hand.
    plan is the same command. On testnet no settlement reads a key: a plan set there shows only in
    the hub's tab, which reads testnet's database until the portal moves to mainnet's (0171).
 
+   `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
+   owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
+   a typo in the id is not: the seller you meant keeps the plan it had, and whoever holds the
+   mistyped account gets the new one once they sign in. No command removes a plan's row, so set
+   the typo back with `keys plan <the mistyped owner> free`, which prints the same warning, as it
+   is still an owner without a key; then set the right one. `keys list` shows every owner that
+   had a key.
+
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
 the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
@@ -1595,7 +1603,8 @@ its variables by name, so both services run on the defaults built into their ima
 the same. Until 0171 a change is a pull request that adds the variable to both files with the
 same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
 `FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
-lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
+lacks counts as `free`, and its settlements log `account_plan_unknown`, at most once in 15
+minutes for each account and plan name. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
 **Which accounts reach a limit.** Each refusal by a budget logs `spend_limit_reached` with the
@@ -2519,7 +2528,21 @@ answer. In that time a new `/settle` on a connection the tunnel already holds ge
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
 the tunnel, on every network.
 
-**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+After a deploy from GitHub, a rollback by digest included, the workflow's `payment` job settles one
+payment on testnet through the public address. It marks no digest: **Deploy pubnet** reads the
+facilitator's mark alone. It needs `E2E_API_KEY` as the facilitator's does (Deploy, above). A failed
+payment makes the run red and leaves the router on the new image. If testnet or friendbot was down,
+re-run the job: it pays through whatever router runs then. If the router is broken, deploy the last
+good digest.
+
+**With a facilitator deploy in the same promotion:** each waits for its own approval. Approve the
+second once the first's run has ended, its payment included: nothing holds one back for the other,
+and a restart of either can fail the other's payment. Then re-run the failed `payment` job once
+both deploys have ended; until the facilitator's passes, its digest has no mark and **Deploy
+pubnet** refuses it.
+
+**After a router deploy on the server,** which makes no payment, or when the payment failed, show
+that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
 `/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
@@ -3156,8 +3179,7 @@ but the backups' repository. `deploy/pubnet/compose.yaml` is Compose project `x4
 `x402-openbao-pubnet`, its credentials in `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`,
 `x402-db-pubnet@pubnet`, `x402-deploy@pubnet`, `x402-watchdog@pubnet.timer`,
 `x402-wal-pubnet@pubnet.path` and `x402-backup-pubnet@pubnet.timer`. `x402@pubnet` is skipped until
-a deploy writes `digest`; the database until its password exists (Opening mainnet, step 3); the last
-two until their marker exists (step 4).
+a deploy writes `digest`; the last two until their marker exists (Opening mainnet, step 4).
 
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
@@ -3235,8 +3257,7 @@ between them starts the database with no push of its WAL.
 
    ```sh
    sudo ls -A /var/lib/x402/wal/pubnet   # empty, or segments the push sends later
-   sudo systemctl start x402-db-pubnet@pubnet   # skipped, without an error, while step 3's password is missing
-   systemctl is-active x402-db-pubnet@pubnet   # active, or stop here
+   sudo systemctl start x402-db-pubnet@pubnet
    cd /srv/x402/pubnet
    sudo /usr/local/libexec/x402/x402-creds pubnet storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
    pgb() { sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_PUBNET=unused CHANNELS_PUBNET=unused \

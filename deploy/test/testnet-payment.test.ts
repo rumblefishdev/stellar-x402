@@ -8,8 +8,11 @@ const REPO = join(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(join(REPO, path), "utf8");
 const TESTNETS = read(".github/workflows/deploy-production.yml");
 const MAINNETS = read(".github/workflows/deploy-pubnet.yml");
+const ROUTERS = read(".github/workflows/deploy-router-production.yml");
 // main keeps stubs of the deploy workflows (portal.test.ts); these are the real ones' tests.
-const STUBS = [TESTNETS, MAINNETS].some((w) => w.includes("Run this from deploy/production"));
+const STUBS = [TESTNETS, MAINNETS, ROUTERS].some((w) =>
+  w.includes("Run this from deploy/production"),
+);
 
 const A = `sha256:${"a".repeat(64)}`;
 const B = `sha256:${"b".repeat(64)}`;
@@ -47,11 +50,17 @@ printf '%s' "$body" | jq -r "$filter"`;
 }
 
 describe.skipIf(STUBS)("the testnet payment after a deploy", () => {
-  test("runs a test that exists: with no match vitest skips them all and passes", () => {
-    const name = TESTNETS.match(/test:testnet payments\.e2e -t "(.*)"\n/)?.[1];
-    expect(name).toBeDefined();
-    expect(read("e2e/test/payments.e2e.test.ts")).toContain(`it("${name}`);
-  });
+  test.each([
+    ["the facilitator's", TESTNETS],
+    ["the router's", ROUTERS],
+  ])(
+    "%s runs a test that exists: with no match vitest skips them all and passes",
+    (_, workflow) => {
+      const name = workflow.match(/test:testnet payments\.e2e -t "(.*)"\n/)?.[1];
+      expect(name).toBeDefined();
+      expect(read("e2e/test/payments.e2e.test.ts")).toContain(`it("${name}`);
+    },
+  );
 
   test("pays only through the commit this run built, as the image reports it", () => {
     expect(TESTNETS).toContain("build-args: GIT_COMMIT=${{ github.sha }}\n");
@@ -69,6 +78,15 @@ describe.skipIf(STUBS)("the testnet payment after a deploy", () => {
       "api repos/o/r/deployments?environment=production&sha=abc&per_page=1 --jq .[0].id",
       `api repos/o/r/deployments/7/statuses -f state=success -f description=${A} paid on testnet`,
     ]);
+  });
+
+  test("the router's runs after every successful deploy, a rollback's too, and marks no digest", () => {
+    const job = ROUTERS.split("\n  payment:\n")[1];
+    // A rollback skips the image job, and without this condition the skip reaches the payment.
+    expect(job).toContain("if: ${{ !cancelled() && needs.deploy.result == 'success' }}\n");
+    expect(job).not.toContain("deployments: write");
+    // A router deploy doesn't change which commit the facilitator runs.
+    expect(job).not.toContain("E2E_COMMIT");
   });
 });
 

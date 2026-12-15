@@ -640,6 +640,7 @@ describe("createChecker's dispatch", () => {
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       assets: createAssetKinds({ rpc: rpc as never, known: [] }),
       rpc: rpc as never,
       ...(withUpto && {
