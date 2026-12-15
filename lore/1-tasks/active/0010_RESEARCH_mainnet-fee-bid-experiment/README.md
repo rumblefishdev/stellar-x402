@@ -36,6 +36,12 @@ history:
     note: >
       Started, from public data instead of our own payments: every closed ledger holds the bids
       that got in and what they used.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Read mainnet's whole history since February 2024: bids above 200 do gain in dear periods.
+      The bid becomes a fixed 10,000 stroops per operation, and the fee-stats bid goes.
 ---
 
 # Measure inclusion-fee bids against inclusion delay on mainnet
@@ -49,10 +55,14 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 
 ## Result
 
-- **A bid of 200 stroops per operation is enough.** It finds room in the next ledger in 99% of
-  cases, a bid of 100 in 80%. 1,000 and 10,000 do no better than 200.
-- **The remaining 1% are dear periods,** from one ledger to about five minutes. No bid we allow buys
-  a way through them by price.
+- **In the last two months a bid of 200 per operation was enough.** It found room in the next
+  ledger in 99% of cases, a bid of 100 in 80%, and higher bids did no better.
+- **Mainnet's whole history says otherwise.** In June 2025 the price was above 200 in about a third
+  of ledgers (at most 491), and in spring 2025 often exactly 501. Since February 2024 it was above
+  200 in 3.0% of ledgers and above 10,000 in 0.5%
+  ([the whole history](notes/R-bids-from-closed-ledgers.md#the-whole-history)).
+- **The rest are dear periods,** from one ledger to three weeks in spring 2025, at about 400,000.
+  No bid we allow buys a way through them by price.
 - **The 81,924-stroop testnet charges were rent,** an extension of the test token's instance that 102
   settlements in one ledger each paid for.
 
@@ -62,14 +72,16 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 - **`maxFeeStroops`: 250,000,** as it is now. The bid takes 400 of it, so rent decides it, not the
   fee market. Payments that create a C-address balance stay refused (about 443,000, see
   [pubnet rent](../../../3-wiki/R-pubnet-new-balance-rent.md)); a higher ceiling for `upto` is 0015's.
-- **The automatic bid stays.** To decide: raise its floor from 100 to 200. It is 200 today only
-  because of how the RPC counts fee bumps, and falls to 100 when `getFeeStats` has never answered.
-  The charge follows the ledger's base fee, so a higher floor costs nothing in calm ledgers.
+- **The bid: a fixed 10,000 stroops per operation,** the default of `INCLUSION_FEE_STROOPS`.
+  The network charges the ledger's price, so it costs more than 100 only in dear ledgers: at most
+  20,000 stroops per settlement. The `getFeeStats` bid goes: it was 200 only because of how the
+  RPC counts fee bumps, fell to 100 when `getFeeStats` had never answered, and added a read before
+  every `/verify`.
 
 ## Acceptance Criteria
 
 - [x] A bid → delay → fee table for mainnet (the delay is modelled from closed ledgers)
 - [x] The 81,924-stroop testnet charges explained
 - [x] Recommended `feeEscalation` and `maxFeeStroops` defaults
-- [ ] The floor of the automatic bid decided, and the documents that wait for this task's values
+- [x] The bid decided (a fixed 10,000), and the documents that wait for this task's values
       (ADR 0003, ADR 0007, the spine, `config.ts`) updated

@@ -11,6 +11,10 @@ history:
     status: mature
     who: karolkow
     note: "Measured from public ledgers, read only; attacked by an independent review, which changed the part on dear periods."
+  - date: "2026-12-15"
+    status: mature
+    who: karolkow
+    note: "Added mainnet's whole history, which shows bids above 200 gaining in 2025; the fee-stats bid is gone."
 ---
 
 # Which inclusion-fee bid gets into a mainnet ledger
@@ -60,9 +64,37 @@ out both ways: 19 periods lasted up to a minute, 6 lasted 74–150 s and one 285
 favour long periods, so most are shorter than this list suggests. A bid of 10,000 gets into almost
 none of these ledgers by price.
 
-## The automatic bid
+## The whole history
 
-With no `INCLUSION_FEE_STROOPS`, we bid p90 of `getFeeStats`, at least 100 and at most 10,000.
+Two months can miss a market that comes back. One random ledger in every 10 minutes from
+2024-02-20, when contracts went live on mainnet, to 2026-12-14: 105,620 ledgers read from the same
+archive, none failed. Each one's Soroban base fee is the price a bid had to meet.
+
+Ledgers per 10,000 whose price was above the bid:
+
+| Period                    | Bid 200 | Bid 500 | Bid 1,000 | Bid 10,000 |
+| ------------------------- | ------: | ------: | --------: | ---------: |
+| Whole history             |     298 |      68 |        57 |         52 |
+| 28 March – 18 April 2025  |   2,874 |   1,793 |     1,437 |      1,275 |
+| June 2025                 |   3,100 |       0 |         0 |          0 |
+| Last 12 months            |      25 |      24 |        24 |         23 |
+
+- **June 2025:** the price was above 200 in about a third of ledgers, at most 491. A bid of 200
+  waited; 500 didn't.
+- **Spring 2025:** a price of exactly 501 came up 74 times, one stroop above a bid of 500. The dear
+  ledgers cost about 384,000–435,000, above our whole ceiling of 250,000.
+- **Not shown:** room in the ledger at that price, the wait, and what caused 2025's prices. The
+  limits are higher today, so they need not come back.
+
+The explorer's database holds all 15.5 million ledgers, but not the price alone: it keeps one
+charge per transaction, the place and the contract's execution together, and its `base_fee` column
+is always 100. It proves cheap ledgers cheap (since February 2026, 96.9% of ledgers with contract
+calls were at most 10,000) and can't tell the dear ones apart.
+
+## The automatic bid (removed)
+
+Until 2026-12-15, with no `INCLUSION_FEE_STROOPS`, we bid p90 of `getFeeStats`, at least 100 and at
+most 10,000. It is gone: the bid is now a fixed 10,000 by default.
 Replayed on 150 random windows of 50 ledgers, it was 200 in 148 and did as well as a fixed 200 or
 1,000 (147 of 150 in the next ledger; 117 for a bid of 100).
 
