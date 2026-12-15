@@ -2383,8 +2383,9 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 ## The router
 
 The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
-reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
-that network's facilitator; `/discovery/*` goes to the network the query names or the default
+reads the network a `/verify` or `/settle` names and forwards the request once, unchanged but for
+an API key the network doesn't take, to that network's facilitator; `/discovery/*` goes to the
+network the query names or the default
 one (testnet until task 0171); `/health` and `/supported` answer for every network. It holds no
 key and no database, and it never retries.
 

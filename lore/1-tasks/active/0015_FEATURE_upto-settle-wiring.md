@@ -180,6 +180,10 @@ since they touch the spec's "Receiver Authorizer Modes".
    #340). A C account proves through a small verifier contract of ours, simulated only; a
    multisig seller whose owner left waits for a SEP-53 proof or an operator's unlink.
 
+   From 0179: the router passes testnet no API key, so this check on testnet would refuse every
+   delegated `/settle` until testnet joins `KEY_NETWORKS` in `apps/router/src/main.ts`. That would
+   again show testnet's process keys that mainnet accepts later: weigh it against a keyless testnet.
+
 ## Implementation
 
 - **`/verify` for `upto`**, the rules in the contract README's "Facilitator guide › Verify".

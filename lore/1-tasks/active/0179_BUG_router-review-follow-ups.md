@@ -209,7 +209,8 @@ network, and already waits for this task.
       facilitator without `Authorization`, while a pubnet-bound `/verify` and `/settle` keep it.
       Tests pin both, and ADR 0016:46-48 and the router README say so
 - [x] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
-      and "A flood of oversized bodies", and its list at :3-6 names the router
+      and, under "The router stops", oversized and unfinished bodies, and its list at :3-6 names
+      the router
 - [x] Behind a router whose default network is mainnet, the gate records testnet's commit and
       takes testnet's fee account. This also holds when mainnet answers `/supported` but its
       `/health` is a 503. The gate still works against a single facilitator. The reading of

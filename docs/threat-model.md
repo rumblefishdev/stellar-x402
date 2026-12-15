@@ -607,9 +607,9 @@ covered here.
   API, and a paid plan is 0038's to decide, so today that rule may not be ours to set.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
-  behind it and may get a 500. The flood needs no pubnet: today's testnet process reads the
-  registry for a request that names `stellar:pubnet`, though there it holds up nobody, since
-  testnet's payments carry no key. Counting these requests by IP would stop it, but one caller
+  behind it and may get a 500. Until mainnet is on, the flood reads no registry: the router answers
+  a request that names `stellar:pubnet` itself, and passes testnet no key. Counting these requests
+  by IP would stop it, but one caller
   without a key could then lock out every seller behind its address, as sellers on Cloudflare
   Workers are (0060). A budget of their own for refused requests has the same fault if it is
   checked before the read, and spares no read if it is checked after; remembering unknown hashes
@@ -792,12 +792,13 @@ plaintext.
   (`createAuthHeaders` in `@x402/core` isn't told the network). Testnet reads no key, but whoever
   runs code in its container could collect the keys and use them on mainnet.
 - **Mitigation:** The router passes `Authorization` on only to a network that takes keys, mainnet
-  alone, and never on `/discovery/*`. Tests pin both. A facilitator can't reach the router or the
-  other facilitator: no Docker network holds two facilitators, and the router listens only on the
-  tunnel's network (ADR 0016).
+  alone, and never on `/discovery/*`. Tests pin both. Over Docker's networks a facilitator can't
+  call the router or the other facilitator: no network holds two facilitators, and the router
+  listens only on the tunnel's (ADR 0016; still to be checked on the server itself, task 0171).
 - **Residual risk:** A key sent to testnet before the router dropped it may have been seen there, and
   the keys issued so far stay valid on mainnet (task 0171). One that leaked is revoked as in "A key
-  leaks".
+  leaks". A break-in can also write to testnet's registry ("The registry or its backup is read"): a
+  key added there would reach mainnet with 0171's copy, unless the rows are checked first.
 
 #### Code runs in the router's container
 
@@ -812,10 +813,10 @@ plaintext.
 - **Mitigation:** It has nothing to sign with, and the payer's signature binds an `exact` payment's
   amount and `payTo`: one changed on the way fails the facilitator's checks, and a facilitator
   refuses any network but its own. The container is read-only, has no capabilities and publishes no
-  port. A key read here is revoked like a leaked one, from the next request. Before mainnet, the
-  router's deploy takes only an image our workflow built (task 0171).
-- **Residual risk:** A key read here spends its owner's budgets until someone notices, and nothing
-  shows that it was read. A forged answer goes unseen unless the seller checks the transaction on
+  port. A key read here is revoked like a leaked one, from the next request.
+- **Residual risk:** Nothing checks yet that our workflow built the image a deploy names: task 0171
+  adds that before mainnet. A key read here spends its owner's budgets until someone notices, and
+  nothing shows that it was read. A forged answer goes unseen unless the seller checks the transaction on
   chain. In facilitator-delegated `upto` (ADR 0018, not served yet) the payer signs a ceiling, not
   the amount, so this attacker, who sees the seller's own key and the payment, could settle at the
   ceiling, still to the seller.
@@ -825,13 +826,15 @@ plaintext.
 - **Attack:** Someone crashes or exhausts the router, the one process in front of both networks. It
   holds each `/verify` and `/settle` body, up to 64 KiB, until it has all of it, so many requests that
   never finish fill its memory: 4,000 of them took it to 342 MB (measured on a laptop,
-  2026-12-15), and its container has 256 MB. A body over 64 KiB is read to its end and dropped, not
-  kept, and its 413 counts in no limiter.
+  2026-12-15), and its container has 256 MB. Of a longer body it keeps at most 64 KiB and reads the
+  rest to its end; its 413 counts in no limiter.
 - **Mitigation:** Node ends a request that isn't complete after 300 s. Cloudflare bounds an
   upload's size and is the only way in. The watchdog restarts a router that hangs, and its unit one
-  that exits.
-- **Residual risk:** No limit of the router's own on unfinished requests. How many of them
-  Cloudflare passes on isn't measured. Task 0038 decides it with the rest of the edge's limits.
+  that exits, up to 5 starts in 5 minutes.
+- **Residual risk:** No limit of the router's own on unfinished requests. One that keeps killing
+  the router leaves both networks down after those 5 starts, until an operator resets its unit
+  (`systemctl reset-failed`). How many of them Cloudflare passes on isn't measured. Task 0038
+  decides it with the rest of the edge's limits.
 
 ## Monitoring
 

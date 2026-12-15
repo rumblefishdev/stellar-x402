@@ -200,7 +200,8 @@ hub sees from that moment.
   with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
   of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
   sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
-  move. Re-count the keys then.
+  move. Decide how the rows are checked before the copy: whoever broke into testnet's facilitator
+  could have added a key or raised a plan there (threat model, "Router"). Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
 - Decide before the portal moves whether testnet stays keyless (from 0126). For `exact` it
