@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 milestone: 3
 related_adr: ["0004", "0011", "0012", "0013", "0018"]
-related_tasks: ["0126", "0038", "0121", "0100", "0010", "0044", "0159", "0179", "0172", "0169"]
+related_tasks: ["0126", "0038", "0121", "0100", "0010", "0044", "0159", "0179", "0172", "0169", "0151", "0133"]
 tags: [facilitator, mainnet, launch, priority-medium, effort-medium, platform]
 links: []
 history:
@@ -32,6 +32,12 @@ history:
     who: karolkow
     note: >
       No longer waits for 0100: mainnet starts with its credentials in `host` mode, as testnet's.
+  - date: "2026-12-15"
+    status: backlog
+    who: karolkow
+    note: >
+      Waits split into preparation, which can start now, and opening to payments. 0010 gates
+      nothing; added the phone route for alarms (0151) and `exact` only at launch.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -45,9 +51,22 @@ hub sees from that moment.
 
 ## Context
 
-- Waits for 0126, and for what decides and gates mainnet: 0038 (the availability setup), 0121 (the
-  security review), 0010 (the fee values) and 0179's parts 1 and 2 (the
-  router drops a seller's API key on its way to testnet; the router's threat-model entry).
+- Its preparation can start now: mainnet's units, backups, signals and alarms, the tests that hold
+  mainnet's unit to testnet's, the top-up written out, and the owner's steps that spend no money
+  (key, AppRole, `.env`, deploy key, the `production-pubnet` environment).
+- Opening mainnet to payments waits for:
+  - 0121, the security review, which the RFP asks for before mainnet ("Security review before
+    mainnet production"). Its findings hold the refusal of `stellar:pubnet` in `config.ts`, whose
+    message still names 0048, done on 2026-11-26;
+  - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
+    the edge's limits and the registry's pool;
+  - a phone or SMS route for the alarms that cost money (ADR 0011, "Slack is not a pager"), with
+    the monitoring choices that block mainnet (0151);
+  - 0126's last PR and 0179's parts 1 and 2: the router drops a seller's API key on its way to
+    testnet, and the threat model has the router's entry.
+- Mainnet starts with `exact` only. `upto` on mainnet brings its own gates: 0133, ADR 0015's
+  re-check of the hot key, and 0100.
+- 0010 gates nothing: mainnet starts with today's fee values (below).
 - Follow-ups owned elsewhere: 0044 (the MCP on mainnet), 0159 (portal and hub alarms).
 
 ## Implementation
