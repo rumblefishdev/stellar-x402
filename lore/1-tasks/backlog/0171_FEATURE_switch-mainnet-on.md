@@ -38,6 +38,12 @@ history:
     note: >
       Waits split into preparation, which can start now, and opening to payments. 0010 gates
       nothing; added the phone route for alarms (0151) and `exact` only at launch.
+  - date: "2026-12-15"
+    status: backlog
+    who: karolkow
+    note: >
+      Opening no longer waits for the security review (0121) or the phone route for alarms
+      (0151): both run on their own, and the Tranche #3 evidence says why.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -55,15 +61,16 @@ hub sees from that moment.
   mainnet's unit to testnet's, the top-up written out, and the owner's steps that spend no money
   (key, AppRole, `.env`, deploy key, the `production-pubnet` environment).
 - Opening mainnet to payments waits for:
-  - 0121, the security review, which the RFP asks for before mainnet ("Security review before
-    mainnet production"). Its findings hold the refusal of `stellar:pubnet` in `config.ts`, whose
-    message still names 0048, done on 2026-11-26;
   - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
     the edge's limits and the registry's pool;
-  - a phone or SMS route for the alarms that cost money (ADR 0011, "Slack is not a pager"), with
-    the monitoring choices that block mainnet (0151);
   - 0126's last PR and 0179's parts 1 and 2: the router drops a seller's API key on its way to
     testnet, and the threat model has the router's entry.
+- Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
+  (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
+  the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
+  Bank, mainnet starts with `exact` only, and the facilitator's key reaches only its fee account
+  (ADR 0015). The refusal of `stellar:pubnet` in `config.ts` goes here, though its message still
+  names 0048, done on 2026-11-26.
 - Mainnet starts with `exact` only. `upto` on mainnet brings its own gates: 0133, ADR 0015's
   re-check of the hot key, and 0100.
 - 0010 gates nothing: mainnet starts with today's fee values (below).
