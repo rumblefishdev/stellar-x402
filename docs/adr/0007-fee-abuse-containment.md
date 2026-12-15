@@ -7,7 +7,7 @@
   task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted), 2026-11-23
   (task 0107: each account's quota and fee budget), 2026-12-04 (task 0126: the rule in
   either network's process, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-15 (task
-  0010: a fixed fee bid that does not rise with the queue)
+  0010: a fixed fee bid that does not rise with the queue; task 0171: testnet requires an API key)
 
 ## Context
 
@@ -17,7 +17,8 @@ Tranche 1 requires the facilitator to:
 - sponsor every fee;
 - apply rate limiting.
 
-`/settle` takes no API key, so the gate's proxy works without one.
+`/settle` takes no API key, so the gate's proxy works without one. _Since 2026-12-15 it does (the
+last amendment)._
 
 The M1 architecture review found a fee-drain attack:
 
@@ -173,7 +174,7 @@ a free testnet, configurable mainnet pricing and documented caller authenticatio
   hand. Prepaid funds or an invoice would change the "never holds … funds and never extends
   credit" line above, so 0108 decides how.
 - **Testnet ignores a key**: it stays free and open, the gate's harness calls as before, and the
-  shared-budget residual stays accepted there.
+  shared-budget residual stays accepted there. _Until 2026-12-15 (the last amendment)._
 - **Mainnet ships in M2**, so none of this is in Tranche 1. `stellar:pubnet` is refused until
   0090, 0105 and 0107 land, with 0027 and 0048 from ADR 0013. _Since 2026-11-23:_ only 0048 is
   left. _Since 2026-12-15:_ nothing is, 0048 landed on 2026-11-26, and the refusal is gone
@@ -258,3 +259,17 @@ stellar-prices-api's plans. Decided by akot with it:
   [Scaling x402 settlement on Stellar](../x402-settlement-scaling-en.md) (ADR-R2, ADR-R6)
 - [`scheme_exact_stellar.md`](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_stellar.md)
   (fee rules)
+
+## Amendment 2026-12-15 (task 0171): testnet requires an API key too
+
+- **Testnet's `/verify` and `/settle` need an API key, as pubnet's do.** A seller meets the key and
+  its quota on testnet, not first on mainnet, and both networks run the same path. It replaces
+  "Testnet ignores a key" in the amendment of 2026-11-03.
+- **Testnet stays free**, within the free plan: 1,000 payments a month, the same as pubnet's.
+- **Each network has keys of its own.** A key read on testnet spends nothing on mainnet, and neither
+  facilitator needs the other's database (ADR 0016).
+- **There is no transition period.** The requirement starts once the sellers the team runs send a
+  testnet key; until then it isn't deployed.
+- **The payer, `payTo`, asset and tier budgets bound no payment any more**, since they are for a
+  settlement without a key. The shared-budget residual accepted on testnet goes with them: there
+  too, it moves to the free tier.

@@ -1,7 +1,7 @@
 # portal
 
-The backend of the facilitator's API keys (task 0106): the pubnet key that `/verify` and `/settle`
-require on `stellar:pubnet` (0105) is issued, shown and revoked here. There is no sign-in, no
+The backend of the facilitator's API keys (task 0106): the key that `/verify` and `/settle`
+require (0105) is issued, shown and revoked here. There is no sign-in, no
 session and no cookie. The API hub (`sorobanscan.com/api/hub`) signs members in, and calls this
 backend with a short token that names the account and the one thing it may do. No browser reaches
 it, so it sends no CORS header.

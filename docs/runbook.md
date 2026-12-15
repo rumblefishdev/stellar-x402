@@ -1536,7 +1536,7 @@ its owners pick a new account and change the service's `payTo`: then the listing
 
 ## Account plans
 
-On pubnet each API key holder's account has a plan: payments a calendar month and a fee budget
+Each API key holder's account has a plan on each network: payments a calendar month and a fee budget
 per 24 h (task 0107). An account without a plan is on `free`, and every free account shares
 `free`'s budget. The plans, the limits and what each refusal means are in the
 [facilitator README](../apps/facilitator/README.md), "Accounts and plans". A seller who needs
@@ -1570,9 +1570,8 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. Until mainnet is switched on (0171) the only running container is
-   testnet's, where no settlement reads a key: a plan set there shows only in the hub's tab, which
-   reads testnet's database until then.
+   plan is the same command. A plan holds on one network only, and the hub's tab reads testnet's
+   database until the portal serves mainnet (0171).
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
@@ -2508,19 +2507,19 @@ the tunnel, on every network.
 
 **After every router deploy,** show that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
-`/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
+`/settle`. A request with no API key is enough: a facilitator refuses it with a 401, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
 after the switch (The first deploy, and the switch):
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
   -d '{"paymentRequirements":{"network":"stellar:testnet"}}' "$FACILITATOR_URL/verify"
-# 400: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
+# 401: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
 # the last good digest (above)
 ```
 
 Before the switch the public address doesn't reach the router yet: send the same request inside
-the router's container, to the address its `/supported` check uses, for the same 400.
+the router's container, to the address its `/supported` check uses, for the same 401.
 
 ## The metrics agent
 

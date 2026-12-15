@@ -27,13 +27,13 @@ SELLER_ADDRESS=G... pnpm --filter @stellar-x402/example-http-api dev
 curl -i "http://localhost:4021/weather?city=Warsaw"   # 402 with the PAYMENT-REQUIRED header
 ```
 
-| Variable          | Default                                    | Meaning                                                                        |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------ |
-| `SELLER_ADDRESS`  | required                                   | Stellar testnet account that receives USDC; it needs a USDC trustline          |
-| `FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` | facilitator that verifies and settles                                          |
-| `X402_API_KEY`    | none                                       | the facilitator's API key, sent on `/verify` and `/settle`; testnet needs none |
-| `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org`      | Stellar RPC the trustline check at start reads                                 |
-| `PORT`            | `4021`                                     | port to listen on; `0` lets the system pick one, named in the start line       |
+| Variable          | Default                                    | Meaning                                                                                                                 |
+| ----------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `SELLER_ADDRESS`  | required                                   | Stellar testnet account that receives USDC; it needs a USDC trustline                                                   |
+| `FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` | facilitator that verifies and settles                                                                                   |
+| `X402_API_KEY`    | none                                       | the facilitator's API key, sent on `/verify` and `/settle`; our facilitator requires a key of the network it settles on |
+| `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org`      | Stellar RPC the trustline check at start reads                                                                          |
+| `PORT`            | `4021`                                     | port to listen on; `0` lets the system pick one, named in the start line                                                |
 
 A wrong or missing setting stops the start with a message naming the variable.
 

@@ -45,15 +45,14 @@ shape has to be made in the document too, and the hub's copy replaced.
 
 ## Callers and rate limits
 
-Every route is open on testnet: no caller authenticates, and an API key is ignored. A `/verify`
-or `/settle` request for `stellar:pubnet` requires one (0105, "API keys on pubnet" below);
-`/supported` and `/discovery/*` are open on every network. `/verify` and `/settle` send no CORS
+A `/verify` or `/settle` request requires an API key on testnet and pubnet alike (0105, "API keys"
+below), each network its own; `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
 `{"error":"too_many_requests"}` with `Retry-After` in seconds; the other routes still answer.
-Every request counts, a malformed or oversized one too; only a pubnet request refused for its API
-key counts nowhere. `/supported` has no limit.
+Every request counts, a malformed or oversized one too; only a request refused for its API key
+counts nowhere. `/supported` has no limit.
 
 | Setting                | Default  | Meaning                                                                             |
 | ---------------------- | -------- | ----------------------------------------------------------------------------------- |
@@ -64,17 +63,17 @@ key counts nowhere. `/supported` has no limit.
 | `BODY_LIMIT_BYTES`     | 65 536   | a larger request body is a 413                                                      |
 | `CLIENT_IP`            | required | `cloudflare`: the `CF-Connecting-IP` header; `socket`: the connection's own address |
 
-- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle` for pubnet, where
+- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle`, where
   it is the API key's owner. The seller's server calls `/verify` and `/settle`
   for all of its buyers, so a budget is a budget per seller: a seller above about 10 paid requests
   a second needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
   settles after serving: a payment refused there was work given away. The spend budgets (AD-18),
   not these, bound the fees the facilitator pays.
-- **Sellers on Cloudflare Workers share one budget.** A Worker's request to another Cloudflare
-  zone arrives with `CF-Connecting-IP: 2a06:98c0:3600::103` for every Worker, and sellers behind
+- **Callers on Cloudflare Workers share one `/discovery/*` budget.** A Worker's request to another Cloudflare
+  zone arrives with `CF-Connecting-IP: 2a06:98c0:3600::103` for every Worker, and callers behind
   one cloud NAT share its address the same way. One of them over the budget gets the others a 429
-  until the window ends. On testnet this is accepted (0060), since a key is ignored there; on
-  pubnet a caller is counted by its API key's owner, wherever its requests come from (0105).
+  until the window ends (0060). On `/verify` and `/settle` a caller is counted by its API key's
+  owner, wherever its requests come from (0105).
 - **`/verify` and `/settle` read the body before they count the request**, since the body names
   the network and the network decides what the request is counted under. A client over its budget
   is answered after its body was read and parsed, at most `BODY_LIMIT_BYTES` of it. A body that
@@ -91,15 +90,14 @@ key counts nowhere. `/supported` has no limit.
   window's end, and every blocked client is released at the same moment.
 - **The counters live in the store** (`rate_limits`). A store error is a 500,
   logged. A client over its budget is answered from the process until its window ends, without a
-  store write. On pubnet its key is looked up first, so each such request still costs one read of
+  store write. On `/verify` and `/settle` its key is looked up first, so each such request still costs one read of
   the key registry.
 
-### API keys on pubnet
+### API keys
 
-A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:pubnet` must
-carry an API key (ADR 0007's amendment of 2026-11-03, task 0105). A request for any other network
-needs none, and its `Authorization` header is not read at all, so testnet answers a caller with a
-key, without one and with a made-up one alike. The rule follows the network the request names,
+A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
+`stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
+0105). Each network has keys of its own, in its own registry. The rule follows the network the request names,
 not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
@@ -136,14 +134,14 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   facilitator never reads that table.
 - **A key has an owner**, `<kind>:<id>`: `operator:<name>` for a key the operator issues by hand,
   `discord:<id>` for one the portal issues (0106). An owner has one active key at a time. The rate
-  limiter counts a pubnet request under its owner (`settle:key:operator:acme`), with the same
+  limiter counts such a request under its owner (`settle:key:operator:acme`), with the same
   budgets as an IP's, and `/settle` hands the owner to the spend policy, which counts the
   settlement in the owner's account ("Accounts and plans" below). Both counts are the owner's,
   not the key's: a replaced key continues them.
   The `verified`, `settled` and `rate_limited` log lines name the owner (`caller`, `owner`); no
   line carries a key or its hash.
 - **A revocation holds from the next request**, on every instance: the registry is read on each
-  pubnet request, one primary-key lookup on a pool of its own, and nothing caches it. If the
+  `/verify` and `/settle`, one primary-key lookup on a pool of its own, and nothing caches it. If the
   registry can't be read the answer is a 500 and nothing is let in.
 - **The operator's script** issues, revokes and lists keys by hand, over the same registry the
   portal will write, and sets an account's plan ("Accounts and plans" below). It needs only
@@ -203,8 +201,8 @@ Every budget sums the fees of one rolling window, `SPEND_WINDOW_MS` (24 h). A kn
 configured SAC: USDC on its network. Every other token, a self-issued SAC as much as a wasm token,
 is an other asset: anyone can mint one, so it gets the low tier. This limits spend, not acceptance:
 any SEP-41 token still settles. The payer, `payTo`, asset and tier budgets are for a settlement
-without an API key, every testnet one; a settlement with a key counts in its account, `free` and
-`global` instead ("Accounts and plans" below).
+without an API key, which neither network takes any more; a settlement with a key counts in its
+account, `free` and `global` instead ("Accounts and plans" below).
 
 | Setting                         | Default     | XLM | Budget                                                                                                |
 | ------------------------------- | ----------- | --- | ----------------------------------------------------------------------------------------------------- |
@@ -363,8 +361,8 @@ so 13 payers take about two hours; about 50 payers and 50 channels take half an 
 succeeds, so no breaker opens, and USDC is then refused for every seller until the window rolls.
 The loss stops at 25 XLM for USDC and 10 XLM for other tokens per window. That bounds the rate,
 not the sum: an attack kept up for under three days takes the float from 100 XLM to its 5 XLM floor,
-and `facilitator_underfunded` then refuses every payment until a top-up. This is accepted on
-testnet. On pubnet a settlement counts in its caller's account, `free` and `global`, never in
+and `facilitator_underfunded` then refuses every payment until a top-up. That was testnet
+while it took no API key. A settlement with a key counts in its caller's account, `free` and `global`, never in
 `asset:` or `tier:other` ("Accounts and plans"), so the same attack needs many Discord accounts
 and fills only `free`: see the threat model, "Shared budget exhaustion by Sybil self-payments".
 
@@ -372,13 +370,13 @@ The signal is `spend_budget_nearing` (warn, counted in `spend_budget_nearing_tot
 80 %. It fires for every budget but an account's; for this attack, watch `asset`, `other`, `free`
 and `global`. Then:
 
-1. Look at the settlements of the last hours: the `settled` log lines name each payer, and on
-   pubnet the caller's `owner`, and the `settlements` table holds each payment's `payTo` and
+1. Look at the settlements of the last hours: the `settled` log lines name each payer and the
+   caller's `owner`, and the `settlements` table holds each payment's `payTo` and
    amount (`payment_requirements`). An attack looks like many new payers paying few `payTo`s in
-   1-unit amounts, on pubnet under many owners. Real traffic looks like many `payTo`s and the
+   1-unit amounts, under many owners. Real traffic looks like many `payTo`s and the
    prices their resources ask.
-2. If it is real traffic, raise the budget (`SPEND_PER_ASSET_STROOPS`, on pubnet
-   `SPEND_FREE_STROOPS`, or `SPEND_GLOBAL_STROOPS`) and restart. A higher budget is a higher
+2. If it is real traffic, raise the budget (`SPEND_FREE_STROOPS` or
+   `SPEND_GLOBAL_STROOPS`) and restart. A higher budget is a higher
    worst-case loss per window: keep `global` below the float less its alarm, and top up the float
    to match.
 3. If it is an attack, raising the budget only raises what it costs us. Leave it: the window rolls

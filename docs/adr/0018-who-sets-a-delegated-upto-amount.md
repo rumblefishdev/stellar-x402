@@ -61,13 +61,10 @@
    `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
    whoever controls the domain later (re-registered after it lapsed, shared hosting, a CDN) doesn't
    control the account.
-6. **Testnet does the same for facilitator-delegated `upto`:** a key and a link. `exact` and
-   self-managed `upto` stay keyless (0105), so `admit` reads the key on testnet only for this case.
-   Sellers can try the whole flow, and the check runs for real, before mainnet. **This holds until
-   0171** moves the portal to mainnet's database: testnet's facilitator then has no portal-issued
-   keys and no claim flow, so delegated `upto` on testnet becomes keyless too, like `exact`. 0171
-   makes that change with the portal's move. On testnet the two attacks above cost only test
-   money.
+6. **Testnet does the same for facilitator-delegated `upto`:** a key and a link. Sellers can try the whole
+   flow, and the check runs for real, before mainnet. _Since 2026-12-15_ every testnet payment needs
+   a key (ADR 0007), so this is no case of its own in `admit`, and testnet keeps it after mainnet
+   opens. On testnet the two attacks above cost only test money.
 
 ## Consequences
 

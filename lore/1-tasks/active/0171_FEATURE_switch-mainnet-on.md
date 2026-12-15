@@ -263,7 +263,7 @@ hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
-- [ ] Whether testnet needs an API key, and whether one key works on both networks, is decided and recorded in ADR 0007
+- [x] Whether testnet needs an API key, and whether one key works on both networks, is decided and recorded in ADR 0007
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill
