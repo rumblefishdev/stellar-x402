@@ -169,8 +169,9 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   since the service would read that account as on `free`; the rest of the line is the note of
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
-  carry. After the row it warns, and still sets the plan, when the owner never had a key, revoked
-  ones included: a typo in the id would otherwise go unseen (runbook, "Account plans"). `plans`
+  carry. After the row it warns, and still sets the plan, when the owner never had a key (a
+  revoked key counts as one): a typo in the id would otherwise go unseen (runbook, "Account
+  plans"). `plans`
   prints every row: owner, plan, when, by whom and the note. The new key is printed
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
@@ -641,7 +642,7 @@ fee upstream measured is in the `verified` and `settled` lines' `upstreamMessage
 G-address `payTo` never gets this reason, and another token keeps upstream's, since its balance's
 key isn't known. Only this path reads the entry, within 3 s, so no other `/verify` costs the call;
 a read that fails or takes longer keeps upstream's reason, and is logged as
-`pay_to_balance_read_failed` with the network, the token and `payTo`. `/settle`'s check before the claim
+`pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one
