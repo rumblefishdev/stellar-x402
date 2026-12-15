@@ -423,7 +423,7 @@ Status of every decision: **proposed**. To be approved by the team. They were no
 
 **Context**: 47% of ledgers are more than 90% full. About 98% of the bytes are KALE bidding 100–200 stroops. Free capacity depends on price, not on the protocol.
 
-**Decision**: A dynamic bid: a percentile from `getFeeStats`, raised as the queue grows, with a configurable ceiling. The mechanism already exists in PR #4 (`feeStatsInclusionFee`). Every bid increase goes into the metrics.
+**Decision** (2026-12-15, task 0010; it replaces October's, a `getFeeStats` percentile raised as the queue grows): a fixed bid of 1,000 stroops per operation, set by `INCLUSION_FEE_STROOPS`. The reasons are in the 2026-12-15 update below.
 
 **Consequences**: 1,000 stroops is ≈+2% of the `upto` cost. A bidding war is possible if the KALE bots raise their bids `[HYPOTHESIS]`. Needs a mainnet experiment (S3).
 
@@ -431,7 +431,7 @@ Status of every decision: **proposed**. To be approved by the team. They were no
 
 **Update 2026-12-15 (task 0010, mainnet's whole history):** the bid is now a fixed 1,000 stroops per operation, and the `getFeeStats` bid is gone. The network charges the ledger's price, not the bid, so a high bid costs more only in dear ledgers. Over one random ledger in every 10 minutes since February 2024, counting those with a contract call, the price was above 200 in 3.0% of ledgers, above 1,000 in 0.57% and above 10,000 in 0.52%; in June 2025 it was above 200, at most 491, in about a third of them. A fixed bid of 200 would have lost those ledgers, which two months of data did not show; the `getFeeStats` bid would have met them. It went because a fixed bid does as well without that read, which could add 20 s to a `/verify` when the RPC URLs hang.
 
-**Rejected**: A fixed 100-stroop bid: today it loses in almost half of the ledgers.
+**Rejected**: A fixed 100-stroop bid: it finds no room in the next ledger in about 20% of cases (December 2026; almost half in October).
 
 ### ADR-R3 · No atomic batch with bisection
 

@@ -45,7 +45,8 @@
   2026-10-28: one facilitator for both networks in one `production` environment, with a database
   per network (task 0077); the per-network layout before it is in git history. 2026-12-04: a
   facilitator and a database server per network behind a router on the one hostname,
-  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126).
+  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
+  worst-case table has no fee-stats rows (task 0010).
 
 ## Context
 
