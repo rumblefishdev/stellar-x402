@@ -181,6 +181,8 @@ describe("the operator's plan commands (0107)", () => {
   const plans = () => new PostgresAccountPlanStore(db.pool).listPlans();
 
   it("sets an account's plan, with who set it, when and why, and prints the row", async () => {
+    // The portal issues a Discord account's key; the warning below is for an owner without one.
+    await db.stores().apiKeys.issue({ hash: "a".repeat(64), owner: "discord:1", now: 1 });
     const printed = await keysAs("akot", "plan", "discord:1", "basic", "asked", "on", "Discord");
     expect(printed).toEqual([
       expect.stringMatching(
@@ -202,6 +204,34 @@ describe("the operator's plan commands (0107)", () => {
     ]);
     expect(await plans()).toEqual([
       { owner: "discord:1", plan: "pro", setAt: expect.any(Number), setBy: "operator:akot" },
+    ]);
+  });
+
+  it("warns after the row when the owner never had a key, and sets the plan all the same", async () => {
+    // A typo in the id: nobody holds this account, so the seller meant stays on free.
+    expect(await keysAs("akot", "plan", "discord:2", "pro")).toEqual([
+      expect.stringMatching(new RegExp(`^discord:2\\tpro\\tset ${ISO}\\tby operator:akot\\t-$`)),
+      "warning: no API key was ever issued to discord:2; the plan is set anyway. " +
+        "keys list shows every owner that had one.",
+    ]);
+    expect(await plans()).toMatchObject([{ owner: "discord:2", plan: "pro" }]);
+  });
+
+  it("sets nothing when the keys can't be read: they are read before the plan is set", async () => {
+    await db.pool.query("ALTER TABLE api_keys RENAME TO api_keys_away");
+    try {
+      await expect(keysAs("akot", "plan", "discord:2", "pro")).rejects.toThrow(/api_keys/);
+      expect(await plans()).toEqual([]);
+    } finally {
+      await db.pool.query("ALTER TABLE api_keys_away RENAME TO api_keys");
+    }
+  });
+
+  it("doesn't warn for an owner whose only key is revoked: it had one", async () => {
+    await keys("issue", "acme");
+    await keys("revoke", "acme");
+    expect(await keysAs("akot", "plan", "operator:acme", "basic")).toEqual([
+      expect.stringMatching(/^operator:acme\tbasic\t/),
     ]);
   });
 

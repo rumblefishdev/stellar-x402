@@ -51,6 +51,22 @@ history:
     note: >
       Started with mainnet's files, backups and first start; the whole list lands before the router
       sends mainnet payments.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Steps 1 to 4 of the runbook's Opening mainnet ran on ch-prod-01, from deploy/production at
+      95b97149; the rehearsal passed on that commit first. The playbook finished before 15:00 UTC
+      (16 changed, 0 failed). At 15:02 UTC OpenBao got the Transit key stellar-pubnet (version 1,
+      not exportable), the policy and AppRole x402-pubnet and both AppRole credentials; the root
+      token was revoked and an OpenBao snapshot ran. The key's account is
+      GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK, not on mainnet yet. At 15:03 UTC
+      mainnet's database started, with the stanza pubnet and a first full backup
+      (20261215-150358F). Don't run step 2 again: the key exists, and a second run makes a second
+      secret ID. One departure from the runbook: testnet did not run the promotion's image yet,
+      which only step 6 needs. Still to check before the account holds any XLM: the snapshot in
+      Borg's list, and a restore that finds the key. Steps 5 and 6 wait for a channel, so mainnet's
+      facilitator is not running.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -123,8 +139,9 @@ hub sees from that moment.
   the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
   could answer a seller `success` for a payment that never settled (from 0126).
 - A payment after the router's deploy too, before its table lists mainnet: a router that breaks
-  `/settle` breaks both networks at once, and no deploy checks it. Deploy production's payment
-  doesn't run for a push that changes only the router.
+  `/settle` breaks both networks at once, and Deploy production's payment doesn't run for a push that
+  changes only the router. `deploy-router-production.yml` pays once on testnet after each deploy, a
+  rollback by digest included, and marks no digest. Left: its first run.
 - Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
   pays once after each deploy of a new image and marks the digest on the `production` environment's deployment, and
   `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A
