@@ -79,10 +79,6 @@ test("its RPC URL list is https URLs, one a line, each ending with a comma", () 
   expect(read("pubnet/rpc-urls.pubnet")).toMatch(/^(https:\/\/[^\s,@]+,\n){2,3}$/);
 });
 
-test("the metrics agent scrapes no mainnet target until task 0171", () => {
-  expect(code(read("metrics/prometheus.yml"))).not.toContain("pubnet");
-});
-
 describe("the playbook, for mainnet", () => {
   test("makes its directory, its creds, its stamps' and its WAL folder, Postgres's own", () => {
     expect(directory(SRV)).toBeDefined();

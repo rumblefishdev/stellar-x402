@@ -3194,13 +3194,10 @@ refuses mainnet.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
-Still to come with task 0171: its signals and alarms, the metrics agent's target and a deploy from
-GitHub:
-**Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
-reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
-account's balance by hand. Mainnet's failed starts and watchdog restarts already send
-`facilitator-failed` and `watchdog-restart` under its own name; the event behind one is the line
-with that `network` in `/var/log/x402/host/metrics.log`.
+Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
+([monitoring](monitoring.md)); the sellers' check alone reads testnet only. Still to come with task
+0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+`production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
@@ -3311,6 +3308,11 @@ between them starts the database with no push of its WAL.
 
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
+
+   **Its alarms** come on now, in this order: the playbook, the new rule file on the monitoring VM,
+   the fee account's XLM (step 7), then infra's Watch stack and its Alarms stack. Sooner, they fire
+   for what isn't there yet: the rules for a facilitator that hasn't started, and `watch-errors`
+   for an account that doesn't exist. It then stays in ALARM and hides a failed read of testnet's.
 
 7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
    account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less

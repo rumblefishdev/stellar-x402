@@ -382,13 +382,16 @@ meanwhile; the other section still published.
 1. Read the log for `watch_section_failed`: it names the section, the network and the error.
    Endpoint URLs are left out and shown as `rpc(<network>)` or `horizon(<network>)`.
 2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
-   `infra/envs/production.json`) is down or slow. Testnet's is SDF's public one.
+   `infra/envs/production.json`) is down or slow. Each is the
+   first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
+   facilitator is failing over too ([rpc-on-fallback](#rpc-on-fallback)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
-   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6).
+   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
+   funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
 4. `AccessDenied` on `PutMetricData`: the function's role changed; redeploy the Watch stack.
 5. The protocol section: `status 5xx`, a timeout or `no protocol versions` means that network's
    Horizon (`watch.protocol` in the infra config) is down or answering something else; mainnet's
-   counts too, though we don't serve it yet. Check it in a browser; it usually passes by itself.
+   counts too. Check it in a browser; it usually passes by itself.
 
 While this alarm stays in ALARM, a failure of the other section sends no new message: both share
 it. Read the log for every `watch_section_failed` until it is back to OK, not only the first one.
@@ -432,8 +435,9 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 ## The facilitator
 
 Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
-own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics-testnet` network only, and the agent on
-the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
+own port (`METRICS_PORT`, 9464 in production) on its network to the agent only
+(`x402-metrics-testnet`, `x402-metrics-pubnet`), and the agent on the server scrapes it every 15 s
+and sends it to the monitoring VM. Its alarms are rules there
 ([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
@@ -1027,8 +1031,8 @@ on 2026-11-23, `protocol-changed-pubnet` fired at 17:11 UTC, and since #242 both
 
 The network now runs a protocol above the version we run against: it upgraded.
 
-1. On a network we serve (testnet today), check that the facilitator still works: `/health`, and
-   a payment through `/verify` and `/settle`. On one we don't serve yet (mainnet), skip this step.
+1. On a network we serve, check that the facilitator still works: `/health`, and
+   a payment through `/verify` and `/settle`.
 2. Check that `@stellar/stellar-sdk` and the RPC support the new version (their release notes);
    upgrade the SDK if they don't.
 3. Raise `expected` for that network to the new version in a PR, and `supported` with it if it is
@@ -1083,8 +1087,9 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 21 alarms in production: the off-server check's (`balance-low`,
-  `balance-critical`, `watch-errors`, `watch-no-invocations`, `upstream-changed`,
+- What stays in CloudWatch, 23 alarms in production: the off-server check's (`balance-low` and
+  `balance-critical`, one of each per network, `watch-errors`, `watch-no-invocations`,
+  `upstream-changed`,
   `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
   and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`), the sellers probe's (`sellers`),
   the log path's
