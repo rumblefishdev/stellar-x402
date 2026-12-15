@@ -117,10 +117,10 @@ hub sees from that moment.
   deploy verifies that for its digest and refuses without it. The router's image and deploy get
   the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
   could answer a seller `success` for a payment that never settled (from 0126).
-- Mainnet's deploy takes only a digest that testnet's deploy finished with: a step in
-  `deploy-pubnet.yml` looks for it among the successful deployments of the `production`
-  environment, which records each digest, and refuses without it. It doesn't show that a payment
-  settled on testnet. A deploy by hand on the server skips the step, for an emergency.
+- Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
+  pays once after each deploy and marks the digest on the `production` environment's deployment, and
+  `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A
+  deploy by hand on the server skips it, for an emergency.
 - Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
   0038 decides what a promotion must pass first.
 - The rehearsal also stops one network's database and takes its lease, and shows the other still

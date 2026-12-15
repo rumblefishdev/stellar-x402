@@ -41,8 +41,29 @@ jobs:
           echo "::error::mainnet is deployed by hand on the server until production-pubnet has its reviewers (runbook, Mainnet's unit)"
           exit 1
 
+  # Mainnet takes only an image a testnet payment settled through: Deploy production's `payment` job
+  # marks its digest. A deploy by hand on the server skips this, for an emergency (runbook).
+  paid:
+    runs-on: ubuntu-24.04
+    permissions:
+      deployments: read
+    steps:
+      - name: Refuse a digest no testnet payment settled through
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/deployments"
+          for id in $(gh api --paginate "$api?environment=production&per_page=100" --jq '.[].id'); do
+            if gh api "$api/$id/statuses" --jq '.[].description' | grep -Fxq "$DIGEST paid on testnet"; then
+              exit 0
+            fi
+          done
+          echo "::error::no testnet payment settled through $DIGEST: see Deploy production's payment job"
+          exit 1
+
   deploy:
-    needs: refuse
+    needs: [refuse, paid]
     # The called job's GITHUB_TOKEN can't have more than this.
     permissions:
       deployments: write

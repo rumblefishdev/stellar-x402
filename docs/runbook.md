@@ -375,6 +375,11 @@ A pull request from `develop` to `deploy/production`, approved and merged; the w
 sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy.sh
 ```
 
+After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. A failed payment
+leaves testnet on the new image. If testnet or friendbot was down, re-run the job; it refuses once
+a newer image is deployed. If settlement is broken, roll back (below).
+
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
 `ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image

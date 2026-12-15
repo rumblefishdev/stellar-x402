@@ -227,7 +227,7 @@ describe("mainnet's deploy workflow", () => {
     );
     expect(workflow).not.toMatch(/^ {2}push:/m);
     expect(workflow).toMatch(/^ {2}refuse:\n(?: {4}.*\n)* {10}exit 1\n/m);
-    expect(workflow).toMatch(/^ {2}deploy:\n {4}needs: refuse\n/m);
+    expect(workflow).toMatch(/^ {2}deploy:\n {4}needs: \[refuse, paid\]\n/m);
   });
 
   test("deploys through the shared job, in an environment and a queue of its own", () => {
