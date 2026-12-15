@@ -2,11 +2,11 @@
 id: "0185"
 title: "Run a security analysis tool on UptoProxy before the audit"
 type: FEATURE
-status: active
+status: completed
 owner: okarcz
 milestone: 3
 related_adr: ["0010"]
-related_tasks: ["0003", "0035", "0121", "0133"]
+related_tasks: ["0003", "0035", "0121", "0133", "0188"]
 tags: [upto, contracts, audit, security, payments, priority-medium, effort-small]
 links:
   - ../../../contracts/upto-proxy/README.md
@@ -23,6 +23,15 @@ history:
     status: active
     who: okarcz
     note: "Started by okarcz."
+  - date: "2026-12-15"
+    status: completed
+    who: okarcz
+    note: >
+      PR #373 merged. Scout 0.3.19 (39 detectors): 1 critical, a false positive, and 1
+      enhancement (soroban-sdk 28 vs 30, left to 0133). cargo-audit 0.23.0: 6 vulnerabilities,
+      16 warnings; only heapless reaches the WASM, in types strkey doesn't use. Testnet WASM
+      matches a build of develop and the upstream spec. cargo audit runs in CI on contract
+      changes and by hand. Code review: 2 decisions, 10 patches applied. Almanax spawned as 0188.
 ---
 
 # Run a security analysis tool on UptoProxy before the audit
@@ -104,3 +113,18 @@ findings a free tool already reports.
    #373). A `soroban-sdk` or dependency change must re-run the `cargo tree` check for each ignored
    crate (`contracts/.cargo/audit.toml`, the scan report). The SDK upgrade is the only realistic
    way those crates reach the WASM, and it is a planned change (0133).
+
+## Issues Encountered
+
+- **Scout wouldn't install locally.** `cargo-scout-audit` 0.3.19 and `cargo-dylint` need Rust 1.98
+  (the machine's stable was 1.97.1), and a build script failed to fetch `rustup-init`. Fix:
+  CoinFabrik's Docker image `coinfabrik/scout`, pinned by digest in the report.
+- **Scout writes every format to one path.** `--output-format json,md,html` with one
+  `--output-path` kept only the last file; each format needed its own run.
+- **The first activation commit on develop missed the frontmatter.** `git mv` was staged before
+  the edit, so `26da875b` moved the file without `status: active` and `owner`; `3512169f` fixed it.
+
+## Future Work
+
+- Run Almanax, the AI scanner on Stellar's security tools list, once someone has an account, and
+  add its findings to the scan report: **0188**.
