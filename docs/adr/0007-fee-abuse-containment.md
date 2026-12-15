@@ -174,7 +174,8 @@ a free testnet, configurable mainnet pricing and documented caller authenticatio
   shared-budget residual stays accepted there.
 - **Mainnet ships in M2**, so none of this is in Tranche 1. `stellar:pubnet` is refused until
   0090, 0105 and 0107 land, with 0027 and 0048 from ADR 0013. _Since 2026-11-23:_ only 0048 is
-  left.
+  left. _Since 2026-12-15:_ nothing is, 0048 landed on 2026-11-26, and the refusal is gone
+  (task 0171).
 
 ## Amendment 2026-11-13 (task 0105): how a key is checked and counted
 

@@ -8,9 +8,9 @@ import { hardened, rpcStub } from "./rpc-stub.js";
 
 /**
  * `main()` on a network that requires an API key (0157, from Oskar's review of #236). `main()`
- * parses its own config, and `parseConfig` refuses pubnet until 0048 lands, so here the config is
- * parsed as testnet's and given the network after, as `settle-pool.test.ts` does for `compose()`.
- * The first test fails once the refusal is gone: drop the mock then.
+ * parses its own config, and `parseConfig` takes only https RPC URLs on pubnet, which the local
+ * RPC stub isn't, so here the config is parsed as testnet's and given the network after, as
+ * `settle-pool.test.ts` does for `compose()`.
  */
 type ConfigModule = typeof import("../src/config.js");
 vi.mock("../src/config.js", async (importActual) => {
@@ -54,11 +54,6 @@ beforeAll(async () => {
 afterAll(() => rpc.close());
 
 describe("main() on a network that requires an API key (0107)", () => {
-  it("is reached past parseConfig's refusal of pubnet, which still stands (0048)", async () => {
-    const actual = await vi.importActual<ConfigModule>("../src/config.js");
-    expect(() => actual.parseConfig({ ...env, RPC_URLS: rpc.url })).toThrow(/0048/);
-  });
-
   it("keeps a month of an account's reservations: the pruner gets the keyed window", async () => {
     const app = await main({ ...env, RPC_URLS: rpc.url }, { write: () => {} });
     try {

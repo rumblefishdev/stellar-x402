@@ -40,12 +40,8 @@ shape has to be made in the document too, and the hub's copy replaced.
   120), so size the set for such stalls next to the load: with two channels, two of them make
   every new `/settle` wait for a channel until its budget ends. No metric shows a held channel
   yet (0089).
-- `NETWORK=stellar:pubnet` refuses to start until the hot key's reach is decided again (0048).
-  The rest of what it waited for has landed: a deploy can't reuse a channel left open (0090), a
-  failing signer raises an alarm (0027; pubnet gets its own once infra's `networks`, in
-  `infra/envs/production.json`, lists it), and each API key owner's settlements count in an
-  account of its own (0107, "Accounts and plans" below), so self-payments from many cheap
-  addresses can't use up a budget other sellers need.
+- `NETWORK=stellar:pubnet` takes only https RPC URLs and requires an API key on `/verify` and
+  `/settle` ("Accounts and plans" below).
 
 ## Callers and rate limits
 

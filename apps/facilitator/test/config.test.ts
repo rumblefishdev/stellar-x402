@@ -35,10 +35,7 @@ const minimal = {
   RPC_URLS: "https://rpc.example",
   SEARCH_MODEL_URL: "http://search-model:8080",
 };
-/** Pubnet is refused until the hot key's re-check (0048) lands; 0090, 0107 and 0027 have. */
 const pubnet = { NETWORK: "stellar:pubnet" };
-const PUBNET_REFUSED =
-  "NETWORK stellar:pubnet is refused until the hot key's re-check (0048) lands";
 /** The free plan's shared budget above `global`, whose value is `global` (0107). */
 const freeAboveGlobal = (global: string) =>
   `SPEND_FREE_STROOPS must be at most SPEND_GLOBAL_STROOPS (${global}): the free plan's settlements count in global too`;
@@ -98,8 +95,7 @@ describe("parseConfig", () => {
   });
 
   it("maps every setting to its own field", () => {
-    // Distinct values, so two settings swapped in the mapping would fail. NETWORK can only be
-    // testnet, its default, while pubnet is refused.
+    // Distinct values, so two settings swapped in the mapping would fail.
     const config = parseConfig({
       SEARCH_MODEL_URL: "http://search-model:8080",
       NETWORK: "stellar:testnet",
@@ -371,14 +367,9 @@ describe("parseConfig", () => {
 
   it("ignores a leftover CATALOG_ALLOW_HTTP: every network catalogs http now (0053)", () => {
     expect(parseConfig({ ...minimal, CATALOG_ALLOW_HTTP: "true" })).toEqual(parseConfig(minimal));
-    expect(
-      problems({
-        ...minimal,
-        ...pubnet,
-        RPC_URLS: "https://rpc.example",
-        CATALOG_ALLOW_HTTP: "true",
-      }),
-    ).toEqual([PUBNET_REFUSED]);
+    expect(parseConfig({ ...minimal, ...pubnet, CATALOG_ALLOW_HTTP: "true" })).toEqual(
+      parseConfig({ ...minimal, ...pubnet }),
+    );
   });
 
   it("lists local resource URLs on testnet only, and only when asked (0054)", () => {
@@ -393,7 +384,7 @@ describe("parseConfig", () => {
         RPC_URLS: "https://rpc.example",
         CATALOG_LIST_LOCAL: "true",
       }),
-    ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet", PUBNET_REFUSED]);
+    ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
   });
 
   it("requires a postgres:// DATABASE_URL, without echoing it", () => {
@@ -469,13 +460,12 @@ describe("parseConfig", () => {
   });
 
   it("keeps the free plan's shared budget within global where a key is required (0107)", () => {
-    // `global` counts the same settlements there. Pubnet is still refused, so both are named.
+    // `global` counts the same settlements there.
     const keyed = { ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" };
     expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000001" })).toEqual([
       freeAboveGlobal("500000000"),
-      PUBNET_REFUSED,
     ]);
-    expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).toEqual([PUBNET_REFUSED]);
+    expect(() => parseConfig({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).not.toThrow();
     // Testnet reserves nothing against `free`, so a `global` lowered below it still starts.
     const testnet = parseConfig({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" });
     expect(testnet.spend).toMatchObject({ globalStroops: 250_000n, freeStroops: 250_000_000n });
@@ -505,14 +495,11 @@ describe("parseConfig", () => {
     ).not.toThrow();
   });
 
-  it("refuses stellar:pubnet with nothing else wrong, until the hot key's re-check lands", () => {
-    // What has landed is no longer named (0009 decision 49): spend budgets (0024), the channel
-    // held back after a deploy (0090), each account's quota (0107) and the signer alarm (0027).
-    for (const landed of ["0024", "0090", "0107", "0027"])
-      expect(PUBNET_REFUSED).not.toContain(landed);
-    expect(problems({ ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" })).toEqual([
-      PUBNET_REFUSED,
-    ]);
+  it("starts on stellar:pubnet with testnet's defaults", () => {
+    expect(parseConfig({ ...minimal, ...pubnet })).toEqual({
+      ...parseConfig(minimal),
+      network: "stellar:pubnet",
+    });
   });
 
   it("checks RPC URLs", () => {
@@ -527,10 +514,9 @@ describe("parseConfig", () => {
     ]);
     expect(
       problems({ ...minimal, ...pubnet, RPC_URLS: "https://a.example,http://rpc:8000" }),
-    ).toEqual(["RPC_URLS must be https outside testnet", PUBNET_REFUSED]);
+    ).toEqual(["RPC_URLS must be https outside testnet"]);
     expect(problems({ ...minimal, ...pubnet, RPC_URLS: "," })).toEqual([
       "RPC_URLS must list at least one URL",
-      PUBNET_REFUSED,
     ]);
     // Testnet has no default either.
     for (const missing of [undefined, ""])
@@ -575,7 +561,7 @@ describe("parseMigrateConfig", () => {
 });
 
 describe("parseSeedConfig (0126)", () => {
-  it("takes pubnet, which the facilitator itself refuses before launch", () => {
+  it("takes pubnet", () => {
     expect(
       parseSeedConfig({ DATABASE_URL: "postgres://db/x402", NETWORK: "stellar:pubnet" }),
     ).toEqual({
