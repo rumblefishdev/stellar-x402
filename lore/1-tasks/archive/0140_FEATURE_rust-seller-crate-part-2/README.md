@@ -2,7 +2,7 @@
 id: "0140"
 title: "Rust crate, part 2: upto, the buyer side, more frameworks and crates.io"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 3
 related_adr: ["0001"]
@@ -24,6 +24,14 @@ history:
     note: >
       Started. The shape of `upto` is fixed by PR #344 and the spec in x402-foundation/x402#3781;
       the facilitator's `/settle` for `upto` (0015) is still to come.
+  - date: "2026-12-15"
+    status: completed
+    who: akot
+    note: >
+      Closed. #350, #353 and #356 are merged: five criteria of seven met. The two that wait for
+      0015, the `upto` payment through our facilitator and the crates.io release, moved to 0187;
+      the Rust `upto` buyer is 0186. Seven feature sets tested (229 tests with every feature), 46
+      decisions.
 ---
 
 # Rust crate, part 2: upto, the buyer side, more frameworks and crates.io
@@ -646,9 +654,9 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
 
 ## Future Work
 
-What is left of this task, and what it waits for:
+What this task left, all of it in other tasks:
 
-- **The `upto` hash through our facilitator** (the first criterion): waits for 0015's later
+- **The `upto` hash through our facilitator** (the first criterion): moved to 0187. Waits for 0015's later
   slices (`/settle` for `upto`, then `/supported` listing it after 0178 and 0109). Then: a seller
   with `charge_up_to` against the facilitator, an unmodified client's payment, the hash here.
 - **The publication** (the crates.io criterion): moved to 0187. akot, 2026-12-15: nothing is
@@ -668,7 +676,7 @@ helpers are 0163; the seller guide's other parts are 0075.
 - [ ] Given a route priced with `upto`, when an unmodified x402 client pays it, then the server
       settles the actual amount through our facilitator, and the run's transaction hash is
       recorded for the Tranche #3 evidence
-      (open: the seller's side is built in PR 3 and tested against upstream's middleware; our
+      (deferred to 0187: the seller's side is built in PR 3 and tested against upstream's middleware; our
       facilitator's `/settle` refuses `upto` and `/supported` does not list it until later slices
       of 0015, and no unmodified client signs Stellar `upto` yet. PR 4 settled two `upto`
       payments on testnet with the crate's signature, submitted without a facilitator: evidence
@@ -693,9 +701,9 @@ helpers are 0163; the seller guide's other parts are 0075.
       on the same route)
 - [ ] The crate is on crates.io under Apache-2.0, its docs build on docs.rs, and a release is one
       documented step
-      (open: prepared in PR 6 and not published, by the owner's decision of 2026-12-14. Done: the
+      (deferred to 0187: prepared in PR 6 and not published, by the owner's decision of 2026-12-14. Done: the
       licence and metadata, the dry run, the docs with every feature, the release as one tag.
-      Deferred to 0187, which waits for 0015 and then the owner's account, token and tag)
+      0187 waits for 0015 and then the owner's account, token and tag)
 - [x] The dependencies pass the licence audit, and CI builds and tests every feature
       (the audit: PR 6's table, 226 crates, none copyleft-only or unlicensed. CI: PR 5,
       `--all-features` and each feature alone)

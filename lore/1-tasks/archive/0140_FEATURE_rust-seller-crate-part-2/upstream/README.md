@@ -7,7 +7,7 @@ packages:
 ```bash
 mkdir /some/dir && cd /some/dir && npm init -y
 npm install @x402/core@2.34.0 @x402/express@2.34.0 @x402/extensions@2.34.0 @x402/stellar@2.34.0 express
-cp <repo>/lore/1-tasks/active/0140_FEATURE_rust-seller-crate-part-2/upstream/*.mjs .
+cp <repo>/lore/1-tasks/archive/0140_FEATURE_rust-seller-crate-part-2/upstream/*.mjs .
 ```
 
 | Script | Fixture | Run |

@@ -39,7 +39,7 @@ route priced with `upto`, so that a Rust client can use every scheme a Stellar s
 - A buyer's `upto` payment is an authorization entry for the `UptoProxy`'s allowance, by the
   scheme spec (x402-foundation/x402#3781) and 0034. The seller's side of it is in the crate
   already (`PaymentGate::charge_up_to`, `charge_up_to_signed`), and
-  `lore/1-tasks/active/0140_FEATURE_rust-seller-crate-part-2/live/upto-self-managed.mjs` builds a
+  `lore/1-tasks/archive/0140_FEATURE_rust-seller-crate-part-2/live/upto-self-managed.mjs` builds a
   buyer's entry with the JavaScript SDK.
 - Nothing can check a Rust `upto` buyer end to end before our facilitator settles `upto` (0015),
   and there is no upstream `upto` client for Stellar to compare the signed entry with before the

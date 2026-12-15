@@ -16,7 +16,8 @@ history:
     who: akot
     note: >
       Split from 0140, which prepared the release and published nothing. Waits for 0015: the first
-      public version is not to offer an `upto` that no facilitator of ours settles.
+      public version is not to offer an `upto` that no facilitator of ours settles. 0140 is closed,
+      and its first criterion, an `upto` payment through our facilitator, is here too.
 ---
 
 # Publish the Rust crate stellar-x402 on crates.io, after the facilitator settles upto
@@ -55,9 +56,10 @@ from the crate to the chain through our facilitator.
 
 ## Acceptance Criteria
 
-- [ ] Given our testnet facilitator, when a seller on the crate charges a route with `upto`, then
-      the payment is settled through `/settle` before the tag is pushed, and its transaction hash
-      is recorded
+- [ ] Given a route priced with `upto` on the crate, when an unmodified x402 client pays it, then
+      the server settles the actual amount through our testnet facilitator before the tag is
+      pushed, and the transaction's hash is recorded for the Tranche #3 evidence (0140's first
+      criterion, moved here)
 - [ ] `stellar-x402` 0.1.0 is on crates.io under Apache-2.0, published by the workflow from the tag
 - [ ] docs.rs has built its documentation with every feature
 - [ ] Given a new project with `stellar-x402 = "0.1"` in its `Cargo.toml`, when the guide is
