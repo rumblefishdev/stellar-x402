@@ -3177,8 +3177,8 @@ GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
 account's balance by hand. Mainnet's failed starts and watchdog restarts already send
-`facilitator-failed` and `watchdog-restart` under its own name: to find the event behind one that
-fires, read `network` in its line in `/var/log/x402/host/metrics.log`.
+`facilitator-failed` and `watchdog-restart` under its own name; the event behind one is the line
+with that `network` in `/var/log/x402/host/metrics.log`.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.

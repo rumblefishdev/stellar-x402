@@ -29,7 +29,7 @@
   own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
   run as uid 5432, since 999 is the server's `pcp`) and 2026-12-08 (task 0117: the RPC URL list
   moves into the repo as a plain list per network, and only an RPC provider's API key stays a
-  credential)
+  credential) and 2026-12-15 (task 0171: each alarm judges one network alone)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
