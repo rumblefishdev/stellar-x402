@@ -40,8 +40,8 @@ findings a free tool already reports.
   (`.github/workflows/ci.yml`, `pnpm contracts:lint`), proptest property tests
   (`amount_properties.rs`, `settlement_properties.rs`, `ttl.rs`), the adversarial review in 0035
   (2 medium, 3 low, 4 info findings, all fixed) and the PR #14 review. Clippy has no
-  Soroban-specific security rules. No dependency scanner (`cargo audit` or `cargo deny`) runs on
-  `contracts/`.
+  Soroban-specific security rules. No dependency scanner (`cargo audit` or `cargo deny`) ran on
+  `contracts/` before this task.
 - The contract builds with Rust 1.97.1 (`contracts/rust-toolchain.toml`) and soroban-sdk 28.0.0.
   Scout may need a different toolchain from ours; check which one before running it.
 - `docs/security/` holds the review reports. The audit scope is 0133's.
@@ -97,3 +97,10 @@ findings a free tool already reports.
    (proposed, confirmed at the implementation checkpoint). No new third-party action, at about two
    minutes a run. The binary runs directly because `cargo audit` in `contracts/` would make rustup
    fetch the pinned 1.97.1 toolchain first.
+4. **No scheduled audit run; a manual trigger instead** (okarcz, 2026-12-15, code review of #373).
+   The workflow runs on contract changes and by hand (`workflow_dispatch`), for example before the
+   audit. A new advisory against an unchanged lockfile shows up at the next contract change.
+5. **The ignore list is guarded by a rule, not a CI step** (okarcz, 2026-12-15, code review of
+   #373). A `soroban-sdk` or dependency change must re-run the `cargo tree` check for each ignored
+   crate (`contracts/.cargo/audit.toml`, the scan report). The SDK upgrade is the only realistic
+   way those crates reach the WASM, and it is a planned change (0133).

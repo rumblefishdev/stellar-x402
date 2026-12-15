@@ -4,7 +4,8 @@
 # so it runs on the build machine and never in the contract's WASM. Checked with
 # `cargo tree -p upto-proxy --target wasm32v1-none -e normal,no-proc-macro -i <crate>`;
 # the triage is in docs/security/upto-proxy-tool-scan.md. Remove an entry once the crate is
-# updated or if it ever reaches the WASM.
+# updated or if it ever reaches the WASM. A change to soroban-sdk or to the contract's dependencies
+# must run that cargo tree check again for each crate below.
 
 [advisories]
 ignore = [
