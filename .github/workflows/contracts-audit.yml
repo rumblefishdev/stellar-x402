@@ -4,6 +4,7 @@ name: Contracts audit
 # the advisory database changes every day, so on every PR a new advisory in some build tool would
 # turn unrelated PRs red. It fails on vulnerabilities; unsound, unmaintained and yanked crates
 # print as warnings. Ignored advisories and their reasons: contracts/.cargo/audit.toml.
+# No schedule: run it by hand (workflow_dispatch) when needed, for example before the audit.
 on:
   push:
     branches: [main, develop]
@@ -14,6 +15,10 @@ on:
     paths:
       - "contracts/**"
       - ".github/workflows/contracts-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   cargo-audit:
