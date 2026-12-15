@@ -8,7 +8,7 @@ related_adr: ["0011"]
 related_tasks: ["0026"]
 tags: [deploy, ci, priority-low, effort-small, platform]
 links:
-  - ../../../.github/workflows/deploy-production.yml
+  - ../../../.github/workflows/deploy-app.yml
   - ../../../docs/runbook.md
 history:
   - date: "2026-11-05"
@@ -26,8 +26,8 @@ so that the digest I read back from the list is the right one.
 
 ## Context
 
-`deploy-production.yml`'s "Record the digest" step takes
-`deployments?environment=production&sha=$GITHUB_SHA&per_page=1` and posts the status on `.[0].id`,
+The "Record the digest" step of `deploy-app.yml`, the job of every deploy, takes
+`deployments?environment=$ENVIRONMENT&sha=$GITHUB_SHA&per_page=1` and posts the status on `.[0].id`,
 the newest deployment for the commit. A re-run of the same commit, or a second run waiting for
 approval (a rollback by dispatch runs on `deploy/production`'s tip, the same commit), creates a
 newer one, so the digest lands on the wrong deployment. With an empty list `id` is `null` and the

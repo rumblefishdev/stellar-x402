@@ -53,9 +53,8 @@ async function usdc(): Promise<bigint> {
 /** The route's listings in the catalog, once the facilitator has written one; 60 s at most. */
 async function listed(resource: string): Promise<Json[]> {
   for (let attempt = 0; attempt < 12; attempt++) {
-    const page = (await (await fetch(`${FACILITATOR}/discovery/resources?limit=100`)).json()) as {
-      items: Json[];
-    };
+    const url = `${FACILITATOR}/discovery/resources?network=stellar:testnet&limit=100`;
+    const page = (await (await fetch(url)).json()) as { items: Json[] };
     const items = page.items.filter((entry) => entry.resource === resource);
     if (items.length > 0) return items;
     await sleep(5_000);

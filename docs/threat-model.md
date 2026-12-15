@@ -2,7 +2,7 @@
 
 Written so far: the `upto` contract, `/verify` RPC failover, auth-entry expiry, settlement fees
 (what `/settle` can cost the facilitator: spend budgets, breakers, fee griefing with failed
-transactions), API keys, the facilitator key, monitoring and Bazaar search. Planned: catalog
+transactions), API keys, the facilitator key, the router, monitoring and Bazaar search. Planned: catalog
 integrity, auth-entry validation, SSRF in Bazaar metadata.
 
 ## `upto` contract
@@ -286,7 +286,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
 - **Attack:** A client moves every user's `/verify`, `/settle` and pool traffic to a fallback RPC:
   it exhausts `RPC_URLS[0]`'s per-key quota until it answers 429. Upstream reports that as
   `unexpected_verify_error`, which moves nothing, but the shared client's next read (the AD-22
-  ledger read, a fee-stats read) fails there and moves every caller (0045 decision 21). Keeping
+  ledger read, a pool read) fails there and moves every caller (0045 decision 21). Keeping
   traffic there needs only to keep `RPC_URLS[0]` failing.
 - **Mitigation:** Calls return to `RPC_URLS[0]` only when a probe (`getLatestLedger`, no client
   payload) finds it healthy and at most 2 ledgers behind, so no payload can bring it back early or
@@ -604,18 +604,23 @@ covered here.
   such a request, so it costs no RPC call and no fee. The facilitator is reachable only through
   Cloudflare (ADR 0011), whose rate rules are the place to stop a flood. The Free plan has one
   rate-limit rule for the whole `sorobanscan.com` zone, shared with sorobanscan and the Prices
-  API, and a paid plan is 0038's to decide, so today that rule may not be ours to set.
+  API, so that rule may not be ours to set. Its DDoS protection is always on and unmetered, but
+  Cloudflare gives no thresholds for it.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
-  behind it and may get a 500. The flood needs no pubnet: today's testnet process reads the
-  registry for a request that names `stellar:pubnet`, though there it holds up nobody, since
-  testnet's payments carry no key. Counting these requests by IP would stop it, but one caller
-  without a key could then lock out every seller behind its address, as sellers on Cloudflare
-  Workers are (0060). A budget of their own for refused requests has the same fault if it is
-  checked before the read, and spares no read if it is checked after; remembering unknown hashes
-  stops only a repeated key, and a flood makes up a new one each time. To settle before pubnet
-  opens, in 0126 or 0038. No alarm watches the 401s
-  yet: they are in `http_requests_total` under their route, with the status as a log field only.
+  behind it and may get a 500. The flood needs no pubnet: testnet's process reads the registry for a
+  body that names `stellar:pubnet`. The router answers such a body itself, but passes a compressed
+  one on unread. On testnet it holds up nobody, since no testnet payment waits for that read.
+  Counting these requests by IP would stop it, but one caller without a key could then lock out
+  every seller behind its address, as sellers on Cloudflare Workers are (0060). A budget of their
+  own for refused requests has the same fault if it is checked before the read, and spares no read
+  if it is checked after; remembering unknown hashes stops only a repeated key, and a flood makes up
+  a new one each time. Mainnet opens on the Free plan (decided 2026-12-15): a small flood that
+  looks like normal traffic may pass Cloudflare, and a paid plan with a rate rule for our hostname
+  follows if one hurts. How many keys a
+  second the registry's pool of 3 answers on the server isn't measured; it stays at 3 unless
+  mainnet's traffic shows it is too small. No alarm watches the 401s yet: they
+  are in `http_requests_total` under their route, with the status as a log field only.
 
 #### Guessing a key, or learning which keys exist
 
@@ -681,7 +686,8 @@ covered here.
   before the count.
 - **Mitigation:** The body limit bounds each request's cost, and a client over budget is still
   answered from memory, without a store write. A body that names no network counts under the
-  client's IP, so a malformed or oversized one is limited as before. The registry read is the one
+  client's IP, so a malformed one is limited as before; behind the router an oversized one gets
+  the router's own 413 and counts nowhere ("Router"). The registry read is the one
   primary-key lookup a made-up key costs, on the registry's own pool ("Requests without a valid
   key, in bulk").
 - **Residual risk:** Accepted (akot, 2026-11-13): a parse costs less than the store write every
@@ -746,6 +752,26 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   authorizer key and no window cap; a change to the fee account's thresholds re-considers a
   separate key ([ADR 0015](adr/0015-hot-key-full-power.md), task 0133).
 
+#### A `/verify` simulation leaks a settleable `upto` call
+
+- **Attack:** The spec's §6 asks `/verify` for an enforcing simulation of `settle_upto` at the
+  maximum in facilitator-delegated mode, which needs the receiver authorizer's authorization too.
+  Signed as an address-credential entry, it would sit beside the client's entry in the request to
+  the RPC: whoever reads that request (the RPC operator, its logs, a proxy) holds a complete call
+  and lands it at the ceiling, outside `/settle` and its payTo check (ADR 0018). The payer pays the
+  ceiling for what it didn't use.
+- **Mitigation:** `/verify` signs nothing (task 0015). The draft's source is the fee account, and
+  its authorization is a source-account entry, which the transaction's signature authorizes; the
+  simulation doesn't check that signature, so the host still enforces the client's entry. The RPC
+  sees the client's entry and an unsigned draft, which the chain refuses without the fee account's
+  signature (`txBadAuth`, testnet 2026-12-14). The fee account signs its address entry only at
+  `/settle`, after it wins the claim (ADR 0017).
+  A self-managed payment to a `G…` seller is simulated the same way, from the seller's account.
+- **Residual risk:** None from `/verify`. The client's own entry is in every request, as in `exact`;
+  alone it settles nothing. One gap stays open, refused rather than leaked: with a `C…` seller
+  (task 0146) the simulation can only record, which never runs a `C…` client's `__check_auth`, so
+  `/verify` refuses a `C…` client paying a `C…` seller until 0146 finds a check.
+
 #### A copied disk or snapshot
 
 - **Attack:** Someone copies a Raft snapshot from the Storage Box, or the server's disk.
@@ -774,6 +800,70 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   the read-only Storage Box key) is in AWS Secrets Manager, and a restore drill proves it before mainnet and every quarter.
 - **Residual risk:** The key can't be exported and has no cold backup. Losing both the snapshots and
   the backup set, or access to the shared AWS account, loses the fee account and every channel.
+
+## Router
+
+Scope: the router on the facilitator's one address ([ADR 0016](adr/0016-a-facilitator-per-network.md),
+`apps/router`). It reads the network from each `/verify` and `/settle` body and forwards the request
+to that network's facilitator, and it answers `/supported` and `/health` for every network. It holds
+no signing key, no database and no state, but every request to both networks passes through it in
+plaintext.
+
+### Threats
+
+#### A break-in on testnet's facilitator reads sellers' API keys
+
+- **Attack:** A seller's client sends its key on every `/verify` and `/settle`, whatever the network
+  (`createAuthHeaders` in `@x402/core` isn't told the network). Testnet reads no key, but whoever
+  runs code in its container could collect the keys and use them on mainnet.
+- **Mitigation:** With `exact`, a key moves no funds: it spends its owner's budgets, and is revoked
+  as in "A key leaks". Testnet's container is read-only, has no capabilities and doesn't run as
+  root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
+  network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be
+  checked on the server itself, task 0171).
+- **Residual risk:** Accepted (2026-12-15): the router passes the key on to testnet too. Dropping it
+  there would stop only this one break-in, since root on the one server reads both networks, and
+  would break testnet's payments if testnet takes a key one day. Task 0171 decides that, and whether
+  each network gets keys of its own. That ends this risk only for a seller whose client sends
+  testnet no mainnet key: today's SDK client sends its one key whatever the network. A break-in can
+  also write to testnet's registry ("The registry or its backup is read"): a key added there would
+  reach mainnet with 0171's copy, unless the rows are checked first.
+
+#### Code runs in the router's container
+
+- **Attack:** A bug in the router or in its forwarding library (`httpxy`), or a forged image, runs
+  an attacker's code there. It can:
+  - read the sellers' API keys and the signed payments;
+  - drop or delay a `/settle`;
+  - answer a `/verify` or `/settle` itself, with `isValid: true` or a made-up transaction, so the
+    seller serves without being paid and no facilitator sees the request;
+  - set any `CF-Connecting-IP`, which the facilitators trust, so the limits per IP mean nothing;
+  - answer `/supported` and `/health` with whatever it likes.
+- **Mitigation:** It has nothing to sign with, and the payer's signature binds an `exact` payment's
+  amount and `payTo`: one changed on the way fails the facilitator's checks, and a facilitator
+  refuses any network but its own. The container is read-only, has no capabilities and publishes no
+  port. A key read here is revoked like a leaked one, from the next request.
+- **Residual risk:** Nothing checks yet that our workflow built the image a deploy names: task 0171
+  adds that before mainnet. A key read here spends its owner's budgets until someone notices, and
+  nothing shows that it was read. A forged answer goes unseen unless the seller checks the transaction on
+  chain. In facilitator-delegated `upto` (ADR 0018, not served yet) the payer signs a ceiling, not
+  the amount, so this attacker, who sees the seller's own key and the payment, could settle at the
+  ceiling, still to the seller.
+
+#### The router stops
+
+- **Attack:** Someone crashes or exhausts the router, the one process in front of both networks. It
+  holds each `/verify` and `/settle` body, up to 64 KiB, until it has all of it, so many requests that
+  never finish fill its memory: 4,000 of them took it to 342 MB (measured on a laptop,
+  2026-12-15), and its container has 256 MB. Of a longer body it keeps at most 64 KiB and reads the
+  rest to its end; its 413 counts in no limiter.
+- **Mitigation:** Node ends a request that isn't complete after 300 s. Cloudflare bounds an
+  upload's size and is the only way in. The watchdog restarts a router that hangs, and its unit one
+  that exits, up to 5 starts in 5 minutes.
+- **Residual risk:** No limit of the router's own on unfinished requests. One that keeps killing
+  the router leaves both networks down after those 5 starts, until an operator resets its unit
+  (`systemctl reset-failed`). How many of them Cloudflare passes on isn't measured. Task 0038
+  decides it with the rest of the edge's limits.
 
 ## Monitoring
 

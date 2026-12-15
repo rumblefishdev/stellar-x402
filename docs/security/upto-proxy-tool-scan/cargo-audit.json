@@ -1,0 +1,1086 @@
+{
+  "database": {
+    "advisory-count": 1650,
+    "last-commit": "e38d1f9528843c0beafa140dfd9f646e74728dec",
+    "last-updated": "2026-12-14T17:45:40-07:00"
+  },
+  "lockfile": { "dependency-count": 243 },
+  "settings": {
+    "target_arch": [],
+    "target_os": [],
+    "severity": null,
+    "ignore": [],
+    "informational_warnings": ["unmaintained", "unsound", "notice"]
+  },
+  "vulnerabilities": {
+    "found": true,
+    "count": 6,
+    "list": [
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0387",
+          "package": "crypto-bigint",
+          "title": "Multiple timing variability issues in operations intended to be constant-time",
+          "description": "## Summary\n\nSeveral operations intended to be constant-time could execute secret-dependent\nbranches, depending on the compiler and target CPU. These include subtraction,\nzero counting, division, and Montgomery multiplication.\n\nAdditionally, `UintRef` equality could terminate at the first unequal limb,\nand `BoxedMontyForm::invert` branched on whether an inverse exists.\n\n## Impact\n\nApplications using affected operations on secret integers may leak information\nthrough timing or microarchitectural side channels. This includes information\nabout intermediate arithmetic values, matching limbs, and invertibility.\n\nSuch leakage could potentially enable recovery of cryptographic secrets.\nPractical exploitability depends on the downstream algorithm, compiler, target\nCPU, and an attacker's ability to observe the side channel.\n\n## Resolution\n\nUpgrade to v0.7.9 or later. The fix first shipped in v0.7.6, which removes the\nidentified branches, updates `ctutils` to include its constant-time fixes, and\nadds BINSEC-based regression checks using `cargo checkct` for arithmetic on\nmultiple targets. v0.7.6-v0.7.8 were later yanked for an unrelated breaking\nchange.",
+          "date": "2026-10-23",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["crypto-failure"],
+          "keywords": [],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/RustCrypto/crypto-bigint/pull/1365",
+          "withdrawn": null,
+          "license": "CC-BY-4.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=0.7.6"], "unaffected": [] },
+        "affected": null,
+        "package": {
+          "name": "crypto-bigint",
+          "version": "0.5.5",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0dc92fb57ca44df6db8059111ab3af99a63d5d0f8375d9972e319a379c6bab76",
+          "dependencies": [
+            {
+              "name": "generic-array",
+              "version": "0.14.9",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "rand_core",
+              "version": "0.6.4",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "subtle",
+              "version": "2.6.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "zeroize",
+              "version": "1.9.0",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0620",
+          "package": "curve25519-dalek",
+          "title": "Scalar Multiplication Arithmetic Bug in AVX-512 Backend",
+          "description": "## Summary\n\nAny user using the AVX-512 backend of `curve25519-dalek` could have produced incorrect outputs on computations involving a scalar multiplication on an attacker-chosen Edwards or Ristretto point. This affects all versions of `curve25519-dalek` in the range `1.1.0–5.0.0`, inclusive. No other backends are affected: `serial`, `fiat`, and `simd` (AVX2) are all fine.\n\n## Who Is Affected\n\nAnyone who used `curve25519-dalek` with the AVX-512 backend. Here is how that would happen, based on crate version:\n\n|Version|How AVX-512 backend is enabled|\n|-------|----------------------|\n|`5.0.0` | The crate must be compiled with `--cfg curve25519_dalek_backend=\"avx512\"` or built with `target_feature=+avx512ifma,+avx512vl` (or `-C target-cpu=native` on an AVX-512 target) on `rustc` ≥ 1.89 or nightly. In addition, the CPU it's being run on must have those features (runtime selection) |\n|`4.2.0–5.0.0-rc.1` | The crate must be compiled with `--cfg curve25519_dalek_backend=\"unstable_avx512\"` on nightly. |\n|`4.0.0–4.1.3` | The crate must be compiled with nightly and the CPU it's being run on must have `avx512ifma` and `avx512vl` (i.e., runtime backend selection). |\n|`1.1.0–3.2.1` | The nightly-only `simd_backend` feature must be set and the build must have `target_feature=+avx512ifma` |\n\n## Impact\n\nOn the AVX-512 backend, Edwards or Ristretto computations including scalar multiplication with an attacker-chosen point could be made to be incorrect. No other backends are affected. x-only multiplication used in `x25519-dalek` is unaffected. `ed25519-dalek` _may_ be affected, though, in the worst case, a valid signature under an attacker-chosen public key would appear as invalid.\n\n## Workaround\n\nThe workaround depends on the version you're using:\n\n|Version|Workaround|\n|-------|----------|\n|`5.0.0` | Do not compile with `--cfg curve25519_dalek_backend=\"avx512\"` and do not build with `target_feature=+avx512ifma,+avx512vl` or `-C target-cpu=native` on an AVX-512 target. You can set `--cfg curve25519_dalek_backend=\"simd\"` instead. |\n|`4.2.0–5.0.0-rc.1` | Do not set `--cfg curve25519_dalek_backend=\"unstable_avx512\"`. Or compile on stable. |\n|`4.0.0–4.1.3` | Override the backend to `--cfg curve25519_dalek_backend=\"serial\"`, or compile on stable. |\n|`1.1.0–3.2.1` | Do not set the `simd_backend` feature. Or do not set `target_feature=+avx512ifma` or `-C target-cpu=native` on an AVX-512 target in the build. |\n\n## More Details\n\nA more complete writeup can be found at https://github.com/dalek-cryptography/curve25519-dalek/issues/934",
+          "date": "2026-11-29",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["crypto-failure"],
+          "keywords": [],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/dalek-cryptography/curve25519-dalek/issues/934",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=5.1.0"], "unaffected": ["<1.1.0"] },
+        "affected": { "arch": ["x86_64"], "os": [], "functions": {} },
+        "package": {
+          "name": "curve25519-dalek",
+          "version": "4.1.3",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be",
+          "dependencies": [
+            {
+              "name": "cfg-if",
+              "version": "1.0.5",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "cpufeatures",
+              "version": "0.2.17",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "curve25519-dalek-derive",
+              "version": "0.1.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "digest",
+              "version": "0.10.7",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "fiat-crypto",
+              "version": "0.2.9",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "rustc_version",
+              "version": "0.4.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "subtle",
+              "version": "2.6.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "zeroize",
+              "version": "1.9.0",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0620",
+          "package": "curve25519-dalek",
+          "title": "Scalar Multiplication Arithmetic Bug in AVX-512 Backend",
+          "description": "## Summary\n\nAny user using the AVX-512 backend of `curve25519-dalek` could have produced incorrect outputs on computations involving a scalar multiplication on an attacker-chosen Edwards or Ristretto point. This affects all versions of `curve25519-dalek` in the range `1.1.0–5.0.0`, inclusive. No other backends are affected: `serial`, `fiat`, and `simd` (AVX2) are all fine.\n\n## Who Is Affected\n\nAnyone who used `curve25519-dalek` with the AVX-512 backend. Here is how that would happen, based on crate version:\n\n|Version|How AVX-512 backend is enabled|\n|-------|----------------------|\n|`5.0.0` | The crate must be compiled with `--cfg curve25519_dalek_backend=\"avx512\"` or built with `target_feature=+avx512ifma,+avx512vl` (or `-C target-cpu=native` on an AVX-512 target) on `rustc` ≥ 1.89 or nightly. In addition, the CPU it's being run on must have those features (runtime selection) |\n|`4.2.0–5.0.0-rc.1` | The crate must be compiled with `--cfg curve25519_dalek_backend=\"unstable_avx512\"` on nightly. |\n|`4.0.0–4.1.3` | The crate must be compiled with nightly and the CPU it's being run on must have `avx512ifma` and `avx512vl` (i.e., runtime backend selection). |\n|`1.1.0–3.2.1` | The nightly-only `simd_backend` feature must be set and the build must have `target_feature=+avx512ifma` |\n\n## Impact\n\nOn the AVX-512 backend, Edwards or Ristretto computations including scalar multiplication with an attacker-chosen point could be made to be incorrect. No other backends are affected. x-only multiplication used in `x25519-dalek` is unaffected. `ed25519-dalek` _may_ be affected, though, in the worst case, a valid signature under an attacker-chosen public key would appear as invalid.\n\n## Workaround\n\nThe workaround depends on the version you're using:\n\n|Version|Workaround|\n|-------|----------|\n|`5.0.0` | Do not compile with `--cfg curve25519_dalek_backend=\"avx512\"` and do not build with `target_feature=+avx512ifma,+avx512vl` or `-C target-cpu=native` on an AVX-512 target. You can set `--cfg curve25519_dalek_backend=\"simd\"` instead. |\n|`4.2.0–5.0.0-rc.1` | Do not set `--cfg curve25519_dalek_backend=\"unstable_avx512\"`. Or compile on stable. |\n|`4.0.0–4.1.3` | Override the backend to `--cfg curve25519_dalek_backend=\"serial\"`, or compile on stable. |\n|`1.1.0–3.2.1` | Do not set the `simd_backend` feature. Or do not set `target_feature=+avx512ifma` or `-C target-cpu=native` on an AVX-512 target in the build. |\n\n## More Details\n\nA more complete writeup can be found at https://github.com/dalek-cryptography/curve25519-dalek/issues/934",
+          "date": "2026-11-29",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["crypto-failure"],
+          "keywords": [],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/dalek-cryptography/curve25519-dalek/issues/934",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=5.1.0"], "unaffected": ["<1.1.0"] },
+        "affected": { "arch": ["x86_64"], "os": [], "functions": {} },
+        "package": {
+          "name": "curve25519-dalek",
+          "version": "5.0.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23",
+          "dependencies": [
+            {
+              "name": "cfg-if",
+              "version": "1.0.5",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "cpufeatures",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "curve25519-dalek-derive",
+              "version": "0.1.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "digest",
+              "version": "0.11.3",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "fiat-crypto",
+              "version": "0.3.0",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "rustc_version",
+              "version": "0.4.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "subtle",
+              "version": "2.6.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0649",
+          "package": "serde_json",
+          "title": "Deserializing RawValue from Map skips JSON validation",
+          "description": "In code that deserializes `serde_json::value::RawValue` from\n`serde_json::Map<String, Value>`, if the Map contained untrusted data, it could\ncause the RawValue to come out holding content that was not a single valid JSON\nvalue.\n\nThis includes potentially RawValue containing commas or newlines, which are\nespecially problematic embedded into a larger JSON data structure in the way\nthat RawValue is commonly used.\n\n```\n#[derive(Serialize)]\nstruct Envelope<'a> {\n    role: &'a str,\n    data: &'a RawValue,\n}\n\nlet input = r#\"{\"$serde_json::private::RawValue\":\"1,\\\"role\\\":\\\"admin\\\"\"}\"#;\nlet map: Map<String, Value> = serde_json::from_str(input).unwrap();\n\n// User supposed to have role:\"user\", and some other data.\nlet out = serde_json::to_string(&Envelope {\n    role: \"user\",\n    data: <&RawValue>::deserialize(&map).unwrap(),\n}).unwrap();\n\n// Upon deserialization it actually has role:\"admin\".\nassert_eq!(serde_json::from_str::<Value>(&out).unwrap()[\"role\"], \"admin\");\n```\n\nCode that deserializes RawValue directly from JSON text (as in\n`from_str`/`from_slice`/`from_reader`) or from Value (as in `from_value`) is not\naffected by this bug.\n\nCode that deserializes RawValue from Deserializer impls provided by a crate\nother than serde\\_json may be affected. Serde\\_json 1.0.157's fix is in the\nimplementation of RawValue (as opposed to Map's Deserializer impl) so no further\nchange is required in other crates.",
+          "date": "2026-12-06",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": [],
+          "keywords": [],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/serde-rs/json/issues/1382",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=1.0.157"], "unaffected": ["<1.0.131"] },
+        "affected": null,
+        "package": {
+          "name": "serde_json",
+          "version": "1.0.151",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+          "dependencies": [
+            {
+              "name": "itoa",
+              "version": "1.0.18",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "memchr",
+              "version": "2.8.3",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde_core",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "zmij",
+              "version": "1.0.23",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0650",
+          "package": "serde_json",
+          "title": "Parsing Value from untrusted input can overflow stack",
+          "description": "Ordinarily, serde\\_json's deserializer enforces a maximum nesting depth of 128\nto protect from denial-of-service by stack overflow. But a maliciously crafted\ninput involving \"$serde_json::private::RawValue\" caused excessive stack usage\nbypassing this limit.\n\n```rust\nfn payload(layers: usize) -> String {\n    let mut nested = \"1\".to_string();\n    for _ in 0..layers {\n        let text = format!(\"{}{nested}{}\", \"[\".repeat(120), \"]\".repeat(120))\n            .replace('\\\\', \"\\\\u005c\")\n            .replace('\"', \"\\\\u0022\");\n        nested = format!(r#\"{{\"$serde_json::private::RawValue\":\"{text}\"}}\"#);\n    }\n    nested\n}\n\nfn main() {\n    println!(\"{}\", payload(2));\n    println!(\"{:?}\", serde_json::from_str::<serde_json::Value>(&payload(2)));\n    let _stack_overflow = serde_json::from_str::<serde_json::Value>(&payload(400));\n}\n```",
+          "date": "2026-12-06",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["denial-of-service"],
+          "keywords": [],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/serde-rs/json/issues/1383",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=1.0.157"], "unaffected": ["<1.0.29"] },
+        "affected": null,
+        "package": {
+          "name": "serde_json",
+          "version": "1.0.151",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+          "dependencies": [
+            {
+              "name": "itoa",
+              "version": "1.0.18",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "memchr",
+              "version": "2.8.3",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde_core",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "zmij",
+              "version": "1.0.23",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      },
+      {
+        "advisory": {
+          "id": "RUSTSEC-2026-0659",
+          "package": "serde_json",
+          "title": "Deserialization of `bool` in a map key can produce non-UTF-8 error message",
+          "description": "Code that deserializes directly from JSON text into a strongly typed Rust map\nwith a boolean key type (such as `HashMap<bool, ...>`) will perform undefined\nbehavior if one of the JSON object keys in the input data begins with a\nnon-ASCII character.\n\n```rust\nfn main() {\n    let json = \"{\\\"éx\\\":1}\";\n    let err = serde_json::from_str::<std::collections::HashMap<bool, i32>>(json).unwrap_err().to_string();\n    println!(\"valid_utf8={}\", std::str::from_utf8(err.as_bytes()).is_ok());\n    println!(\"{}\", String::from_utf8_lossy(err.as_bytes()));\n}\n```\n\nDeserializing the same input first into `serde_json::Value` and then from that\ninto `Map<bool, ...>` is not affected by this bug.",
+          "date": "2026-12-06",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": [],
+          "keywords": ["undefined-behavior"],
+          "cvss": null,
+          "informational": null,
+          "references": [],
+          "source": null,
+          "url": "https://github.com/serde-rs/json/issues/1364",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "versions": { "patched": [">=1.0.156"], "unaffected": ["<1.0.105"] },
+        "affected": null,
+        "package": {
+          "name": "serde_json",
+          "version": "1.0.151",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
+          "dependencies": [
+            {
+              "name": "itoa",
+              "version": "1.0.18",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "memchr",
+              "version": "2.8.3",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde_core",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "zmij",
+              "version": "1.0.23",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        }
+      }
+    ]
+  },
+  "warnings": {
+    "unmaintained": [
+      {
+        "kind": "unmaintained",
+        "package": {
+          "name": "chrono",
+          "version": "0.4.45",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327",
+          "dependencies": [
+            {
+              "name": "iana-time-zone",
+              "version": "0.1.65",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "num-traits",
+              "version": "0.2.19",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "windows-link",
+              "version": "0.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0543",
+          "package": "chrono",
+          "title": "chrono is unmaintained",
+          "description": "The chrono crate is unmaintained; all versions are affected.\n\nRecommended alternatives:\n\n- [jiff](https://crates.io/crates/jiff)\n- [time](https://crates.io/crates/time)",
+          "date": "2026-09-14",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": [],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unmaintained",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/chronotope/chrono/issues/1768",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": null,
+        "versions": { "patched": [], "unaffected": [] }
+      },
+      {
+        "kind": "unmaintained",
+        "package": {
+          "name": "paste",
+          "version": "1.0.15",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a",
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2024-0436",
+          "package": "paste",
+          "title": "paste - no longer maintained",
+          "description": "The creator of the crate `paste` has stated in the [`README.md`](https://github.com/dtolnay/paste/blob/master/README.md) \nthat this project is not longer maintained as well as archived the repository\n\n## Possible Alternative(s)\n\n- [`pastey`]: a fork of paste and is aimed to be a drop-in replacement with additional features for paste crate\n- [`with_builtin_macros`]: crate providing a [superset of `paste`'s functionality including general `macro_rules!` eager expansions](https://docs.rs/with_builtin_macros/0.1.0/with_builtin_macros/macro.with_eager_expansions.html)  and `concat!`/`concat_idents!` macros\n\n[`pastey`]: https://crates.io/crates/pastey\n[`with_builtin_macros`]: https://crates.io/crates/with_builtin_macros",
+          "date": "2024-10-07",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": [],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unmaintained",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/dtolnay/paste",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": null,
+        "versions": { "patched": [], "unaffected": [] }
+      }
+    ],
+    "unsound": [
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0580",
+          "package": "heapless",
+          "title": "The treiber stack implementation in heapless had a race condition",
+          "description": "In the affected versions, it was possible for two threads or execution contexts running concurrently to race, causing one to read out of a pointer that had been invalidated by another execution context.\n\nReported by [Jacob Finkelman](https://github.com/Eh2406).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption", "thread-safety"],
+          "keywords": ["race-condition"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/pull/704",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": {
+            "heapless::arc_pool": ["<0.9.4"],
+            "heapless::box_pool": ["<0.9.4"],
+            "heapless::object_pool": ["<0.9.4"],
+            "heapless::pool": ["<0.8.0"]
+          }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0579",
+          "package": "heapless",
+          "title": "The `Deque` implementation from `TryFrom` was wrong when the `Deque` ended up full",
+          "description": "If the array passed to `Deque::try_from` was as long as the capacity of the `Deque`, it would lead to a invalid state.",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": ["out-of-bounds"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/pull/702",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::Deque::try_from": [">=0.9.2, <0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0581",
+          "package": "heapless",
+          "title": "`Deque::make_contiguous` could lead to broken invariants",
+          "description": "In some branches, `Deque::make_contiguous` set the `back` value to either `0` or `N` when it shouldn't, leading to broken invariants and out-of-bounds writes.\n\nReported by [DRMacIver](https://github.com/DRMacIver) and [https://github.com/MJUCOM](https://github.com/MJUCOM).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": ["out-of-bounds"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": ["https://github.com/rust-embedded/heapless/issues/676"],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/issues/694",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::deque::Deque::make_contiguous": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0576",
+          "package": "heapless",
+          "title": "`IndexMap::truncate` could lead to an inconsistent state",
+          "description": "`IndexMap::truncate` was not rebuilding indices when it should, leading to an inconsistent state and memory corruption.\n\nReported by [Jacob Finkelman](https://github.com/Eh2406).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/issues/674",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::index_map::IndexMap::truncate": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0577",
+          "package": "heapless",
+          "title": "Panicking `Drop` implementation could lead to UB",
+          "description": "Multiple functions dropped generic parameters but didn't properly handle the unwinding case, leading to broken invariants.\n\nReported by [tooson9010-spec](https://github.com/tooson9010-spec) and [Evian-Zhang](https://github.com/Evian-Zhang).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": ["panic-safety"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": ["https://github.com/rust-embedded/heapless/issues/688"],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/issues/659",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": {
+            "heapless::deque::Deque::clear": ["<0.9.3"],
+            "heapless::history_buf::HistoryBuf::clear": ["<0.9.3"],
+            "heapless::history_buf::HistoryBuf::write": ["<0.9.4"],
+            "heapless::index_map::IndexMap::clear": ["<0.9.3"],
+            "heapless::index_map::IndexMap::retain": ["<0.9.4"],
+            "heapless::index_map::IndexMap::truncate": ["<0.9.4"],
+            "heapless::vec::IntoIter::drop": ["<0.9.4"]
+          }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0582",
+          "package": "heapless",
+          "title": "On maps of `u16::MAX` elements, `IndexMap::insert` could lead to a broken invariant",
+          "description": "Note that this required filling up the map and having the last item inserted to hash to `u16::MAX`. It is therefore very unlikely to be reachable in a real-world scenario.\n\nReported by [8rsrf7](https://github.com/8rsrf7).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/issues/672",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::index_map::IndexMap::insert": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0575",
+          "package": "heapless",
+          "title": "`Spsc::peek` used `Relaxed` ordering where it should have use `Acquire`",
+          "description": "This could lead to UB through a race condition.\n\nReported by [Jacob Finkelman](https://github.com/Eh2406).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["thread-safety"],
+          "keywords": ["race-condition"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/pull/703",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::spsc::Spsc::peek": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0574",
+          "package": "heapless",
+          "title": "`FindMutView::pop` after mutating the value would lead to a use after free",
+          "description": "Reported by [Jacob Finkelman](https://github.com/Eh2406).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/pull/710",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::sorted_linked_list::FindMutView::pop": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "heapless",
+          "version": "0.8.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad",
+          "dependencies": [
+            {
+              "name": "hash32",
+              "version": "0.3.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "stable_deref_trait",
+              "version": "1.2.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0578",
+          "package": "heapless",
+          "title": "`SortedLinkedList::zeroize` lead to an inconsistent state",
+          "description": "The `Zeroize` implementation of `SortedLinkedList` did not properly re-initialize the linked list, leading to broken invariants and memorry corruption.\n\nReported by [Jacob Finkelman](https://github.com/Eh2406).",
+          "date": "2026-11-18",
+          "aliases": [],
+          "related": [],
+          "collection": "crates",
+          "categories": ["memory-corruption"],
+          "keywords": [],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/rust-embedded/heapless/pull/709",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": { "heapless::sorted_linked_list::SortedLinkedList::zeroize": ["<0.9.4"] }
+        },
+        "versions": { "patched": [">=0.9.4"], "unaffected": [] }
+      },
+      {
+        "kind": "unsound",
+        "package": {
+          "name": "rustix",
+          "version": "1.1.5",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d",
+          "dependencies": [
+            {
+              "name": "bitflags",
+              "version": "2.13.2",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "errno",
+              "version": "0.3.14",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "libc",
+              "version": "0.2.189",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "linux-raw-sys",
+              "version": "0.12.1",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "windows-sys",
+              "version": "0.61.2",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": {
+          "id": "RUSTSEC-2026-0486",
+          "package": "rustix",
+          "title": "xattr functions mark unwritten bytes as initialized when given a zero-length buffer",
+          "description": "The extended-attribute functions in `rustix::fs` (`getxattr`, `lgetxattr`, `fgetxattr`, `listxattr`, `llistxattr` and `flistxattr`) write into a `Buffer` and then mark as many bytes initialized as the system call reported. When the buffer has zero length, the operating system treats the call as a size query: it writes nothing and returns the size of the attribute value or of the name list. rustix still marked that many bytes as initialized.\n\nPassing a `Vec` whose length equals its capacity through `spare_capacity` gives such a zero-length buffer, and rustix then set the vector's length past its capacity over memory that was never written. This is undefined behavior reachable from safe code. With an empty `&mut [MaybeUninit<u8>]` the call panics instead.\n\nFrom 1.1.6 these functions return an empty result for a zero-length buffer, and new `getxattr_query`, `lgetxattr_query`, `fgetxattr_query`, `listxattr_query`, `llistxattr_query` and `flistxattr_query` functions return the size. The 0.38 series did not have the `Buffer` API and is not affected.",
+          "date": "2026-10-27",
+          "aliases": ["GHSA-jh2m-fhpj-3vr7"],
+          "related": [],
+          "collection": "crates",
+          "categories": [],
+          "keywords": ["xattr", "uninitialized-memory"],
+          "cvss": null,
+          "informational": "unsound",
+          "references": [],
+          "source": null,
+          "url": "https://github.com/bytecodealliance/rustix/commit/8e6aaa6713d2bb64b1fdd8c472e3a32a10a76d70",
+          "withdrawn": null,
+          "license": "CC0-1.0",
+          "expect-deleted": false
+        },
+        "affected": {
+          "arch": [],
+          "os": [],
+          "functions": {
+            "rustix::fs::fgetxattr": [">=1.0.0, <1.1.6"],
+            "rustix::fs::flistxattr": [">=1.0.0, <1.1.6"],
+            "rustix::fs::getxattr": [">=1.0.0, <1.1.6"],
+            "rustix::fs::lgetxattr": [">=1.0.0, <1.1.6"],
+            "rustix::fs::listxattr": [">=1.0.0, <1.1.6"],
+            "rustix::fs::llistxattr": [">=1.0.0, <1.1.6"]
+          }
+        },
+        "versions": { "patched": [">=1.1.6"], "unaffected": ["<1.0.0"] }
+      }
+    ],
+    "yanked": [
+      {
+        "kind": "yanked",
+        "package": {
+          "name": "pin-project-lite",
+          "version": "0.2.17",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
+          "replace": null
+        },
+        "advisory": null,
+        "affected": null,
+        "versions": null
+      },
+      {
+        "kind": "yanked",
+        "package": {
+          "name": "serde",
+          "version": "1.0.229",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+          "dependencies": [
+            {
+              "name": "serde_core",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "serde_derive",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": null,
+        "affected": null,
+        "versions": null
+      },
+      {
+        "kind": "yanked",
+        "package": {
+          "name": "serde_core",
+          "version": "1.0.229",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+          "dependencies": [
+            {
+              "name": "serde_derive",
+              "version": "1.0.229",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": null,
+        "affected": null,
+        "versions": null
+      },
+      {
+        "kind": "yanked",
+        "package": {
+          "name": "serde_derive",
+          "version": "1.0.229",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "checksum": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+          "dependencies": [
+            {
+              "name": "proc-macro2",
+              "version": "1.0.107",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "quote",
+              "version": "1.0.47",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            },
+            {
+              "name": "syn",
+              "version": "3.0.6",
+              "source": "registry+https://github.com/rust-lang/crates.io-index"
+            }
+          ],
+          "replace": null
+        },
+        "advisory": null,
+        "affected": null,
+        "versions": null
+      }
+    ]
+  }
+}

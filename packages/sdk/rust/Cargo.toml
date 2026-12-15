@@ -1,6 +1,6 @@
 [package]
 name = "stellar-x402"
-version = "0.0.0"
+version = "0.1.0"
 description = "Charge for an HTTP route with x402 payments on Stellar"
 edition = "2021"
 license = "Apache-2.0"
@@ -8,32 +8,86 @@ repository = "https://github.com/rumblefishdev/stellar-x402"
 # The oldest Rust the crate builds with; CI checks it (job `sdk-rust`).
 rust-version = "1.81"
 readme = "README.md"
-keywords = ["x402", "stellar", "payments", "http"]
-categories = ["web-programming"]
-# Not published before part 2 decides the release (task 0140).
-publish = false
+homepage = "https://github.com/rumblefishdev/stellar-x402/tree/develop/packages/sdk/rust"
+documentation = "https://docs.rs/stellar-x402"
+keywords = ["x402", "stellar", "soroban", "payments", "http"]
+categories = ["web-programming", "web-programming::http-server", "cryptography::cryptocurrencies"]
+# What a build of the published crate does not read: this repository's resolver setting and its
+# toolchain pin.
+exclude = [".cargo/", "rust-toolchain.toml"]
+
+# docs.rs documents every feature, so the axum, tower, actix and signing items are all there.
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["axum"]
-# The tower layer for axum routes: `stellar_x402::axum`. On unless a seller on another framework
-# turns the default features off.
-axum = ["dep:axum", "dep:tower-layer", "dep:tower-service"]
+# The tower layer, on the `http` crate's types: `stellar_x402::tower`. For hyper, and for a
+# tower service on those types.
+tower = [
+    "dep:bytes",
+    "dep:http",
+    "dep:http-body",
+    "dep:http-body-util",
+    "dep:tower-layer",
+    "dep:tower-service",
+]
+# The tower layer with what axum's router knows: `stellar_x402::axum`. On unless a seller on
+# another framework turns the default features off.
+axum = ["tower", "dep:axum"]
+# Signs Soroban authorization entries with an account's key: the buyer's side of `exact`
+# (`stellar_x402::Buyer`) and a seller's own receiver authorizer for `upto`.
+signing = ["dep:ed25519-dalek", "dep:sha2", "dep:stellar-xdr"]
+# The gate as actix-web middleware: `stellar_x402::actix`. Needs Rust 1.88 or newer, as
+# actix-web does from 4.13: see the README's "On actix-web".
+actix = ["dep:actix-web"]
 
 [dependencies]
+# From 4.14: the first that refuses a route built `.wrap(…).to(…)`, which older ones served
+# without the middleware, and past 4.12, the last without the fixes of actix-http 3.12.
+actix-web = { version = "4.14", default-features = false, optional = true }
 axum = { version = "0.8", default-features = false, features = ["matched-path", "original-uri"], optional = true }
 base64 = "0.22"
+bytes = { version = "1", optional = true }
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"], optional = true }
+http = { version = "1", optional = true }
+http-body = { version = "1", optional = true }
+http-body-util = { version = "0.1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = { version = "0.10", optional = true }
 stellar-strkey = "0.0.16"
+# 22.2 is the newest that builds with Rust 1.81; see the README's "Signing" for what it lacks.
+stellar-xdr = { version = "22.2", default-features = false, features = ["curr", "std"], optional = true }
 thiserror = "2"
 tower-layer = { version = "0.3", optional = true }
 tower-service = { version = "0.3", optional = true }
 
 [dev-dependencies]
 axum = "0.8"
+# For `examples/weather_hyper.rs`: a server on hyper alone.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tower = { version = "0.5", features = ["util"] }
+
+[[example]]
+name = "quickstart"
+required-features = ["axum"]
 
 [[example]]
 name = "weather"
 required-features = ["axum"]
+
+[[example]]
+name = "weather_hyper"
+required-features = ["tower"]
+
+[[example]]
+name = "weather_actix"
+required-features = ["actix"]
+
+[[example]]
+name = "buyer"
+required-features = ["signing"]

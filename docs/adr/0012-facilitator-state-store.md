@@ -57,7 +57,7 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
     database would need it in their keys and queries. A testnet reset wipes only testnet's
     database, and backups, restores and migrations stay per network. The catalog follows the
     same rule: testnet's database holds testnet's listings only, and mainnet sellers are seeded
-    into pubnet's database once it exists (task 0126).
+    into pubnet's database once it exists (task 0171).
     - The API key registry (`api_keys`, task 0105) carries no network either: a key is for the
       callers of the network whose database holds it. Only pubnet requires one, so only pubnet's
       registry is read; testnet's holds only the keys the portal issues for testing until pubnet

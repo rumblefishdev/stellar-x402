@@ -133,5 +133,53 @@ describe("createAssetKinds", () => {
     const kinds = createAssetKinds({ rpc, known: [], readTimeoutMs: 20 });
     expect(await kinds.kind(a)).toBe("wasm");
     expect(kinds.confirmed(a)).toBe(false);
+    expect(kinds.missing(a)).toBe(false);
+  });
+
+  it("tells a contract that doesn't exist from a read that failed", async () => {
+    const gone = contract();
+    const err = contract();
+    const rpc = fakeRpc(async (a) => {
+      if (a === err) throw new Error("fetch failed");
+      return [];
+    });
+    const kinds = createAssetKinds({ rpc, known: [] });
+    expect(await kinds.kind(gone)).toBe("wasm");
+    expect(kinds.missing(gone)).toBe(true);
+    // Still unconfirmed, so a breaker can't open on it (0024).
+    expect(kinds.confirmed(gone)).toBe(false);
+    expect(await kinds.kind(err)).toBe("wasm");
+    expect(kinds.missing(err)).toBe(false);
+    expect(kinds.missing(contract())).toBe(false);
+  });
+
+  it("forgets a missing contract once a read finds it, or a later read fails", async () => {
+    const a = contract();
+    let answer: "none" | "sac" | "error" = "none";
+    const rpc = fakeRpc(async (asset) => {
+      if (answer === "error") throw new Error("fetch failed");
+      return answer === "sac" ? [instanceEntry(asset, sacExec())] : [];
+    });
+    const kinds = createAssetKinds({ rpc, known: [] });
+    await kinds.kind(a);
+    expect(kinds.missing(a)).toBe(true);
+    answer = "error";
+    await kinds.kind(a);
+    expect(kinds.missing(a)).toBe(false);
+    answer = "none";
+    await kinds.kind(a);
+    answer = "sac";
+    expect(await kinds.kind(a)).toBe("sac");
+    expect(kinds.missing(a)).toBe(false);
+  });
+
+  it("caps the missing set like the cache", async () => {
+    const rpc = fakeRpc(async () => []);
+    const kinds = createAssetKinds({ rpc, known: [], cacheMax: 2 });
+    const [a, b, c] = [contract(), contract(), contract()];
+    await kinds.kind(a);
+    await kinds.kind(b);
+    await kinds.kind(c); // evicts the oldest, a
+    expect([kinds.missing(a), kinds.missing(b), kinds.missing(c)]).toEqual([false, true, true]);
   });
 });

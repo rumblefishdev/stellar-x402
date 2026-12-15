@@ -26,26 +26,26 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 
 ### In CloudWatch
 
-| Alarm                     | Group       | On since             | Fired on purpose                                                                                                                                                                          |
-| ------------------------- | ----------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen) |
-| `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                     |
-| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC               |
-| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                          |
-| `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                         |
-| `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                      |
-| `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                   |
-| `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                          |
-| `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                            |
-| `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                          |
-| `upstream-changed`        | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:14:57, OK 09:16:10 UTC, both seen in Slack                                                             |
-| `upstream-silent`         | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:18:02, OK 09:39:03 UTC, both seen in Slack                                                             |
-| `audit-disk`              | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:39:32, OK 13:49:32 UTC                                                                                           |
-| `telemetry-silent`        | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:40:23, OK 13:48:23 UTC                                                                                                          |
-| `credentials-stale`       | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:13, OK 13:46:13 UTC                                                                                           |
-| `certificate`             | `host`      | 2026-11-09 12:19 UTC | Not fired: every hour holds the real days left ([Drills](#drills))                                                                                                                        |
-| `log-volume`              | `logVolume` | 2026-11-09 12:19 UTC | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                     |
-| `monitoring-heartbeat`    | `heartbeat` | 2026-11-24 12:48 UTC | 2026-11-25, Alertmanager stopped ([Drills](#2026-11-25-the-heartbeat-again)): ALARM 14:20:33, OK 14:22:33 UTC, both seen in Slack. 2026-11-24 fired but never reached Slack               |
+| Alarm                     | Group       | On since             | Fired on purpose                                                                                                                                                                                                          |
+| ------------------------- | ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen), 2026-12-14 15:41:46 UTC (seen) |
+| `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                                                     |
+| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                                               |
+| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                                                          |
+| `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
+| `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
+| `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
+| `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                                                          |
+| `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                                                            |
+| `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                                                          |
+| `upstream-changed`        | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:14:57, OK 09:16:10 UTC, both seen in Slack                                                                                             |
+| `upstream-silent`         | `upstream`  | 2026-11-27 09:08 UTC | 2026-11-27, `make fire-test` ([Drills](#2026-11-27-the-upstream-alarms)): ALARM 09:18:02, OK 09:39:03 UTC, both seen in Slack                                                                                             |
+| `audit-disk`              | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:39:32, OK 13:49:32 UTC                                                                                                                           |
+| `telemetry-silent`        | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:40:23, OK 13:48:23 UTC                                                                                                                                          |
+| `credentials-stale`       | `host`      | 2026-11-09 12:19 UTC | 2026-11-09, fake points in the stop window ([Drills](#drills)): ALARM 13:31:13, OK 13:46:13 UTC                                                                                                                           |
+| `certificate`             | `host`      | 2026-11-09 12:19 UTC | Not fired: every hour holds the real days left ([Drills](#drills))                                                                                                                                                        |
+| `log-volume`              | `logVolume` | 2026-11-09 12:19 UTC | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                                                     |
+| `monitoring-heartbeat`    | `heartbeat` | 2026-11-24 12:48 UTC | 2026-11-25, Alertmanager stopped ([Drills](#2026-11-25-the-heartbeat-again)): ALARM 14:20:33, OK 14:22:33 UTC, both seen in Slack. 2026-11-24 fired but never reached Slack                                               |
 
 ### As Prometheus rules
 
@@ -304,7 +304,7 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
    the listing, never had it, or keeps it on other terms. A listing is written when a payment
    settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
    with `examples/pay-per-request` (task 0041), and read
-   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?network=stellar:testnet&payTo=<payTo>`.
 6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
    refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
    the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
@@ -434,7 +434,7 @@ the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms a
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
 `event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
-`sequence-resync`, `send-retry`, `fee-raised`) are counted in `pool_events_total`, not logged, so
+`sequence-resync`, `send-retry`) are counted in `pool_events_total`, not logged, so
 the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
 Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 
@@ -616,12 +616,12 @@ so the payer's payment didn't settle and the payer has to sign a new one. One is
 mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
-2. The `fee-raised` and `send-retry` counts around that time (counts only, task 0125), and the
-   RPC ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+2. The `send-retry` count around that time (a count only, task 0125), and the RPC
+   ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
    (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
-   sum by (type) (increase(pool_events_total{project="x402",type=~"fee-raised|send-retry"}[5m]))
+   sum by (type) (increase(pool_events_total{project="x402",type="send-retry"}[5m]))
    ```
 
 ### landed-after-expired
@@ -775,7 +775,10 @@ rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`
 stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
 disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
 failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
-rather than reading as healthy.
+rather than reading as healthy. What each network has of its own (its OpenBao socket, WAL folder,
+backup, facilitator and watchdog) carries `network` in the textfiles, and as a log field in the EMF
+lines; the snapshot, the certificates and the disk are the server's and carry none. The
+facilitator's own series get `network` from the agent's scrape target (`deploy/metrics/prometheus.yml`).
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
 (`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
@@ -893,7 +896,7 @@ fires beside it). A crash after `ready` in cycles of a minute or more never reac
 start limit, so this is what shows it. A planned stop doesn't fire it: the unit takes Compose's
 130 after a stop as a success.
 
-1. Its line in `/var/log/x402/host/metrics.log` has `result` and `exit_status`.
+1. Its line in `/var/log/x402/host/metrics.log` has `network`, `result` and `exit_status`.
 2. Then the end of `/var/log/x402/testnet/facilitator.log` and `facilitator.err.log` before it
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
@@ -1127,7 +1130,9 @@ the AWS metrics the alarms read. What each one measures and where it comes from 
 set marked "only" is written for those values alone; "none" is a series with no dimension. A metric with no alarm is read in Prometheus on the VM or in the weekly review. `infra/test/alarms.test.ts` fails when the catalog gains a metric this table
 lacks. Since 0139's switch the `x402-facilitator` metrics are Prometheus series on the VM, where the
 Dimensions column's names are labels, and each field the catalog closes in `fieldValues` is one
-too, such as `settlement_outcomes_total`'s `replay`; the `x402-host` ones also still reach
+too, such as `settlement_outcomes_total`'s `replay`. The column doesn't show the `network` that
+collection adds: the agent's scrape to every `x402-facilitator` series, and the host probe to what
+each network has of its own (Host metrics). The `x402-host` ones also still reach
 CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are CloudWatch's alone.
 
 | Metric                                      | Namespace          | Kind, unit     | Dimensions                                               | Alarms                                                                                                        |

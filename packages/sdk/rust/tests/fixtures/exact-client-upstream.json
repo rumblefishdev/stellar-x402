@@ -1,0 +1,693 @@
+{
+  "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+  "buyer": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+  "nowSeconds": 1800000000,
+  "required": {
+    "x402Version": 2,
+    "error": "Payment required",
+    "resource": {
+      "url": "http://localhost:4021/weather?city=Warsaw",
+      "description": "Current temperature for a city",
+      "mimeType": "application/json"
+    },
+    "accepts": [
+      {
+        "scheme": "exact",
+        "network": "stellar:testnet",
+        "amount": "10000",
+        "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+        "maxTimeoutSeconds": 300,
+        "extra": {
+          "areFeesSponsored": true
+        }
+      }
+    ],
+    "extensions": {
+      "bazaar": {
+        "info": {
+          "input": {
+            "type": "http",
+            "queryParams": {
+              "city": "Warsaw"
+            },
+            "method": "GET"
+          },
+          "output": {
+            "type": "json",
+            "example": {
+              "city": "Warsaw",
+              "tempC": 14
+            }
+          }
+        },
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "http"
+                },
+                "method": {
+                  "type": "string",
+                  "enum": ["GET"]
+                },
+                "queryParams": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["city"]
+                }
+              },
+              "required": ["type", "method"],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "example": {
+                  "type": "object"
+                }
+              },
+              "required": ["type"]
+            }
+          },
+          "required": ["input"]
+        }
+      }
+    }
+  },
+  "rpc": {
+    "getLatestLedger": {
+      "id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "protocolVersion": 25,
+      "sequence": 1000000,
+      "closeTime": "1800000000",
+      "headerXdr": "AAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa0nSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZABMS0AAAABkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "metadataXdr": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa0nSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZABMS0AAAABkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    "simulateTransaction": [
+      {
+        "latestLedger": 1000000,
+        "minResourceFee": "54321",
+        "transactionData": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw1E=",
+        "results": [
+          {
+            "auth": [
+              "AAAAAQAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1zu3e8LghZ+6wAAAAAAAAABAAAAAAAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQAAAAh0cmFuc2ZlcgAAAAMAAAASAAAAAAAAAACKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXAAAABIAAAAAAAAAAN4bgdr+Y6ZqbPDqbqKp6PYvDWd5Olvi6gUmz11PQAQwAAAACgAAAAAAAAAAAAAAAAAAJxAAAAAA"
+            ],
+            "xdr": "AAAAAQ=="
+          }
+        ],
+        "events": []
+      },
+      {
+        "latestLedger": 1000000,
+        "minResourceFee": "65432",
+        "transactionData": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6mI=",
+        "results": [
+          {
+            "auth": [
+              "AAAAAQAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1zu3e8LghZ+6wAAAAAAAAABAAAAAAAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQAAAAh0cmFuc2ZlcgAAAAMAAAASAAAAAAAAAACKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXAAAABIAAAAAAAAAAN4bgdr+Y6ZqbPDqbqKp6PYvDWd5Olvi6gUmz11PQAQwAAAACgAAAAAAAAAAAAAAAAAAJxAAAAAA"
+            ],
+            "xdr": "AAAAAQ=="
+          }
+        ],
+        "events": []
+      }
+    ]
+  },
+  "horizon": {
+    "5s": {
+      "_links": {},
+      "_embedded": {
+        "records": [
+          {
+            "closed_at": "2027-01-15T08:00:00.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:55.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:50.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:45.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:40.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:35.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:30.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:25.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:20.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:15.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:10.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:05.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:00.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:55.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:50.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:45.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:40.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:35.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:30.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:25.000Z"
+          }
+        ]
+      }
+    },
+    "6s": {
+      "_links": {},
+      "_embedded": {
+        "records": [
+          {
+            "closed_at": "2027-01-15T08:00:00.000Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:54.950Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:49.900Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:44.850Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:39.800Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:34.750Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:29.700Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:24.650Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:19.600Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:14.550Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:09.500Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:59:04.450Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:59.400Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:54.350Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:49.300Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:44.250Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:39.200Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:34.150Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:29.100Z"
+          },
+          {
+            "closed_at": "2027-01-15T07:58:24.050Z"
+          }
+        ]
+      }
+    },
+    "one-ledger": {
+      "_embedded": {
+        "records": [
+          {
+            "closed_at": "2027-01-15T08:00:00.000Z"
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "horizon": "fails",
+      "asked": [
+        "getLatestLedger",
+        "GET /ledgers?limit=20&order=desc",
+        "simulateTransaction",
+        "simulateTransaction"
+      ],
+      "simulated": [
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAAAAAAAAAAAA",
+          "useUpgradedAuth": true
+        },
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw7UAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw1EAAAAA",
+          "useUpgradedAuth": true
+        }
+      ],
+      "payment": {
+        "x402Version": 2,
+        "payload": {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6sYAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6mIAAAAA"
+        },
+        "extensions": {
+          "bazaar": {
+            "info": {
+              "input": {
+                "type": "http",
+                "queryParams": {
+                  "city": "Warsaw"
+                },
+                "method": "GET"
+              },
+              "output": {
+                "type": "json",
+                "example": {
+                  "city": "Warsaw",
+                  "tempC": 14
+                }
+              }
+            },
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "http"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["GET"]
+                    },
+                    "queryParams": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["city"]
+                    }
+                  },
+                  "required": ["type", "method"],
+                  "additionalProperties": false
+                },
+                "output": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "example": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["type"]
+                }
+              },
+              "required": ["input"]
+            }
+          }
+        },
+        "resource": {
+          "url": "http://localhost:4021/weather?city=Warsaw",
+          "description": "Current temperature for a city",
+          "mimeType": "application/json"
+        },
+        "accepted": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "amount": "10000",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+          "maxTimeoutSeconds": 300,
+          "extra": {
+            "areFeesSponsored": true
+          }
+        }
+      }
+    },
+    {
+      "horizon": "5s",
+      "asked": [
+        "getLatestLedger",
+        "GET /ledgers?limit=20&order=desc",
+        "simulateTransaction",
+        "simulateTransaction"
+      ],
+      "simulated": [
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAAAAAAAAAAAA",
+          "useUpgradedAuth": true
+        },
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw7UAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw1EAAAAA",
+          "useUpgradedAuth": true
+        }
+      ],
+      "payment": {
+        "x402Version": 2,
+        "payload": {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6sYAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6mIAAAAA"
+        },
+        "extensions": {
+          "bazaar": {
+            "info": {
+              "input": {
+                "type": "http",
+                "queryParams": {
+                  "city": "Warsaw"
+                },
+                "method": "GET"
+              },
+              "output": {
+                "type": "json",
+                "example": {
+                  "city": "Warsaw",
+                  "tempC": 14
+                }
+              }
+            },
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "http"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["GET"]
+                    },
+                    "queryParams": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["city"]
+                    }
+                  },
+                  "required": ["type", "method"],
+                  "additionalProperties": false
+                },
+                "output": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "example": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["type"]
+                }
+              },
+              "required": ["input"]
+            }
+          }
+        },
+        "resource": {
+          "url": "http://localhost:4021/weather?city=Warsaw",
+          "description": "Current temperature for a city",
+          "mimeType": "application/json"
+        },
+        "accepted": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "amount": "10000",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+          "maxTimeoutSeconds": 300,
+          "extra": {
+            "areFeesSponsored": true
+          }
+        }
+      }
+    },
+    {
+      "horizon": "6s",
+      "asked": [
+        "getLatestLedger",
+        "GET /ledgers?limit=20&order=desc",
+        "simulateTransaction",
+        "simulateTransaction"
+      ],
+      "simulated": [
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAAAAAAAAAAAA",
+          "useUpgradedAuth": true
+        },
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw7UAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0JyAAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQM2hQ4iniehY6bQcT5WoDIKmU3CdxpCLbtya2WoOXs2pu4etYdWOnyXC/JqQ0K+Dgwc/mTFDdwVWPBxl+z4G/g4AAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw1EAAAAA",
+          "useUpgradedAuth": true
+        }
+      ],
+      "payment": {
+        "x402Version": 2,
+        "payload": {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6sYAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0JyAAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQM2hQ4iniehY6bQcT5WoDIKmU3CdxpCLbtya2WoOXs2pu4etYdWOnyXC/JqQ0K+Dgwc/mTFDdwVWPBxl+z4G/g4AAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6mIAAAAA"
+        },
+        "extensions": {
+          "bazaar": {
+            "info": {
+              "input": {
+                "type": "http",
+                "queryParams": {
+                  "city": "Warsaw"
+                },
+                "method": "GET"
+              },
+              "output": {
+                "type": "json",
+                "example": {
+                  "city": "Warsaw",
+                  "tempC": 14
+                }
+              }
+            },
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "http"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["GET"]
+                    },
+                    "queryParams": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["city"]
+                    }
+                  },
+                  "required": ["type", "method"],
+                  "additionalProperties": false
+                },
+                "output": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "example": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["type"]
+                }
+              },
+              "required": ["input"]
+            }
+          }
+        },
+        "resource": {
+          "url": "http://localhost:4021/weather?city=Warsaw",
+          "description": "Current temperature for a city",
+          "mimeType": "application/json"
+        },
+        "accepted": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "amount": "10000",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+          "maxTimeoutSeconds": 300,
+          "extra": {
+            "areFeesSponsored": true
+          }
+        }
+      }
+    },
+    {
+      "horizon": "one-ledger",
+      "asked": [
+        "getLatestLedger",
+        "GET /ledgers?limit=20&order=desc",
+        "simulateTransaction",
+        "simulateTransaction"
+      ],
+      "simulated": [
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAAAAAAAAAAAA",
+          "useUpgradedAuth": true
+        },
+        {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw7UAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw1EAAAAA",
+          "useUpgradedAuth": true
+        }
+      ],
+      "payment": {
+        "x402Version": 2,
+        "payload": {
+          "transaction": "AAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6sYAAAAAAAAAAQAAAAEAAAAAAAAAAAAAAABrSdMsAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAAAoAAAAAAAAAAAAAAAAAACcQAAAAAQAAAAEAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c7t3vC4IWfusAD0J8AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAApwdWJsaWNfa2V5AAAAAAANAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQAx+bIJapP43CxkuS/hVG4TQxfwc0erEcIYuWs0UD1ygXV2H/aRO0rXAK0ENl86mtmNPv0rBzDVMZtxgUTI01wgAAAAAAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAAAAAAA3huB2v5jpmps8Opuoqno9i8NZ3k6W+LqBSbPXU9ABDAAAAAKAAAAAAAAAAAAAAAAAAAnEAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6mIAAAAA"
+        },
+        "extensions": {
+          "bazaar": {
+            "info": {
+              "input": {
+                "type": "http",
+                "queryParams": {
+                  "city": "Warsaw"
+                },
+                "method": "GET"
+              },
+              "output": {
+                "type": "json",
+                "example": {
+                  "city": "Warsaw",
+                  "tempC": 14
+                }
+              }
+            },
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "http"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["GET"]
+                    },
+                    "queryParams": {
+                      "type": "object",
+                      "properties": {
+                        "city": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["city"]
+                    }
+                  },
+                  "required": ["type", "method"],
+                  "additionalProperties": false
+                },
+                "output": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "example": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["type"]
+                }
+              },
+              "required": ["input"]
+            }
+          }
+        },
+        "resource": {
+          "url": "http://localhost:4021/weather?city=Warsaw",
+          "description": "Current temperature for a city",
+          "mimeType": "application/json"
+        },
+        "accepted": {
+          "scheme": "exact",
+          "network": "stellar:testnet",
+          "amount": "10000",
+          "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+          "maxTimeoutSeconds": 300,
+          "extra": {
+            "areFeesSponsored": true
+          }
+        }
+      }
+    }
+  ]
+}

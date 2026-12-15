@@ -543,7 +543,7 @@ describe("createVerifier", () => {
 
   it("rejects a stellar:testnet payment on mainnet's verifier before upstream sees it (0126)", async () => {
     // Mainnet's own process behind the router: a testnet payment sent to it by mistake is refused
-    // there, whatever the router did. The program itself won't start on pubnet yet.
+    // there, whatever the router did.
     const { verify, upstream } = setup(undefined, {
       network: STELLAR_NETWORKS.pubnet,
       metrics: memoryMetrics().for({ network: STELLAR_NETWORKS.pubnet }),

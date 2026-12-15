@@ -1,7 +1,8 @@
 # Builds the facilitator's image and deploys it to the production environment (ADR 0011): on a
 # push to deploy/production, and by hand, where an earlier digest is a rollback. The image goes to
-# GHCR tagged with the commit; the deploy sends its digest over SSH to the deploy key's forced
-# command (deploy/testnet/deploy.sh), which waits for the server's deploy unit.
+# GHCR tagged with the commit; the shared deploy job (deploy-app.yml) sends its digest over SSH to
+# the deploy key's forced command (deploy/testnet/deploy.sh), which waits for the server's deploy
+# unit.
 #
 # The `production` environment holds the rules (deploy/production only) and:
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
@@ -17,6 +18,7 @@ on:
     # The portal's backend and page, the router and mainnet's facilitator have a deploy of their
     # own (deploy-portal-production.yml, deploy-router-production.yml, deploy-pubnet.yml): a push
     # that changes nothing else starts none here, so testnet's facilitator doesn't drain for it.
+    # Nor does one that changes only the shared deploy job: the next deploy uses it.
     paths-ignore:
       - lore/**
       - docs/**
@@ -85,54 +87,55 @@ jobs:
     needs: image
     # After the image job, or without it for a rollback's digest.
     if: ${{ !cancelled() && (needs.image.result == 'success' || (needs.image.result == 'skipped' && inputs.digest != '')) }}
-    runs-on: ubuntu-24.04
-    # Above the deploy unit's 60 min cap on a long migration.
-    timeout-minutes: 75
-    environment:
-      name: production
-      url: https://x402-facilitator.sorobanscan.com/supported
+    # The called job's GITHUB_TOKEN can't have more than this.
     permissions:
       deployments: write
-    env:
-      DIGEST: ${{ inputs.digest || needs.image.outputs.digest }}
-      # The server's ed25519 host key, pinned so that a change is a reviewed commit. Taken from the
-      # server's own /etc/ssh/ssh_host_ed25519_key.pub, not from a scan (ch-prod-01, 2026-10-30).
-      HOST_KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFm1JaGGXGsZ2ENb7Je8nZJAbG9RSsteQG0ake/UuFOB"
-    steps:
-      - name: Deploy over SSH
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          case $DIGEST in
-            sha256:*) ;;
-            *) echo "::error::not an image digest (sha256:…)"; exit 1 ;;
-          esac
-          if [ -z "$HOST_KEY" ]; then
-            echo "::error::pin the server's host key in HOST_KEY first"
-            exit 1
-          fi
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf 'x402-server %s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-          # deploy.sh reads only the digest and waits for the deploy unit, so this ends with its
-          # result; keep-alives hold the session through a long migration.
-          ssh -i ~/.ssh/deploy -p "$PORT" \
-            -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 \
-            -o HostKeyAlias=x402-server -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "x402-deploy@$HOST" "$DIGEST"
+    uses: ./.github/workflows/deploy-app.yml
+    with:
+      environment: production
+      url: https://x402-facilitator.sorobanscan.com/supported
+      digest: ${{ inputs.digest || needs.image.outputs.digest }}
+      # Above the deploy unit's 60 min cap on a long migration.
+      timeout: 75
+    # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
+    # repository's DEPLOY_HOST.
+    secrets: inherit
 
-      # The environment's deployment records the commit; its status adds the digest, which a
-      # rollback by hand passes back as `digest`.
-      - name: Record the digest
+  # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
+  # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
+  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was
+  # down, re-run this job. A rollback skips it, as it skips the image job: an older digest keeps the
+  # mark it earned.
+  payment:
+    needs: [image, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+
+      - name: Pay on testnet
+        env:
+          E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
+          # Refuses to pay through another commit's image: a later deploy's, or one put there by hand.
+          E2E_COMMIT: ${{ github.sha }}
+        run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"
+
+      - name: Mark the digest as paid
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.image.outputs.digest }}
         run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
           gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
-            -f description="$DIGEST" \
-            -f environment_url=https://x402-facilitator.sorobanscan.com/supported > /dev/null
-          echo "Deployed \`$DIGEST\` from \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+            -f description="$DIGEST paid on testnet" > /dev/null
+          echo "A testnet payment settled through \`$DIGEST\`." >> "$GITHUB_STEP_SUMMARY"

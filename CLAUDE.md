@@ -15,7 +15,7 @@
 
 ## Tests
 
-A TypeScript test lives in its package's `test/`: `*.test.ts` runs in `pnpm test`; a script that runs against a real network goes in `test/live/` and runs by hand.
+A TypeScript test lives in its package's `test/`: `*.test.ts` runs in `pnpm test`; a script that runs against a real network goes in `test/live/` and runs by hand. An e2e package (`e2e/`, `apps/mcp-local/e2e`, `contracts/upto-proxy/e2e`) is the exception: its `test/*.e2e.test.ts` run against testnet through its `test:testnet` script, by hand, and it has no `test` script, so `pnpm test` never runs them.
 
 ## Context
 

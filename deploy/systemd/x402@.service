@@ -41,7 +41,7 @@ SuccessExitStatus=130
 # Every end but a success counts facilitator_failures_total (0027 decision 43): a crash after
 # ready in cycles of a minute or more never reaches StartLimitBurst. "-": a failed write never
 # changes the result or the restart.
-ExecStopPost=-/usr/local/libexec/x402/x402-host-probe stopped
+ExecStopPost=-/usr/local/libexec/x402/x402-host-probe stopped %i
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=60

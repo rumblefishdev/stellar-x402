@@ -11,6 +11,7 @@ import type { NetworkMetrics } from "../metrics.js";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "./nonce-used.js";
 import type { FindMissingTrustline } from "./trustline.js";
+import { checkUpto, type UptoVerifyDeps, type VerifiedUpto } from "./verify-upto.js";
 
 /** Upstream `ExactStellarScheme` as `/verify` uses it: only `verify()`, never `settle()` (AD-3). */
 export interface UpstreamVerifier {
@@ -63,12 +64,17 @@ export interface VerifierDeps {
   /** Reads `payTo`'s balance entry, behind upstream's fee refusal only (0107). */
   rpc: Pick<SorobanRpc, "getLedgerEntries">;
   /**
-   * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries and
-   * the bid read before them; 10,000 by default. Upstream's RPC and Horizon clients have no timeout
+   * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries;
+   * 10,000 by default. Upstream's RPC and Horizon clients have no timeout
    * of their own. The AD-22 ledger read comes after it, with `FallbackRpc`'s own timeout, and so
    * does the trustline lookup, with a limit of its own.
    */
   upstreamTimeoutMs?: number;
+  /**
+   * `upto`'s own checks (task 0015), only while `UPTO_VERIFY` is on. Without them an `upto`
+   * payment takes the `exact` path, which refuses it, as before.
+   */
+  upto?: UptoVerifyDeps;
 }
 
 /**
@@ -167,7 +173,13 @@ export type Check = (
   payload: PaymentPayload,
   requirements: PaymentRequirements,
   trace?: VerifyTrace,
-) => Promise<{ response: VerifyResponse; verified?: Verified }>;
+) => Promise<{
+  response: VerifyResponse;
+  /** An `exact` payment that passed. */
+  verified?: Verified;
+  /** An `upto` payment that passed: `/settle` refuses it until it settles `upto` (task 0015). */
+  upto?: VerifiedUpto;
+}>;
 
 /** {@link createVerifier}'s checks, also returning what they parsed and read when they pass. */
 export function createChecker(deps: VerifierDeps): Check {
@@ -179,6 +191,10 @@ export function createChecker(deps: VerifierDeps): Check {
     (deps.maxValidityLedgers * DEFAULT_ESTIMATED_LEDGER_SECONDS * 10) / 11,
   );
   return async (payload, requirements, trace) => {
+    // One dispatch for `/verify` and `/settle`'s re-check, so the two always run the same rules.
+    if (requirements.scheme === "upto" && deps.upto) {
+      return checkUpto({ ...deps, upto: deps.upto }, payload, requirements);
+    }
     // Upstream would verify against any Stellar network's default RPC; this process serves one.
     if (requirements.network !== deps.network) {
       return {

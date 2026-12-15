@@ -1,7 +1,7 @@
 use crate::Network;
 
 /// USDC has 7 decimals on Stellar.
-const USDC_DECIMALS: usize = 7;
+pub(crate) const USDC_DECIMALS: usize = 7;
 
 /// What a route costs: an amount of one token.
 #[derive(Debug, Clone, PartialEq, Eq)]

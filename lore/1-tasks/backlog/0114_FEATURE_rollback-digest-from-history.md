@@ -9,6 +9,7 @@ related_tasks: ["0026", "0113"]
 tags: [deploy, ci, security, priority-medium, effort-small, platform]
 links:
   - ../../../.github/workflows/deploy-production.yml
+  - ../../../.github/workflows/deploy-app.yml
   - ../../../docs/runbook.md
 history:
   - date: "2026-11-05"
@@ -34,7 +35,7 @@ approver sees only a hash, so the required reviewer is the only check.
 
 ## Implementation
 
-- Before the SSH step, when `digest` came from the dispatch, look it up in the production
+- Before the SSH step, which is in `deploy-app.yml`, the job of every deploy, when `digest` came from the dispatch, look it up in the production
   environment's deployment statuses, the list the runbook's Rollback reads, and fail if no earlier
   status recorded it.
 - Depends on the statuses carrying the right digest (0113).

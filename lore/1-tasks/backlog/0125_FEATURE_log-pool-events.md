@@ -26,9 +26,10 @@ history:
 ## Summary
 
 `pool-health`, `settlement-expired` and `channel-held` tell on-call to look at pool events
-(`sequence-resync`, `send-retry`, `fee-raised`) for the channel. The facilitator only counts them
-in `pool_events_total` and logs `resolved` alone (`apps/facilitator/src/main.ts`, the submitter's
-`onEvent`), so no log line names the channel. This task logs those three events.
+(`sequence-resync`, `send-retry`; `fee-raised` until 0010 removed it) for the channel. The
+facilitator only counts them in `pool_events_total` and logs `resolved` alone
+(`apps/facilitator/src/main.ts`, the submitter's `onEvent`), so no log line names the channel. This
+task logs the two that remain.
 
 `channel-quarantined` is not in it: the read's `Account not found: <channel>` reaches
 `settlement_submit_failed` (`apps/facilitator/src/settlement/settle.ts`), which names the channel.
@@ -46,9 +47,8 @@ lines' `type` field for the others). The events and their fields are `SubmitterE
 - In the submitter's `onEvent` in `apps/facilitator/src/main.ts`, beside the counter, log with
   `event` set to the type and the `network`:
   - `sequence-resync` (`channel`) at `warn`;
-  - `send-retry` (`channel`, `hash`, `reason`) and `fee-raised` (`channel`, `base`, `bid`,
-    `queued`) at `info`.
-- Keep the per-event volume in mind: `fee-raised` and `send-retry` can repeat under load, and
+  - `send-retry` (`channel`, `hash`, `reason`) at `info`.
+- Keep the per-event volume in mind: `send-retry` can repeat under load, and
   `log-volume` caps the app group at 200 MB an hour. Decide whether either needs a sample or a
   per-minute summary instead.
 - Point the three sections in `docs/monitoring.md` and the alarm texts in
@@ -57,7 +57,7 @@ lines' `type` field for the others). The events and their fields are `SubmitterE
 
 ## Acceptance Criteria
 
-- [ ] Given a `sequence-resync`, `send-retry` or `fee-raised`, when it happens, then a log line
+- [ ] Given a `sequence-resync` or `send-retry`, when it happens, then a log line
       names the channel (sampled or summarised if the volume decision says so).
 - [ ] Given the three alarms' texts and runbook sections, when this is done, then each points at a
       log line that exists, and a test pins that the facilitator logs each event.

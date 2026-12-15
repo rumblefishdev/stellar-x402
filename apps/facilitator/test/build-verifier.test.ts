@@ -30,7 +30,7 @@ import {
 } from "../src/main.js";
 import { rpcEndpointName } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
-import { feeSettings, type FeeSettings } from "../src/settlement/fees.js";
+import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import {
   UPSTREAM_TIMEOUT_MS,
@@ -69,7 +69,7 @@ const env = {
   RPC_URLS: "https://rpc-a.example,https://rpc-b.example",
   MAX_FEE_STROOPS: "300000",
 };
-const config = parseConfig(env);
+const config = parseConfig({ ...env, INCLUSION_FEE_STROOPS: "250" });
 /** How the logs name `RPC_URLS[i]`. */
 const rpc = (i: number) => rpcEndpointName(config.rpcUrls[i]!, i);
 
@@ -134,13 +134,7 @@ function payload(
   return { x402Version: 2, accepted: requirements, payload: { transaction: transaction.toXDR() } };
 }
 
-type FeeStats = Awaited<ReturnType<SorobanRpc["getFeeStats"]>>;
-
 interface SetupOptions {
-  /** Delays the fee-stats read. */
-  feeStatsMs?: number;
-  /** Overrides the fee settings, e.g. a bid that changes between calls. */
-  fees?: (fees: FeeSettings) => FeeSettings;
   config?: Config;
   /** The latest ledger per RPC URL, for the AD-22 read and the probe. */
   latestLedger?: (url: string) => Promise<number>;
@@ -162,8 +156,7 @@ function setup(
   },
   opts: SetupOptions = {},
 ) {
-  const { feeStatsMs = 0, config: cfg = config } = opts;
-  const stats = { sorobanInclusionFee: { p90: "250" } } as unknown as FeeStats;
+  const { config: cfg = config } = opts;
   const latestLedger = vi.fn(opts.latestLedger ?? (async () => CURRENT));
   const logger = { warn: vi.fn(), info: vi.fn() };
   // The shared client over the same URLs, as `main()` builds it (AD-3).
@@ -172,10 +165,6 @@ function setup(
     logger,
     (url) =>
       ({
-        getFeeStats: () =>
-          feeStatsMs === 0
-            ? Promise.resolve(stats)
-            : new Promise<FeeStats>((resolve) => setTimeout(() => resolve(stats), feeStatsMs)),
         getLatestLedger: async () => ({ sequence: await latestLedger(url) }),
         simulateTransaction: () => Promise.reject(new Error("no simulation here")),
         ...opts.rpc,
@@ -192,8 +181,7 @@ function setup(
       },
     } satisfies UpstreamVerifier;
   });
-  const base = feeSettings(cfg.fees, rpc);
-  const fees = opts.fees ? opts.fees(base) : base;
+  const fees = feeSettings(cfg.fees);
   const seams = { makeScheme };
   const metrics = memoryMetrics().for({ network: cfg.network });
   return {
@@ -205,9 +193,6 @@ function setup(
     rpc,
   };
 }
-
-/** The same config with a fixed bid. */
-const fixedBid: Config = { ...config, fees: { ...config.fees, inclusionFeeStroops: 100n } };
 
 const down = { isValid: false, invalidReason: "unexpected_verify_error" } as const;
 
@@ -224,20 +209,22 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     const trace: VerifyTrace = {};
     await expect(verify(payload(), requirements, trace)).resolves.toEqual({ isValid: true, payer });
     expect(trace).toEqual({ rpc: rpc(0) });
+    // One scheme per URL for `/verify`, and as many for `/settle`'s check.
+    const urls = ["https://rpc-a.example", "https://rpc-b.example"];
     expect(schemes).toEqual(
-      ["https://rpc-a.example", "https://rpc-b.example"].map((url) => ({
+      [...urls, ...urls].map((url) => ({
         signer: Keypair.fromSecret(secret).publicKey(),
         options: {
           rpcConfig: { url },
           maxTransactionFeeStroops: 300_000,
-          // The fee-stats bid (250), paid by the inner operation and the fee bump.
+          // The bid (250), paid by the inner operation and the fee bump.
           inclusionFeeStroops: 500,
         },
       })),
     );
-    // Built once for the bid, not on every call.
+    // Built once, not on every call.
     await verify(payload(), requirements);
-    expect(schemes).toHaveLength(2);
+    expect(schemes).toHaveLength(4);
   });
 
   it("rejects a configured channel through the built verifier", async () => {
@@ -374,33 +361,6 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     expect(seen[0]![0]).toBe(sent);
   });
 
-  it("stays on the second RPC URL when the bid changes (decision 2)", async () => {
-    let bid = 250;
-    const called: string[] = [];
-    const { verify, schemes, logger } = setup(
-      (url) => {
-        called.push(url);
-        if (url === "https://rpc-a.example") throw new Error("connect ECONNREFUSED");
-        return { isValid: true, payer };
-      },
-      { fees: (fees) => ({ ...fees, inclusionFee: async () => bid }) },
-    );
-    await verify(payload(), requirements);
-    bid = 300;
-    const trace: VerifyTrace = {};
-    await verify(payload(), requirements, trace);
-    expect(trace).toEqual({ rpc: rpc(1) });
-    // The new bid's call starts on the active URL, not on RPC_URLS[0] again.
-    expect(called).toEqual([
-      "https://rpc-a.example",
-      "https://rpc-b.example",
-      "https://rpc-b.example",
-    ]);
-    expect(logger.warn).toHaveBeenCalledOnce();
-    // Built again for the new bid: two URLs per bid.
-    expect(schemes.map((s) => s.options.inclusionFeeStroops)).toEqual([500, 500, 600, 600]);
-  });
-
   it("returns to the first RPC URL after a probe every PRIMARY_PROBE_INTERVAL_MS", async () => {
     vi.useFakeTimers();
     try {
@@ -488,7 +448,7 @@ describe("buildVerifier (the /verify wiring in main)", () => {
   it("throws no verdict, caused by the first URL's timeout, when every RPC URL hangs, and logs both", async () => {
     vi.useFakeTimers();
     try {
-      const { verify, logger } = setup(() => new Promise<never>(() => {}), { config: fixedBid });
+      const { verify, logger } = setup(() => new Promise<never>(() => {}));
       const answer = verify(payload(), requirements);
       const settled = expect(answer).rejects.toMatchObject({
         name: "RpcUnavailableError",
@@ -513,26 +473,6 @@ describe("buildVerifier (the /verify wiring in main)", () => {
           { rpc: rpc(1), reason: "timeout" },
         ],
       });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("reads the fee-stats bid before the URL deadlines start, so a slow read costs no URL", async () => {
-    vi.useFakeTimers();
-    try {
-      // Just under the shared client's own 10 s timeout, so the read still answers from [0].
-      const { verify, logger } = setup(
-        { isValid: true, payer },
-        { feeStatsMs: UPSTREAM_TIMEOUT_MS - 1 },
-      );
-      const trace: VerifyTrace = {};
-      const answer = verify(payload(), requirements, trace);
-      await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS + 1);
-      await expect(answer).resolves.toEqual({ isValid: true, payer });
-      // The first URL answered: there was no failover.
-      expect(trace).toEqual({ rpc: rpc(0) });
-      expect(logger.warn).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -650,29 +590,26 @@ describe("buildVerifier (the /verify wiring in main)", () => {
 });
 
 describe("upstreamDeadlineMs", () => {
-  it("is 10 s per RPC URL, twice that with the fee-stats read before them, plus 1 s", () => {
-    expect(upstreamDeadlineMs(2, false)).toBe(21_000);
-    expect(upstreamDeadlineMs(2, true)).toBe(41_000);
-    expect(upstreamDeadlineMs(1, false)).toBe(11_000);
+  it("is 10 s per RPC URL plus 1 s", () => {
+    expect(upstreamDeadlineMs(2)).toBe(21_000);
+    expect(upstreamDeadlineMs(1)).toBe(11_000);
   });
 
-  it("scales only the per-URL part with a test's timeoutMs, not the fee-stats read", () => {
-    // `FallbackRpc` still bounds the bid read at 10 s per URL.
-    expect(upstreamDeadlineMs(2, false, 50)).toBe(1_100);
-    expect(upstreamDeadlineMs(2, true, 50)).toBe(21_100);
+  it("scales the per-URL part with a test's timeoutMs", () => {
+    expect(upstreamDeadlineMs(2, 50)).toBe(1_100);
   });
 
-  it("comes with the upstream from buildUpstream, in the fee settings' mode", () => {
+  it("comes with the upstream from buildUpstream", () => {
     const signer = createEd25519Signer(secret, config.network);
     const logger = { warn: vi.fn(), info: vi.fn() };
     const shared = buildRpc(config, logger, () => ({}) as SorobanRpc);
-    const feeStats = feeSettings(config.fees, shared);
-    const fixed = feeSettings(fixedBid.fees, shared);
-    const deadline = (cfg: Config, fees: FeeSettings) =>
-      buildUpstream(cfg, fees, logger, signer, shared).upstreamTimeoutMs;
-    expect(deadline(config, feeStats)).toBe(41_000);
-    expect(deadline(config, fixed)).toBe(21_000);
-    // The mode is the fees', not the config's.
-    expect(deadline(fixedBid, feeStats)).toBe(41_000);
+    const { upstreamTimeoutMs } = buildUpstream(
+      config,
+      feeSettings(config.fees),
+      logger,
+      signer,
+      shared,
+    );
+    expect(upstreamTimeoutMs).toBe(21_000);
   });
 });

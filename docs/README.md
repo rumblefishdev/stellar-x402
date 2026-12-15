@@ -2,6 +2,7 @@
 
 - [adr/](adr/): architecture decision records
 - [architecture/m1-spine.md](architecture/m1-spine.md): Milestone 1 (Tranche 1) architecture spine, the invariants every T1 task builds against
+- [guides/rust-seller.md](guides/rust-seller.md): a seller's first paid request on testnet, in Rust
 - [runbook.md](runbook.md): operating the testnet and mainnet services
 - [monitoring.md](monitoring.md): metrics, alerts and uptime measurement
 - [threat-model.md](threat-model.md): assets, threats and mitigations

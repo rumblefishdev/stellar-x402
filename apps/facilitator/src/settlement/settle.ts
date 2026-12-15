@@ -70,8 +70,8 @@ export const SETTLE_MIN_VALIDITY_LEDGERS = 2;
 
 /**
  * Refusals that mean `/settle` disagreed with a `/verify` that accepted: the fee rose above the
- * ceiling (a new fee-stats reading or escalation, caught by the pool or by `/settle`'s own
- * re-check), or the auth expiry came too close while the call waited for a channel.
+ * ceiling (a new simulation, caught by the pool or by `/settle`'s own re-check), or the auth
+ * expiry came too close while the call waited for a channel.
  */
 export const REFUSED_AFTER_VERIFY = new Set<string>([
   SETTLE_REASONS.fee,
@@ -169,6 +169,9 @@ export type Settle = (
   signal?: AbortSignal,
   caller?: Caller,
 ) => Promise<Settled>;
+
+/** `/settle`'s answer to an `upto` payment until it settles them (task 0015). */
+export const UPTO_NOT_SETTLED_REASON = "unsupported_scheme";
 
 /**
  * `/settle` for `exact` (AD-2, AD-3, AD-6): rerun the `/verify` checks, claim
@@ -820,6 +823,17 @@ export function createSettler(deps: SettlerDeps): Settle & {
     caller: Caller | undefined,
     validOnce: () => Promise<Validity | undefined>,
   ): Promise<Settled> => {
+    // `/verify` judges `upto` while `UPTO_VERIFY` is on, but nothing settles it yet (task 0015):
+    // refused before any record, so the same payment can settle once it does.
+    if (requirements.scheme === "upto") {
+      return {
+        response: failure(
+          UPTO_NOT_SETTLED_REASON,
+          undefined,
+          "this facilitator doesn't settle upto payments yet",
+        ),
+      };
+    }
     const startedAt = now();
     const left = () => deps.budgetMs - (now() - startedAt);
     const fingerprint = fingerprintOf(payload, requirements);
