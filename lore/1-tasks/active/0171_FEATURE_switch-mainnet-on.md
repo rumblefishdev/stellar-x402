@@ -243,10 +243,10 @@ hub sees from that moment.
   only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
   testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
   The router passes a key on to both networks, so it needs no change either way.
-  Decide with it whether one key works on both networks or each network has its own, for example
-  by a prefix per network. Today the move copies testnet's keys to mainnet, so a key read on
-  testnet, in transit or in its database, spends on mainnet; a key per network makes it worthless
-  there.
+  Decide with it whether one key works on both networks or each network has its own, for example by
+  a prefix per network. Today the move copies testnet's keys to mainnet, so a key read in transit on
+  testnet spends on mainnet. A key per network stops that only if the seller's client sends each
+  network its own key: today's SDK client sends its one key whatever the network.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the

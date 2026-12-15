@@ -607,15 +607,15 @@ covered here.
   API, and a paid plan is 0038's to decide, so today that rule may not be ours to set.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
-  behind it and may get a 500. Until mainnet is on, the flood reads no registry: the router answers
-  a request that names `stellar:pubnet` itself, and testnet reads no key. Counting these requests
-  by IP would stop it, but one caller
-  without a key could then lock out every seller behind its address, as sellers on Cloudflare
-  Workers are (0060). A budget of their own for refused requests has the same fault if it is
-  checked before the read, and spares no read if it is checked after; remembering unknown hashes
-  stops only a repeated key, and a flood makes up a new one each time. To settle before pubnet
-  opens, in 0038. No alarm watches the 401s
-  yet: they are in `http_requests_total` under their route, with the status as a log field only.
+  behind it and may get a 500. The flood needs no pubnet: testnet's process reads the registry for a
+  body that names `stellar:pubnet`. The router answers such a body itself, but passes a compressed
+  one on unread. On testnet it holds up nobody, since no testnet payment waits for that read.
+  Counting these requests by IP would stop it, but one caller without a key could then lock out
+  every seller behind its address, as sellers on Cloudflare Workers are (0060). A budget of their
+  own for refused requests has the same fault if it is checked before the read, and spares no read
+  if it is checked after; remembering unknown hashes stops only a repeated key, and a flood makes up
+  a new one each time. To settle before pubnet opens, in 0038. No alarm watches the 401s yet: they
+  are in `http_requests_total` under their route, with the status as a log field only.
 
 #### Guessing a key, or learning which keys exist
 
@@ -799,9 +799,10 @@ plaintext.
 - **Residual risk:** Accepted (2026-12-15): the router passes the key on to testnet too. Dropping it
   there would stop only this one break-in, since root on the one server reads both networks, and
   would break testnet's payments if testnet takes a key one day. Task 0171 decides that, and whether
-  each network gets keys of its own, which would end this risk. A break-in can also write to
-  testnet's registry ("The registry or its backup is read"): a key added there would reach mainnet
-  with 0171's copy, unless the rows are checked first.
+  each network gets keys of its own. That ends this risk only for a seller whose client sends
+  testnet no mainnet key: today's SDK client sends its one key whatever the network. A break-in can
+  also write to testnet's registry ("The registry or its backup is read"): a key added there would
+  reach mainnet with 0171's copy, unless the rows are checked first.
 
 #### Code runs in the router's container
 

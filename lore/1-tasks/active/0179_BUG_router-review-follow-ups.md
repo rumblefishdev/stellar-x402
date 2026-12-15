@@ -67,7 +67,8 @@ network. Parts 5 to 8 are mostly docs.
      networks;
    - with `exact`, a key moves no funds. It spends its owner's budgets and can be revoked.
 
-   The threat model names the risk. Keys of their own for each network would end it (0171).
+   The threat model names the risk. Keys of their own for each network would end it, if the seller's
+   client also picks the key by network (0171).
 2. **The threat model has no entry for the router (finding 10; blocks 0171).**
    `docs/threat-model.md` mentions the router only at :636-639, and its list of what is written
    (:3-6) doesn't name it. ADR 0016:79 ("It holds no key and no state") is the only security
