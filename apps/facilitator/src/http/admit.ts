@@ -73,6 +73,6 @@ export function admit({ json, limiter, apiKeys }: Admission): RequestHandler {
   };
 }
 
-/** The caller {@link admit} let in with an API key; `undefined` on a network that takes none. */
+/** The caller {@link admit} let in with an API key; `undefined` where none was asked for. */
 export const callerOf = (res: Response): Caller | undefined =>
   res.locals.caller as Caller | undefined;

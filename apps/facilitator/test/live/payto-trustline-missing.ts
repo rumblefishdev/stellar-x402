@@ -68,6 +68,7 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactStellarScheme as ExactStellarServer } from "@x402/stellar/exact/server";
 import express from "express";
 import { main } from "../../src/main.js";
+import { registeredKey } from "../api-key.js";
 import { fakeOpenBao, signerEnv } from "../fake-openbao.js";
 
 const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -161,7 +162,7 @@ async function startSeller(name: string, payTo: string, facilitatorUrl: string) 
   // `examples/http-api`'s `createApp`, as it is: upstream's middleware and resource server, the
   // route's price and terms, and its only log, the catalog's answer after a settlement.
   const resourceServer = new x402ResourceServer(
-    new HTTPFacilitatorClient(createFacilitatorConfig({ url: facilitatorUrl })),
+    new HTTPFacilitatorClient(createFacilitatorConfig({ url: facilitatorUrl, apiKey })),
   ).register(network, new ExactStellarServer());
   resourceServer.onAfterSettle(async ({ result }) => {
     const answer = readCatalogAnswer(result);
@@ -230,8 +231,12 @@ const facilitator = await main(
   },
   { write },
 );
+const { authorization } = await registeredKey(facilitator.stores, `operator:live-${Date.now()}`);
+const apiKey = authorization.slice("Bearer ".length);
 const facilitatorUrl = `http://127.0.0.1:${facilitator.port}`;
-const facilitatorClient = new HTTPFacilitatorClient({ url: facilitatorUrl });
+const facilitatorClient = new HTTPFacilitatorClient(
+  createFacilitatorConfig({ url: facilitatorUrl, apiKey }),
+);
 
 const closers: (() => void)[] = [];
 try {

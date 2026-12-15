@@ -18,6 +18,7 @@ export interface ExampleSeller {
 export async function startExampleSeller(
   payTo: string,
   facilitatorUrl: string,
+  apiKey: string,
 ): Promise<ExampleSeller> {
   const child: ChildProcess = spawn(process.execPath, [EXAMPLE_SELLER], {
     env: {
@@ -25,6 +26,7 @@ export async function startExampleSeller(
       SELLER_ADDRESS: payTo,
       PORT: "0",
       FACILITATOR_URL: facilitatorUrl,
+      X402_API_KEY: apiKey,
     },
   });
   const port = await new Promise<string>((resolve, reject) => {

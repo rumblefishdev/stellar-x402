@@ -47,9 +47,9 @@ function payment(network: Network) {
 
 /**
  * A facilitator with a budget of 2 a window on `/verify` and `/settle`, whose verifier and settler
- * are spies, and spies over the store calls a request can make before it is let in. `parseConfig`
- * refuses `stellar:pubnet` until the tasks its message names land, so a process that serves pubnet
- * gets the network set on the parsed config.
+ * are spies, and spies over the store calls a request can make before it is let in. The
+ * network is set on the parsed config: `parseConfig` takes only https RPC URLs for pubnet, and the
+ * stub's is http.
  */
 async function serve(network: Network, env: Record<string, string> = {}) {
   const config = {
