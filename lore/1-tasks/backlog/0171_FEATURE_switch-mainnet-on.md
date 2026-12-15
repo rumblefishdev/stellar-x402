@@ -101,8 +101,9 @@ hub sees from that moment.
     that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
     `networks`: give each network its own readiness signal before the default changes. The
     conformance gate already reads testnet's own part (0179).
-  - The e2e suite expects `invalid_network` for pubnet at the deployed address
-    (`e2e/test/service.e2e.test.ts`, 0179): drop that test and let its two 401 tests run there.
+  - The e2e suite expects `invalid_network` for pubnet while the deployed router lists no pubnet
+    signers, and its two 401 tests from then on (`e2e/test/service.e2e.test.ts`, 0179): nothing
+    to edit, but run it once after the switch.
   - A body the router can't read a network from goes to the default network's facilitator, so
     from the switch on mainnet's process answers, and counts, malformed traffic.
   - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
@@ -208,8 +209,12 @@ hub sees from that moment.
   needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
   only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
   testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
-  The router sends testnet no key (0179): if testnet is to check one, add it to `KEY_NETWORKS`
-  in `apps/router/src/main.ts` first.
+  The router sends testnet no key (0179): if testnet is to check one, change `requiresApiKey` in
+  `@stellar-x402/config`, which the router and the facilitator both follow.
+  Decide with it whether one key works on both networks or each network has its own, for example
+  by a prefix per network. Today the move copies testnet's keys to mainnet, so a key read on
+  testnet, in transit or in its database, spends on mainnet; a key per network makes it worthless
+  there.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
@@ -223,7 +228,7 @@ hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
-- [ ] Whether testnet needs an API key is decided and recorded in ADR 0007
+- [ ] Whether testnet needs an API key, and whether one key works on both networks, is decided and recorded in ADR 0007
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill

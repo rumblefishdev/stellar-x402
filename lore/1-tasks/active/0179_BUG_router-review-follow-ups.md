@@ -63,8 +63,9 @@ Parts 5 to 8 are mostly docs.
    would then read mainnet's keys. ADR 0016:84-86 rules out the same crossing for the signing
    key. The router is the one place to stop it, so this lands before 0171.
    - Drop `authorization` from the forwarded request unless the target network takes a key.
-     Only `stellar:pubnet` takes one (AD-11, `m1-spine.md:206`). It joins the table in 0171, so
-     the list starts with it and the table follows. Keep the list next to the table in `main.ts`.
+     Only `stellar:pubnet` takes one (AD-11, `m1-spine.md:206`). The router asks the rule the
+     facilitator checks keys by, `requiresApiKey`, moved to `@stellar-x402/config`, so the two
+     can't disagree.
    - Drop it on `/discovery/*` too: no network takes a key there (`m1-spine.md:206`).
    - A body the router can't read a network from (`router.ts:110`) follows the default
      network's rule.

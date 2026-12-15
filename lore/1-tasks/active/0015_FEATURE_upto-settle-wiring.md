@@ -181,7 +181,7 @@ since they touch the spec's "Receiver Authorizer Modes".
    multisig seller whose owner left waits for a SEP-53 proof or an operator's unlink.
 
    From 0179: the router passes testnet no API key, so this check on testnet would refuse every
-   delegated `/settle` until testnet joins `KEY_NETWORKS` in `apps/router/src/main.ts`. That would
+   delegated `/settle` until `requiresApiKey` in `@stellar-x402/config` names testnet. That would
    again show testnet's process keys that mainnet accepts later: weigh it against a keyless testnet.
 
 ## Implementation
@@ -249,6 +249,8 @@ since they touch the spec's "Receiver Authorizer Modes".
 
 - [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
 - [ ] A zero-amount `upto` settlement submits nothing
+- [ ] If testnet checks a seller's key for facilitator-delegated `upto`, a test with the router in
+      front shows such a `/settle` reaching testnet's facilitator with the key and passing its check
 - [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
