@@ -114,6 +114,15 @@ history:
       Second spike: a G seller's own account can source an enforcing draft, so decisions 4-6 now
       enforce for G sellers; C client with a C seller refused; fee rule only with UPTO_VERIFY;
       stateful C wallets refused for now (0146).
+  - date: "2026-12-15"
+    status: active
+    who: okarcz
+    note: >
+      Slices 1 and 2 merged: #344 (/verify for upto behind UPTO_VERIFY) and #351 (the simulation
+      at /verify), both approved by Adam. #351 also took his last point (a token whose contract
+      doesn't exist is refused with simulation_failed, not a 503) and, after #344's rebase-merge,
+      two adaptations to develop: 0010's fixed inclusion bid and #348's required RPC_URLS. Full
+      facilitator suite 1701 passed. Next: slice 3, /settle for upto.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -304,11 +313,12 @@ proxy).
 
 - [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
 - [ ] A zero-amount `upto` settlement submits nothing
-- [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
+- [x] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
 - [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
-      whose simulated fee is between 250,000 and 500,000 stroops is accepted
+      whose simulated fee is between 250,000 and 500,000 stroops is accepted (`/verify` side done
+      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` waits on slice 3)
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
