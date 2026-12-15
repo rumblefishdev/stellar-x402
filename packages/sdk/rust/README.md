@@ -141,7 +141,9 @@ lazy gate answers 500 on every request and reports `PaymentEvent::Unsupported`. 
 does not list `upto` yet (task 0015): it verifies `upto` payments on testnet behind a flag and
 settles none.
 
-`upto` pays an account (`G…`) or a contract (`C…`), not a muxed account (`M…`).
+`upto` pays an account (`G…`) or a contract (`C…`), not a muxed account (`M…`). Price it in a
+Stellar Asset Contract token, as USDC and XLM are: our facilitator's `/verify` refuses `upto` in any
+other token, and neither the gate nor its start checks the token's kind.
 
 ### Sign each amount yourself
 
