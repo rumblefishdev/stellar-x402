@@ -1,4 +1,4 @@
-import { Address, FeeBumpTransaction, StrKey, xdr, type rpc } from "@stellar/stellar-sdk";
+import { Address, FeeBumpTransaction, StrKey, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { SettlementSubmitter, type SubmitterEvent, type SubmitterOptions } from "../src/index.js";
 import { keypairSigner } from "./testing.js";
@@ -101,15 +101,6 @@ describe("fee escalation", () => {
     // 40,000 + 2 x 100 = 40,200 fits exactly.
     const { submitter } = setup({ maxFeeStroops: 40_200 });
     expect((await submitter.submit(call())).status).toBe("success");
-  });
-
-  it("bids from getFeeStats by default", async () => {
-    const { fake, submitter } = setup({ inclusionFee: undefined });
-    fake.feeStats = {
-      sorobanInclusionFee: { p90: "300" },
-    } as unknown as rpc.Api.GetFeeStatsResponse;
-    await submitter.submit(call());
-    expect(bids(fake)).toEqual([300]);
   });
 
   it("rejects a factor that would not raise the bid", () => {

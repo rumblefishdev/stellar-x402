@@ -142,6 +142,7 @@ describe("sequence reads during an RPC outage", () => {
       networkPassphrase: "Test SDF Network ; September 2015",
       signer: keypairSigner(facilitator),
       channels: [channel],
+      inclusionFee: 100,
       timeoutSeconds: 20,
       now: () => fake.closeTime * 1000,
       sleep: async () => {},

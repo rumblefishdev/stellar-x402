@@ -23,8 +23,7 @@
  *   EXPECT_FAILOVER     1: also check that the first `/settle` logged `rpc_failover` from
  *                       `RPC_URLS[0]` to `RPC_URLS[1]`; with the shared active URL it waits for a
  *                       hung first URL once, so it settles within the budget (0045)
- *   INCLUSION_FEE_STROOPS  passed to the facilitator (default: the fee-stats bid), to run the
- *                       hung-URL check in both bid modes
+ *   INCLUSION_FEE_STROOPS  passed to the facilitator (default 10,000)
  *   DATABASE_URL        required: the facilitator's PostgreSQL, migrated (`pnpm migrate`); the
  *                       local one from `compose.yaml` is `COMPOSE_DATABASE_URL` in
  *                       `test/compose-database.ts`

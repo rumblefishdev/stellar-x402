@@ -17,7 +17,6 @@ import {
   type Channel,
 } from "./channel-pool.js";
 import { failureCause } from "./failure-cause.js";
-import { feeStatsInclusionFee } from "./fees.js";
 import { LedgerClock } from "./ledger-clock.js";
 import {
   SubmitterStats,
@@ -39,10 +38,10 @@ export interface SubmitterOptions {
   /** Channel account addresses. Each must list `signer.address` as a signer. */
   channels: readonly string[];
   /**
-   * Inclusion fee bid in stroops, or a provider. Default: {@link feeStatsInclusionFee} on `rpc`
-   * (p90 of recent Soroban inclusion fees, at least 100).
+   * Inclusion fee bid per operation, in stroops: the most a settlement pays for its place in a
+   * ledger. The network charges the ledger's own price, however much higher the bid is.
    */
-  inclusionFee?: number | (() => Promise<number>);
+  inclusionFee: number;
   /**
    * Raises the inclusion fee bid while calls wait for a channel (ADR-R2 in
    * docs/x402-settlement-scaling-en.md). Off by default.
@@ -332,7 +331,7 @@ export class SettlementSubmitter {
   private readonly rpc: SorobanRpc;
   private readonly signer: TransactionSigner;
   private readonly passphrase: string;
-  private readonly inclusionFee: () => Promise<number>;
+  private readonly inclusionFee: number;
   private readonly feeEscalation?: Required<FeeEscalation>;
   private readonly maxFee: bigint;
   private readonly timeoutSeconds: number;
@@ -361,8 +360,7 @@ export class SettlementSubmitter {
     this.pool = new ChannelPool(opts.channels);
     if (opts.channels.includes(opts.signer.address))
       throw new Error("the facilitator account cannot also be a channel");
-    const fee = opts.inclusionFee ?? feeStatsInclusionFee(this.rpc);
-    this.inclusionFee = typeof fee === "number" ? async () => fee : fee;
+    this.inclusionFee = opts.inclusionFee;
     if (opts.feeEscalation) {
       const { factor = 2, max = 1_000 } = opts.feeEscalation;
       if (!(factor > 1)) throw new Error("feeEscalation.factor must be above 1");
@@ -710,7 +708,7 @@ export class SettlementSubmitter {
     call: ContractCall,
     opts: SubmitOptions,
   ): Promise<Prepared> {
-    const base = await this.inclusionFee();
+    const base = this.inclusionFee;
     const queued = this.pool.queued;
     let fee = this.raise(base);
     const { maxLedger } = opts;
