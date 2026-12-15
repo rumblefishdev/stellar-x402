@@ -67,6 +67,32 @@ history:
       which only step 6 needs. Still to check before the account holds any XLM: the snapshot in
       Borg's list, and a restore that finds the key. Steps 5 and 6 wait for a channel, so mainnet's
       facilitator is not running.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Checked on the server after step 4: the snapshot of 15:02 UTC is in Borg's list, the recovery
+      key is gone, and the AppRole x402-pubnet has one secret ID. Its login signed a test value, the
+      signature verifies against the account above, and the same login was refused testnet's key.
+      OpenBao's audit log shows no testnet path in step 2. Testnet settled a payment at 15:25 UTC.
+      Still to do before the account holds any XLM: a restore that finds stellar-pubnet.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      The OpenBao restore drill passed for both networks, on the snapshot of 15:02 UTC, from only
+      the secret in AWS and the repository on the Storage Box, read with the read-only account. The
+      restored OpenBao ran outside the server with no network. In it the AppRoles x402-testnet and
+      x402-pubnet logged in, each key signed a test message, and both addresses are the expected
+      ones. So nothing in the backup stands in the way of XLM on mainnet's accounts.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Step 5 ran at 17:54 UTC: mainnet's first channel is
+      GBQM6KPAE66CSEGHSNTALAOHAYCQ2XPJUQMKWQ7VNXTUSILA634MWZAA. On chain it holds 1.5 XLM, its own
+      key has weight 0 and mainnet's hot key is its only signer. Mainnet's env file names it. Step 6
+      waits for testnet to run the promotion's image (95b97149) and settle a payment.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal

@@ -2,7 +2,8 @@
 id: "0189"
 title: "Log a failed read of a token's kind, which answers wasm in silence"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 related_adr: ["0011"]
 related_tasks: ["0161", "0107", "0024"]
 tags: [facilitator, observability, payments, priority-low, effort-small]
@@ -14,6 +15,11 @@ history:
     note: >
       Spawned from 0161, from Stan's review of #382: the balance read now logs its failure, but a
       failed read of the token's kind before it still logs nothing.
+  - date: "2026-12-15"
+    status: active
+    who: akot
+    note: >
+      Started: plan by GSD and BMAD in parallel, then a consensus to approve before any code.
 ---
 
 # Log a failed read of a token's kind, which answers wasm in silence
