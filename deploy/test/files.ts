@@ -25,8 +25,6 @@ export interface FileRow {
   readonly filter?: "include-emf" | "exclude-emf";
   /** Whether the file can carry EMF lines, so every line starts an event (AD-3). */
   readonly emf: boolean;
-  /** The symlink the metrics entry reads, so it keeps its own saved offset (decision 1). */
-  readonly symlinkTo?: string;
 }
 
 export const FILES: readonly FileRow[] = [
@@ -36,14 +34,6 @@ export const FILES: readonly FileRow[] = [
     stream: "facilitator",
     filter: "exclude-emf",
     emf: true,
-  },
-  {
-    path: `${TESTNET_DIR}/emf/facilitator.log`,
-    group: "metrics",
-    stream: "facilitator",
-    filter: "include-emf",
-    emf: true,
-    symlinkTo: "../facilitator.log",
   },
   {
     path: `${TESTNET_DIR}/facilitator.err.log`,

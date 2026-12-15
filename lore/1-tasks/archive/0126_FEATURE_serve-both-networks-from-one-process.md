@@ -2,7 +2,7 @@
 id: "0126"
 title: "Serve testnet and mainnet on one address, with a facilitator process and a database server per network"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 2
 related_adr: ["0004", "0011", "0012", "0013", "0016"]
@@ -39,6 +39,13 @@ history:
     note: >
       All eight PRs merged, the last #322. Left: the server's steps and two small PRs after
       testnet's break (Left to do).
+  - date: "2026-12-15"
+    status: completed
+    who: karolkow
+    note: >
+      The server's steps ran on 2026-12-14 and the cleanup PR #362 merged. 7 of 8 criteria are met
+      with tests and live answers; whether one network's database or lease failing spares the
+      other is checked in 0171's rehearsal, where both networks run.
 ---
 
 # Serve testnet and mainnet on one address, with a facilitator process and a database server per network
@@ -83,7 +90,8 @@ it ready with mainnet switched off; 0171 switches it on.
 
 ### Left to do
 
-The eight PRs are merged (2026-12-14). In this order:
+All done. The eight PRs merged on 2026-12-14, steps 1 and 2 ran that day, and step 3 is PR #362
+(2026-12-15).
 
 1. The GitHub environment `production-router` and the router's deploy key, its public half committed
    as `deploy/ansible/files/deploy-router-production.pub`, before the promotion (runbook, The
@@ -104,17 +112,41 @@ for itself. The keys already issued in testnet's registry move to mainnet's unch
 
 ## Acceptance Criteria
 
-- [ ] The router and a process per network are ready to serve `stellar:testnet` and
+- [x] The router and a process per network are ready to serve `stellar:testnet` and
       `stellar:pubnet` on one address, each with its own database server, OpenBao socket and
       place for its key, channels and RPC endpoints; mainnet stays switched off, and 0171 fills
       those places
-- [ ] A payment for a network a process doesn't serve is `invalid_network`
-- [ ] One network's lease lost or database down doesn't stop `/settle` on the other
-- [ ] A failed or rolled-back deploy of one network leaves the other running
-- [ ] Each network's spend budgets, the global one included, count only its own fee account's fees
-- [ ] `deploy/` gives each network its own secret files, OpenBao socket mount and AppRole files
-- [ ] The "until 0126" notes in ADR 0004, ADR 0011 and the spine are gone
-- [ ] The layout is recorded in ADR 0004, 0011, 0012 and 0013 and the spine
+- [x] A payment for a network a process doesn't serve is `invalid_network`
+- [ ] One network's lease lost or database down doesn't stop `/settle` on the other (deferred to
+      0171's rehearsal: each network has its own database server and lease, but nothing has
+      stopped one yet)
+- [x] A failed or rolled-back deploy of one network leaves the other running
+- [x] Each network's spend budgets, the global one included, count only its own fee account's fees
+- [x] `deploy/` gives each network its own secret files, OpenBao socket mount and AppRole files
+- [x] The "until 0126" notes in ADR 0004, ADR 0011 and the spine are gone
+- [x] The layout is recorded in ADR 0004, 0011, 0012 and 0013 and the spine
+
+## Implementation Notes
+
+- Testnet's process and mainnet's run the same image, each with its own compose project, database
+  server, OpenBao socket, secrets directory and deploy unit (`deploy/testnet/`, `deploy/pubnet/`).
+- The router (`apps/router`) forwards by the network a `/verify` or `/settle` body names and
+  answers a network it doesn't serve with `invalid_network` itself; it serves the public address
+  since 2026-12-14.
+- Checked at the close: router tests 64/64, the facilitator's verify, settle, main, config, seed,
+  spend-policy and lease tests 450/450, `deploy/` tests passing but for the 17 that need `flock`
+  and other tools macOS lacks; live, a `stellar:pubnet` `/verify` and `/settle` get
+  `invalid_network`.
+
+## Issues Encountered
+
+- Mainnet's unit has never started as `stellar:pubnet`: the code refuses it until 0171, so it was
+  rehearsed off the server with testnet's network (#322).
+- The networks still share one OpenBao, one router and one host: a sealed OpenBao stops signing
+  on both, and a router deploy interrupts both. ADR 0016 and ADR 0011 accept this; 0171 lists the
+  router's part.
+- The spend tables carry no network column, so the budgets stay apart only while each process
+  points at its own database server.
 
 ## Design Decisions
 

@@ -60,12 +60,11 @@
     # (runbook, The metrics agent).
     metrics_agent_cert: "{{ playbook_dir }}/files/metrics-agent-{{ x402_environment }}.crt"
     # The files table of 0027's server-side spine; deploy/test checks both lists against it.
-    # Mainnet's (ADR 0016) are written out: switched off until task 0171. It has no metrics file:
-    # the facilitator's metrics go to Prometheus (0139).
+    # Mainnet's (ADR 0016) are written out: switched off until task 0171. Neither network has a
+    # metrics file: the facilitator's metrics go to Prometheus (0139).
     x402_log_dirs:
       - /var/log/x402
       - "/var/log/x402/{{ x402_network }}"
-      - "/var/log/x402/{{ x402_network }}/emf"
       - /var/log/x402/pubnet
       - "/var/log/x402/{{ x402_environment }}"
       - /var/log/x402/openbao
@@ -104,38 +103,6 @@
       ansible.builtin.command: systemctl try-restart x402-metrics.service
 
   tasks:
-    # Testnet moved to its own directory (0126): this run removes its old files and disables its old
-    # instances, so it starts only once they are stopped and its .env is copied (runbook, Moving
-    # testnet to /srv/x402/testnet). A unit that doesn't exist reads as inactive.
-    - name: Testnet's old facilitator and database, if they still run
-      ansible.builtin.command:
-        cmd: systemctl is-active x402@{{ x402_environment }}.service x402-db-testnet@{{ x402_environment }}.service
-      register: x402_old_units
-      changed_when: false
-      failed_when: false
-      check_mode: false
-
-    - name: Testnet's .env before the move, if any
-      ansible.builtin.stat:
-        path: "/srv/x402/{{ x402_environment }}/.env"
-      register: x402_old_env_file
-
-    - name: Testnet's .env after the move, if any
-      ansible.builtin.stat:
-        path: "/srv/x402/{{ x402_network }}/.env"
-      register: x402_new_env_file
-
-    - name: Testnet's old layout stopped and its .env copied, before anything changes
-      ansible.builtin.assert:
-        that:
-          - x402_old_units.stdout_lines | difference(['inactive', 'failed']) | length == 0
-          - not x402_old_env_file.stat.exists or x402_new_env_file.stat.exists
-        fail_msg: >-
-          Testnet still runs from /srv/x402/{{ x402_environment }}
-          ({{ x402_old_units.stdout_lines | join(', ') }}), or its .env isn't copied to
-          /srv/x402/{{ x402_network }} yet: follow the runbook's "Moving testnet to
-          /srv/x402/testnet" up to its playbook step first.
-
     - name: The x402 user, owner of /srv/x402; nobody logs in as it
       ansible.builtin.user:
         name: x402
@@ -297,16 +264,6 @@
         modification_time: preserve
         access_time: preserve
       loop: "{{ x402_log_files }}"
-      when: not (ansible_check_mode and cwagent_deb is changed)
-
-    # The facilitator's stdout under a second path, so the agent's metrics entry keeps its own
-    # saved offset (0027 decision 1).
-    - name: The EMF entry's path to the facilitator's stdout
-      ansible.builtin.file:
-        path: "/var/log/x402/{{ x402_network }}/emf/facilitator.log"
-        src: ../facilitator.log
-        state: link
-        force: true
       when: not (ansible_check_mode and cwagent_deb is changed)
 
     # The CN the logging role accepts, a client certificate, not expired (runbook): checked here,
@@ -596,18 +553,6 @@
         - { name: tunnel.compose.yaml, mode: "0644" }
         - { name: router.compose.yaml, mode: "0644" }
 
-    # Testnet's files before they moved to its own directory (0126): its stopped units read them
-    # no more, and the deploy key's old forced command goes with them. The rollback's playbook,
-    # from the commit before, copies them back (runbook, Moving testnet to /srv/x402/testnet).
-    - name: Testnet's old files in the shared directory, removed
-      ansible.builtin.file:
-        path: "/srv/x402/{{ x402_environment }}/{{ item }}"
-        state: absent
-      loop:
-        - compose.yaml
-        - deploy.sh
-        - pgbackrest.conf
-
     # OpenBao's own project, one for every environment on the server (ADR 0013).
     - name: OpenBao's compose file and config
       ansible.builtin.copy:
@@ -815,22 +760,6 @@
         - "x402-db-testnet@{{ x402_network }}.service"
         - "x402-tunnel@{{ x402_environment }}.service"
         - "x402@{{ x402_network }}.service"
-
-    # Testnet's instances named by the environment before 0126, so a reboot doesn't start them
-    # beside the ones named by its network. Disabled, not stopped: the runbook stops them before
-    # this run (Moving testnet to /srv/x402/testnet). Not under --check while this run would add
-    # the units: the module fails on a unit it can't find.
-    - name: Testnet's old unit instances, disabled
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        enabled: false
-      loop:
-        - x402@production.service
-        - x402-db-testnet@production.service
-        - x402-wal-testnet@production.path
-        - x402-backup-testnet@production.timer
-        - x402-watchdog@production.timer
-      when: not (ansible_check_mode and units is changed)
 
     # Enabled before its first deploy: the unit's condition skips it until `portal.digest`
     # exists. Not under --check while this run would add the unit.
