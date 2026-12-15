@@ -85,6 +85,14 @@ history:
       restored OpenBao ran outside the server with no network. In it the AppRoles x402-testnet and
       x402-pubnet logged in, each key signed a test message, and both addresses are the expected
       ones. So nothing in the backup stands in the way of XLM on mainnet's accounts.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Step 5 ran at 17:54 UTC: mainnet's first channel is
+      GBQM6KPAE66CSEGHSNTALAOHAYCQ2XPJUQMKWQ7VNXTUSILA634MWZAA. On chain it holds 1.5 XLM, its own
+      key has weight 0 and mainnet's hot key is its only signer. Mainnet's env file names it. Step 6
+      waits for testnet to run the promotion's image (95b97149) and settle a payment.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
