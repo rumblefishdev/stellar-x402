@@ -376,7 +376,8 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy
 ```
 
 After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
-public address and marks the digest; **Deploy pubnet** takes only a marked digest. A failed payment
+public address, with the testnet API key in the repository secret `E2E_API_KEY`, and marks the
+digest; **Deploy pubnet** takes only a marked digest. A failed payment
 leaves testnet on the new image. If testnet or friendbot was down, re-run the job; it refuses once
 a newer image is deployed. If settlement is broken, roll back (below).
 

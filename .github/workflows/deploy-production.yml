@@ -103,7 +103,7 @@ jobs:
 
   # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
   # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
-  # accounts, so it needs no secret. If testnet or friendbot was down, re-run this job.
+  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was down, re-run this job.
   payment:
     needs: [image, deploy]
     # A rollback skips the image job, and a job after a skipped one is skipped too without this.
@@ -145,6 +145,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Pay on testnet
+        env:
+          E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
         run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"
 
       - name: Mark the digest as paid
