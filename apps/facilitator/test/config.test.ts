@@ -380,9 +380,9 @@ describe("parseConfig", () => {
     expect(problems({ ...minimal, UPTO_VERIFY: "yes" })).toEqual([
       "UPTO_VERIFY must be one of true, false",
     ]);
-    expect(
-      problems({ ...minimal, ...pubnet, RPC_URLS: "https://rpc.example", UPTO_VERIFY: "true" }),
-    ).toEqual(["UPTO_VERIFY is only allowed on testnet", PUBNET_REFUSED]);
+    expect(problems({ ...minimal, ...pubnet, UPTO_VERIFY: "true" })).toEqual([
+      "UPTO_VERIFY is only allowed on testnet",
+    ]);
   });
 
   it("keeps upto's fee ceiling at least MAX_FEE_STROOPS only while UPTO_VERIFY is on (0015)", () => {
