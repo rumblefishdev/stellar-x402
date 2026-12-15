@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits) and
-  2026-12-15 (task 0010: a fixed fee bid)
+  2026-12-15 (task 0010: a fixed fee bid that does not rise with the backlog)
 
 ## Context
 
@@ -54,9 +54,10 @@ accounts (`packages/signer-pool`).
   or past its time bound.
 - **Pipelining.** While a channel's transaction is pending, the next queued call prepares the
   next envelope for it and sends it once the first one lands.
-- **A queue-aware fee bid.** The inclusion fee is a fixed bid per operation. The app sets it
-  (1,000 stroops by default, task 0010). It rises with the pool's backlog only when the app turns
-  the rise on with a ceiling above the bid; the library default is off.
+- **One fee bid.** The inclusion fee is a fixed bid per operation. The app sets it (1,000 stroops by
+  default, task 0010). It does not rise with the pool's backlog: a backlog means busy channels, not
+  a dear ledger, and the network charges the ledger's price, so a bid set high once does the same
+  job up to that bid.
 - **`pending` instead of failure.** If a transaction isn't final within its bound plus a grace
   period, `submit()` returns `pending` with the hash and keeps confirming in the background. The
   app maps this to x402's `settlement_pending` (task 0009).

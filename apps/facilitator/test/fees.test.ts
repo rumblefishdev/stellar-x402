@@ -19,8 +19,6 @@ describe("feeSettings (AD-10)", () => {
       ...env,
       MAX_FEE_STROOPS: "300000",
       INCLUSION_FEE_STROOPS: "500",
-      FEE_ESCALATION_FACTOR: "2",
-      FEE_ESCALATION_MAX_STROOPS: "2000",
     });
     const fees = feeSettings(config.fees);
     expect(fees.maxFeeStroops).toBe(300_000);
@@ -28,7 +26,6 @@ describe("feeSettings (AD-10)", () => {
     expect(fees.pool).toEqual({
       maxFeeStroops: 300_000,
       inclusionFee: 500,
-      feeEscalation: { factor: 2, max: 2000 },
     });
   });
 

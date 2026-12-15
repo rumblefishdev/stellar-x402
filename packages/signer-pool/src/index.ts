@@ -50,7 +50,6 @@ export {
   cannotLand,
   rewrappedOutcome,
   type ContractCall,
-  type FeeEscalation,
   type SignedBounds,
   type SubmitOptions,
   type SubmitterOptions,

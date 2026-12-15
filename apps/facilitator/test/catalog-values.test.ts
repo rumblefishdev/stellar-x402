@@ -31,7 +31,6 @@ const SUBMITTER_EVENT_TYPES: Record<SubmitterEvent["type"], true> = {
   "read-retry": true,
   "send-retry": true,
   "prepared-ahead": true,
-  "fee-raised": true,
   final: true,
   refused: true,
 };

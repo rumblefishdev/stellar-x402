@@ -232,14 +232,9 @@ const envSchema = z
      * settlement bids it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
      */
     INCLUSION_FEE_STROOPS: feeStroops.default("1000"),
-    FEE_ESCALATION_FACTOR: z
-      .string()
-      .regex(/^\d+(\.\d+)?$/, "must be a decimal number")
-      .transform(Number)
-      // The pool refuses a factor of 1 or less at construction.
-      .refine((value) => value > 1 && value <= 100, "must be above 1 and at most 100")
-      .optional(),
-    FEE_ESCALATION_MAX_STROOPS: int(100).optional(),
+    /** The bid no longer rises with the queue (0010); refused, like `STORE`. */
+    FEE_ESCALATION_FACTOR: z.string().optional(),
+    FEE_ESCALATION_MAX_STROOPS: z.string().optional(),
 
     /**
      * Least ledgers left before the payer's auth expires (AD-22): 2 for the pool plus about 2 of
@@ -387,6 +382,14 @@ const envSchema = z
       'is no longer read: the breakers are fixed in code, see "Breakers" in the facilitator README (task 0024)',
     path: ["BREAKER_FAILURES"],
   })
+  .refine((env) => env.FEE_ESCALATION_FACTOR === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_FACTOR"],
+  })
+  .refine((env) => env.FEE_ESCALATION_MAX_STROOPS === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_MAX_STROOPS"],
+  })
   .refine((env) => env.BREAKER_COOLDOWN_MS === undefined, {
     message:
       'is no longer read: the breakers are fixed in code, see "Breakers" in the facilitator README (task 0024)',
@@ -482,7 +485,6 @@ export interface Config {
   fees: {
     maxFeeStroops: bigint;
     inclusionFeeStroops: bigint;
-    escalation?: { factor?: number; max?: number };
   };
   settlement: {
     minValidityLedgers: number;
@@ -596,10 +598,6 @@ function parseEnv<S extends z.ZodTypeAny>(
 
 export function parseConfig(env: Record<string, string | undefined>): Config {
   const e = parseEnv(envSchema, env);
-  const escalation =
-    e.FEE_ESCALATION_FACTOR !== undefined || e.FEE_ESCALATION_MAX_STROOPS !== undefined
-      ? { factor: e.FEE_ESCALATION_FACTOR, max: e.FEE_ESCALATION_MAX_STROOPS }
-      : undefined;
   return {
     network: e.NETWORK,
     port: e.PORT,
@@ -621,7 +619,6 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     fees: {
       maxFeeStroops: e.MAX_FEE_STROOPS,
       inclusionFeeStroops: e.INCLUSION_FEE_STROOPS,
-      escalation,
     },
     settlement: {
       minValidityLedgers: e.MIN_VALIDITY_LEDGERS,

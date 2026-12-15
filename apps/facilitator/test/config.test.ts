@@ -66,7 +66,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n, escalation: undefined },
+      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n },
       settlement: {
         minValidityLedgers: 4,
         maxValidityLedgers: 66,
@@ -111,8 +111,6 @@ describe("parseConfig", () => {
       DATABASE_URL: "postgres://db.internal/x402",
       MAX_FEE_STROOPS: "300001",
       INCLUSION_FEE_STROOPS: "201",
-      FEE_ESCALATION_FACTOR: "1.5",
-      FEE_ESCALATION_MAX_STROOPS: "1002",
       MIN_VALIDITY_LEDGERS: "13",
       MAX_VALIDITY_LEDGERS: "70",
       SETTLE_TIMEOUT_MS: "31000",
@@ -145,11 +143,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: {
-        maxFeeStroops: 300_001n,
-        inclusionFeeStroops: 201n,
-        escalation: { factor: 1.5, max: 1002 },
-      },
+      fees: { maxFeeStroops: 300_001n, inclusionFeeStroops: 201n },
       settlement: {
         minValidityLedgers: 13,
         maxValidityLedgers: 70,
@@ -291,12 +285,6 @@ describe("parseConfig", () => {
     expect(problems({ ...minimal, LEASE_TTL_MS: "99999999999" })).toEqual([
       "LEASE_TTL_MS must be between 1000 and 2147483647",
     ]);
-    expect(problems({ ...minimal, FEE_ESCALATION_FACTOR: "Infinity" })).toEqual([
-      "FEE_ESCALATION_FACTOR must be a decimal number",
-    ]);
-    expect(problems({ ...minimal, FEE_ESCALATION_FACTOR: "1" })).toEqual([
-      "FEE_ESCALATION_FACTOR must be above 1 and at most 100",
-    ]);
     expect(problems({ ...minimal, INCLUSION_FEE_STROOPS: "99" })).toEqual([
       "INCLUSION_FEE_STROOPS must be at least 100",
     ]);
@@ -409,6 +397,16 @@ describe("parseConfig", () => {
       expect(problems({ ...minimal, STORE })).toEqual([
         "STORE is no longer read: the stores are always PostgreSQL",
       ]);
+  });
+
+  it("refuses a leftover FEE_ESCALATION_FACTOR or FEE_ESCALATION_MAX_STROOPS", () => {
+    // Left set, either would look like it still raised the bid under a queue.
+    expect(
+      problems({ ...minimal, FEE_ESCALATION_FACTOR: "2", FEE_ESCALATION_MAX_STROOPS: "1000" }),
+    ).toEqual([
+      "FEE_ESCALATION_FACTOR is no longer read: the bid no longer rises with the queue (task 0010)",
+      "FEE_ESCALATION_MAX_STROOPS is no longer read: the bid no longer rises with the queue (task 0010)",
+    ]);
   });
 
   it("refuses a leftover BREAKER_FAILURES or BREAKER_COOLDOWN_MS", () => {
