@@ -160,9 +160,8 @@ hub sees from that moment.
     missed. Once mainnet joins `networks`, one network's unread balance keeps it on and the other's
     sends no message: make it one alarm per network then.
 - From the review of mainnet's unit (#321, 2026-12-09), before its first start:
-  - OpenBao's unit reports ready once testnet's socket answers
-    (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
-    show that mainnet's socket is there. Wait for both.
+  - Done: OpenBao's unit reports ready once both networks' sockets exist
+    (`deploy/systemd/x402-openbao.service`), as `x402@pubnet` orders itself after it.
   - Mainnet's search model has `restart: unless-stopped`, as testnet's: after any start of the
     unit it keeps running and comes back at every boot, also after a failed first deploy stopped
     `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.
@@ -278,6 +277,6 @@ hub sees from that moment.
 - [ ] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
       facilitator or search model of either fires its own
 - [ ] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
-- [ ] The parity test passes, and fails when a testnet unit is added without its mainnet one
+- [x] The parity test passes, and fails when a testnet unit is added without its mainnet one
 - [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
