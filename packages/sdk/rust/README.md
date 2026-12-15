@@ -470,8 +470,8 @@ for features in "" "--no-default-features" "--no-default-features --features tow
   cargo clippy --all-targets $features -- -D warnings && cargo test $features || exit 1
 done
 # A payment on testnet through the public facilitator, for a seller on axum, on hyper and on
-# actix-web (new friendbot accounts, 0.0001 XLM each):
-cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
+# actix-web (new friendbot accounts, 0.0001 XLM each), with a testnet API key:
+X402_API_KEY=x402_... cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 ```
 
 The oldest supported Rust is 1.81, with the versions in `Cargo.lock`, for every feature but

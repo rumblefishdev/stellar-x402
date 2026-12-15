@@ -2,12 +2,12 @@
 //! crate has an integration for, and the facilitator settles each on chain.
 //!
 //! ```bash
-//! cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
+//! X402_API_KEY=x402_... cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 //! ```
 //!
 //! Both accounts are new and funded by friendbot, and the price is 0.0001 XLM through its token
 //! contract: testnet USDC comes only from Circle's faucet. `FACILITATOR_URL` names another
-//! facilitator than our public testnet one.
+//! facilitator than our public testnet one, and `X402_API_KEY` is that facilitator's API key.
 //!
 //! The last two tests are steps of scripts in task 0140's `live/` directory:
 //! `upto-self-managed.mjs` settles an `upto` payment on testnet with the amount this crate
@@ -53,13 +53,17 @@ async fn a_rust_buyer_pays<F>(framework: &str, serve: impl FnOnce(PaidRoute) -> 
 where
     F: std::future::Future<Output = String>,
 {
-    let facilitator = std::env::var("FACILITATOR_URL")
+    let url = std::env::var("FACILITATOR_URL")
         .unwrap_or_else(|_| "https://x402-facilitator.sorobanscan.com".to_owned());
+    let mut facilitator = Facilitator::new(&url).unwrap();
+    if let Ok(key) = std::env::var("X402_API_KEY") {
+        facilitator = facilitator.with_api_key(key);
+    }
     let (buyer, seller) = (funded().await, funded().await);
     println!("{framework}: buyer {}", buyer.address());
     println!("{framework}: payTo {}", seller.address());
 
-    let gate = PaymentGate::connect(Facilitator::new(&facilitator).unwrap())
+    let gate = PaymentGate::connect(facilitator)
         .await
         .unwrap()
         .on_event(|event| println!("event {event:?}"));
@@ -232,10 +236,11 @@ async fn a_seller_signs_the_amount_of_an_upto_payment_made_on_testnet() {
 /// A seller's gate asks a local facilitator, started with `UPTO_VERIFY=true`, about the `upto`
 /// payment in `UPTO_AUTHORIZATION` (the buyer's signed entry), and prints what `/verify` and
 /// `/settle` answered. With `UPTO_AUTHORIZER_SECRET` the seller signs each amount itself;
-/// without it the facilitator at `FACILITATOR_ADDRESS` does.
+/// without it the facilitator at `FACILITATOR_ADDRESS` does. `X402_API_KEY` is a key of the local
+/// facilitator's own registry, from `node dist/keys.js issue NAME` on its database.
 ///
 /// The gate talks to a stand-in that lists `upto` at `/supported` and passes `/verify` and
-/// `/settle` on to `FACILITATOR_URL` as they came: the facilitator verifies `upto` before it
+/// `/settle` on to `FACILITATOR_URL` with that key: the facilitator verifies `upto` before it
 /// lists it, and a gate does not start a route its facilitator does not list (decision 10).
 #[cfg(feature = "axum")]
 #[tokio::test]
@@ -252,8 +257,11 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     ) -> (StatusCode, Json<Value>) {
         let facilitator = std::env::var("FACILITATOR_URL").expect("set FACILITATOR_URL");
         let url = format!("{}/{path}", facilitator.trim_end_matches('/'));
-        let answer = reqwest::Client::new().post(url).json(&body);
-        let answer = answer.send().await.expect("the local facilitator answers");
+        let mut request = reqwest::Client::new().post(url).json(&body);
+        if let Ok(key) = std::env::var("X402_API_KEY") {
+            request = request.bearer_auth(key);
+        }
+        let answer = request.send().await.expect("the local facilitator answers");
         let status = StatusCode::from_u16(answer.status().as_u16()).unwrap();
         let body: Value = answer.json().await.expect("a JSON answer");
         answers.lock().unwrap().push((path, body.clone()));
