@@ -230,6 +230,8 @@
         # A backup or snapshot job touches its stamp here after it succeeds, as root (0026).
         - { path: /var/lib/x402, owner: root, mode: "0755" }
         - { path: /var/lib/x402/last-ok, owner: root, mode: "0755" }
+        # Mainnet's stamps apart, so its jobs never make testnet's look fresh.
+        - { path: /var/lib/x402/last-ok/pubnet, owner: root, mode: "0755" }
         # node_exporter's textfile collector reads the host probe's files here (ADR 0011).
         - { path: /var/lib/x402/textfile, owner: root, mode: "0755" }
         # Borg's cache and the repository's last-seen state, so a swapped repository is noticed.
@@ -525,9 +527,8 @@
         - { name: deploy.sh, mode: "0755" }
         - { name: pgbackrest.conf, mode: "0644" }
 
-    # Mainnet's, kept in the repo under deploy/pubnet (ADR 0016). No unit of it is enabled until
-    # task 0171, below.
-    - name: Mainnet's compose file and its deploy key's forced command
+    # Mainnet's, kept in the repo under deploy/pubnet (ADR 0016).
+    - name: Mainnet's compose file, its deploy key's forced command and its config
       ansible.builtin.copy:
         src: "{{ repo_deploy }}/pubnet/{{ item.name }}"
         dest: "/srv/x402/pubnet/{{ item.name }}"
@@ -535,8 +536,10 @@
         group: x402
         mode: "{{ item.mode }}"
       loop:
+        - { name: rpc-urls.pubnet, mode: "0644" }
         - { name: compose.yaml, mode: "0644" }
         - { name: deploy.sh, mode: "0755" }
+        - { name: pgbackrest.conf, mode: "0644" }
 
     # The shared unit's: the portal's two (0106), its own project and forced command, the tunnel's
     # own project (0126), and the router's two, as the portal's (0126).
@@ -760,6 +763,8 @@
         - "x402-db-testnet@{{ x402_network }}.service"
         - "x402-tunnel@{{ x402_environment }}.service"
         - "x402@{{ x402_network }}.service"
+        # Skipped at boot until mainnet's first deploy writes its digest.
+        - x402@pubnet.service
 
     # Enabled before its first deploy: the unit's condition skips it until `portal.digest`
     # exists. Not under --check while this run would add the unit.
@@ -795,9 +800,12 @@
     # Started too: it acts only while x402@ is active, so before the first deploy it does nothing.
     - name: The watchdog's timer, enabled and started
       ansible.builtin.systemd_service:
-        name: "x402-watchdog@{{ x402_network }}.timer"
+        name: "{{ item }}"
         enabled: true
         state: started
+      loop:
+        - "x402-watchdog@{{ x402_network }}.timer"
+        - x402-watchdog@pubnet.timer
 
     # The router's, as the facilitator's: it acts only while x402-router@ is active, so before the
     # router's first deploy it does nothing.
@@ -841,6 +849,8 @@
       loop:
         - "x402-wal-testnet@{{ x402_network }}.path"
         - "x402-backup-testnet@{{ x402_network }}.timer"
+        - x402-wal-pubnet@pubnet.path
+        - x402-backup-pubnet@pubnet.timer
       when: not (ansible_check_mode and units is changed)
 
     # Enabled, not started: the runbook's admin step starts it once its credentials and the Borg

@@ -1,8 +1,6 @@
 # Mainnet's facilitator (ADR 0016): the facilitator, the search model it starts with, its
 # database and migration service, as testnet's (deploy/testnet/compose.yaml) with mainnet's own
-# names, networks, volumes and credentials; nothing here is testnet's. Ready and switched off until
-# task 0171: no unit of it is enabled, and the code refuses stellar:pubnet at start. 0171 adds
-# the RPC URL list, pgBackRest and the push of its WAL folder. Each service but the
+# names, networks, volumes and credentials; nothing here is testnet's. Each service but the
 # search model has a systemd unit of its own (`deploy/systemd`), so none has a restart policy, and
 # none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
 #
@@ -148,9 +146,7 @@ services:
     # the last outside Docker's defaults.
     user: "5432:5432"
     # WAL leaves through the WAL folder as testnet's does (ADR 0011): Postgres copies each finished
-    # segment into /pgbackrest-wal. Until task 0171 adds pgBackRest and its push, nothing sends
-    # the segments on: a run before then (a Deploy pubnet starts this database too) leaves them in
-    # the folder, to be emptied before 0171. The
+    # segment into /pgbackrest-wal, and x402-wal-pubnet@ sends it on. The
     # copy refuses to overwrite a different file and succeeds on an identical one (a retry after a
     # crash; the folder is synced again, since the rename may not have been), is synced before and
     # after its rename so a power cut can't lose a segment Postgres
@@ -200,6 +196,37 @@ services:
     networks:
       - db
 
+  # One-off containers beside the database (ADR 0011), as testnet's: the WAL push and the daily
+  # backup. Same repository on the Storage Box, under mainnet's own stanza.
+  pgbackrest-pubnet:
+    # pubnet's image, the same digest: a new one is a reviewed change of both files.
+    image: ${PGBACKREST_IMAGE:-ghcr.io/rumblefishdev/x402-pgbackrest@sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0}
+    profiles: [pgbackrest]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    # The config turns the log file off. pgBackRest's lock path, /tmp/pgbackrest, is a volume
+    # every run shares: each run is its own container, and a lock in one container's /tmp would
+    # never stop a second backup, an expire or a stanza command run beside it.
+    tmpfs:
+      - /tmp:mode=1777
+    volumes:
+      - pgbackrest-lock-pubnet:/tmp/pgbackrest
+      - postgres-pubnet:/var/lib/postgresql:ro
+      - ${WAL_DIR_PUBNET:-/var/lib/x402/wal/pubnet}:/pgbackrest-wal
+      - postgres-socket-pubnet:/var/run/postgresql
+      - ./pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ${X402_KNOWN_HOSTS:-/etc/x402/storage-box.known_hosts}:/etc/pgbackrest/known_hosts:ro
+    secrets:
+      - storage-box-ssh-key
+      # The repository's passphrase, a config file pgBackRest includes, never an environment
+      # variable (ADR 0011).
+      - source: pgbackrest-cipher.conf
+        target: /etc/pgbackrest/conf.d/cipher.conf
+    networks:
+      - edge
+
 # Subnets set here, as testnet's are (deploy/testnet/compose.yaml): /28s from 172.31.200.0/24,
 # outside Docker's pool, none another network's.
 networks:
@@ -248,6 +275,13 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: uid=5432,gid=5432,mode=0700
+  # pgBackRest's locks, shared by its one-off containers; a tmpfs, so none outlives a reboot.
+  pgbackrest-lock-pubnet:
+    name: x402-pubnet-pgbackrest-lock-pubnet
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=5432,gid=5432,mode=0700
   # OpenBao's own Compose project makes it and puts mainnet's socket in it (ADR 0013).
   openbao-pubnet:
     external: true
@@ -267,3 +301,7 @@ secrets:
     file: ${SECRETS_DIR:-/run/x402/pubnet}/approle-secret-id.pubnet
   postgres-password.pubnet:
     file: ${SECRETS_DIR:-/run/x402/pubnet}/postgres-password.pubnet
+  storage-box-ssh-key:
+    file: ${SECRETS_DIR:-/run/x402/pubnet}/storage-box-ssh-key
+  pgbackrest-cipher.conf:
+    file: ${SECRETS_DIR:-/run/x402/pubnet}/pgbackrest-cipher.conf
