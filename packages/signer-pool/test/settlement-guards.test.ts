@@ -61,6 +61,7 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
     networkPassphrase: PASSPHRASE,
     signer,
     channels: channels.slice(0, n),
+    inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
     ...opts,

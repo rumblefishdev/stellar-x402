@@ -91,9 +91,9 @@ export const FAILBACK_MAX_LAG_LEDGERS = 2;
 export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
 
 /**
- * The one RPC client over `RPC_URLS` (AD-3): the pool, the AD-22 ledger read and the fee-stats bid
- * read go through it, and upstream verify shares its active URL ({@link buildUpstream}), so one
- * outage moves them all once. Each URL is named `RPC_URLS[i]#<fingerprint>` (ADR 0011); a call
+ * The one RPC client over `RPC_URLS` (AD-3): the pool and the AD-22 ledger read go through it, and
+ * upstream verify shares its active URL ({@link buildUpstream}), so one outage moves them all
+ * once. Each URL is named `RPC_URLS[i]#<fingerprint>` (ADR 0011); a call
  * gives up on a URL after `UPSTREAM_TIMEOUT_MS`, and calls return to `RPC_URLS[0]` after a probe
  * every `PRIMARY_PROBE_INTERVAL_MS` finds it within `FAILBACK_MAX_LAG_LEDGERS`. Logs, each with
  * `component: "rpc"` and the network: `rpc_failover` (warn) on a switch, with `by`, the method or
@@ -413,7 +413,7 @@ export function compose(
   metrics.registerGauge("rpc_stalled_seconds", () => ({ value: rpcStall.stalledSeconds() }));
   // One fee configuration: `/verify` and `/settle` check with it, and the pool pays with it, so
   // they share one ceiling and one bid (AD-10).
-  const fees = feeSettings(config.fees, rpc);
+  const fees = feeSettings(config.fees);
   const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams);
   const signer = openBaoSigner({ ...config.signer, network: config.network, logger, metrics });
   // One lease per network's channel set (AD-17): only its holder settles, and only once the
