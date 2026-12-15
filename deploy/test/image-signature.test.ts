@@ -124,6 +124,11 @@ describe.skipIf(STUBS).each(["facilitator", "router", "portal"])("%s's workflow"
     expect(job).not.toContain("continue-on-error");
   });
 
+  test("can't be called from another workflow, which would sign with this one's name", () => {
+    expect(text).not.toBe("");
+    expect(text).not.toContain("workflow_call");
+  });
+
   test("gives only that job the token a signature needs", () => {
     expect(job).toContain("      id-token: write\n");
     expect(text.match(/id-token: write/g)).toHaveLength(1);

@@ -437,15 +437,21 @@ start still goes back to `digest.good`, which is neither checked nor pulled. Wai
 failed job. There is no switch to skip the check.
 
 **Going back to an image from before the check** is refused too, by hand and through the workflow.
-Revert the change on `deploy/production` instead: its workflow builds and signs an image of the old
-code.
+Revert the application's change on `deploy/production` instead, never the whole promotion that
+brought the signing: without **Sign the image** its workflow builds an image the server refuses.
 
 **Once, when the check first reaches the server:** the promotion that brings it changes all three
-workflows, so each builds and signs an image. Run the playbook only once the three image jobs have
-ended well and each new digest passes the same check from a checkout, on any machine with Docker and
-`timeout`: `deploy/libexec/x402-verify-image <image>@<digest> <workflow file>`. Then approve the
-three deploys. With the new scripts on the server and no signed image
-yet, every deploy is refused.
+workflows, so each builds and signs an image. Before it, approve or reject every deploy run that
+still waits: a newer run queues behind it, and the server would refuse its unsigned image. Run the
+playbook only once the three image jobs have ended well. With the new scripts on the server and no
+signed image yet, every deploy is refused. Then check each new digest on the server, and approve the
+three deploys once all three pass:
+
+```sh
+sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml
+sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-router@sha256:… deploy-router-production.yml
+sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-portal@sha256:… deploy-portal-production.yml
+```
 
 ## Rollback
 
@@ -512,10 +518,13 @@ undoing.
 - **Stopping a run:** `sudo systemctl stop x402-deploy@testnet`. The lock on `digest.next` is
   released with it.
 - **Longer than the cap:** run it ahead of the deploy, from the new image, in a unit of its own
-  so a dropped SSH session doesn't stop it; the deploy then finds it applied.
+  so a dropped SSH session doesn't stop it; the deploy then finds it applied. It gets the database's
+  URL, so the image is checked first, as a deploy checks it (A refused image, above).
 
   ```sh
-  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000
+  sudo /usr/local/libexec/x402/x402-verify-image \
+    ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml &&
+  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000 &&
   sudo systemd-run --unit=x402-migrate --collect --working-directory=/srv/x402/testnet \
     -p StandardOutput=append:/var/log/x402/testnet/deploy.log -p StandardError=inherit \
     --setenv=FACILITATOR_IMAGE=ghcr.io/rumblefishdev/x402-facilitator@sha256:… \
