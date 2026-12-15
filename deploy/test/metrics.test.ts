@@ -40,9 +40,13 @@ describe("the facilitator's /metrics", () => {
     const port = PRODUCTION.match(/^ {6}METRICS_PORT: "(\d+)"$/m)![1];
     expect(CONFIG).toMatch(
       new RegExp(
-        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet:${port}\\]`,
+        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet:${port}\\]\\n\\s+labels: { network: "stellar:testnet" }`,
       ),
     );
+    // A series that brings its own `network` keeps the target's: two facilitators on one agent
+    // can't write each other's.
+    expect(CONFIG).not.toMatch(/^\s*honor_labels: true/m);
+    expect(CONFIG).toContain("- { action: labeldrop, regex: exported_network }\n");
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
     // By the name the agent scrapes, which is this facilitator's alone once mainnet's joins its own network.
     expect(facilitator).toMatch(

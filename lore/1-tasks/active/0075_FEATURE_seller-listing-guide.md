@@ -41,6 +41,12 @@ history:
       Takes in 0094's recommendation: the guide's first step is checking that payTo can receive
       the asset, the only signal a seller can get before its first payment.
   - date: "2026-12-14"
+    status: backlog
+    who: akot
+    note: >
+      0140 wrote the Rust seller's page, `docs/guides/rust-seller.md`: a first paid request on
+      testnet, with getting listed named only as a next step. Noted under "Open before starting".
+  - date: "2026-12-14"
     status: active
     who: bstruzyk
     note: "Started again."
@@ -86,6 +92,10 @@ check it did, so that a new service can be found without waiting for a buyer who
   `not_public`, `redirect`, …) that the guide explains: write the reasons after it, or update them
   when it lands.
 - The agent part points at the MCP server in `apps/mcp-local` (its README's codes table).
+- **A Rust page exists (0140, 2026-12-14):** `docs/guides/rust-seller.md`, a seller's first paid
+  request on testnet with the Rust crate. It chose `docs/guides/` because this question was open;
+  wherever this guide lands, the Rust page goes with it or is linked from it. It leaves the
+  listing (the first payment, the refusal reasons) to this guide.
 
 ## Implementation
 

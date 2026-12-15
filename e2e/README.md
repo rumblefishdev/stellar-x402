@@ -24,6 +24,7 @@ the same buyer, such as another `pnpm e2e` or `apps/mcp-local/e2e`.
 | `E2E_FACILITATOR_URL` | `https://x402-facilitator.sorobanscan.com` |
 | `E2E_ENV_FILE`        | `.env.e2e-testnet` at the repo root        |
 | `E2E_API_KEY`         | none; the payments area needs one          |
+| `E2E_COMMIT`          | unset: any commit                          |
 
 `E2E_API_KEY` is a testnet API key of the facilitator under test: `/verify` and `/settle` refuse a
 payment without one. The MCP area needs none, since the seller it pays sends its own.
@@ -31,6 +32,9 @@ payment without one. The MCP area needs none, since the seller it pays sends its
 `E2E_FACILITATOR_URL` points the service, payment and catalog areas at another facilitator, such
 as a local one. The MCP area is skipped then: the deployed seller it pays settles through the
 deployed facilitator whatever the variable says.
+
+With `E2E_COMMIT`, the payment area stops before it pays when testnet's facilitator runs another
+commit. **Deploy production** sets it.
 
 ## Areas
 

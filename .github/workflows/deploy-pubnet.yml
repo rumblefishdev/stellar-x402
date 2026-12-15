@@ -31,8 +31,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Goes, with the deploy's `needs`, once the `production-pubnet` environment has its reviewers
-  # (task 0171).
+  # Goes, and the deploy then needs `paid` alone, once the `production-pubnet` environment has its
+  # reviewers (task 0171).
   refuse:
     runs-on: ubuntu-24.04
     steps:
@@ -41,8 +41,30 @@ jobs:
           echo "::error::mainnet is deployed by hand on the server until production-pubnet has its reviewers (runbook, Mainnet's unit)"
           exit 1
 
+  # Mainnet takes only an image a testnet payment settled through: Deploy production's `payment` job
+  # marks its digest. Any workflow that may write deployments can set that mark, so the environment's
+  # reviewers stay the gate. A deploy by hand on the server skips this (runbook).
+  paid:
+    runs-on: ubuntu-24.04
+    permissions:
+      deployments: read
+    steps:
+      - name: Refuse a digest no testnet payment settled through
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/deployments"
+          for id in $(gh api --paginate "$api?environment=production&per_page=100" --jq '.[].id'); do
+            if gh api "$api/$id/statuses" --jq '.[].description' | grep -Fxq "$DIGEST paid on testnet"; then
+              exit 0
+            fi
+          done
+          echo "::error::no testnet payment settled through $DIGEST: see Deploy production's payment job"
+          exit 1
+
   deploy:
-    needs: refuse
+    needs: [refuse, paid]
     # The called job's GITHUB_TOKEN can't have more than this.
     permissions:
       deployments: write

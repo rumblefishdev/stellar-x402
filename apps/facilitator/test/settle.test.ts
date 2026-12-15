@@ -1165,6 +1165,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -1219,6 +1220,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network: pubnet,
       metrics: memoryMetrics().for({ network: pubnet }),
+      logger: { warn: () => {} },
       upstream,
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
@@ -1312,6 +1314,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -2743,7 +2746,8 @@ describe("createSettler", () => {
           return get(k);
         }
         const record = await get(k);
-        await delay(lookupAt + BUDGET_MS - Date.now());
+        // 10 ms more: a Node timer can fire 1 ms early, and the budget would not have ended yet.
+        await delay(lookupAt + BUDGET_MS + 10 - Date.now());
         return record;
       });
       const started = Date.now();

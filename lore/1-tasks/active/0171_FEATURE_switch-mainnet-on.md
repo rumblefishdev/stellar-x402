@@ -51,6 +51,31 @@ history:
     note: >
       Started with mainnet's files, backups and first start; the whole list lands before the router
       sends mainnet payments.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Steps 1 to 4 of the runbook's Opening mainnet ran on ch-prod-01, from deploy/production at
+      95b97149; the rehearsal passed on that commit first. The playbook finished before 15:00 UTC
+      (16 changed, 0 failed). At 15:02 UTC OpenBao got the Transit key stellar-pubnet (version 1,
+      not exportable), the policy and AppRole x402-pubnet and both AppRole credentials; the root
+      token was revoked and an OpenBao snapshot ran. The key's account is
+      GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK, not on mainnet yet. At 15:03 UTC
+      mainnet's database started, with the stanza pubnet and a first full backup
+      (20261215-150358F). Don't run step 2 again: the key exists, and a second run makes a second
+      secret ID. One departure from the runbook: testnet did not run the promotion's image yet,
+      which only step 6 needs. Still to check before the account holds any XLM: the snapshot in
+      Borg's list, and a restore that finds the key. Steps 5 and 6 wait for a channel, so mainnet's
+      facilitator is not running.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Checked on the server after step 4: the snapshot of 15:02 UTC is in Borg's list, the recovery
+      key is gone, and the AppRole x402-pubnet has one secret ID. Its login signed a test value, the
+      signature verifies against the account above, and the same login was refused testnet's key.
+      OpenBao's audit log shows no testnet path in step 2. Testnet settled a payment at 15:25 UTC.
+      Still to do before the account holds any XLM: a restore that finds stellar-pubnet.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -69,8 +94,10 @@ hub sees from that moment.
   (the runbook's Opening mainnet, steps 1 to 6), since an alarm is fired once against a running
   unit.
 - Opening mainnet to payments waits for:
-  - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
-    the edge's limits and the registry's pool;
+  - the parts of 0038 that gate traffic, decided 2026-12-15: a promotion must settle a payment on
+    testnet first; `production-pubnet` has `production`'s reviewers and rules; Cloudflare stays on
+    the Free plan. The registry's pool isn't decided: it starts at 3, as on testnet, and is
+    checked on mainnet's traffic (below);
   - 0126's last PR and 0179's part 2: the threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
@@ -99,7 +126,11 @@ hub sees from that moment.
     empty;
   - the success stamps, the host probe's signals and the `wal-failing`, `wal-stale` and
     `backup-age` alarms carry the network, so a healthy testnet can't hide a stalled mainnet
-    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`);
+    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`). The
+    rules group by `network` first, and only then does mainnet join `X402_NETWORKS` and the scrape
+    targets: `wal-stale`, `backup-age`, `search-model-down` and `facilitator-silent` read both as
+    one until then, so a healthy testnet would hide mainnet. A test holds that order. The probe's
+    50 s limit is raised or its timeouts cut then: each network adds up to 30 s;
   - `x402-watchdog@pubnet.timer` enabled with mainnet's units;
   - OpenBao's daily snapshot checked to hold mainnet's key too;
   - a restore drill of mainnet's backup, as the runbook asks of Postgres backups before mainnet;
@@ -116,12 +147,15 @@ hub sees from that moment.
   deploy verifies that for its digest and refuses without it. The router's image and deploy get
   the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
   could answer a seller `success` for a payment that never settled (from 0126).
-- Mainnet's deploy takes only a digest that testnet's deploy finished with: a step in
-  `deploy-pubnet.yml` looks for it among the successful deployments of the `production`
-  environment, which records each digest, and refuses without it. It doesn't show that a payment
-  settled on testnet. A deploy by hand on the server skips the step, for an emergency.
-- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
-  0038 decides what a promotion must pass first.
+- A payment after the router's deploy too, before its table lists mainnet: a router that breaks
+  `/settle` breaks both networks at once, and Deploy production's payment doesn't run for a push that
+  changes only the router. `deploy-router-production.yml` pays once on testnet after each deploy, a
+  rollback by digest included, and marks no digest. Left: its first run.
+- Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
+  pays once after each deploy of a new image and marks the digest on the `production` environment's deployment, and
+  `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A
+  deploy by hand on the server skips it: the first deploy, and an emergency.
+- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say.
 - The rehearsal also stops one network's database and takes its lease, and shows the other still
   settles (0126's criterion, never exercised there).
 - The rehearsal of mainnet's unit, `deploy/scripts/check-pubnet-unit.sh`, run again before the
@@ -153,9 +187,8 @@ hub sees from that moment.
     names no unit. Make each of them one alarm per network, or word them for both, when
     `stellar:pubnet` joins `networks`.
 - From the review of mainnet's unit (#321, 2026-12-09), before its first start:
-  - OpenBao's unit reports ready once testnet's socket answers
-    (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
-    show that mainnet's socket is there. Wait for both.
+  - Done: OpenBao's unit reports ready once both networks' sockets exist
+    (`deploy/systemd/x402-openbao.service`), as `x402@pubnet` orders itself after it.
   - Mainnet's search model has `restart: unless-stopped`, as testnet's: after any start of the
     unit it keeps running and comes back at every boot, also after a failed first deploy stopped
     `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.
@@ -220,8 +253,8 @@ hub sees from that moment.
     (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
   - On the server, check that a container on one facilitator's network can't reach the router's
     other addresses: the rehearsal shows it on another machine's Docker only.
-  - The balance alarms have one pair of thresholds for both networks, 25 and 10 XLM
-    (`infra/envs/production.json`): set mainnet's once its float is decided.
+  - The balance alarms keep one pair of thresholds for both networks, 25 and 10 XLM
+    (`infra/envs/production.json`; decided 2026-12-15): raise mainnet's if they prove too low.
   - Two comments in `packages/metrics-catalog` say both networks share one database, the reason
     given for `store_prune_failures_total` and `search_card_failures_total` carrying no network:
     each network has its own since ADR 0016.
@@ -237,7 +270,7 @@ hub sees from that moment.
   `spend_limit_reached`, filtered to `@logStream = "facilitator-pubnet"`, and its `keys plan`
   command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
   never reads one, so neither shows anything there (from 0126).
-- After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
+- Check the edge's limits and the registry's pool of 3 on mainnet's traffic.
 - Testnet requires an API key as mainnet does, before mainnet opens (decided 2026-12-15). Each
   network has keys of its own, and a key of one isn't valid on the other. The free quota is the same
   on both, 1,000 payments a month. There is no transition period: the requirement starts once the

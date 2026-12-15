@@ -7,16 +7,17 @@
 # threshold. Nothing goes to stdout;
 # diagnostics go to stderr (the journal, or the calling unit's file).
 #   x402-host-probe              every check once (x402-host-probe.timer, root, every minute)
-#   x402-host-probe count NAME   one line with 1 for the counter NAME (the watchdog)
-#   x402-host-probe stopped      x402@<env>'s ExecStopPost: facilitator_failures_total unless
-#                                SERVICE_RESULT is success
+#   x402-host-probe count NAME UNIT   one event of the counter NAME (the watchdog); UNIT is
+#                                     a network, for its facilitator, or router
+#   x402-host-probe stopped NETWORK   x402@<network>'s ExecStopPost: facilitator_failures_total
+#                                     unless SERVICE_RESULT is success
 # Paths default to the server's; the test and a fire drill override them.
 set -u
 : "${X402_HOST_EMF:=/var/log/x402/host/metrics.log}"
-: "${X402_OPENBAO_SOCKET:=}" # default: testnet's socket under Docker's data root
-: "${X402_PROJECT:=x402-production}"
+: "${X402_NETWORKS:=testnet}" # whose socket, WAL folder and stamps a run reads; pubnet joins in 0171
+: "${X402_OPENBAO_SOCKET:=}" # default: the network's socket under Docker's data root
 : "${X402_STAMPS:=/var/lib/x402/last-ok}"
-: "${X402_WAL_DIR:=/var/lib/x402/wal/testnet}"
+: "${X402_WAL:=/var/lib/x402/wal}" # a folder per network
 : "${X402_CERT:=/srv/x402/production/cloudwatch-agent.crt}"
 : "${X402_CREDENTIALS:=/run/x402-cloudwatch/credentials}"
 : "${X402_TEXTFILE:=/var/lib/x402/textfile}"
@@ -28,7 +29,12 @@ NO_DAYS=-1        # under the certificate's threshold
 status=0
 # The run's gauges, as textfile lines, written whole at its end.
 prom=""
-COUNTERS="watchdog_restarts_total facilitator_failures_total"
+# The network the values are about, testnet or pubnet: the alarms tell the two apart by it. Empty
+# for the server's own (the snapshot, the certificates) and for the router, which serves both.
+network=""
+# One line per event, the series it counts: an append needs no turn, so ends at the same moment are
+# all kept, and every run counts the lines.
+EVENTS=$X402_TEXTFILE/events.log
 
 warn() { printf 'x402-host-probe: %s\n' "$*" >&2; }
 is_int() { case $1 in '' | - | *[!0-9-]* | ?*-*) return 1 ;; esac; }
@@ -47,16 +53,27 @@ unit_of() {
   esac
 }
 
-# One line, one metric, no dimension: the facilitator's shape (apps/facilitator/src/adapters/emf.ts).
+# One line, one metric, no dimension: no CloudWatch alarm reads a network's values from here, so
+# the network is a log field there and a label in the textfile.
 # One printf to an O_APPEND file: one write(2), so lines from concurrent writers never interleave.
 emit() { # name value [timestamp-ms [log fields, each ,"key":"value"]]
   unit=$(unit_of "$1") || { warn "$1 is no host metric"; status=1; return; }
   is_int "$2" || { warn "$1: value '$2' is not an integer"; status=1; return; }
+  label=""
+  fields=${4:-}
+  if [ -n "$network" ]; then
+    label="{network=\"stellar:$network\"}"
+    fields="$fields,\"network\":\"stellar:$network\""
+  fi
   printf '{"_aws":{"Timestamp":%s,"CloudWatchMetrics":[{"Namespace":"%s","Dimensions":[[]],"Metrics":[{"Name":"%s","Unit":"%s"}]}]}%s,"%s":%s}\n' \
-    "${3:-$(date +%s%3N)}" "$NAMESPACE" "$1" "$unit" "${4:-}" "$1" "$2" >> "$X402_HOST_EMF" ||
+    "${3:-$(date +%s%3N)}" "$NAMESPACE" "$1" "$unit" "$fields" "$1" "$2" >> "$X402_HOST_EMF" ||
     { warn "can't append $1 to $X402_HOST_EMF"; status=1; }
-  [ "$unit" = Count ] || prom="$prom$1 $2
+  if [ "$unit" = Count ]; then
+    printf '%s\n' "$1$label" >> "$EVENTS" || { warn "can't append $1 to $EVENTS"; status=1; }
+  else
+    prom="$prom$1$label $2
 "
+  fi
 }
 
 # A textfile replaced whole, through a temporary file in the same directory, so node_exporter
@@ -67,27 +84,31 @@ textfile() { # name content
     { warn "can't write $1.prom in $X402_TEXTFILE"; rm -f "$tmp"; status=1; }
 }
 
-# A counter's file: its total since the file was made, so a restart of node_exporter or the
-# server never resets it. Written when its event happens and again by every run with its total,
-# so the age rule ADR 0011 puts on every textfile holds for it too.
-# ponytail: no lock. Each file has two writers (its event and every run), so an event between a
-# run's read and its replace loses one count, and a scrape in that window reads a reset that
-# increase() counts as the whole total; flock(1) around this if that ever matters.
-count_file() { # counter by
-  v=$(sed -n "s/^$1 \([0-9][0-9]*\)$/\1/p" "$X402_TEXTFILE/$1.prom" 2> /dev/null)
-  textfile "$1" "# TYPE $1 counter
-$1 $((${v:-0} + $2))
+# A counter's file: how many lines the events hold of each of its series, 0 from the first run. A
+# restart of node_exporter or the server never resets it.
+counter_file() { # counter series...
+  name=$1
+  shift
+  text="# TYPE $name counter
 "
+  for series; do
+    total=$(grep -cxF "$series" "$EVENTS")
+    # grep ends in 1 when it counts none, in 2 when it can't read the file.
+    [ $? -le 1 ] || { warn "can't count $series in $EVENTS"; status=1; return; }
+    text="$text$series $total
+"
+  done
+  textfile "$name" "$text"
 }
 
-# 1 when testnet's listener, the one the facilitator signs through, answers unsealed. sys/health
+# 1 when the network's listener, the one its facilitator signs through, answers unsealed. sys/health
 # needs no token and isn't audited: 200 unsealed, 503 sealed, 501 not initialised.
 openbao_up() {
   sock=$X402_OPENBAO_SOCKET
   if [ -z "$sock" ]; then
     root=$(timeout 5 docker info --format '{{.DockerRootDir}}' 2> /dev/null)
     [ -n "$root" ] || { warn "openbao: docker info gave no data root"; echo 0; return; }
-    sock=$root/volumes/x402-openbao-testnet/_data/bao.sock
+    sock=$root/volumes/x402-openbao-$network/_data/bao.sock
   fi
   code=$(timeout 5 curl --silent --output /dev/null --write-out '%{http_code}' --max-time 4 \
     --unix-socket "$sock" http://openbao/v1/sys/health)
@@ -106,14 +127,15 @@ openbao_up() {
 # follows the folder itself when it is a symlink, which find would otherwise list as empty.
 WAL_WAITING_MAX=10
 wal_failing() {
-  if [ ! -d "$X402_WAL_DIR" ] || ! list=$(timeout 5 find -H "$X402_WAL_DIR" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
+  waiting=$X402_WAL/$network
+  if [ ! -d "$waiting" ] || ! list=$(timeout 5 find -H "$waiting" -mindepth 1 -maxdepth 1 -type f ! -name '.*' \
     -printf . 2> /dev/null); then
-    warn "wal: can't list $X402_WAL_DIR"
+    warn "wal: can't list $waiting"
     echo 1
     return
   fi
   if [ "${#list}" -gt "$WAL_WAITING_MAX" ]; then
-    warn "wal: ${#list} segments wait in $X402_WAL_DIR, over $WAL_WAITING_MAX"
+    warn "wal: ${#list} segments wait in $waiting, over $WAL_WAITING_MAX"
     echo 1
   else
     echo 0
@@ -128,11 +150,10 @@ WAL_COPY_SQL="SELECT CASE WHEN last_archived_time IS NULL OR last_failed_time > 
   THEN 1 ELSE 0 END FROM pg_stat_archiver"
 wal_copy_failing() {
   id=$(timeout 5 docker ps --quiet --filter status=running \
-    --filter "label=com.docker.compose.project=$X402_PROJECT" \
-    --filter label=com.docker.compose.service=postgres-testnet \
+    --filter "label=com.docker.compose.service=postgres-$network" \
     --filter label=com.docker.compose.oneoff=False)
   if [ -z "$id" ]; then
-    warn "wal: no running postgres-testnet in $X402_PROJECT"
+    warn "wal: no running postgres-$network"
   elif out=$(timeout 10 docker exec -e PGCONNECT_TIMEOUT=4 -e PGOPTIONS='-c statement_timeout=4000' \
     "$id" timeout 8 psql -XAtq -U postgres -d x402 -c "$WAL_COPY_SQL" < /dev/null); then
     case $out in 0 | 1) echo "$out" && return ;; esac
@@ -160,7 +181,7 @@ age_of() { # path what
 }
 
 # Seconds since a job last succeeded: the mtime of the stamp it touches then (AD-7; 0026's jobs).
-stamp_age() {
+stamp_age() { # stamp, with its folder under the stamps' when it has one
   if m=$(stat -c %Y "$X402_STAMPS/$1" 2> /dev/null) && is_int "$m"; then
     age=$((now - m))
     [ "$age" -lt 0 ] && age=0
@@ -186,33 +207,45 @@ certificate_days_left() { # path, the Roles Anywhere certificate's by default
 
 case ${1:-} in
   count)
-    [ $# -eq 2 ] && [ "$(unit_of "$2")" = Count ] || { warn "usage: $0 count <counter>"; exit 2; }
+    [ "$(unit_of "${2:-}")" = Count ] || { warn "count: '${2:-}' is no host counter"; exit 2; }
+    case ${3:-} in
+      testnet | pubnet) network=$3 ;;
+      router) ;;
+      *) warn "count: '${3:-}' is not testnet, pubnet or router"; exit 2 ;;
+    esac
     emit "$2" 1
-    count_file "$2" 1
     exit "$status"
     ;;
   stopped)
-    [ $# -eq 1 ] && [ -n "${SERVICE_RESULT:-}" ] ||
-      { warn "usage: $0 stopped, from a unit's ExecStopPost"; exit 2; }
+    case ${2:-} in
+      testnet | pubnet) network=$2 ;;
+      *) warn "stopped: '${2:-}' is not testnet or pubnet"; exit 2 ;;
+    esac
+    [ -n "${SERVICE_RESULT:-}" ] || { warn "stopped: run it from a unit's ExecStopPost"; exit 2; }
     [ "$SERVICE_RESULT" = success ] && exit 0
     fields=$(printf ',"result":"%s","exit_code":"%s","exit_status":"%s"' \
       "$(word "$SERVICE_RESULT")" "$(word "${EXIT_CODE:-}")" "$(word "${EXIT_STATUS:-}")")
     emit facilitator_failures_total 1 "$(date +%s%3N)" "$fields"
-    count_file facilitator_failures_total 1
     exit "$status"
     ;;
   '') ;;
-  *) warn "usage: $0 [count <counter> | stopped]"; exit 2 ;;
+  *) warn "usage: $0 [count <counter> <unit> | stopped <network>]"; exit 2 ;;
 esac
 
 # One stamp for the run: each point is the minute its run started.
 ts=$(date +%s%3N)
 now=${ts%???}
-emit openbao_up "$(openbao_up)" "$ts"
-emit wal_failing "$(wal_failing)" "$ts"
-emit wal_push_age_seconds "$(stamp_age wal-push)" "$ts"
-emit wal_copy_failing "$(wal_copy_failing)" "$ts"
-emit backup_age_seconds "$(stamp_age pgbackrest-backup)" "$ts"
+for network in $X402_NETWORKS; do
+  # Testnet's stamps lie in the folder itself, from when it was the only network.
+  stamps=$network/
+  [ "$network" != testnet ] || stamps=""
+  emit openbao_up "$(openbao_up)" "$ts"
+  emit wal_failing "$(wal_failing)" "$ts"
+  emit wal_push_age_seconds "$(stamp_age "${stamps}wal-push")" "$ts"
+  emit wal_copy_failing "$(wal_copy_failing)" "$ts"
+  emit backup_age_seconds "$(stamp_age "${stamps}pgbackrest-backup")" "$ts"
+done
+network=""
 emit snapshot_age_seconds "$(stamp_age openbao-snapshot)" "$ts"
 cloudwatch=$(certificate_days_left)
 emit certificate_days_left "$cloudwatch" "$ts"
@@ -225,7 +258,14 @@ textfile host-probe "$prom
 certificate_days_left{certificate=\"cloudwatch-agent\"} $cloudwatch
 certificate_days_left{certificate=\"metrics-agent\"} $(certificate_days_left "$X402_METRICS_CERT")
 "
-# Every counter's file on every run, at its total (0 the first time): a missing one reads as a
-# fault, and its age is the probe's like host-probe.prom's.
-for c in $COUNTERS; do count_file "$c" 0; done
+# Every counter's file on every run: a missing one reads as a fault, and its age is the probe's
+# like host-probe.prom's. The router serves both networks, so its restarts name none.
+touch "$EVENTS"
+counter_file facilitator_failures_total \
+  'facilitator_failures_total{network="stellar:testnet"}' \
+  'facilitator_failures_total{network="stellar:pubnet"}'
+counter_file watchdog_restarts_total \
+  'watchdog_restarts_total{network="stellar:testnet"}' \
+  'watchdog_restarts_total{network="stellar:pubnet"}' \
+  watchdog_restarts_total
 exit "$status"

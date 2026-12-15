@@ -128,6 +128,9 @@ in a planned break, with the services it touches stopped.
    gh run watch <run id> --exit-status
    ```
 
+   The run ends with the testnet payment. If only its `payment` job failed, the deploy itself is
+   done.
+
 3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
    its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
    first, which drains, so no settlement loses its database or the tunnel mid-request, then
@@ -377,6 +380,15 @@ A pull request from `develop` to `deploy/production`, approved and merged; the w
 sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy.sh
 ```
 
+After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
+requires an API key (task 0171), the job needs a testnet key in the repository secret
+`E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
+image. If testnet or friendbot was down, or the router was restarting, re-run the job: it asks the
+facilitator which commit it runs and refuses any other than its own. A rollback isn't paid for
+again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
+goes, since a rollback waits for it, and roll back (below).
+
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
 `ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
@@ -408,7 +420,7 @@ hash.
   ```sh
   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=10' \
     --jq '.[] | "\(.id) \(.sha[:7]) \(.created_at)"'
-  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep sha256
+  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep -x 'sha256:[0-9a-f]*'
   gh workflow run deploy-production.yml --ref deploy/production -f digest=sha256:…
   ```
 
@@ -1575,6 +1587,14 @@ hand.
    plan is the same command. A plan holds on one network only, and the hub's tab reads testnet's
    database until the portal serves mainnet (0171).
 
+   `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
+   owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
+   a typo in the id is not: the seller you meant keeps the plan it had, and whoever holds the
+   mistyped account gets the new one once they sign in. No command removes a plan's row, so set
+   the typo back with `keys plan <the mistyped owner> free`, which prints the same warning, as it
+   is still an owner without a key; then set the right one. `keys list` shows every owner that
+   had a key.
+
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
 the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
@@ -1583,7 +1603,8 @@ its variables by name, so both services run on the defaults built into their ima
 the same. Until 0171 a change is a pull request that adds the variable to both files with the
 same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
 `FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
-lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
+lacks counts as `free`, and its settlements log `account_plan_unknown`, at most once in 15
+minutes for each account and plan name. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
 **Which accounts reach a limit.** Each refusal by a budget logs `spend_limit_reached` with the
@@ -2507,7 +2528,21 @@ answer. In that time a new `/settle` on a connection the tunnel already holds ge
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
 the tunnel, on every network.
 
-**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+After a deploy from GitHub, a rollback by digest included, the workflow's `payment` job settles one
+payment on testnet through the public address. It marks no digest: **Deploy pubnet** reads the
+facilitator's mark alone. It needs `E2E_API_KEY` as the facilitator's does (Deploy, above). A failed
+payment makes the run red and leaves the router on the new image. If testnet or friendbot was down,
+re-run the job: it pays through whatever router runs then. If the router is broken, deploy the last
+good digest.
+
+**With a facilitator deploy in the same promotion:** each waits for its own approval. Approve the
+second once the first's run has ended, its payment included: nothing holds one back for the other,
+and a restart of either can fail the other's payment. Then re-run the failed `payment` job once
+both deploys have ended; until the facilitator's passes, its digest has no mark and **Deploy
+pubnet** refuses it.
+
+**After a router deploy on the server,** which makes no payment, or when the payment failed, show
+that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
 `/settle`. A request with no API key is enough: a facilitator refuses it with a 401, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
@@ -2532,8 +2567,9 @@ the ClickHouse project's CA. Its write-ahead log, the volume `x402-metrics-wal`,
 while the VM can't be reached. node_exporter's textfile collector reads the host probe's files in
 `/var/lib/x402/textfile`: `host-probe.prom`, the gauges of its last run, replaced whole each
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
-`facilitator_failures_total.prom`), the total since the file was made, written when the event
-happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
+`facilitator_failures_total.prom`), a total for each network, and for the router a watchdog total
+with no network. An event appends a line to `events.log` beside them, and every run writes the
+totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes the
 facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
 facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
@@ -3011,7 +3047,8 @@ sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.t
 ```
 
 If OpenBao doesn't start or stays sealed, put its old files back and go on: testnet needs nothing
-of the new ones, and mainnet's listener waits for another day. The next playbook run would copy the
+of the new ones, and mainnet's listener waits for another day. Put back its unit of that time too:
+today's waits for mainnet's socket, which the old files don't make. The next playbook run would copy the
 new ones back, for OpenBao to start on at its next restart: before it, take the listener and its
 volume out of `deploy/openbao/` by pull request.
 
@@ -3162,8 +3199,8 @@ GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
 account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire
-testnet's `facilitator-failed` and `watchdog-restart`, whose counters name no network: when one
-fires, look at `systemctl status x402@pubnet` too.
+testnet's `facilitator-failed` and `watchdog-restart`, whose messages name testnet alone: when one
+fires, read `network` in its line in `/var/log/x402/host/metrics.log`.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
@@ -3247,11 +3284,28 @@ between them starts the database with no push of its WAL.
 
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
-6. **Its first deploy,** with testnet's digest:
+6. **Its first deploy,** with testnet's digest. `digest.good` says that the image started, not that a
+   payment settled through it, and a deploy by hand skips that check. So first read the digest on
+   the server:
 
    ```sh
-   digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
-   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$digest" /srv/x402/pubnet/deploy.sh && echo deployed
+   sudo cat /srv/x402/testnet/digest.good
+   ```
+
+   Then, on the admin's machine, read testnet's latest marks; go on only if that digest is among
+   them:
+
+   ```sh
+   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=5' --jq '.[].id' |
+     while read -r id; do
+       gh api "repos/rumblefishdev/stellar-x402/deployments/$id/statuses" --jq '.[].description'
+     done | grep 'paid on testnet'
+   ```
+
+   Then on the server, with that digest:
+
+   ```sh
+   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
@@ -3291,7 +3345,10 @@ Not set up yet (task 0171):
    playbook again), the environment `production-pubnet` with `production`'s reviewers.
 2. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
-3. The `refuse` job and the deploy's `needs` leave `deploy-pubnet.yml`.
+3. The `refuse` job leaves `deploy-pubnet.yml`, and the deploy's `needs` becomes `paid`: without it
+   mainnet would take an image no testnet payment settled through. Only once testnet requires an
+   API key and `E2E_API_KEY` is set: until then the payment skips the key's check and its account's
+   budget, which every mainnet payment passes.
 
 ### The rehearsal
 
