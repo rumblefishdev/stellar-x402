@@ -381,8 +381,8 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy
 ```
 
 After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
-public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
-requires an API key (task 0171), the job needs a testnet key in the repository secret
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. Testnet
+requires an API key, so the job needs a testnet key in the repository secret
 `E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
 image. If testnet or friendbot was down, or the router was restarting, re-run the job: it asks the
 facilitator which commit it runs and refuses any other than its own. A rollback isn't paid for
