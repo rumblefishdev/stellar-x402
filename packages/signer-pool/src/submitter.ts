@@ -44,11 +44,6 @@ export interface SubmitterOptions {
    */
   inclusionFee?: number | (() => Promise<number>);
   /**
-   * Raises the inclusion fee bid while calls wait for a channel (ADR-R2 in
-   * docs/x402-settlement-scaling-en.md). Off by default.
-   */
-  feeEscalation?: FeeEscalation;
-  /**
    * Upper bound on the total fee in stroops (resource fee plus inclusion fees). Simulations
    * above it are refused before signing. 0006 measured ~41,000 per settlement and 151,550 for
    * one that also paid a TTL extension.
@@ -86,22 +81,6 @@ export interface SubmitterOptions {
   /** Injected for tests. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-}
-
-/**
- * A backlog of at least one call per channel means transactions are not landing every ledger:
- * the ledgers are full and higher bids get in first. Each full round of the pool waiting
- * multiplies the base bid by `factor`, up to `max`. The bid falls back as the queue drains.
- */
-export interface FeeEscalation {
-  /** Multiplier per full round of waiting calls. Default 2. */
-  factor?: number;
-  /**
-   * Ceiling of a raised bid, in stroops. Default 1,000; 0006 measured a 200-stroop mainnet
-   * market. A bid already above it is used as is. A raised bid is also lowered to keep the
-   * total under `maxFeeStroops`, never below the base bid.
-   */
-  max?: number;
 }
 
 /** The contract call to submit. It has no operation source, so the channel is its caller. */
@@ -333,7 +312,6 @@ export class SettlementSubmitter {
   private readonly signer: TransactionSigner;
   private readonly passphrase: string;
   private readonly inclusionFee: () => Promise<number>;
-  private readonly feeEscalation?: Required<FeeEscalation>;
   private readonly maxFee: bigint;
   private readonly timeoutSeconds: number;
   private readonly confirmGraceSeconds: number;
@@ -363,11 +341,6 @@ export class SettlementSubmitter {
       throw new Error("the facilitator account cannot also be a channel");
     const fee = opts.inclusionFee ?? feeStatsInclusionFee(this.rpc);
     this.inclusionFee = typeof fee === "number" ? async () => fee : fee;
-    if (opts.feeEscalation) {
-      const { factor = 2, max = 1_000 } = opts.feeEscalation;
-      if (!(factor > 1)) throw new Error("feeEscalation.factor must be above 1");
-      this.feeEscalation = { factor, max };
-    }
     this.maxFee = BigInt(opts.maxFeeStroops ?? 250_000);
     this.timeoutSeconds = opts.timeoutSeconds ?? 60;
     this.confirmGraceSeconds = opts.confirmGraceSeconds ?? 30;
@@ -694,15 +667,6 @@ export class SettlementSubmitter {
     return maxLedger !== undefined && latest >= maxLedger;
   }
 
-  /** The bid for the next envelope: `base`, raised while calls wait for a channel. */
-  private raise(base: number): number {
-    if (!this.feeEscalation) return base;
-    const { factor, max } = this.feeEscalation;
-    const rounds = Math.floor(this.pool.queued / this.pool.size);
-    if (rounds < 1) return base;
-    return Math.max(base, Math.min(max, Math.round(base * factor ** rounds)));
-  }
-
   /** Builds, simulates, checks and signs `call` for the sequence after `sequence`. */
   private async prepare(
     source: string,
@@ -710,28 +674,24 @@ export class SettlementSubmitter {
     call: ContractCall,
     opts: SubmitOptions,
   ): Promise<Prepared> {
-    const base = await this.inclusionFee();
-    const queued = this.pool.queued;
-    let fee = this.raise(base);
+    const fee = await this.inclusionFee();
     const { maxLedger } = opts;
     // A ledger bound is the authorization's expiry: no time bound may end the envelope before it,
     // or a payload that can still land elsewhere would be reported `expired` (0073 decision 1).
     const maxTime =
       maxLedger === undefined ? Math.floor(this.now() / 1000) + this.timeoutSeconds : undefined;
-    const build = (bid: number) =>
-      new TransactionBuilder(new Account(source, sequence.toString()), {
-        fee: String(bid),
-        networkPassphrase: this.passphrase,
-        // A maxTime of 0 is no time bound.
-        timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
-        // A ledger bound's maxLedger is exclusive; ours is the last ledger it may land in.
-        ...(maxLedger !== undefined && {
-          ledgerbounds: { minLedger: 0, maxLedger: maxLedger + 1 },
-        }),
-      })
-        .addOperation(Operation.invokeHostFunction(call))
-        .build();
-    let draft = build(fee);
+    const draft = new TransactionBuilder(new Account(source, sequence.toString()), {
+      fee: String(fee),
+      networkPassphrase: this.passphrase,
+      // A maxTime of 0 is no time bound.
+      timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
+      // A ledger bound's maxLedger is exclusive; ours is the last ledger it may land in.
+      ...(maxLedger !== undefined && {
+        ledgerbounds: { minLedger: 0, maxLedger: maxLedger + 1 },
+      }),
+    })
+      .addOperation(Operation.invokeHostFunction(call))
+      .build();
     const txSequence = BigInt(draft.sequence);
 
     // Enforce auth, so a call missing a signed entry fails here, not on chain with the fee paid.
@@ -756,15 +716,9 @@ export class SettlementSubmitter {
     // Under a fee bump only the bump's fee is charged (CAP-15): the resource fee plus the bid
     // for the inner operation and for the bump itself.
     const resource = BigInt(sim.minResourceFee);
-    const total = (bid: number) => resource + 2n * BigInt(bid);
-    if (fee > base && total(fee) > this.maxFee) {
-      // A raised bid must not refuse a call the base bid would carry.
-      fee = Math.max(base, Math.min(fee, Number((this.maxFee - resource) / 2n)));
-      draft = build(fee);
-    }
-    if (total(fee) > this.maxFee)
-      throw new FeeLimitError(`fee ${total(fee)} stroops is above the limit of ${this.maxFee}`);
-    if (fee > base) this.emit({ type: "fee-raised", channel: source, base, bid: fee, queued });
+    const total = resource + 2n * BigInt(fee);
+    if (total > this.maxFee)
+      throw new FeeLimitError(`fee ${total} stroops is above the limit of ${this.maxFee}`);
 
     const inner = await this.sign(rpc.assembleTransaction(draft, sim).build(), "transaction");
     if (!(inner instanceof Transaction)) throw new Error("signer returned a fee bump");

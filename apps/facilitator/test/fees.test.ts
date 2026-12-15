@@ -31,8 +31,6 @@ describe("feeSettings (AD-10)", () => {
       ...env,
       MAX_FEE_STROOPS: "300000",
       INCLUSION_FEE_STROOPS: "500",
-      FEE_ESCALATION_FACTOR: "2",
-      FEE_ESCALATION_MAX_STROOPS: "2000",
     });
     const rpc = feeStatsRpc(250);
     const fees = feeSettings(config.fees, rpc);
@@ -41,7 +39,6 @@ describe("feeSettings (AD-10)", () => {
     expect(fees.pool).toEqual({
       maxFeeStroops: 300_000,
       inclusionFee: fees.inclusionFee,
-      feeEscalation: { factor: 2, max: 2000 },
     });
     expect(rpc.getFeeStats).not.toHaveBeenCalled();
   });

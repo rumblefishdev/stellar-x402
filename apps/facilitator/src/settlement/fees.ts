@@ -19,7 +19,7 @@ export interface FeeSettings {
    */
   feeStats: boolean;
   /** Options of the pool's `SettlementSubmitter`, which pays the fee. */
-  pool: Pick<SubmitterOptions, "maxFeeStroops" | "inclusionFee" | "feeEscalation">;
+  pool: Pick<SubmitterOptions, "maxFeeStroops" | "inclusionFee">;
 }
 
 /**
@@ -39,7 +39,7 @@ export function feeSettings(
     maxFeeStroops,
     inclusionFee,
     feeStats: fixed === undefined,
-    pool: { maxFeeStroops, inclusionFee, feeEscalation: fees.escalation },
+    pool: { maxFeeStroops, inclusionFee },
   };
 }
 
@@ -59,8 +59,8 @@ export function settlementInclusionFee(bid: number): number {
  * when the bid has changed, so `/verify` refuses exactly what the pool would refuse at the same
  * bid. `/verify` builds one scheme per RPC URL with it and reads the bid once per call, before any
  * URL's deadline starts (AD-3). A fee-stats bid stays the same only within one 30 s reading, so a
- * `/settle` after the next reading can pay a different one. Fee escalation under load can also
- * raise the pool's bid later; the pool checks its own total again before signing.
+ * `/settle` after the next reading can pay a different one. The pool checks its own total
+ * again before signing.
  */
 export function atCurrentBid<T>(
   inclusionFee: () => Promise<number>,
