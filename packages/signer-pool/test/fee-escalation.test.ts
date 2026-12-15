@@ -17,7 +17,7 @@ const call = () => ({
   auth: [],
 });
 
-function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
+function setup(opts: Partial<SubmitterOptions> = {}) {
   const fake = new FakeRpc(
     Object.fromEntries([
       [facilitator.publicKey(), 500n],
@@ -28,7 +28,7 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
     rpc: fake,
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),
-    channels: channels.slice(0, n),
+    channels: channels.slice(0, 1),
     inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
