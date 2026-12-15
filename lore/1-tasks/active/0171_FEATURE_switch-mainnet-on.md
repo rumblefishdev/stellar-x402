@@ -229,17 +229,19 @@ hub sees from that moment.
   command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
   never reads one, so neither shows anything there (from 0126).
 - After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
-- The portal and its role move to mainnet's database, and the keys issued in testnet's registry move
-  with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
-  of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
-  sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
-  move. Re-count the keys then.
-  With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
-  `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
-- Decide before the portal moves whether testnet stays keyless (from 0126). For `exact` it
-  needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
-  only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
-  testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
+- Testnet requires an API key as mainnet does, before mainnet opens (decided 2026-12-15). Each
+  network has keys of its own, and a key of one isn't valid on the other. The free quota is the same
+  on both, 1,000 payments a month. There is no transition period: the requirement starts once the
+  Prices API and SorobanScan send a testnet key. Our own callers need one too: the conformance
+  gate, the e2e suite, the payment a promotion settles on testnet, and the unit rehearsal.
+- The portal stays on testnet's database until mainnet is open. Until then the operator issues
+  mainnet's keys by hand (`pnpm keys`), for the sellers the team runs.
+- After mainnet opens, decide with the portal's author; none of it blocks the opening:
+  - one portal for each network, each on its own database, or one portal on both;
+  - which network the keys issued so far belong to. The API hub offers them for mainnet, and the
+    earlier plan was that nobody who took one has to take a new one;
+  - whether a key shows its network, such as a prefix of its own for testnet;
+  - how the API hub shows two keys and two counts, and who changes it.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
