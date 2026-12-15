@@ -56,6 +56,55 @@ after 0048, whose decision can change the transaction.
 - Rehearse on testnet with the service stopped, time it, and write the steps into
   `docs/runbook.md`.
 
+## Decisions
+
+Decided by okarcz on 2026-12-15, before any code.
+
+1. **The builder lives in `packages/signer-pool`, the signing in a CLI of the facilitator.** A pure
+   `buildMoveKeyTx`, next to `buildCreateChannelsTx`, with unit tests; a thin CLI in
+   `apps/facilitator` signs it through the OpenBao adapter and runs on the server, where the socket
+   is.
+2. **A root token signs with the old key.** Generated from the recovery key, short-lived and
+   revoked after the move. Creating the new key needs one anyway, and the facilitator's AppRole
+   secret may be what leaked.
+3. **The new key has a new name** (`stellar-<network>-2`), with its own policy, AppRole and secret.
+   A leaked AppRole secret of the old key can't sign with it. The switch changes `OPENBAO_KEY` and
+   `FACILITATOR_ADDRESS`; `OPENBAO_KEY_VERSION` stays 1.
+4. **The theft alarm fires on the move.** The runbook says to expect it and to check its history
+   for any other signature. The alarm gets no exception a thief could use.
+5. **0036 decision 15 names the move as its only exception.** Payments (okarcz) agrees.
+6. **Order in a theft:** root token, revoke the old AppRole's secret IDs, create the new key, the
+   move, the new key's policy and AppRole, restart the facilitator on it.
+7. **The CLI checks before it sends:** each channel's signers and the fee account on chain, one
+   transaction, and it stops if there are more than 49 channel accounts.
+8. **And after:** `checkChannel` passes for the new key, and a transaction signed by the old key is
+   refused.
+9. **Operations in order:** create the new key's account, swap each channel's signer, merge the old
+   fee account last, since the merge deletes it.
+10. **A channel's swap removes the old key, then adds the new one.** A channel holds exactly 1.5 XLM
+    (`setup.ts`), so adding first needs 2.0 XLM and fails with `LOW_RESERVE`. Removing first relies
+    on signatures being checked before any operation applies. **Confirmed by a testnet spike
+    (2026-12-15, fresh accounts, local keys):** create, remove-then-add on 2 channels and the merge,
+    signed by the old key only, succeeded (fee 600 stroops); each channel was left with the new key
+    as its only signer and the fee account was merged. Add-then-remove on a 1.5 XLM channel failed
+    with `op_low_reserve`. The fallback mode also passed: an account drained to 1.001 XLM refused
+    the create (`op_underfunded`); an outside wallet created the new account, and the move sourced
+    from it, signed by both keys (swaps and merge), succeeded (fee 500). After both moves, the old
+    key's signature for a channel counted for nothing (`tx_bad_auth_extra`).
+11. **The builder takes loaded data and calls no network.** The CLI loads the accounts, runs the
+    checks and picks the mode.
+12. **Two modes, picked from the chain** (the thief may have drained the fee account to its reserve
+    or merged it away, and then the create, the merge and so the whole move fail):
+    - **intact:** the fee account exists and can pay the starting balance and the fee above its
+      reserve. One transaction from the old fee account: create, swaps, merge.
+    - **fallback:** otherwise. The outside wallet that tops up the float (0036 decision 15) creates
+      the new key's account first; the move is sourced from the new account and signed by both
+      keys: the swaps, and the merge only if the old fee account still exists. ADR 0013's "one
+      transaction" becomes "or two when the fee account is drained or gone".
+13. **A channel the thief already took** (the old key isn't its only signer, or it's gone) is
+    reported as lost and left out, so it doesn't fail the rest.
+14. **The rehearsal runs both modes,** the fallback one with the fee account drained first.
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
