@@ -429,6 +429,8 @@ Status of every decision: **proposed**. To be approved by the team. They were no
 
 **Update 2026-12-14 (task 0010, S3 done from closed ledgers):** the numbers above are October's. Since the limits upgrade of 2026-10-22 (864,000 B of transactions per ledger), write bytes fill a ledger first. A bid of 200 per operation finds room in the next ledger in 99% of cases and 100 in 80%. Bids above 200 gain almost nothing.
 
+**Update 2026-12-15 (task 0010):** the bid no longer rises with the queue. The network charges the ledger's price, not the bid, so a bid set high enough once does what escalation did, without the queue as a signal.
+
 **Rejected**: A fixed 100-stroop bid: today it loses in almost half of the ledgers.
 
 ### ADR-R3 · No atomic batch with bisection
