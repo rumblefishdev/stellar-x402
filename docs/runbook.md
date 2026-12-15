@@ -3233,7 +3233,8 @@ between them starts the database with no push of its WAL.
 
    ```sh
    sudo ls -A /var/lib/x402/wal/pubnet   # empty, or segments the push sends later
-   sudo systemctl start x402-db-pubnet@pubnet
+   sudo systemctl start x402-db-pubnet@pubnet   # skipped, without an error, while step 3's password is missing
+   systemctl is-active x402-db-pubnet@pubnet   # active
    cd /srv/x402/pubnet
    sudo /usr/local/libexec/x402/x402-creds pubnet storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
    pgb() { sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_PUBNET=unused CHANNELS_PUBNET=unused \

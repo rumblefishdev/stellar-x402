@@ -60,9 +60,13 @@ test("every subnet on the server is a /28 of 172.31.200.0/24, and no two are the
 describe("mainnet's units", () => {
   const db = read("systemd/x402-db-pubnet@.service");
 
-  test("the database's is testnet's under mainnet's names", () => {
+  test("the database's is testnet's under mainnet's names, but waits for its password", () => {
     const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
-    expect(settings(db)).toBe(settings(renamed(read("systemd/x402-db-testnet@.service"))));
+    const waits = "ConditionPathExists=/srv/x402/%i/creds/postgres-password.pubnet.cred\n";
+    expect(db).toContain(waits);
+    expect(settings(db).replace(waits, "")).toBe(
+      settings(renamed(read("systemd/x402-db-testnet@.service"))),
+    );
   });
 
   test("the database's sets every variable the compose file requires to `unused`", () => {
