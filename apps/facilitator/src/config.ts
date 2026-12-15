@@ -3,9 +3,8 @@ import { isIP } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { FEE_STATS_MIN_STROOPS } from "@stellar-x402/signer-pool";
-import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
+import { requiresApiKey, STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { z } from "zod";
-import { requiresApiKey } from "./http/api-key.js";
 
 /**
  * Facilitator configuration, read and validated once at startup from the environment (AD-12,
