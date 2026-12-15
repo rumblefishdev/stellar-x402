@@ -76,6 +76,15 @@ history:
       signature verifies against the account above, and the same login was refused testnet's key.
       OpenBao's audit log shows no testnet path in step 2. Testnet settled a payment at 15:25 UTC.
       Still to do before the account holds any XLM: a restore that finds stellar-pubnet.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      The OpenBao restore drill passed for both networks, on the snapshot of 15:02 UTC, from only
+      the secret in AWS and the repository on the Storage Box, read with the read-only account. The
+      restored OpenBao ran outside the server with no network. In it the AppRoles x402-testnet and
+      x402-pubnet logged in, each key signed a test message, and both addresses are the expected
+      ones. So nothing in the backup stands in the way of XLM on mainnet's accounts.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
