@@ -2975,8 +2975,8 @@ their containers again.
 If the server rebooted between T+0 and T+6, the old units started again at boot: repeat T+0 and
 T+5 before the playbook.
 
-**T+6, the playbook** from the promotion's commit on `deploy/production`, `5f91cd9e` (The playbook). It
-stops at its first task, changing nothing, while `x402@production` or `x402-db-testnet@production`
+**T+6, the playbook** from the promotion's commit on `deploy/production`, `5f91cd9e` (The
+playbook). It stops at its first task, changing nothing, while `x402@production` or `x402-db-testnet@production`
 still runs or before testnet's `.env` is copied: then finish T+0 or the copy and run it again. It
 copies testnet's files into `/srv/x402/testnet` and the tunnel's compose file into
 `/srv/x402/production`, removes `compose.yaml`, `deploy.sh` and `pgbackrest.conf` from
