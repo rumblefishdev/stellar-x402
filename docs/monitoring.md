@@ -81,8 +81,12 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
-its log group (`log-volume-app`, `log-volume-metrics`). `http-500` and the server's alarms carry
-no network. AWS commands below use the `stellar` SSO profile (`aws sso login --profile stellar`)
+its log group (`log-volume-app`, `log-volume-metrics`). A Prometheus rule's alert has the network
+as its `network` label instead, and its text names that network's units; the server's own (disk,
+memory, snapshot, certificates) and the router's restarts carry none. The steps below write
+testnet's names: for mainnet put `pubnet` in their place (`x402@pubnet`, `/var/log/x402/pubnet`);
+its stamps are in `/var/lib/x402/last-ok/pubnet/`.
+AWS commands below use the `stellar` SSO profile (`aws sso login --profile stellar`)
 and `--region eu-central-1`.
 
 ## The alarms that are off
@@ -444,9 +448,10 @@ sum by (type) (increase(pool_events_total{project="x402"}[1h]))
 
 ### facilitator-silent
 
-The rule `x402-facilitator-silent`: the facilitator's liveness series,
-`facilitator_started_timestamp_seconds`, has been missing for 10 minutes. The process writes it
-once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
+The rule `x402-facilitator-silent`: the liveness series of one network's facilitator,
+`facilitator_started_timestamp_seconds`, has been missing for 10 minutes, or never existed. It
+expects one for each of `networks` in `infra/envs/production.json`, whatever the others do. The
+process writes it once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
 included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
 fires beside [uptime](#uptime) when the process is down.
 
@@ -792,8 +797,9 @@ the units themselves.
 
 ### openbao-down
 
-OpenBao has been down, sealed, or failing its check on testnet's socket for 3 minutes: the
-facilitator can't sign, so settlement stops. A signature that fails while OpenBao is up is
+OpenBao has been down, sealed, or failing its check on the network's socket for 3 minutes: that
+network's facilitator can't sign, so its settlement stops. One OpenBao serves every network, so
+with it down each network sends its own alert. A signature that fails while OpenBao is up is
 [signer-failures](#signer-failures)'.
 
 1. `systemctl status x402-openbao` and `/var/log/x402/openbao/openbao.log`.
@@ -902,11 +908,12 @@ start limit, so this is what shows it. A planned stop doesn't fire it: the unit 
 
 ### watchdog-restart
 
-The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. A stopped
+The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. The alert's
+`network` is the facilitator's; with none it is the router, which serves every network. A stopped
 watchdog sends nothing here: a hung facilitator or router is then left to [uptime](#uptime).
 
-1. Which one, in `journalctl -u x402-watchdog@testnet` and `-u x402-router-watchdog@production`,
-   then that unit's log before the restart
+1. `journalctl -u x402-watchdog@testnet` for the facilitator, `-u x402-router-watchdog@production`
+   for the router, then that unit's log before the restart
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### probe-silent
@@ -1052,13 +1059,18 @@ written by `make rules` in `infra/` from the same rows as the alarms
 threshold and this page's section. CloudWatch keeps only the rows that stay (below), and the
 Alarms stack builds those alone, so no check is both a rule and an alarm (`route` in `rules.ts`).
 
-- `network` is a label, not part of the name: pubnet adds alert instances, not rules.
+- `network` is a label, not part of the name: pubnet adds alert instances, not rules. Each network
+  is judged alone: its rules group by `network`, and a restart counts only for the counters of the
+  network that restarted. Scraping pubnet takes its name in three lists at once: the host probe's
+  `X402_NETWORKS`, the agent's scrape targets and infra's `networks` (`infra/test/rules.test.ts`
+  holds them equal). `deploy/metrics/rules/two-networks.test.yml` shows one network's restart and
+  faults beside the other, in `promtool`.
 - Every Event alarm is one branch of the single rule `x402-event`; its `check` label is the
   alarm's name. A branch fires on any increase in its window, or for a threshold above 1, on that
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
-  facilitator's own counters also fires on a count above 0 in a process started within the
-  window: the process reports again at its start what the last one counted, as `history-gone`
-  does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
+  facilitator's own counters also fires on a count above 0 in a process of the same network
+  started within the window: the process reports again at its start what the last one counted, as
+  `history-gone` does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
   doesn't take this, nor do `facilitator-failed` and `watchdog-restart`, the host probe's
   counters, which keep their totals across restarts.
   `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
@@ -1071,9 +1083,11 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 18 alarms in production: the off-server check's (`balance-low`,
-  `balance-critical`, `watch-errors`, `watch-no-invocations`, and `protocol-changed` and
-  `protocol-upgrade-coming`, one of each for testnet and one for mainnet) and the uptime probe's (`uptime`, `uptime-flapping`), the log path's
+- What stays in CloudWatch, 21 alarms in production: the off-server check's (`balance-low`,
+  `balance-critical`, `watch-errors`, `watch-no-invocations`, `upstream-changed`,
+  `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
+  and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`), the sellers probe's (`sellers`),
+  the log path's
   (`telemetry-silent`, `log-volume-app`, `log-volume-metrics`, `emf-validation`, `emf-parsing`, for
   the host probe's EMF lines), and `audit-disk`, `certificate` and `credentials-stale`, which must
   page when the VM can't. Besides them, `monitoring-heartbeat`, its own stack.
@@ -1085,7 +1099,9 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
 
 A facilitator gauge has had no successful read for 15 minutes, or none for a network since the
 start, while the process runs: its `_last_read_timestamp_seconds` is over 10 minutes old, or
-missing, for the rule's 5. The `gauge` label names it; find its read error in the app logs
+missing, for the rule's 5. Only a process of the same network counts as running, so a stopped
+facilitator fires [facilitator-silent](#facilitator-silent) alone. The `gauge` label names the
+gauge; find its read error in the app logs
 (`metric_issue`, `read-failed`).
 
 ### textfile-stale
@@ -1101,7 +1117,8 @@ certificate.
 
 ### target-down
 
-The agent has failed to scrape one of its targets (`job`) for 5 minutes.
+The agent has failed to scrape one of its targets (`job`, and `network` for a facilitator) for 5
+minutes.
 
 ### agent-behind
 

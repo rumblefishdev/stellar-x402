@@ -1,6 +1,6 @@
 // G-alarm-list, "Settlement": the facilitator's EMF lines (#112), which reach CloudWatch with #113.
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances, networkSuffix } from "../names.js";
+import { networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const SILENT_LEVEL = "Keeps its state; facilitator-silent covers a stopped process.";
@@ -16,89 +16,95 @@ const BREAKERS = [
 export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
   const t = c.thresholds;
 
-  // On the first one (Karol's review of #114, point 3): `onError` takes anything unknown as ours,
-  // and an Event alarm still sends one message per burst, not one per error.
-  f.event("http-500", {
-    group: "facilitator",
-    signal: { catalog: "http_requests_total", dims: { status: "500" } },
-    description: {
-      what: "The facilitator answered with status 500, across every route and network: an error it doesn't classify, so it treats it as ours. A burst sends one message. A 503 isn't counted: verify-rpc-unavailable covers /verify's, and a lease or drain 503 on /settle is routine.",
-      next: `Read the error lines around that time in /x402/${c.envName}/app with Logs Insights.`,
-      noData: SILENT_EVENT,
-    },
-  });
-
-  f.event("verify-rpc-unavailable", {
-    group: "facilitator",
-    signal: { catalog: "http_requests_total", dims: { route: "/verify", status: "503" } },
-    description: {
-      what: "/verify answered 503 rpc_unavailable: no RPC URL gave upstream's verify a verdict (each hung for 10 s or answered unexpected_verify_error), or the facilitator's ledger read failed on every URL. Sellers can't check payments, so buyers are refused. A burst sends one message.",
-      next: `Read verify_rpc_unavailable and rpc_exhausted in /x402/${c.envName}/app with Logs Insights: rpc_exhausted names each URL and why it failed.`,
-      noData: SILENT_EVENT,
-    },
-  });
-
-  // From the first fallback: search by words alone ranks worse and lets repeated words win
-  // (ADR 0014), and nothing else shows that the model can't be used. One quiet minute ends the
-  // alarm, so each outage of the model sends its own message.
-  f.event("search-words-only", {
-    group: "facilitator",
-    signal: { catalog: "search_words_only_total" },
-    periods: 1,
-    description: {
-      what: "A Bazaar search was answered by words alone: the search model did not give the query's vector within the timeout, failed, or is down. A model container that restarts fires it for the searches of those seconds. An outage sends one message; one after a quiet minute sends another.",
-      next: `Check the search-model container's health and logs on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
-      noData: SILENT_EVENT,
-    },
-  });
-
-  // The model's health from the facilitator's own check every 30 s (ADR 0014): with no searches and
-  // no catalog writes, the two alarms beside this one never fire, so a model in a restart loop
-  // would go unseen. Five minutes, as rpc-stalled waits, so a restart's few seconds don't fire it.
-  f.level("search-model-down", {
-    group: "facilitator",
-    signal: { catalog: "search_model_up" },
-    statistic: "Maximum",
-    periodMinutes: 1,
-    periods: 5,
-    comparison: "<",
-    threshold: 1,
-    description: {
-      what: "The search model has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector.",
-      next: `Check the search-model container on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
-      noData: "Keeps its state; facilitator-silent covers a stopped process.",
-    },
-  });
-
-  // A fused query over 1 s (ADR 0014): the exact scan grows with the catalog, and at the 2 s
-  // statement timeout searches turn into 500s. Each slow one is worth a message, as the sign to
-  // measure the scan on the server and index it.
-  f.event("search-slow", {
-    group: "facilitator",
-    signal: { catalog: "search_slow_total" },
-    periods: 1,
-    description: {
-      what: "A Bazaar search by meaning took over 1 s in the database: the exact scan of every listing's vector grows with the catalog, and at 2 s searches fail with a 500. Searches still answer.",
-      next: `Read search_slow in /x402/${c.envName}/app with Logs Insights for its time and hits, then measure the scan on the server and choose an index (ADR 0014, HNSW, or a cap on the nearest vectors).`,
-      noData: SILENT_EVENT,
-    },
-  });
-
-  // A listing the model fails on while it answers stays out of search by meaning until its text
-  // changes or the facilitator restarts (ADR 0014), so each failure is worth a message.
-  f.event("search-vector-failed", {
-    group: "facilitator",
-    signal: { catalog: "search_vector_failures_total" },
-    periods: 1,
-    description: {
-      what: "The search model, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.",
-      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${facilitatorInstances(c.networks)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${facilitatorInstances(c.networks)}.`,
-      noData: SILENT_EVENT,
-    },
-  });
-
   for (const network of c.networks) {
     const on = { network };
+
+    // On the first one (Karol's review of #114, point 3): `onError` takes anything unknown as ours,
+    // and an Event alarm still sends one message per burst, not one per error.
+    f.event("http-500", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "http_requests_total", dims: { status: "500" } },
+      description: {
+        what: `The facilitator on ${network} answered with status 500, on any route: an error it doesn't classify, so it treats it as ours. A burst sends one message. A 503 isn't counted: verify-rpc-unavailable covers /verify's, and a lease or drain 503 on /settle is routine.`,
+        next: `Read the error lines around that time in /x402/${c.envName}/app with Logs Insights.`,
+        noData: SILENT_EVENT,
+      },
+    });
+
+    f.event("verify-rpc-unavailable", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "http_requests_total", dims: { route: "/verify", status: "503" } },
+      description: {
+        what: `/verify on ${network} answered 503 rpc_unavailable: no RPC URL gave upstream's verify a verdict (each hung for 10 s or answered unexpected_verify_error), or the facilitator's ledger read failed on every URL. Sellers can't check payments, so buyers are refused. A burst sends one message.`,
+        next: `Read verify_rpc_unavailable and rpc_exhausted in /x402/${c.envName}/app with Logs Insights: rpc_exhausted names each URL and why it failed.`,
+        noData: SILENT_EVENT,
+      },
+    });
+
+    // From the first fallback: search by words alone ranks worse and lets repeated words win
+    // (ADR 0014), and nothing else shows that the model can't be used. One quiet minute ends the
+    // alarm, so each outage of the model sends its own message.
+    f.event("search-words-only", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "search_words_only_total" },
+      periods: 1,
+      description: {
+        what: `A Bazaar search on ${network} was answered by words alone: the search model did not give the query's vector within the timeout, failed, or is down. A model container that restarts fires it for the searches of those seconds. An outage sends one message; one after a quiet minute sends another.`,
+        next: `Check the search-model container's health and logs on the server (x402-compose ${networkSuffix(network)} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
+        noData: SILENT_EVENT,
+      },
+    });
+
+    // The model's health from the facilitator's own check every 30 s (ADR 0014): with no searches and
+    // no catalog writes, the two alarms beside this one never fire, so a model in a restart loop
+    // would go unseen. Five minutes, as rpc-stalled waits, so a restart's few seconds don't fire it.
+    f.level("search-model-down", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "search_model_up" },
+      statistic: "Maximum",
+      periodMinutes: 1,
+      periods: 5,
+      comparison: "<",
+      threshold: 1,
+      description: {
+        what: `The search model on ${network} has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector.`,
+        next: `Check the search-model container on the server (x402-compose ${networkSuffix(network)} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
+        noData: "Keeps its state; facilitator-silent covers a stopped process.",
+      },
+    });
+
+    // A fused query over 1 s (ADR 0014): the exact scan grows with the catalog, and at the 2 s
+    // statement timeout searches turn into 500s. Each slow one is worth a message, as the sign to
+    // measure the scan on the server and index it.
+    f.event("search-slow", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "search_slow_total" },
+      periods: 1,
+      description: {
+        what: `A Bazaar search by meaning on ${network} took over 1 s in the database: the exact scan of every listing's vector grows with the catalog, and at 2 s searches fail with a 500. Searches still answer.`,
+        next: `Read search_slow in /x402/${c.envName}/app with Logs Insights for its time and hits, then measure the scan on the server and choose an index (ADR 0014, HNSW, or a cap on the nearest vectors).`,
+        noData: SILENT_EVENT,
+      },
+    });
+
+    // A listing the model fails on while it answers stays out of search by meaning until its text
+    // changes or the facilitator restarts (ADR 0014), so each failure is worth a message.
+    f.event("search-vector-failed", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "search_vector_failures_total" },
+      periods: 1,
+      description: {
+        what: `The search model on ${network}, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.`,
+        next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${networkSuffix(network)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${networkSuffix(network)}.`,
+        noData: SILENT_EVENT,
+      },
+    });
 
     f.level("pending", {
       group: "facilitator",

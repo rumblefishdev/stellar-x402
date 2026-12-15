@@ -765,11 +765,13 @@ One request or one stop must never outlast the layer in front of it:
     (soroban-infrastructure `monitoring/`, "Dashboards" and "Grafana through Cloudflare Access").
   - The rules are generated from the catalog, as `infra/src/lib/alarms/factory.ts` builds the
     alarms today: one per check, with `network` as a label, so pubnet adds alert instances, not
-    rules.
+    rules. A rule judges each network alone, so a restart or a healthy network never fires or hides
+    an alert of the other's, and the expected networks come from infra's `networks`: a facilitator
+    that never started is missed by name (amended 2026-12-15, task 0171).
 - **Alerts:** Prometheus evaluates the rules and Alertmanager posts them to the team's Slack
   channel through an incoming webhook, whose URL is a secret file.
-  - Alertmanager groups by alert and cause, so a new cause posts while the alert already fires,
-    and it posts again when the alert resolves.
+  - Alertmanager groups by alert, cause and network, so a new cause posts while the alert already
+    fires, and it posts again when the alert resolves.
   - What stays in CloudWatch runs off the server, so it works when the server doesn't:
     `x402-watch` (balance, protocol, upstream; theft and reads of the backup secret, ADR 0013),
     the uptime probe, the Roles Anywhere certificate and log-delivery alarms, OpenBao's audit log

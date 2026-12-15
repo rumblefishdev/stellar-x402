@@ -2,7 +2,7 @@
 // `x402-host`. A failed check, or a job that never ran, writes a value past its threshold, so a
 // broken check alarms rather than reading as healthy (decision 10).
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances } from "../names.js";
+import { networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const PROBE_SILENT = "Keeps its state; probe-silent covers a stopped host probe.";
@@ -80,67 +80,75 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
-  f.level("openbao-down", {
-    group: "host",
-    signal: { catalog: "openbao_up" },
-    statistic: "Minimum",
-    periodMinutes: 1,
-    periods: 3,
-    comparison: "<",
-    threshold: 1,
-    description: {
-      what: "OpenBao has been down, sealed, or failing its check on testnet's socket for 3 minutes: the facilitator can't sign, so settlement stops. A sign that fails while OpenBao is up is signer-failures'.",
-      next: "Check x402-openbao.service and bao status on the socket; unseal or restart as in docs/runbook.md, OpenBao.",
-      noData: PROBE_SILENT,
-    },
-  });
+  for (const network of c.networks) {
+    const unit = networkSuffix(network);
 
-  // Groups of their own: the probe writes a value past the threshold for a job that never ran, so
-  // in `host` they'd keep it off until pgBackRest and the snapshots exist (decision 40).
-  f.level("wal-failing", {
-    group: "backups",
-    signal: { catalog: "wal_failing" },
-    statistic: "Maximum",
-    periodMinutes: 1,
-    periods: 3,
-    comparison: ">=",
-    threshold: 1,
-    description: {
-      what: "More than 10 WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server.",
-      next: "Check systemctl status x402-wal-testnet@testnet.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.testnet exists; then the push's journal (journalctl -u x402-wal-testnet@testnet), the files in /var/lib/x402/wal/testnet, and that the repository's sub-account is reachable.",
-      noData: PROBE_SILENT,
-    },
-  });
+    f.level("openbao-down", {
+      group: "host",
+      network,
+      signal: { catalog: "openbao_up" },
+      statistic: "Minimum",
+      periodMinutes: 1,
+      periods: 3,
+      comparison: "<",
+      threshold: 1,
+      description: {
+        what: `OpenBao has been down, sealed, or failing its check on ${network}'s socket for 3 minutes: that network's facilitator can't sign, so its settlement stops. A sign that fails while OpenBao is up is signer-failures'.`,
+        next: "Check x402-openbao.service and bao status on the socket; unseal or restart as in docs/runbook.md, OpenBao.",
+        noData: PROBE_SILENT,
+      },
+    });
 
-  f.level("wal-stale", {
-    group: "backups",
-    signal: { catalog: "wal_push_age_seconds" },
-    statistic: "Minimum",
-    periodMinutes: 1,
-    periods: 3,
-    comparison: ">",
-    threshold: t.walStaleSeconds,
-    description: {
-      what: `No push has finished for ${t.walStaleSeconds / 60} minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written.`,
-      next: "Check wal-failing, systemctl status x402-wal-testnet@testnet.path and the stanza marker /var/lib/x402/pgbackrest-stanza.testnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).",
-      noData: PROBE_SILENT,
-    },
-  });
+    // Groups of their own: the probe writes a value past the threshold for a job that never ran, so
+    // in `host` they'd keep it off until pgBackRest and the snapshots exist (decision 40).
+    f.level("wal-failing", {
+      group: "backups",
+      network,
+      signal: { catalog: "wal_failing" },
+      statistic: "Maximum",
+      periodMinutes: 1,
+      periods: 3,
+      comparison: ">=",
+      threshold: 1,
+      description: {
+        what: `More than 10 of ${network}'s WAL segments wait in the WAL folder for the push to the Storage Box, so the push is stuck or slower than Postgres, or the probe can't list the folder. WAL that isn't pushed fills a disk ClickHouse shares, and never leaves the server.`,
+        next: `Check systemctl status x402-wal-${unit}@${unit}.path (inactive, or at its start limit, starts no push) and that the stanza marker /var/lib/x402/pgbackrest-stanza.${unit} exists; then the push's journal (journalctl -u x402-wal-${unit}@${unit}), the files in /var/lib/x402/wal/${unit}, and that the repository's sub-account is reachable.`,
+        noData: PROBE_SILENT,
+      },
+    });
 
-  f.level("backup-age", {
-    group: "backups",
-    signal: { catalog: "backup_age_seconds" },
-    statistic: "Minimum",
-    periodMinutes: 1,
-    periods: 3,
-    comparison: ">",
-    threshold: t.backupAgeSeconds,
-    description: {
-      what: `The last pgbackrest backup is older than ${hours(t.backupAgeSeconds)}, or there is none: the daily backup didn't run or failed.`,
-      next: "Check the backup timer and its journal, then run a backup by hand.",
-      noData: PROBE_SILENT,
-    },
-  });
+    f.level("wal-stale", {
+      group: "backups",
+      network,
+      signal: { catalog: "wal_push_age_seconds" },
+      statistic: "Minimum",
+      periodMinutes: 1,
+      periods: 3,
+      comparison: ">",
+      threshold: t.walStaleSeconds,
+      description: {
+        what: `No push of ${network}'s WAL has finished for ${t.walStaleSeconds / 60} minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written.`,
+        next: `Check wal-failing, systemctl status x402-wal-${unit}@${unit}.path and the stanza marker /var/lib/x402/pgbackrest-stanza.${unit}, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder).`,
+        noData: PROBE_SILENT,
+      },
+    });
+
+    f.level("backup-age", {
+      group: "backups",
+      network,
+      signal: { catalog: "backup_age_seconds" },
+      statistic: "Minimum",
+      periodMinutes: 1,
+      periods: 3,
+      comparison: ">",
+      threshold: t.backupAgeSeconds,
+      description: {
+        what: `The last pgbackrest backup of ${network} is older than ${hours(t.backupAgeSeconds)}, or there is none: the daily backup didn't run or failed.`,
+        next: `Check x402-backup-${unit}@${unit}.timer and its journal, then run a backup by hand.`,
+        noData: PROBE_SILENT,
+      },
+    });
+  }
 
   f.level("snapshot-age", {
     group: "snapshots",
@@ -187,25 +195,31 @@ export function addHostAlarms(f: Alarms, c: EnvironmentConfig): void {
     },
   });
 
-  // x402@'s ExecStopPost writes it, not the probe: a stopped agent is telemetry-silent's.
-  f.event("facilitator-failed", {
-    group: "host",
-    signal: { catalog: "facilitator_failures_total" },
-    description: {
-      what: `x402@${facilitatorInstances(c.networks)} ended other than in success: a crash, a failed start, a drain cut short, a dockerd crash, or the watchdog's kill of a hung process (watchdog-restart fires beside it). A crash after ready in cycles of a minute or more never reaches the unit's start limit, so this is what shows it.`,
-      next: `Read result and exit_status in its line in /var/log/x402/host/metrics.log, then the end of /var/log/x402/${facilitatorInstances(c.networks)}/facilitator.log and facilitator.err.log before it (docs/runbook.md, The watchdog).`,
-      noData: "Nothing ended in failure; a stopped agent is telemetry-silent's.",
-    },
-  });
+  for (const network of c.networks) {
+    const unit = networkSuffix(network);
 
-  f.event("watchdog-restart", {
-    group: "host",
-    signal: { catalog: "watchdog_restarts_total" },
-    description: {
-      what: "The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit.",
-      next: `Read which in journalctl -u x402-watchdog@${facilitatorInstances(c.networks)} and -u x402-router-watchdog@${c.envName}, then that unit's log before the restart (docs/runbook.md, The watchdog).`,
-      noData:
-        "Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime.",
-    },
-  });
+    // x402@'s ExecStopPost writes it, not the probe: a stopped agent is telemetry-silent's.
+    f.event("facilitator-failed", {
+      group: "host",
+      network,
+      signal: { catalog: "facilitator_failures_total" },
+      description: {
+        what: `x402@${unit} ended other than in success: a crash, a failed start, a drain cut short, a dockerd crash, or the watchdog's kill of a hung process (watchdog-restart fires beside it). A crash after ready in cycles of a minute or more never reaches the unit's start limit, so this is what shows it.`,
+        next: `Read result and exit_status in its line in /var/log/x402/host/metrics.log, then the end of /var/log/x402/${unit}/facilitator.log and facilitator.err.log before it (docs/runbook.md, The watchdog).`,
+        noData: "Nothing ended in failure; a stopped agent is telemetry-silent's.",
+      },
+    });
+
+    f.event("watchdog-restart", {
+      group: "host",
+      network,
+      signal: { catalog: "watchdog_restarts_total" },
+      description: {
+        what: "The watchdog stopped an unhealthy facilitator, or the router when the alert names no network, and restarted its unit.",
+        next: `Read journalctl -u x402-watchdog@${unit} for a facilitator, -u x402-router-watchdog@${c.envName} for the router, then that unit's log before the restart (docs/runbook.md, The watchdog).`,
+        noData:
+          "Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime.",
+      },
+    });
+  }
 }
