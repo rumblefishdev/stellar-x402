@@ -14,7 +14,7 @@ history:
   - date: "2026-12-15"
     status: mature
     who: karolkow
-    note: "Added mainnet's whole history, which shows bids above 200 gaining in 2025; the fee-stats bid is gone."
+    note: "Added mainnet's whole history, which shows bids above 200 gaining in 2025, and a replay of the fee-stats bid, which met those prices too."
 ---
 
 # Which inclusion-fee bid gets into a mainnet ledger
@@ -96,11 +96,16 @@ calls were at most 10,000) and can't tell the dear ones apart.
 ## The automatic bid (removed)
 
 Until 2026-12-15, with no `INCLUSION_FEE_STROOPS`, we bid p90 of `getFeeStats`, at least 100 and at
-most 10,000. It is gone: the bid is now a fixed 10,000 by default.
+most 10,000. It is gone: the bid is now a fixed 1,000 by default.
 Replayed on 150 random windows of 50 ledgers, it was 200 in 148 and did as well as a fixed 200 or
 1,000 (147 of 150 in the next ledger; 117 for a bid of 100).
 
-It is 200 rather than 100 by luck: the RPC reports the whole inclusion fee of a fee bump, which is
+It kept up in 2025 too. Replayed on random ledgers from the whole history priced 101–10,000, with the
+50 ledgers before each, it met the price in 396 of 400, and in June 2025 in 200 of 200. On the same
+400 a fixed 1,000 meets 397. This compares prices only, not the room left. So the fixed bid is no
+better on price: it saves the read before every `/verify`, and can't fall to 100.
+
+In these two months it was 200 rather than 100 by luck: the RPC reports the whole inclusion fee of a fee bump, which is
 two operations, and we bid that number per operation. It drops to 100 if most traffic stops using fee
 bumps, or when `getFeeStats` fails before a first good reading.
 
@@ -119,6 +124,7 @@ its first settlement, already there on the next.
 
 - The time from our send to the network, and a bid refused in the validators' queue before any
   ledger: core answers `txINSUFFICIENT_FEE`, and the pool ends that settlement as `rejected` without
-  a retry. Nothing is paid, and the buyer signs again. Closed ledgers hold only winners.
+  a retry. One still waiting for a cheaper ledger at its time bound ends `expired`. Nothing is paid, and the
+  buyer signs again. Closed ledgers hold only winners.
 - Many settlements at once: 50 in one ledger miss about 3% at 200 instead of 1%.
 - A different market. These are two months under today's limits.

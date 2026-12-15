@@ -32,14 +32,6 @@ describe("feeSettings (AD-10)", () => {
     });
   });
 
-  it("bids 10,000 stroops under a 250,000 ceiling by default", () => {
-    expect(feeSettings(parseConfig(env).fees)).toEqual({
-      maxFeeStroops: 250_000,
-      inclusionFee: 10_000,
-      pool: { maxFeeStroops: 250_000, inclusionFee: 10_000, feeEscalation: undefined },
-    });
-  });
-
   it("refuses fee settings a number can't hold", () => {
     const tooLarge = String(BigInt(Number.MAX_SAFE_INTEGER) + 1n);
     for (const name of ["MAX_FEE_STROOPS", "INCLUSION_FEE_STROOPS"]) {

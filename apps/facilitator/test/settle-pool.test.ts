@@ -1037,14 +1037,14 @@ describe("main()'s composition (compose)", () => {
     expect(fake.sent).toHaveLength(0);
   });
 
-  it("bids the default 10,000 stroops when INCLUSION_FEE_STROOPS is unset (AD-10)", async () => {
+  it("bids the default 1,000 stroops when INCLUSION_FEE_STROOPS is unset (AD-10)", async () => {
     const { deps, fake } = await composed();
     const p = payload(fake.ledger + 30);
     expect(await deps.verify(p, requirements)).toMatchObject({ isValid: true });
     expect((await deps.settle(p, requirements)).response).toMatchObject({ success: true });
     // The fee bump pays the bid once more than the inner transaction (CAP-15).
     const bump = fake.sent[0] as FeeBumpTransaction;
-    expect(Number(bump.fee) - Number(bump.innerTransaction.fee)).toBe(10_000);
+    expect(Number(bump.fee) - Number(bump.innerTransaction.fee)).toBe(1_000);
   });
 });
 

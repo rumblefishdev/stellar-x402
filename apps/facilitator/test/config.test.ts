@@ -66,7 +66,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 10_000n, escalation: undefined },
+      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n, escalation: undefined },
       settlement: {
         minValidityLedgers: 4,
         maxValidityLedgers: 66,
@@ -326,12 +326,12 @@ describe("parseConfig", () => {
   });
 
   it("holds the default bid to the same rule when only the ceiling is lowered", () => {
-    expect(problems({ ...minimal, MAX_FEE_STROOPS: "20000" })).toEqual([
+    expect(problems({ ...minimal, MAX_FEE_STROOPS: "2000" })).toEqual([
       "INCLUSION_FEE_STROOPS must be below half of MAX_FEE_STROOPS",
     ]);
-    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "20001" }).fees).toMatchObject({
-      maxFeeStroops: 20_001n,
-      inclusionFeeStroops: 10_000n,
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "2001" }).fees).toMatchObject({
+      maxFeeStroops: 2_001n,
+      inclusionFeeStroops: 1_000n,
     });
   });
 

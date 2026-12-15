@@ -228,10 +228,10 @@ const envSchema = z
     /**
      * Inclusion bid per operation: the most a settlement pays for its place in a ledger. The network
      * charges the ledger's own price, 100 stroops in most ledgers, however much higher the bid is.
-     * Over mainnet's history to 2026-12-14 the price was above 10,000 in 0.5% of ledgers (0010). A
+     * Over mainnet's history to 2026-12-14 the price was above 1,000 in 0.6% of ledgers (0010). A
      * settlement bids it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
      */
-    INCLUSION_FEE_STROOPS: feeStroops.default("10000"),
+    INCLUSION_FEE_STROOPS: feeStroops.default("1000"),
     FEE_ESCALATION_FACTOR: z
       .string()
       .regex(/^\d+(\.\d+)?$/, "must be a decimal number")

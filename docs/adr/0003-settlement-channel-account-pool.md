@@ -55,7 +55,7 @@ accounts (`packages/signer-pool`).
 - **Pipelining.** While a channel's transaction is pending, the next queued call prepares the
   next envelope for it and sends it once the first one lands.
 - **A queue-aware fee bid.** The inclusion fee is a fixed bid per operation. The app sets it
-  (10,000 stroops by default, task 0010). It rises with the pool's backlog only when the app turns
+  (1,000 stroops by default, task 0010). It rises with the pool's backlog only when the app turns
   the rise on with a ceiling above the bid; the library default is off.
 - **`pending` instead of failure.** If a transaction isn't final within its bound plus a grace
   period, `submit()` returns `pending` with the hash and keeps confirming in the background. The

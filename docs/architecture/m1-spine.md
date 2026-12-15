@@ -188,7 +188,7 @@ graph TD
   - verify and settle using different fee ceilings
   - unbounded fee spend
 - **Rule:**
-  - **Fee.** It is the simulation resource fee plus our inclusion bid (10,000 stroops per operation by default, task 0010), paid twice under the fee bump (below). The client's fee is never used.
+  - **Fee.** It is the simulation resource fee plus our inclusion bid (1,000 stroops per operation by default, task 0010), paid twice under the fee bump (below). The client's fee is never used.
   - **The bid counts twice.** The pool settles under a fee bump, where the inner operation and the bump each pay the bid (CAP-15). So the total is the resource fee plus twice the bid, and upstream's `inclusionFeeStroops` is twice the bid, or `/verify` accepts payments the pool refuses. Twice the bid must stay below `maxFeeStroops`.
   - **One config value per setting:**
     - `maxFeeStroops` feeds both the upstream `maxTransactionFeeStroops` and the pool's `maxFeeStroops`.
@@ -490,7 +490,7 @@ The rationale and rejected alternatives for these ADs are in ADRs:
 - **Hosting, container setup, key custody, logger, metrics and alert backend:** decided in [ADR 0011](../adr/0011-facilitator-hosting.md) (tasks 0014 and 0039): the company Hetzner server with Docker Compose, the key in OpenBao Transit on the server (ADR 0013), CloudWatch logs, EMF metrics and alarms to Slack. Constraints it meets:
   - the process is long-lived, and scale-to-zero is not allowed
   - the lease and stop-before-start deploys from AD-17 apply
-- **Mainnet fee values:** set by task 0010 from closed mainnet ledgers: a bid of 10,000 stroops per operation, `feeEscalation` off, `maxFeeStroops` 250,000.
+- **Mainnet fee values:** set by task 0010 from closed mainnet ledgers: a bid of 1,000 stroops per operation, `feeEscalation` off, `maxFeeStroops` 250,000.
 - **Numeric budgets and limits** (AD-11, AD-18, AD-22): set in config during the T1 build and recorded with the facilitator task.
 - **`upto` settlement in `/settle`:** after T1 (task 0015).
 - **Bazaar search and ranking, MCP server, SDK helpers:** later tranches.

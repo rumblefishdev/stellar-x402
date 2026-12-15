@@ -93,7 +93,7 @@ beforeAll(async () => {
     rpc: server,
     networkPassphrase: PASSPHRASE,
     timeoutSeconds: 60,
-    inclusionFee: 10_000,
+    inclusionFee: 1_000,
   };
   submitter = new SettlementSubmitter({
     ...options,
