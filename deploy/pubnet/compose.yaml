@@ -199,7 +199,7 @@ services:
   # One-off containers beside the database (ADR 0011), as testnet's: the WAL push and the daily
   # backup. Same repository on the Storage Box, under mainnet's own stanza.
   pgbackrest-pubnet:
-    # pubnet's image, the same digest: a new one is a reviewed change of both files.
+    # testnet's image, the same digest: a new one is a reviewed change of both files.
     image: ${PGBACKREST_IMAGE:-ghcr.io/rumblefishdev/x402-pgbackrest@sha256:aa7b0e212ee2efbb205d736fc85b42cabc3846ea31f9da8800cb0c26a2a4ced0}
     profiles: [pgbackrest]
     read_only: true

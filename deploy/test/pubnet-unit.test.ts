@@ -120,7 +120,8 @@ test("OpenBao's socket for mainnet is testnet's under mainnet's name, in a volum
 });
 
 test("its RPC URL list is https URLs, one a line, each ending with a comma", () => {
-  expect(read("pubnet/rpc-urls.pubnet")).toMatch(/^(https:\/\/[^\s,@]+,\n){2,}$/);
+  // At most three: the facilitator refuses a longer list.
+  expect(read("pubnet/rpc-urls.pubnet")).toMatch(/^(https:\/\/[^\s,@]+,\n){2,3}$/);
 });
 
 test("the metrics agent scrapes no mainnet target until task 0171", () => {

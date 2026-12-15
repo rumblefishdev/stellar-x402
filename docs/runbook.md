@@ -1657,7 +1657,7 @@ the probe's lines, and `make check-series GROUP=host` in `infra/` the series.
 
 **Where the logs are.** Each unit appends its output to a file the agent ships, so its history
 outlives the server (0027 decision 1); `journalctl -u` keeps only a unit's own start and stop
-lines. Testnet's units write under `testnet/`, mainnet's under `pubnet/` (nothing until 0171), the
+lines. Testnet's units write under `testnet/`, mainnet's under `pubnet/`, the
 shared unit's under `production/`; all ship to the same `/x402/production/` groups (task 0172
 renames those). The watchdog, the host probe, the helper and the agent itself stay in the journal (the
 agent's own log is `/opt/aws/amazon-cloudwatch-agent/logs/amazon-cloudwatch-agent.log`).
@@ -3145,14 +3145,22 @@ a deploy writes `digest`; the last two until their marker exists (Opening mainne
 
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
-testnet's look fresh. The procedures of pgBackRest, the watchdog and Rollback hold for it with
-`pubnet` for `testnet`.
+testnet's look fresh. pgBackRest's checks and its backup by hand hold for it with `pubnet` for
+`testnet`. A restore doesn't by names alone: its volume is `x402-pubnet-postgres-pubnet` (Docker
+makes an empty one for a name that doesn't exist), and the portal doesn't read this database, so
+it keeps running.
+
+**Its rollback** is not Rollback's, which deploys testnet: it is Opening mainnet's step 6 with an
+earlier digest from `/var/log/x402/pubnet/deploy.log`. An image older than its first deploy's
+refuses mainnet.
 
 Still to come with task 0171: its signals and alarms and the metrics agent's target, the guard
 against a hand edit of its RPC URL list (a playbook run overwrites one), and a deploy from GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
-account's balance by hand.
+account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire
+testnet's `facilitator-failed` and `watchdog-restart`, whose counters name no network: when one
+fires, look at `systemctl status x402@pubnet` too.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
@@ -3167,13 +3175,13 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 and 8 open it to sellers and can wait. Testnet keeps running; only step 7's
-router deploy interrupts both networks, for the length of its restart.
+route to them. Steps 7 and 8 open it to sellers and can wait. Before step 1: the rehearsal (below)
+passes, and testnet runs the image of the promotion that brought this section. Steps 3 and 4 go in
+one sitting: a reboot between them starts the database with no push of its WAL.
 
 1. **The playbook** (The playbook), from the promotion that brought this section. Then mainnet's
-   socket must answer; if it doesn't, OpenBao still runs the config without it and needs the
-   restart of "A change under `deploy/`" (step 3), a few seconds in which testnet's `/settle` can't
-   sign:
+   socket must answer; if it doesn't, OpenBao still runs the config without it and needs
+   `sudo systemctl restart x402-openbao`, a few seconds in which testnet's `/settle` can't sign:
 
    ```sh
    cd /srv/x402/openbao && sudo docker compose exec openbao ls /run/openbao/pubnet   # bao.sock
@@ -3183,7 +3191,10 @@ router deploy interrupts both networks, for the length of its restart.
 2. **Its key, policy and AppRole:** a new root token first (OpenBao, A new root token), since
    init's is revoked; then, in that same shell, OpenBao, step 4, with `n=pubnet` and without its
    `sudo -i`, `read` and `secrets enable` lines, and step 5's revoke. The two AppRole credentials
-   land in `/srv/x402/pubnet/creds`. The public key gives the fee account's address.
+   land in `/srv/x402/pubnet/creds`. The public key gives the fee account's address. Then an OpenBao
+   snapshot, so the key is off the server before it holds any XLM:
+   `sudo systemctl start x402-openbao-snapshot.service`, checked as in
+   [OpenBao snapshots](#openbao-snapshots).
 
 3. **Its other credentials.** Its own database password, and testnet's two for the backups:
 
@@ -3204,7 +3215,7 @@ router deploy interrupts both networks, for the length of its restart.
    push about 23 GB a day gather on the shared disk.
 
    ```sh
-   sudo ls -A /var/lib/x402/wal/pubnet   # empty: the database never ran
+   sudo ls -A /var/lib/x402/wal/pubnet   # empty, or segments the push sends later
    sudo systemctl start x402-db-pubnet@pubnet
    cd /srv/x402/pubnet
    sudo /usr/local/libexec/x402/x402-creds pubnet storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
@@ -3232,8 +3243,7 @@ router deploy interrupts both networks, for the length of its restart.
 
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
-6. **Its first deploy,** with testnet's digest, once testnet runs the image of step 1's promotion:
-   an older image refuses mainnet.
+6. **Its first deploy,** with testnet's digest:
 
    ```sh
    digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
@@ -3241,10 +3251,12 @@ router deploy interrupts both networks, for the length of its restart.
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
-   It ends only once the facilitator is ready, listed and signing.
+   It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
+   start: one that is down fails it.
 
-7. **The router,** only now, with the fee account funded: with mainnet in its table and no facilitator to answer, `/supported`
-   is a 503 for testnet too. Deploy the router that has `stellar:pubnet` in its table (The router,
+7. **The router,** only now, with the fee account funded: with mainnet in its table and no
+   facilitator to answer, `/supported` is a 503 for testnet too. Its deploy interrupts both
+   networks for the length of its restart. Deploy the router that has `stellar:pubnet` in its table (The router,
    Deploy and rollback). `/supported` on the public address then lists both networks.
 
 8. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own

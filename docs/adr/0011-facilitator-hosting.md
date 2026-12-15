@@ -427,8 +427,8 @@ One request or one stop must never outlast the layer in front of it:
     channel pool, key and RPC endpoints, in that network's own process. The hostname is the
     `production` environment's; a staging environment would get
     `x402-facilitator-staging.sorobanscan.com`.
-  - Only testnet is served for now; mainnet's facilitator is made ready and switched off in 0126,
-    and switched on in 0171.
+  - Only testnet is served for now; mainnet's facilitator starts in 0171, and the router sends it
+    payments after that.
   - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844, UDP
     for QUIC and TCP) and forwards the hostname to the router (`http://router:4021`, ADR 0016; a
     line in `cloudflare/x402.tf`), switched from testnet's facilitator on 2026-12-14; anything else

@@ -150,7 +150,7 @@ hub sees from that moment.
     one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
     names no unit. Make each of them one alarm per network, or word them for both, when
     `stellar:pubnet` joins `networks`.
-- From the review of mainnet's unit (#321, 2026-12-09), before its first start:
+- From the review of mainnet's unit (#321, 2026-12-09), now after its first start:
   - OpenBao's unit reports ready once testnet's socket answers
     (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
     show that mainnet's socket is there. Wait for both.
