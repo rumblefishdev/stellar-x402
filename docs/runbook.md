@@ -2532,8 +2532,9 @@ the ClickHouse project's CA. Its write-ahead log, the volume `x402-metrics-wal`,
 while the VM can't be reached. node_exporter's textfile collector reads the host probe's files in
 `/var/lib/x402/textfile`: `host-probe.prom`, the gauges of its last run, replaced whole each
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
-`facilitator_failures_total.prom`), the total since the file was made, written when the event
-happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
+`facilitator_failures_total.prom`), a total for each network, and for the router a watchdog total
+with no network. An event appends a line to `events.log` beside them, and every run writes the
+totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes the
 facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
 facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
@@ -3162,8 +3163,8 @@ GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
 account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire
-testnet's `facilitator-failed` and `watchdog-restart`, whose counters name no network: when one
-fires, look at `systemctl status x402@pubnet` too.
+testnet's `facilitator-failed` and `watchdog-restart`, whose messages name testnet alone: when one
+fires, read `network` in its line in `/var/log/x402/host/metrics.log`.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.

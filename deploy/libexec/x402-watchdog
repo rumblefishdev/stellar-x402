@@ -23,7 +23,10 @@ echo "the $service is unhealthy, restarting $unit"
 # with the old process's code, and a 0 isn't restarted.
 docker stop --time 10 "$id" > /dev/null
 # watchdog_restarts_total (0027 decision 10); a failed write never stops the restart.
-/usr/local/libexec/x402/x402-host-probe count watchdog_restarts_total || true
+# A facilitator counts for its network, which its directory is named after; the router serves both.
+who=$service
+[ "$service" != facilitator ] || who=$dir
+/usr/local/libexec/x402/x402-host-probe count watchdog_restarts_total "$who" || true
 # StartLimitBurst counts every start; this one isn't a crash loop.
 systemctl reset-failed "$unit" || true
 systemctl restart "$unit"

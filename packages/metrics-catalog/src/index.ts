@@ -13,7 +13,10 @@ export type Namespace = "x402-facilitator" | "x402-host" | "x402-watch";
 export type MetricKind = "counter" | "gauge";
 /** Fixed for the metric's life: alarms omit `Unit`, and a mismatch leaves one without data. */
 export type Unit = "Count" | "Seconds" | "None" | "Percent";
-/** `network` puts `network` in every set (added by the writer); `process` never carries it. */
+/**
+ * `network` puts `network` in every set (added by the writer); `process` is written without it. In
+ * Prometheus the agent's scrape and the host probe add it after the writer, which this can't show.
+ */
 export type Scope = "network" | "process";
 
 /**

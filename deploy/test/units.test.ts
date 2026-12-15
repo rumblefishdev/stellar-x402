@@ -277,7 +277,7 @@ describe("the units' output", () => {
 
   test("x402@ counts every end but a success, without ever failing for it", () => {
     expect(settings(unit("x402@.service"), "ExecStopPost")).toEqual([
-      "-/usr/local/libexec/x402/x402-host-probe stopped",
+      "-/usr/local/libexec/x402/x402-host-probe stopped %i",
     ]);
   });
 
@@ -557,7 +557,8 @@ describe("pgBackRest's units", () => {
     const probe = read("libexec/x402-host-probe");
     const push = read("libexec/x402-pgbackrest-push");
     const folder = "/var/lib/x402/wal/testnet";
-    expect(probe).toContain(`: "\${X402_WAL_DIR:=${folder}}"`);
+    expect(probe).toContain(': "${X402_WAL:=/var/lib/x402/wal}"');
+    expect(probe).toContain("waiting=$X402_WAL/$network\n");
     expect(settings(unit("x402-wal-testnet@.path"), "PathExistsGlob")).toEqual([
       `${folder}/[0-9A-F]*`,
     ]);
@@ -568,7 +569,7 @@ describe("pgBackRest's units", () => {
     expect(probe).toContain(': "${X402_STAMPS:=/var/lib/x402/last-ok}"');
     expect(push).toContain(': "${X402_LAST_OK:=/var/lib/x402/last-ok}"');
     expect(push).toContain('touch "$X402_LAST_OK/wal-push"');
-    expect(probe).toContain("stamp_age wal-push");
+    expect(probe).toContain('stamp_age "${stamps}wal-push"');
   });
 
   test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
