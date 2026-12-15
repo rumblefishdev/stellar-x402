@@ -268,6 +268,13 @@ describe("the units' output", () => {
         expect(post, file).toMatch(/exec -T [^;]*> \/dev\/null 2>&1;/);
   });
 
+  test("OpenBao's unit waits for the socket of every network", () => {
+    const sockets = [...read("openbao/config.hcl").matchAll(/"(\/run\/openbao\/.+\.sock)"/g)];
+    expect(sockets).toHaveLength(2);
+    const [wait] = settings(unit("x402-openbao.service"), "ExecStartPost");
+    for (const [, socket] of sockets) expect(wait).toContain(`-S ${socket}`);
+  });
+
   test("no unit re-owns a shared directory or changes its files' mode", () => {
     for (const file of services) {
       const text = unit(file);
