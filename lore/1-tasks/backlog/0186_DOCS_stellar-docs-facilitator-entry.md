@@ -104,13 +104,12 @@ community facilitators, so that I find it, its source and its docs where I look 
 - One concern per PR, as `CONTRIBUTING.md` asks: the entry alone. Optional, separate, neutral
   PRs to `seller-and-agent-guide.mdx` (the `trust proxy` trap behind a TLS proxy, checking that
   `payTo` can receive the asset, checking the unpaid 402 with `curl`) are not part of this task.
-- Amend ADR 0001 and `docs/developer-guide/README.md`: the guide stays in this repo; upstream
-  gets the list entry that links to it.
+- Once the PR is open, name it in `docs/developer-guide/README.md`. (ADR 0001 already says the
+  guide stays here and upstream gets this entry: amended under 0075 on 2026-12-15.)
 
 ## Acceptance Criteria
 
 - [ ] A PR to `stellar/stellar-docs` adds our facilitator under Community Facilitators, in the
       Vellar pattern (description, Source, Docs, Note)
 - [ ] Every claim in the entry matches the live facilitator on the day the PR is opened
-- [ ] ADR 0001 and `docs/developer-guide/README.md` say the guide stays here and name the
-      upstream PR
+- [ ] `docs/developer-guide/README.md` names the upstream PR

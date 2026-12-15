@@ -1,13 +1,18 @@
 # Developer guide: x402 on Stellar
 
-How to charge for an API, pay for one, and let an agent pay, with x402 on Stellar through this
-project's facilitator and its Bazaar catalog. One part per role:
+How to charge for an API with x402 on Stellar through this project's facilitator, and get it
+listed in its Bazaar catalog: [seller.md](seller.md). It covers checking that you can be paid,
+declaring the route, the first payment, and what to fix when the route is not listed.
 
-| Role   | Part                   | What it covers                                                                         |
-| ------ | ---------------------- | -------------------------------------------------------------------------------------- |
-| Seller | [seller.md](seller.md) | charge for a route, check that you can be paid, and get the route listed in the Bazaar |
-| Client | not written yet (0075) | pay for a route from code                                                              |
-| Agent  | not written yet (0075) | pay through the MCP server in `apps/mcp-local`                                         |
+Paying for a route is already covered in Stellar's docs, with the standard `@x402` packages. They
+pay any seller that uses this facilitator as they are, since the seller, not the payer, picks the
+facilitator:
 
-The guide is written here first, beside the code it names, and carried to
-[`stellar/stellar-docs`](https://github.com/stellar/stellar-docs) after (task 0186, ADR 0001).
+- a client paying from code:
+  [x402 quickstart](https://developers.stellar.org/docs/build/agentic-payments/x402/quickstart-guide)
+- an agent that discovers a route and pays for it:
+  [seller and agent guide](https://developers.stellar.org/docs/build/agentic-payments/x402/seller-and-agent-guide),
+  and [`apps/mcp-local`](../../apps/mcp-local/README.md) for this project's MCP server
+
+The guide stays in this repo, beside the code it names. Stellar's docs get an entry for the
+facilitator in their Community Facilitators list that links here (task 0186, ADR 0001).

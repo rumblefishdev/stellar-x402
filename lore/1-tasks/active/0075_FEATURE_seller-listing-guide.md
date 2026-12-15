@@ -64,6 +64,14 @@ history:
       Re-checked against develop: 0102's `readCatalogAnswer` exists, so the Context no longer says
       nothing reads the catalog's answer; the refusal reasons split into the header's, which the
       seller sees, and the later check's, which it doesn't, and the criterion says so.
+  - date: "2026-12-15"
+    status: active
+    who: bstruzyk
+    note: >
+      Scope cut to the seller part. `stellar/stellar-docs` already has a neutral client quickstart
+      and a seller and agent guide (PR #3117) and refuses pages centred on a contributor's own
+      product, so the client and agent parts are dropped and the guide stays in this repo; upstream
+      gets a Community Facilitators entry that links to it (0186, rescoped the same day).
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -89,8 +97,15 @@ check it did, so that a new service can be found without waiting for a buyer who
   0163 (M3): `validateListing`, the no-payment check this task left as a possible follow-up.
 - The RFP also asks for a "Role-based developer guide for Stellar Developer Docs" and a "UX
   enabling developers to deploy discoverable endpoints in under an hour"
-  (`docs/rfp/07-x402-facilitator-bazaar.md`). This guide is the seller's part of both;
-  `docs/planning/m1-epics.md` puts both out of Tranche 1.
+  (`docs/rfp/07-x402-facilitator-bazaar.md`, lines 123 and 97–98). This guide is the seller's
+  part of both; `docs/planning/m1-epics.md` puts both out of Tranche 1.
+- `stellar/stellar-docs` already covers the other roles (checked 2026-12-15):
+  `docs/build/agentic-payments/x402/quickstart-guide.mdx` (a client paying from code) and
+  `seller-and-agent-guide.mdx` (PR #3117, merged 2026-11-13: a discoverable endpoint and an agent
+  that discovers and pays), both on the stock `@x402` packages. Its `CONTRIBUTING.md` refuses
+  marketing copy for a contributor's own product and sends third-party tools to the list pages
+  built for them; for a facilitator that is `### Community Facilitators` in `x402/index.mdx`
+  (0186).
 - A `payTo` that can't receive the asset (no account, no trustline, one not authorized) makes every
   buyer's client stop before signing, so the seller sees only unpaid requests and the catalog never
   gets a payment (0094, R-what-the-seller-sees). Nothing can tell the seller after the fact; a
@@ -115,12 +130,6 @@ check it did, so that a new service can be found without waiting for a buyer who
   shows it to the seller (0102's README: "Whether the route was then cataloged isn't sent back
   today"). The seller sees only whether `GET /discovery/resources?payTo=` lists the route.
 
-## Notes before starting
-
-- The agent part points at the MCP server in `apps/mcp-local` (its README's codes table). The MCP
-  still shows `unsafe_url` to an agent: it translates the seller-fetch codes (`src/results.ts`),
-  as 0085 decided.
-
 ## Implementation
 
 - A seller guide in `docs/developer-guide/` (Design Decisions, 1). First: make sure `payTo` exists
@@ -139,12 +148,14 @@ check it did, so that a new service can be found without waiting for a buyer who
   sees them.
 - Measure on testnet whether a self-payment settles and is cataloged; write the result into the
   guide.
-- Then the other roles of the developer guide: a client paying from code and an agent through the
-  MCP server, in the form Stellar's developer docs take.
+- Time a developer new to the project following the seller part on testnet, and record it.
+- `docs/developer-guide/README.md` sends a client and an agent to what already covers them: the
+  two `stellar-docs` pages above, and `apps/mcp-local`'s README for our MCP server.
 
 ## Out of scope
 
-- The PR to `stellar/stellar-docs` that carries the guide there: 0186.
+- Client and agent parts of the guide: dropped 2026-12-15 (Design Decisions, 2).
+- Anything in `stellar/stellar-docs`: the Community Facilitators entry is 0186.
 - A helper command that pays for the seller: dropped 2026-10-28.
 - A `seller check <url>` command that tells, without paying, whether the 402 would be listed:
   possible follow-up if sellers ask.
@@ -159,7 +170,7 @@ check it did, so that a new service can be found without waiting for a buyer who
 - [ ] Whether a self-payment is cataloged is measured on testnet and stated in the guide
 - [ ] Given a developer new to the project, when they follow the seller part on testnet, then
       their service is listed within an hour, timed and recorded
-- [ ] The guide has a part for each role (seller, client, agent)
+- [ ] The guide's README sends a client and an agent to the pages that cover them
 - [ ] The seller part starts with checking that `payTo` exists and can receive each asset it
       offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it
 
@@ -167,8 +178,17 @@ check it did, so that a new service can be found without waiting for a buyer who
 
 ### Emerged
 
-1. **The guide lives in `docs/` of this repo first** (owner, 2026-12-11): written and reviewed here,
-   in `docs/developer-guide/`, beside the code it describes; the PR that carries it to
-   `stellar/stellar-docs` comes after, as 0186. ADR 0001 and `docs/README.md` are amended to say
-   so. Rejected: writing it straight in the `stellar/stellar-docs` fork (review away from the code
-   it names), the http-api example's README (too narrow for three roles).
+1. **The guide lives in `docs/` of this repo** (owner, 2026-12-11; amended 2026-12-15): written
+   and reviewed here, in `docs/developer-guide/`, beside the code it describes. It was first meant
+   to be carried to `stellar/stellar-docs` after; since 2026-12-15 it stays here, and upstream
+   gets a list entry that links to it (0186; Design Decisions, 2). ADR 0001 and `docs/README.md`
+   say so. Rejected: writing it straight in the `stellar/stellar-docs` fork (review away from the
+   code it names), the http-api example's README (too narrow for the seller's steps).
+
+2. **Seller part only** (owner, 2026-12-15): the client and agent parts are dropped. A client
+   paying from code and an agent that discovers and pays are already in `stellar-docs`, neutral
+   and on the stock packages (Context), and a second, facilitator-centred version would not be
+   accepted there. What only this project can tell is the seller's: how a route gets into our
+   Bazaar and why it may not. The RFP's "role-based developer guide" is answered by this seller
+   part, the existing `stellar-docs` pages for the other roles, and the list entry (0186).
+   Rejected: writing all three roles here anyway (duplicates upstream, and nowhere to carry it).
