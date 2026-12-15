@@ -5,9 +5,8 @@
 // `test/live/upto-verify.ts` sets one up: a new friendbot account as its key, two channels made
 // on chain, the fake OpenBao holding the key, the search model, then `main()`.
 //
-// Run it in a checkout that has the `upto` verification (branch `lore-0015-upto-simulate` until
-// it is on `develop`), from `apps/facilitator`, so that the facilitator's modules and packages
-// are found there:
+// Run it in a checkout of `develop` from 2026-12-15 or later (#344 and #351 merged), from
+// `apps/facilitator`, so that the facilitator's modules and packages are found there:
 //
 //   docker compose up -d                 # at the repo root: PostgreSQL on 127.0.0.1:15432
 //   pnpm install && pnpm build           # at the repo root
@@ -33,7 +32,8 @@ const { main } = await here("src/main.ts");
 const { fakeOpenBao, signerEnv } = await here("test/fake-openbao.ts");
 const { startSearchModel } = await here("test/search-model.ts");
 
-const server = new rpc.Server("https://soroban-testnet.stellar.org");
+const RPC_URL = "https://soroban-testnet.stellar.org";
+const server = new rpc.Server(RPC_URL);
 const log = (line) => console.error(line);
 
 const facilitator = Keypair.random();
@@ -68,6 +68,7 @@ const running = await main(
     PORT: process.env.PORT ?? "4022",
     LOG_LEVEL: process.env.LOG_LEVEL ?? "warn",
     DATABASE_URL: process.env.DATABASE_URL,
+    RPC_URLS: RPC_URL,
     UPTO_VERIFY: "true",
   },
   { write: (line) => process.stderr.write(line) },

@@ -249,12 +249,16 @@ is given on standard input (`docker compose -p <name> -f - up -d < compose.yaml`
   own account, so that account must exist on chain. The seller signs nothing at `/verify`. In the
   README.
 - A receiver authorizer behind a contract (`C…`) is task 0146; the crate's `Signer` is a key.
-- Our facilitator will settle `upto` for Stellar Asset Contract tokens only.
+- Our facilitator takes `upto` for Stellar Asset Contract tokens only. In the README.
 - Facilitator-delegated `/settle` will need an API key whose owner is linked to the terms'
   `payTo` (ADR 0018), on testnet too; self-managed needs none. `Facilitator::with_api_key` sends
   one already.
 - `/supported` lists `upto` after 0178 and 0109; until then a route priced with `upto` does not
   start against our facilitator (decision 10).
+
+Both merged on 2026-12-15. Read against the crate then: the same rules for the entry's call and the
+same reasons, so nothing in the crate changes. `live/local-facilitator.mjs` now sets `RPC_URLS`,
+which `develop` requires; the live run was not repeated on the merged code.
 
 ### PR 5: actix-web
 
