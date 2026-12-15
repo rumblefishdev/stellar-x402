@@ -104,6 +104,27 @@ Decided by okarcz on 2026-12-15, before any code.
 13. **A channel the thief already took** (the old key isn't its only signer, or it's gone) is
     reported as lost and left out, so it doesn't fail the rest.
 14. **The rehearsal runs both modes,** the fallback one with the fee account drained first.
+15. **The CLI runs in the facilitator image** (`node dist/move-key.js` in a one-off container, as
+    `keys` and `seed` do), where the OpenBao socket and the network's env already are. Nothing is
+    installed on the host during a race.
+16. **The channel list is `CHANNELS` from the network's env,** the list the facilitator uses. No
+    Horizon.
+17. **A dry run first, then `--send`.** By default the CLI loads, checks, picks the mode and prints
+    the plan and the fee; only `--send` signs and submits.
+18. **One sign-and-verify function for both.** The Transit call and the address check move out of
+    `openBaoSigner` into a function that takes the token (`transitSignature`). The facilitator
+    keeps its AppRole login and gains no root-token mode; the CLI passes the root token, once per
+    key that signs. Rejected: a token option on `openBaoSigner` (a full-power token mode in the
+    settlement signer), and a second signing path in the CLI (no address check unless copied).
+19. **The root token reaches the CLI on stdin,** never in the container's env (`docker inspect`) or
+    on disk, and is revoked after the move.
+20. **A thief with root on the server** can stop OpenBao or delete the key, so the move can't run
+    there. The runbook then restores the newest snapshot on the admin's machine, as the restore
+    drill does, makes a root token there, runs the CLI against that OpenBao and destroys it after.
+21. **Lost channels are replaced, not waited for.** The facilitator needs only the new key's
+    account, channels signed by the new key and its config, so the runbook replaces lost channels
+    with `create-channels.ts` (runbook step 6), funded by the outside wallet, updates `CHANNELS`
+    and restarts. The old key isn't needed for that; the move only saves what is still ours.
 
 ## Acceptance Criteria
 
