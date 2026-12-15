@@ -1,4 +1,4 @@
-import { rfc3339 } from "./cap.js";
+import { utcInstant } from "@stellar-x402/api-keys";
 
 /** The first millisecond a Discord id can name: every id carries its creation time from here. */
 const DISCORD_EPOCH_MS = 1_420_070_400_000n;
@@ -25,5 +25,5 @@ export function accountAge(
   const oldEnoughAt = created + minAccountAgeMinutes * 60_000;
   if (nowMs >= oldEnoughAt) return { kind: "old_enough" };
   // Rounded up, so the time we tell is never one the account would still be refused at.
-  return { kind: "too_young", oldEnoughAt: rfc3339(Math.ceil(oldEnoughAt / 1000) * 1000) };
+  return { kind: "too_young", oldEnoughAt: utcInstant(Math.ceil(oldEnoughAt / 1000) * 1000) };
 }
