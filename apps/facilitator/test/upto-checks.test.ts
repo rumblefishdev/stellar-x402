@@ -92,7 +92,7 @@ function setup(t: UptoTerms, auth: xdr.SorobanAuthorizationEntry[] = []) {
     config,
     { getLatestLedger: vi.fn(), getLedgerEntries, simulateTransaction } as never,
     { inclusionFee: 100 },
-    { kind: async () => "sac", confirmed: () => true },
+    { kind: async () => "sac", confirmed: () => true, missing: () => false },
     { warn: vi.fn() },
   );
   return { deps, simulateTransaction };

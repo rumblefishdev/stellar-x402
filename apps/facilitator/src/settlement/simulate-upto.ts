@@ -65,7 +65,7 @@ export interface UptoSimulateDeps {
   ) => Promise<rpc.Api.SimulateTransactionResponse>;
   /** An account's current sequence number; `undefined` when the account doesn't exist. */
   sequence: (address: string) => Promise<string | undefined>;
-  assets: Pick<AssetKinds, "kind" | "confirmed">;
+  assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">;
   /** `UPTO_MAX_FEE_STROOPS`: `upto`'s own ceiling (task 0015, "Stacked rent"). */
   maxFeeStroops: number;
   /** The inclusion bid, the same as the pool's: `INCLUSION_FEE_STROOPS` (0010). */
@@ -96,6 +96,13 @@ export async function simulateUpto(
   const { terms, delegated } = payment;
   const kind = await deps.assets.kind(terms.token);
   if (kind !== "sac") {
+    if (deps.assets.missing(terms.token)) {
+      // The RPC answered and the token's contract isn't there: no retry helps, so a refusal.
+      return refuse(
+        UPTO_SIMULATION_REASONS.simulationFailed,
+        `the token's contract ${terms.token} doesn't exist`,
+      );
+    }
     if (!deps.assets.confirmed(terms.token)) {
       // `asset-kinds` answers an unconfirmed `wasm` after an RPC error or its timeout: a passing
       // fault, so a 503 the seller may retry, like any other read that got no answer.

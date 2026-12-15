@@ -122,7 +122,7 @@ function setup(
     facilitator,
     simulate,
     sequence: async () => "77",
-    assets: { kind: async () => "sac", confirmed: () => true },
+    assets: { kind: async () => "sac", confirmed: () => true, missing: () => false },
     maxFeeStroops: 500_000,
     inclusionFee: 100,
     ...overrides,
@@ -386,7 +386,7 @@ describe("simulateUpto, the token", () => {
   it("refuses a wasm token without simulating", async () => {
     const t = terms();
     const { deps, simulate } = setup(success(), {
-      assets: { kind: async () => "wasm", confirmed: () => true },
+      assets: { kind: async () => "wasm", confirmed: () => true, missing: () => false },
     });
     await expect(
       simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
@@ -400,11 +400,26 @@ describe("simulateUpto, the token", () => {
   it("gives no verdict (a 503) when the token's kind couldn't be read", async () => {
     const t = terms();
     const { deps } = setup(success(), {
-      assets: { kind: async () => "wasm", confirmed: () => false },
+      assets: { kind: async () => "wasm", confirmed: () => false, missing: () => false },
     });
     const result = simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true });
     await expect(result).rejects.toBeInstanceOf(RpcUnavailableError);
     await expect(result).rejects.toThrow("couldn't be read");
+  });
+
+  it("refuses a token whose contract doesn't exist, without simulating", async () => {
+    const t = terms();
+    const { deps, simulate } = setup(success(), {
+      assets: { kind: async () => "wasm", confirmed: () => false, missing: () => true },
+    });
+    await expect(
+      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
+      invalidMessage: expect.stringContaining("doesn't exist"),
+    });
+    expect(simulate).not.toHaveBeenCalled();
   });
 });
 
