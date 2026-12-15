@@ -6,7 +6,7 @@ status: active
 owner: akot
 milestone: 3
 related_adr: ["0001"]
-related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165", "0186"]
+related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165", "0186", "0187"]
 tags: [sdk, rust, seller, priority-medium, effort-medium, platform]
 links:
   - ../../../../docs/rfp/07-x402-facilitator-bazaar.md
@@ -651,12 +651,14 @@ What is left of this task, and what it waits for:
 - **The `upto` hash through our facilitator** (the first criterion): waits for 0015's later
   slices (`/settle` for `upto`, then `/supported` listing it after 0178 and 0109). Then: a seller
   with `charge_up_to` against the facilitator, an unmodified client's payment, the hash here.
-- **The publication** (the crates.io criterion): the owner's account and token, then the tag
-  `rust-v0.1.0`, after the task's pull requests are merged.
+- **The publication** (the crates.io criterion): moved to 0187. akot, 2026-12-15: nothing is
+  published before our facilitator settles `upto` (0015), since a version on crates.io cannot be
+  taken back.
 
 Spawned:
 
 - **0186**: the Rust buyer pays with `upto` and signs the newer address credentials.
+- **0187**: the crate's publication on crates.io, after 0015.
 
 Elsewhere already: a receiver authorizer behind a contract is 0146; the TypeScript `upto`
 helpers are 0163; the seller guide's other parts are 0075.
@@ -693,7 +695,7 @@ helpers are 0163; the seller guide's other parts are 0075.
       documented step
       (open: prepared in PR 6 and not published, by the owner's decision of 2026-12-14. Done: the
       licence and metadata, the dry run, the docs with every feature, the release as one tag.
-      Waits for: the owner's crates.io account and token, then the tag)
+      Deferred to 0187, which waits for 0015 and then the owner's account, token and tag)
 - [x] The dependencies pass the licence audit, and CI builds and tests every feature
       (the audit: PR 6's table, 226 crates, none copyleft-only or unlicensed. CI: PR 5,
       `--all-features` and each feature alone)
