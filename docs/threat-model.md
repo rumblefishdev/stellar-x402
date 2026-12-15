@@ -286,7 +286,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
 - **Attack:** A client moves every user's `/verify`, `/settle` and pool traffic to a fallback RPC:
   it exhausts `RPC_URLS[0]`'s per-key quota until it answers 429. Upstream reports that as
   `unexpected_verify_error`, which moves nothing, but the shared client's next read (the AD-22
-  ledger read, a fee-stats read) fails there and moves every caller (0045 decision 21). Keeping
+  ledger read, a pool read) fails there and moves every caller (0045 decision 21). Keeping
   traffic there needs only to keep `RPC_URLS[0]` failing.
 - **Mitigation:** Calls return to `RPC_URLS[0]` only when a probe (`getLatestLedger`, no client
   payload) finds it healthy and at most 2 ledgers behind, so no payload can bring it back early or

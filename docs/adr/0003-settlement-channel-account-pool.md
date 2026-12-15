@@ -53,8 +53,9 @@ accounts (`packages/signer-pool`).
   or past its time bound.
 - **Pipelining.** While a channel's transaction is pending, the next queued call prepares the
   next envelope for it and sends it once the first one lands.
-- **A queue-aware fee bid.** The inclusion fee is a `getFeeStats` percentile and rises with the
-  pool's backlog up to a configured ceiling. The app turns this on; the library default is off.
+- **A queue-aware fee bid.** The inclusion fee is a fixed bid per operation, which can rise with
+  the pool's backlog up to a configured ceiling. The app sets the bid (10,000 stroops by default,
+  task 0010) and turns the rise on; the library default is off.
 - **`pending` instead of failure.** If a transaction isn't final within its bound plus a grace
   period, `submit()` returns `pending` with the hash and keeps confirming in the background. The
   app maps this to x402's `settlement_pending` (task 0009).
@@ -117,8 +118,8 @@ accounts (`packages/signer-pool`).
 - A prepared envelope is simulated before the previous transaction lands. No testnet
   settlement failed because of this, but it is unmeasured on mainnet.
 - The app still has to build `settlement_pending`, a durable settlement record, the deadline
-  from the client's signature and zero-amount handling (task 0009). The mainnet fee curve is
-  task 0010.
+  from the client's signature and zero-amount handling (task 0009). Task 0010 set the
+  mainnet bid from closed ledgers.
 
 ## References
 

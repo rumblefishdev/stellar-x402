@@ -50,8 +50,10 @@ It also found that two fee ceilings disagreed:
     the archived entries it touches and pays their rent in its resource fee. Above the ceiling the
     payment is refused and the message names the entries; below it the facilitator pays, as it
     pays any rent.
-  - `feeEscalation` is set by the app: interim testnet values in Tranche 1, mainnet values from
-    task 0010.
+  - The bid is 10,000 stroops per operation unless `INCLUSION_FEE_STROOPS` sets another (task
+    0010). The network charges the ledger's price, 100 in most ledgers, so the bid costs more only
+    when the ledgers are dear.
+  - `feeEscalation` is set by the app, and is off unless configured.
 - **Rate limiting.**
   - One middleware with separate budgets for `/verify`, `/settle` and `/discovery/*`; 429 when
     exceeded.

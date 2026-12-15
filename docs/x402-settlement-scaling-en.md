@@ -429,6 +429,8 @@ Status of every decision: **proposed**. To be approved by the team. They were no
 
 **Update 2026-12-14 (task 0010, S3 done from closed ledgers):** the numbers above are October's. Since the limits upgrade of 2026-10-22 (864,000 B of transactions per ledger), write bytes fill a ledger first. A bid of 200 per operation finds room in the next ledger in 99% of cases and 100 in 80%. Bids above 200 gain almost nothing.
 
+**Update 2026-12-15 (task 0010, mainnet's whole history):** the bid is now a fixed 10,000 stroops per operation, and the `getFeeStats` bid is gone. The network charges the ledger's price, not the bid, so a high bid costs more only in dear ledgers. Over one ledger in every 10 minutes since February 2024, the price was above 200 in 3.0% of ledgers and above 10,000 in 0.5%; in June 2025 it was above 200, at most 491, in about a third of them. Bids above 200 do gain in such periods, which two months of data did not show.
+
 **Rejected**: A fixed 100-stroop bid: today it loses in almost half of the ledgers.
 
 ### ADR-R3 · No atomic batch with bisection
