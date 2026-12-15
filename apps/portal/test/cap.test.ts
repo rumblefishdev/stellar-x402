@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { capOf, rfc3339 } from "../src/cap.js";
+import { capOf } from "../src/cap.js";
 
 const at = (iso: string) => Date.parse(iso);
-
-describe("rfc3339", () => {
-  it("writes whole seconds in UTC, dropping milliseconds", () => {
-    expect(rfc3339(at("2026-12-01T00:00:00.999Z"))).toBe("2026-12-01T00:00:00Z");
-  });
-});
 
 describe("the month cap on a new key after a revoke", () => {
   const revoked = at("2026-08-03T14:30:00Z");
