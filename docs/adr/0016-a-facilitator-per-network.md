@@ -49,7 +49,8 @@ path only.
   - It passes a seller's API key on only to a network that takes one, mainnet alone today (ADR
     0007), and never on `/discovery/*` (task 0179). A seller's client sends one key whatever the
     network, so testnet's facilitator would otherwise receive keys that mainnet accepts, and a
-    break-in there could read them. If testnet ever checks a key, it joins the router's list first.
+    break-in there could read them. If testnet ever checks a key, `requiresApiKey` in
+    `@stellar-x402/config` names it, and the router follows that one rule.
   - It never retries a `/settle`, and when the client leaves it aborts the forwarded request, so
     the facilitator sees the client leave as it does today. It sets no time limit of its own on
     a forwarded answer, so it never cuts a settle the facilitator still runs within its budget
