@@ -680,18 +680,20 @@ export class SettlementSubmitter {
     // or a payload that can still land elsewhere would be reported `expired` (0073 decision 1).
     const maxTime =
       maxLedger === undefined ? Math.floor(this.now() / 1000) + this.timeoutSeconds : undefined;
-    const draft = new TransactionBuilder(new Account(source, sequence.toString()), {
-      fee: String(fee),
-      networkPassphrase: this.passphrase,
-      // A maxTime of 0 is no time bound.
-      timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
-      // A ledger bound's maxLedger is exclusive; ours is the last ledger it may land in.
-      ...(maxLedger !== undefined && {
-        ledgerbounds: { minLedger: 0, maxLedger: maxLedger + 1 },
-      }),
-    })
-      .addOperation(Operation.invokeHostFunction(call))
-      .build();
+    const build = (bid: number) =>
+      new TransactionBuilder(new Account(source, sequence.toString()), {
+        fee: String(bid),
+        networkPassphrase: this.passphrase,
+        // A maxTime of 0 is no time bound.
+        timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
+        // A ledger bound's maxLedger is exclusive; ours is the last ledger it may land in.
+        ...(maxLedger !== undefined && {
+          ledgerbounds: { minLedger: 0, maxLedger: maxLedger + 1 },
+        }),
+      })
+        .addOperation(Operation.invokeHostFunction(call))
+        .build();
+    const draft = build(fee);
     const txSequence = BigInt(draft.sequence);
 
     // Enforce auth, so a call missing a signed entry fails here, not on chain with the fee paid.
