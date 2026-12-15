@@ -70,11 +70,7 @@ async function deadUrl(): Promise<string> {
 
 async function startRouter(networks: Record<string, string>, defaultNetwork = TESTNET) {
   const { createRouter } = await import("../src/router.js");
-  const { server }: { server: http.Server } = createRouter({
-    networks,
-    defaultNetwork,
-    keyNetworks: [PUBNET],
-  });
+  const { server }: { server: http.Server } = createRouter({ networks, defaultNetwork });
   return listen(server);
 }
 
@@ -944,7 +940,6 @@ describe("stopping", () => {
     const router: { server: http.Server; stop: () => Promise<void> } = createRouter({
       networks,
       defaultNetwork: TESTNET,
-      keyNetworks: [PUBNET],
     });
     const url = await listen(router.server);
     return { url, stop: router.stop };
@@ -1110,11 +1105,7 @@ describe("a table of networks without the default network", () => {
       const { createRouter } = await import("../src/router.js");
 
       expect(() =>
-        createRouter({
-          networks: { [TESTNET]: testnet.url },
-          defaultNetwork: name,
-          keyNetworks: [PUBNET],
-        }),
+        createRouter({ networks: { [TESTNET]: testnet.url }, defaultNetwork: name }),
       ).toThrow(name);
     });
   }

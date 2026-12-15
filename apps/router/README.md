@@ -5,8 +5,8 @@ the router sends each request to the right one:
 
 - `POST /verify` and `POST /settle`: to the facilitator of the network the body's
   `paymentRequirements.network` names, forwarded once, unchanged but for the seller's API key:
-  the `Authorization` header goes only to a network that takes keys (mainnet alone, `KEY_NETWORKS`
-  in `src/main.ts`), and is dropped for any other. A body the router can't read a
+  the `Authorization` header goes only to a network that takes keys (mainnet alone, `requiresApiKey`
+  in `@stellar-x402/config`, the rule the facilitator checks keys by), and is dropped for any other. A body the router can't read a
   network from (not JSON, compressed, or naming none) goes to the default network's facilitator,
   which answers it as it answers any malformed request. A body past the facilitator's 65,536 bytes
   gets the router's own 413 `payload_too_large`. A network the router doesn't list gets the

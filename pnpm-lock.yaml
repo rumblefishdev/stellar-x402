@@ -233,6 +233,9 @@ importers:
 
   apps/router:
     dependencies:
+      '@stellar-x402/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       httpxy:
         specifier: ^0.5.6
         version: 0.5.6
