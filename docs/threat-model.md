@@ -617,9 +617,9 @@ covered here.
   if it is checked after; remembering unknown hashes stops only a repeated key, and a flood makes up
   a new one each time. Mainnet opens on the Free plan (decided 2026-12-15): a small flood that
   looks like normal traffic may pass Cloudflare, and a paid plan with a rate rule for our hostname
-  follows if one hurts. The registry's lookup alone answered about 4,800 keys a second on 3
-  connections, and 5,000 requests at once waited 1.1 s at the median (a local Postgres, not the
-  server). The pool stays at 3 unless mainnet's traffic shows it is too small. No alarm watches the 401s yet: they
+  follows if one hurts. How many keys a
+  second the registry's pool of 3 answers on the server isn't measured; it stays at 3 unless
+  mainnet's traffic shows it is too small. No alarm watches the 401s yet: they
   are in `http_requests_total` under their route, with the status as a log field only.
 
 #### Guessing a key, or learning which keys exist

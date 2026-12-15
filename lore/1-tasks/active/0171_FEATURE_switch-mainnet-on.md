@@ -118,6 +118,9 @@ hub sees from that moment.
   deploy verifies that for its digest and refuses without it. The router's image and deploy get
   the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
   could answer a seller `success` for a payment that never settled (from 0126).
+- A payment after the router's deploy too, before its table lists mainnet: a router that breaks
+  `/settle` breaks both networks at once, and no deploy checks it. Deploy production's payment
+  doesn't run for a push that changes only the router.
 - Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
   pays once after each deploy and marks the digest on the `production` environment's deployment, and
   `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A

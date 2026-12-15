@@ -3257,7 +3257,18 @@ between them starts the database with no push of its WAL.
 
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
-6. **Its first deploy,** with testnet's digest:
+6. **Its first deploy,** with testnet's digest. `digest.good` says that the image started, not that a
+   payment settled through it, and a deploy by hand skips that check. So first, on the admin's
+   machine, read testnet's latest marks; go on only if the digest below is among them:
+
+   ```sh
+   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=5' --jq '.[].id' |
+     while read -r id; do
+       gh api "repos/rumblefishdev/stellar-x402/deployments/$id/statuses" --jq '.[].description'
+     done | grep 'paid on testnet'
+   ```
+
+   Then on the server:
 
    ```sh
    digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
@@ -3302,7 +3313,9 @@ Not set up yet (task 0171):
 2. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
 3. The `refuse` job leaves `deploy-pubnet.yml`, and the deploy's `needs` becomes `paid`: without it
-   mainnet would take an image no testnet payment settled through.
+   mainnet would take an image no testnet payment settled through. Only once testnet requires an
+   API key and `E2E_API_KEY` is set: until then the payment skips the key's check and its account's
+   budget, which every mainnet payment passes.
 
 A deploy by hand on the server skips that check, so it stays for the first deploy and an
 emergency.

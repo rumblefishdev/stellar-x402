@@ -303,7 +303,8 @@ One request or one stop must never outlast the layer in front of it:
   environment, for rollback and the record. Each network deploys and rolls back on its own
   ([ADR 0016](0016-a-facilitator-per-network.md)); every network runs the same image.
   After each testnet deploy one payment settles through it and marks the digest, and mainnet's
-  workflow takes only a marked digest (decided 2026-12-15, task 0171). A staging environment ahead
+  workflow takes only a marked digest (decided 2026-12-15, task 0171). The mark covers one `exact`
+  payment in XLM, not USDC, `upto` or mainnet's own settings. A staging environment ahead
   of production was rejected: a third set of containers and channels to keep.
 - **GitHub Actions deploys over SSH:**
   - GitHub-hosted runners reach the server's SSH port, which the server's setup already opens to
