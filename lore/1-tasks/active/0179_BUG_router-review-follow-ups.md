@@ -37,8 +37,8 @@ the router's table and mainnet takes keys. From then on, the router forwards a s
 `Authorization` header to testnet's facilitator, which takes no key. The router is the one place
 to stop it. The threat model has no entry for the router. Two more things go wrong once 0171
 makes mainnet the default network: the conformance gate and the MCP server's search. The rest is
-mostly docs that describe the router differently from its code. Part 5 also caps the router's
-drain of an oversized body. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the
+mostly docs that describe the router differently from its code. Whether the router caps its
+drain of an oversized body is 0038's question. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the
 default network. Parts 5 to 8 are mostly docs.
 
 ## Context
@@ -120,14 +120,13 @@ default network. Parts 5 to 8 are mostly docs.
      Cloudflare's upload cap stop it, and `417da3dc`'s message records 100 MB being read.
      `threat-model.md:687-688` covers a parse of at most 64 KiB, not an unbounded read. A caller
      on the shared Docker networks never passes the edge. Today those networks hold the
-     facilitators, not the router, so reaching the router is a further step. Cap the drain: past
-     N bytes or N seconds, stop reading and close the connection. If it stays uncapped, name
-     Cloudflare's upload cap and the router's `requestTimeout` as its only bounds in ADR 0016
-     and the threat model.
-   - Reword ADR 0016:72-73. The router keeps at most 64 KiB and drops the rest up to the cap,
+     facilitators, not the router, so reaching the router is a further step. Whether to cap the drain
+     is 0038's question (the owner, 2026-12-15); until then ADR 0016 and the threat model name
+     Cloudflare's upload cap and the router's `requestTimeout` as its only bounds.
+   - Reword ADR 0016:72-73. The router keeps at most 64 KiB and reads the rest to its end,
      then answers its own 413. Add that its 413 and its `invalid_network` count in no limiter.
-   - Correct `m1-spine.md:208`, `threat-model.md:683-684` and the facilitator README at :59 and
-     :84-85.
+   - Correct `m1-spine.md:208` and the facilitator README at :59 and :84-85. The threat model's
+     passage already says it (PR #361).
    - ADR 0007:186-188 still holds for a malformed body, which goes to the default network's
      facilitator (`router.ts:110`). Add that behind the router, an oversized body gets the
      router's 413 and counts nowhere.
@@ -187,14 +186,8 @@ network. It holds no key and no state.
   `/supported` is falsified keeps the false list until its next start. The router is one process
   for both networks: if it stops or hangs, both networks stop at once.
 
-#### A flood of oversized bodies
-
-- **Attack:** Someone sends bodies larger than 64 KiB. The router reads every byte of such a body
-  before it answers its own 413, and that answer counts in no limiter.
-- **Mitigation:** The router stops reading past a cap (N bytes or N seconds) and closes the
-  connection. Cloudflare's upload cap bounds what comes through the edge.
-- **Residual risk:** A caller that doesn't pass the edge is bounded only by the router's cap.
-  The router serves both networks, so a flood slows both at once.
+Oversized and unfinished bodies went into the threat model under "The router stops"; a cap on
+them is 0038's question.
 ```
 
 ### Left to do
@@ -222,7 +215,7 @@ network, and already waits for this task.
 - [x] Whether the router limits an oversized or unfinished body is 0038's question, with the memory
       it measured; the threat model names today's bounds
 - [x] The e2e suite passes against the deployed address, which is the router since 2026-12-14
-- [ ] ADR 0016:72-73, `m1-spine.md:208`, `threat-model.md:683-684`, the facilitator README at :59
+- [ ] ADR 0016:72-73, `m1-spine.md:208`, the facilitator README at :59
       and :84-85, and ADR 0007:186-188 describe what the router reads and counts, as the code does
 - [ ] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
       copy in sorobanscan-api-portal match the router
