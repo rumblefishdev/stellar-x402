@@ -63,8 +63,8 @@ export interface VerifierDeps {
   /** Reads `payTo`'s balance entry, behind upstream's fee refusal only (0107). */
   rpc: Pick<SorobanRpc, "getLedgerEntries">;
   /**
-   * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries and
-   * the bid read before them; 10,000 by default. Upstream's RPC and Horizon clients have no timeout
+   * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries;
+   * 10,000 by default. Upstream's RPC and Horizon clients have no timeout
    * of their own. The AD-22 ledger read comes after it, with `FallbackRpc`'s own timeout, and so
    * does the trustline lookup, with a limit of its own.
    */

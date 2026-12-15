@@ -43,7 +43,7 @@ function failover(
     endpoints.map(({ name }) => ({ name, rpc: rpcs[name] ?? ({} as SorobanRpc) })),
     { timeoutMs: 20, onSwitch: (from, to, _error, by) => switches.push(`${from}->${to} by ${by}`) },
   );
-  const upstream = failoverUpstream(async () => endpoints, { active: shared, ...opts });
+  const upstream = failoverUpstream(endpoints, { active: shared, ...opts });
   return { upstream, shared, switches };
 }
 
@@ -120,30 +120,6 @@ describe("failoverUpstream", () => {
     expect(trace).toEqual({ rpc: "b" });
     expect(a.verify).not.toHaveBeenCalled();
     expect(switches).toEqual(["a->b by getLatestLedger"]);
-  });
-
-  it("reads the active endpoint after the endpoints, so a bid read that moved it counts", async () => {
-    // With fee-stats bids, `endpoints` reads the bid over the shared client first (AD-10).
-    const a = endpoint("a", "hang");
-    const b = endpoint("b", valid);
-    const switches: string[] = [];
-    const shared = new FallbackRpc(
-      [
-        { name: "a", rpc: { getFeeStats: () => Promise.reject(new Error("down")) } as SorobanRpc },
-        { name: "b", rpc: { getFeeStats: async () => ({}) } as unknown as SorobanRpc },
-      ],
-      { onSwitch: (from, to, _e, by) => switches.push(`${from}->${to} by ${by}`) },
-    );
-    const upstream = failoverUpstream(
-      async () => {
-        await shared.getFeeStats();
-        return [a, b];
-      },
-      { active: shared, timeoutMs: 20 },
-    );
-    await expect(upstream.verify(payload, requirements)).resolves.toEqual(valid);
-    expect(a.verify).not.toHaveBeenCalled();
-    expect(switches).toEqual(["a->b by getFeeStats"]);
   });
 
   it("moves calls on along the endpoints one call finds failing", async () => {
@@ -237,29 +213,10 @@ describe("failoverUpstream", () => {
     await expect(upstream.verify(payload, requirements)).resolves.toEqual(invalid);
   });
 
-  it("reads the endpoints once per call, before any endpoint's deadline starts", async () => {
-    vi.useFakeTimers();
-    try {
-      const a = endpoint("a", valid);
-      // A bid read that takes longer than one endpoint's timeoutMs.
-      const endpoints = vi.fn(
-        () => new Promise<UpstreamEndpoint[]>((resolve) => setTimeout(() => resolve([a]), 15)),
-      );
-      const shared = new FallbackRpc([{ name: "a", rpc: {} as SorobanRpc }]);
-      const upstream = failoverUpstream(endpoints, { active: shared, timeoutMs: 10 });
-      const answer = upstream.verify(payload, requirements);
-      await vi.advanceTimersByTimeAsync(15);
-      await expect(answer).resolves.toEqual(valid);
-      expect(endpoints).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("needs an endpoint", async () => {
     const shared = new FallbackRpc([{ name: "a", rpc: {} as SorobanRpc }]);
     await expect(
-      failoverUpstream(async () => [], { active: shared }).verify(payload, requirements),
+      failoverUpstream([], { active: shared }).verify(payload, requirements),
     ).rejects.toThrow("at least one endpoint");
   });
 });

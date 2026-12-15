@@ -34,6 +34,7 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 3) {
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),
     channels: channels.slice(0, n),
+    inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
     ...opts,
@@ -218,6 +219,7 @@ describe("SettlementSubmitter", () => {
           networkPassphrase: PASSPHRASE,
           signer: keypairSigner(facilitator),
           channels: [facilitator.publicKey()],
+          inclusionFee: 100,
         }),
     ).toThrow("cannot also be a channel");
   });

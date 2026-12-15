@@ -25,7 +25,10 @@ The suite kills whatever listens on ports 4022–4060 before it starts.
 
 ## What it does
 
-1. Reads the Stellar signers from `GATE_FACILITATOR_URL/supported`, before any payment.
+1. Reads testnet's signers from `GATE_FACILITATOR_URL/supported` and the commit that settles on
+   testnet from its `/health`, before any payment. Behind our router (ADR 0016) both are testnet's
+   own, whichever network is the default. The router answers `/supported` with a 503 while any
+   network's facilitator is down, and the gate then stops: run it again once both answer.
 2. Clones the suite at the commit pinned in `src/upstream.ts` into a new folder in `/tmp`
    (not `$TMPDIR`, which on macOS names a per-user folder that stack traces in `suite.json` would
    carry), deleted when the gate exits, so no build from an earlier run is reused.
@@ -77,7 +80,7 @@ record. Each holds two files:
 - `suite.json`: the suite's own `--output-json` file, copied byte for byte. It is what the
   unmodified x402 tests say: one row per scenario with its transaction hash.
 - `gate.json`: what the gate says about it: `suite.json`'s name and SHA-256, the upstream repo and
-  commit, the gate's commit, the date, the facilitator URL, the commit its `/health` names (null when it names none)
+  commit, the gate's commit, the date, the facilitator URL, the commit its `/health` names for testnet (null when it names none)
   and its signers, the command, when the run started and the
   last ledger closed before it, the suite's exit code, whether the gate passed and why not, and each transaction as the chain shows
   it (ledger, time, fee payer, call, signed envelope). Only runs against our facilitator are committed (task 0029); a

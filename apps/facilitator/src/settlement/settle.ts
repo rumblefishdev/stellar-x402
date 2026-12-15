@@ -70,8 +70,8 @@ export const SETTLE_MIN_VALIDITY_LEDGERS = 2;
 
 /**
  * Refusals that mean `/settle` disagreed with a `/verify` that accepted: the fee rose above the
- * ceiling (a new fee-stats reading or escalation, caught by the pool or by `/settle`'s own
- * re-check), or the auth expiry came too close while the call waited for a channel.
+ * ceiling (a new simulation, caught by the pool or by `/settle`'s own re-check), or the auth
+ * expiry came too close while the call waited for a channel.
  */
 export const REFUSED_AFTER_VERIFY = new Set<string>([
   SETTLE_REASONS.fee,
