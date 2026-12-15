@@ -160,7 +160,7 @@ describe("the fee ceiling at /verify and in the pool (AD-10)", () => {
     INCLUSION_FEE_STROOPS: String(BID),
   });
   // One fee configuration for both, as `main()` builds it.
-  const fees = feeSettings(config.fees, poolRpc);
+  const fees = feeSettings(config.fees);
 
   /** Real upstream `ExactStellarScheme`, as `main()` wires it: did it refuse the fee? */
   async function verifyRefuses(): Promise<boolean> {
@@ -278,7 +278,7 @@ describe("real upstream refusing a payment with no trustline (0078)", () => {
     const verify = buildVerifier(
       config,
       shared,
-      feeSettings(config.fees, shared),
+      feeSettings(config.fees),
       logger,
       memoryMetrics().for({ network: config.network }),
     );
@@ -326,7 +326,7 @@ describe("real upstream with a down first RPC URL (AD-3)", () => {
     const verify = buildVerifier(
       config,
       shared,
-      feeSettings(config.fees, shared),
+      feeSettings(config.fees),
       logger,
       memoryMetrics().for({ network: config.network }),
     );
@@ -428,7 +428,7 @@ describe("a fee refusal for a payment that restores archived state (task 0066)",
     return buildChecks(
       config,
       shared,
-      feeSettings(config.fees, shared),
+      feeSettings(config.fees),
       logger,
       memoryMetrics().for({ network: config.network }),
     );

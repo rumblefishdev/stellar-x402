@@ -616,7 +616,7 @@ describe("main()", () => {
         owner: "operator:acme",
         now: Date.now(),
       });
-      // The real verifier's answer: this process serves testnet until 0126.
+      // The real verifier's answer: this process serves testnet.
       expect(await verify({ authorization })).toEqual([
         200,
         {

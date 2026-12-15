@@ -75,6 +75,13 @@ remove, and how deploys stay safe once every one of them reaches mainnet.
   can use up the budget. Decide whether the edge stops the flood or a guard on refusals in the
   facilitator does, and size that pool with it (threat model, "Requests without a valid key, in
   bulk"; Stanisław's review of #185).
+- **Unfinished requests at the router** (from 0179): the router holds each `/verify` and `/settle`
+  body, up to 64 KiB, until it has all of it, and Node waits 300 s for one. 2,000 requests held one
+  byte short took it to 214 MB of memory and 4,000 to 342 MB (Node 22 on a laptop, 2026-12-15); its
+  container has 256 MB, and both networks stop with it: after 5 starts in 5 minutes its unit stays
+  down until an operator resets it. Decide whether the edge bounds them, or the
+  router does with Node's own `requestTimeout` and `headersTimeout`, and size its memory limit. The
+  same answer covers a body over the limit, which the router reads to its end before its 413.
 - **Cloudflare's plan:** the Free plan has no uptime SLA. Business (about $200 a month, for the
   whole zone) has one. Decide whether mainnet needs it, weighed against the one server, which
   is the larger risk.

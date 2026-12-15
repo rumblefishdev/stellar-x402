@@ -20,7 +20,6 @@ export {
   type RpcEndpoint,
 } from "./fallback-rpc.js";
 export { failureCause, type FailureCause } from "./failure-cause.js";
-export { FEE_STATS_MIN_STROOPS, feeStatsInclusionFee, type FeeStatsOptions } from "./fees.js";
 export { LedgerClock } from "./ledger-clock.js";
 export {
   CHANNEL_STARTING_BALANCE,
@@ -51,7 +50,6 @@ export {
   cannotLand,
   rewrappedOutcome,
   type ContractCall,
-  type FeeEscalation,
   type SignedBounds,
   type SubmitOptions,
   type SubmitterOptions,

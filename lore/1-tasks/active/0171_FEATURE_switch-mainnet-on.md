@@ -72,8 +72,7 @@ hub sees from that moment.
   - the parts of 0038 that gate traffic, decided 2026-12-15: a promotion must settle a payment on
     testnet first; `production-pubnet` has `production`'s reviewers and rules; Cloudflare stays on
     the Free plan; the registry's pool stays at 3;
-  - 0179's parts 1 and 2: the router drops a seller's API key on its way to testnet, and the
-    threat model has the router's entry.
+  - 0126's last PR and 0179's part 2: the threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
   the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
@@ -137,8 +136,10 @@ hub sees from that moment.
   - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
     that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
     `networks`: give each network its own readiness signal before the default changes. The
-    conformance gate reads `commit` from the top of `/health` and pays on testnet: point it at
-    `networks["stellar:testnet"]`.
+    conformance gate already reads testnet's own part (0179).
+  - The e2e suite expects `invalid_network` for pubnet while the deployed router lists no pubnet
+    signers, and its two 401 tests from then on (`e2e/test/service.e2e.test.ts`, 0179): nothing
+    to edit, but run it once after the switch.
   - A body the router can't read a network from goes to the default network's facilitator, so
     from the switch on mainnet's process answers, and counts, malformed traffic.
   - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
@@ -237,13 +238,19 @@ hub sees from that moment.
   with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
   of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
   sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
-  move. Re-count the keys then.
+  move. Decide how the rows are checked before the copy: whoever broke into testnet's facilitator
+  could have added a key or raised a plan there (threat model, "Router"). Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
 - Decide before the portal moves whether testnet stays keyless (from 0126). For `exact` it
   needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
   only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
   testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
+  The router passes a key on to both networks, so it needs no change either way.
+  Decide with it whether one key works on both networks or each network has its own, for example by
+  a prefix per network. Today the move copies testnet's keys to mainnet, so a key read in transit on
+  testnet spends on mainnet. A key per network stops that only if the seller's client sends each
+  network its own key: today's SDK client sends its one key whatever the network.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
@@ -257,7 +264,7 @@ hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
-- [ ] Whether testnet needs an API key is decided and recorded in ADR 0007
+- [ ] Whether testnet needs an API key, and whether one key works on both networks, is decided and recorded in ADR 0007
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill

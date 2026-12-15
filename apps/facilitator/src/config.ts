@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
-import { FEE_STATS_MIN_STROOPS } from "@stellar-x402/signer-pool";
 import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { z } from "zod";
 import { requiresApiKey } from "./http/api-key.js";
@@ -13,7 +12,8 @@ import { requiresApiKey } from "./http/api-key.js";
  * Only `src/main.ts` reads `process.env`; everything else gets the parsed {@link Config} through
  * constructors.
  *
- * Numeric defaults are interim testnet values; mainnet fee values come from task 0010.
+ * Numeric defaults are interim testnet values, except the fee ceiling and the inclusion bid, which
+ * task 0010 set from mainnet's ledgers.
  */
 
 /** Largest delay `setTimeout` accepts; longer ones fire at once. */
@@ -54,8 +54,6 @@ const stroops = (min: bigint) =>
     .regex(/^\d+$/, "must be a whole number of stroops")
     .transform((value) => BigInt(value))
     .refine((value) => value >= min, `must be at least ${min}`);
-/** The floor of `signer-pool`'s `feeStatsInclusionFee` bid, used when no bid is set. */
-const FEE_STATS_MIN_BID_STROOPS = BigInt(FEE_STATS_MIN_STROOPS);
 
 /** Largest int64: spend amounts are `bigint` columns in the store. */
 const INT64_MAX = 9_223_372_036_854_775_807n;
@@ -163,11 +161,10 @@ const envSchema = z
     /** The commit the image was built from (its Dockerfile); unset on a local run. */
     GIT_COMMIT: z.string().optional(),
     /**
-     * Required, comma-separated, tried in order, at most 3: the pool and the ledger and fee-stats reads
+     * Required, comma-separated, tried in order, at most 3: the pool and the ledger reads
      * move to the next on a failure and stay there. Upstream verify (one scheme per URL) fails over
      * on its own and returns to the first once a probe finds it healthy (AD-3). Each URL adds 10 s
-     * to upstream verify's worst case, twice that with fee-stats bids, which `/settle`'s budget
-     * must hold (ADR 0011).
+     * to upstream verify's worst case, which `/settle`'s budget must hold (ADR 0011).
      */
     RPC_URLS: list.pipe(
       z
@@ -229,18 +226,15 @@ const envSchema = z
     /** Fee ceiling for upstream verify and the pool alike (AD-10). */
     MAX_FEE_STROOPS: feeStroops.default("250000"),
     /**
-     * Inclusion bid; unset means the pool's fee-stats provider (at least 100). A settlement pays
-     * it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
+     * Inclusion bid per operation: the most a settlement pays for its place in a ledger. The network
+     * charges the ledger's own price, 100 stroops in most ledgers, however much higher the bid is.
+     * Over mainnet's history to 2026-12-14 the price was above 1,000 in 0.6% of ledgers (0010). A
+     * settlement bids it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
      */
-    INCLUSION_FEE_STROOPS: feeStroops.optional(),
-    FEE_ESCALATION_FACTOR: z
-      .string()
-      .regex(/^\d+(\.\d+)?$/, "must be a decimal number")
-      .transform(Number)
-      // The pool refuses a factor of 1 or less at construction.
-      .refine((value) => value > 1 && value <= 100, "must be above 1 and at most 100")
-      .optional(),
-    FEE_ESCALATION_MAX_STROOPS: int(100).optional(),
+    INCLUSION_FEE_STROOPS: feeStroops.default("1000"),
+    /** The bid no longer rises with the queue (0010); refused, like `STORE`. */
+    FEE_ESCALATION_FACTOR: z.string().optional(),
+    FEE_ESCALATION_MAX_STROOPS: z.string().optional(),
 
     /**
      * Least ledgers left before the payer's auth expires (AD-22): 2 for the pool plus about 2 of
@@ -352,22 +346,10 @@ const envSchema = z
   )
   // Under the fee bump the bid is paid twice (AD-10), and the ceiling also pays the resource fee,
   // which is never 0: twice the bid at the ceiling fails every payment.
-  .refine(
-    (env) =>
-      env.INCLUSION_FEE_STROOPS === undefined ||
-      2n * env.INCLUSION_FEE_STROOPS < env.MAX_FEE_STROOPS,
-    { message: "must be below half of MAX_FEE_STROOPS", path: ["INCLUSION_FEE_STROOPS"] },
-  )
-  // The same for the fee-stats bid, which is never below its floor.
-  .refine(
-    (env) =>
-      env.INCLUSION_FEE_STROOPS !== undefined ||
-      2n * FEE_STATS_MIN_BID_STROOPS < env.MAX_FEE_STROOPS,
-    {
-      message: `must be above ${2n * FEE_STATS_MIN_BID_STROOPS}, twice the fee-stats bid's floor`,
-      path: ["MAX_FEE_STROOPS"],
-    },
-  )
+  .refine((env) => 2n * env.INCLUSION_FEE_STROOPS < env.MAX_FEE_STROOPS, {
+    message: "must be below half of MAX_FEE_STROOPS",
+    path: ["INCLUSION_FEE_STROOPS"],
+  })
   .refine((env) => env.MAX_VALIDITY_LEDGERS > env.MIN_VALIDITY_LEDGERS, {
     message: "must be above MIN_VALIDITY_LEDGERS",
     path: ["MAX_VALIDITY_LEDGERS"],
@@ -399,6 +381,14 @@ const envSchema = z
     message:
       'is no longer read: the breakers are fixed in code, see "Breakers" in the facilitator README (task 0024)',
     path: ["BREAKER_FAILURES"],
+  })
+  .refine((env) => env.FEE_ESCALATION_FACTOR === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_FACTOR"],
+  })
+  .refine((env) => env.FEE_ESCALATION_MAX_STROOPS === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_MAX_STROOPS"],
   })
   .refine((env) => env.BREAKER_COOLDOWN_MS === undefined, {
     message:
@@ -484,8 +474,7 @@ export interface Config {
   databaseUrl: string;
   fees: {
     maxFeeStroops: bigint;
-    inclusionFeeStroops?: bigint;
-    escalation?: { factor?: number; max?: number };
+    inclusionFeeStroops: bigint;
   };
   settlement: {
     minValidityLedgers: number;
@@ -599,10 +588,6 @@ function parseEnv<S extends z.ZodTypeAny>(
 
 export function parseConfig(env: Record<string, string | undefined>): Config {
   const e = parseEnv(envSchema, env);
-  const escalation =
-    e.FEE_ESCALATION_FACTOR !== undefined || e.FEE_ESCALATION_MAX_STROOPS !== undefined
-      ? { factor: e.FEE_ESCALATION_FACTOR, max: e.FEE_ESCALATION_MAX_STROOPS }
-      : undefined;
   return {
     network: e.NETWORK,
     port: e.PORT,
@@ -624,7 +609,6 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     fees: {
       maxFeeStroops: e.MAX_FEE_STROOPS,
       inclusionFeeStroops: e.INCLUSION_FEE_STROOPS,
-      escalation,
     },
     settlement: {
       minValidityLedgers: e.MIN_VALIDITY_LEDGERS,

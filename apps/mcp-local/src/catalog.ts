@@ -62,7 +62,7 @@ const LIST_RESOURCES_OUTPUT = { items: z.array(SUMMARY), pagination: PAGINATION 
 const SEARCH_RESOURCES_INPUT = LIST_RESOURCES_INPUT.omit({ offset: true }).extend({
   query: z.string().describe("What you need, in your own words"),
   network: LIST_RESOURCES_INPUT.shape.network.describe(
-    "Network the payment is made on; without it, both are searched",
+    "Network the payment is made on; without it, the one this server pays on",
   ),
   cursor: z
     .string()
