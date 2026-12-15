@@ -49,6 +49,7 @@ function setup(opts: Partial<SubmitterOptions> = {}) {
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),
     channels: channels.slice(0, 1),
+    inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
     ...opts,

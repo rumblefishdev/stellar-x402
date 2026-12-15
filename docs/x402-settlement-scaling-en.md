@@ -11,7 +11,7 @@ How many x402 payments a facilitator can settle per second, and how to get past 
 3. **Direction A (batching) gives at most ≈1.6×.** A try/skip router isolates bad items: bad signatures, replays, expiry and insufficient funds are caught and rolled back, and the nonce stays unused. Budget overruns, entries outside the footprint and events over 16 KiB cannot be caught. Batching `exact` also breaks the current Stellar spec, which allows a single `transfer` per transaction.
 4. **Direction B only makes sense as a deposit-backed channel.** That means a Stellar binding of the x402 `batch-settlement` scheme, which already runs on EVM (CDP) and Solana (PayAI). "Cashier-style" netting on credit turns the facilitator into an entity holding funds (MiCA, PSD2, FinCEN). True multilateral netting gains almost nothing in x402, because payments flow one way: from buyer to seller.
 
-**Recommendation.** For now, stay with A0: one payment = one transaction through the channel pool from PR #4, plus a dynamic inclusion-fee bid and `settlement_pending`. The path to scale is B2, a Stellar binding for `batch-settlement`: one immutable escrow contract for many channels, with ed25519 vouchers, agreed with the x402 TSC. Treat A2 (try/skip router) only as a spike and an upstream proposal. Reject A1 (atomic batch with bisection) and netting on credit.
+**Recommendation.** For now, stay with A0: one payment = one transaction through the channel pool from PR #4, plus a high inclusion-fee bid (fixed since task 0010, see ADR-R2) and `settlement_pending`. The path to scale is B2, a Stellar binding for `batch-settlement`: one immutable escrow contract for many channels, with ed25519 vouchers, agreed with the x402 TSC. Treat A2 (try/skip router) only as a spike and an upstream proposal. Reject A1 (atomic batch with bisection) and netting on credit.
 
 - **1 op / tx**: Soroban allows one InvokeHostFunction per transaction
 - **266,240 B**: Soroban transaction-size limit per ledger (mainnet)
@@ -423,15 +423,15 @@ Status of every decision: **proposed**. To be approved by the team. They were no
 
 **Context**: 47% of ledgers are more than 90% full. About 98% of the bytes are KALE bidding 100–200 stroops. Free capacity depends on price, not on the protocol.
 
-**Decision**: A dynamic bid: a percentile from `getFeeStats`, raised as the queue grows, with a configurable ceiling. The mechanism already exists in PR #4 (`feeStatsInclusionFee`). Every bid increase goes into the metrics.
+**Decision** (2026-12-15, task 0010; it replaces October's, a `getFeeStats` percentile raised as the queue grows): a fixed bid of 1,000 stroops per operation, set by `INCLUSION_FEE_STROOPS`. The reasons are in the 2026-12-15 update below.
 
 **Consequences**: 1,000 stroops is ≈+2% of the `upto` cost. A bidding war is possible if the KALE bots raise their bids `[HYPOTHESIS]`. Needs a mainnet experiment (S3).
 
 **Update 2026-12-14 (task 0010, S3 done from closed ledgers):** the numbers above are October's. Since the limits upgrade of 2026-10-22 (864,000 B of transactions per ledger), write bytes fill a ledger first. A bid of 200 per operation finds room in the next ledger in 99% of cases and 100 in 80%. Bids above 200 gain almost nothing.
 
-**Update 2026-12-15 (task 0010):** the bid no longer rises with the queue. The network charges the ledger's price, not the bid, so a bid set high enough once does what escalation did, without the queue as a signal.
+**Update 2026-12-15 (task 0010, mainnet's whole history):** the bid is now a fixed 1,000 stroops per operation, and the `getFeeStats` bid is gone. The network charges the ledger's price, not the bid, so a high bid costs more only in dear ledgers. It no longer rises with the queue either: a queue means busy channels, not a dear ledger. Over one random ledger in every 10 minutes since February 2024, counting those with a contract call, the price was above 200 in 3.0% of ledgers, above 1,000 in 0.57% and above 10,000 in 0.52%; in June 2025 it was above 200, at most 491, in about a third of them. A fixed bid of 200 would have lost those ledgers, which two months of data did not show; the `getFeeStats` bid would have met them. It went because a fixed bid does as well without that read, which could add 20 s to a `/verify` when the RPC URLs hang.
 
-**Rejected**: A fixed 100-stroop bid: today it loses in almost half of the ledgers.
+**Rejected**: A fixed 100-stroop bid: it finds no room in the next ledger in about 20% of cases (December 2026; almost half in October).
 
 ### ADR-R3 · No atomic batch with bisection
 

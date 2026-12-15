@@ -1,11 +1,6 @@
-import { Account, Keypair, xdr, type rpc } from "@stellar/stellar-sdk";
+import { Account, Keypair, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
-import {
-  MAX_CHANNELS_PER_TX,
-  buildCreateChannelsTx,
-  checkChannel,
-  feeStatsInclusionFee,
-} from "../src/index.js";
+import { MAX_CHANNELS_PER_TX, buildCreateChannelsTx, checkChannel } from "../src/index.js";
 import { ledgerEntries } from "./fake-rpc.js";
 
 const PASSPHRASE = "Test SDF Network ; September 2015";
@@ -132,114 +127,5 @@ describe("checkChannel", () => {
   it("throws RPC errors other than not-found instead of reporting missing", async () => {
     const flaky = { getLedgerEntries: async () => Promise.reject(new Error("fetch failed")) };
     await expect(checkChannel(flaky, ch, fac)).rejects.toThrow("fetch failed");
-  });
-});
-
-describe("feeStatsInclusionFee", () => {
-  const stats = (p90: string, p50 = p90) =>
-    ({ sorobanInclusionFee: { p90, p50 } }) as unknown as rpc.Api.GetFeeStatsResponse;
-
-  it("bids the percentile clamped to the bounds and caches it", async () => {
-    let t = 0;
-    let calls = 0;
-    let value = "200";
-    const fee = feeStatsInclusionFee(
-      {
-        getFeeStats: async () => {
-          calls++;
-          return stats(value);
-        },
-      },
-      { max: 1000, cacheMs: 100, now: () => t },
-    );
-    expect(await fee()).toBe(200);
-    value = "5000";
-    expect(await fee()).toBe(200); // cached
-    t = 200;
-    expect(await fee()).toBe(1000); // clamped to max
-    expect(calls).toBe(2);
-  });
-
-  it("falls back to the last reading, then the floor, when the RPC fails", async () => {
-    let fail = false;
-    let t = 0;
-    const fee = feeStatsInclusionFee(
-      {
-        getFeeStats: async () => {
-          if (fail) throw new Error("down");
-          return stats("300");
-        },
-      },
-      { cacheMs: 0, now: () => t++ },
-    );
-    expect(await fee()).toBe(300);
-    fail = true;
-    expect(await fee()).toBe(300);
-    const cold = feeStatsInclusionFee({ getFeeStats: async () => Promise.reject(new Error("x")) });
-    expect(await cold()).toBe(100);
-  });
-
-  it("treats a percentile that isn't a whole number as a failed read", async () => {
-    let p90: unknown = "300";
-    let t = 0;
-    const fee = feeStatsInclusionFee(
-      {
-        getFeeStats: async () =>
-          ({ sorobanInclusionFee: { p90 } }) as unknown as rpc.Api.GetFeeStatsResponse,
-      },
-      { cacheMs: 0, failureCacheMs: 0, now: () => t++ },
-    );
-    expect(await fee()).toBe(300);
-    // `Number` reads the blank ones and null as 0, which would cache the floor as a good reading.
-    for (const bad of ["n/a", "", " ", null, 300, "1e3", "-5", "12.5"]) {
-      p90 = bad;
-      expect(await fee(), JSON.stringify(bad)).toBe(300);
-    }
-    p90 = "400";
-    expect(await fee()).toBe(400);
-    const missing = feeStatsInclusionFee({
-      getFeeStats: async () =>
-        ({ sorobanInclusionFee: {} }) as unknown as rpc.Api.GetFeeStatsResponse,
-    });
-    expect(await missing()).toBe(100);
-  });
-
-  it("raises a low reading to the floor and reads the chosen percentile", async () => {
-    const low = feeStatsInclusionFee({ getFeeStats: async () => stats("50") });
-    expect(await low()).toBe(100);
-    const p50 = feeStatsInclusionFee(
-      { getFeeStats: async () => stats("900", "250") },
-      { percentile: "p50" },
-    );
-    expect(await p50()).toBe(250);
-  });
-
-  it("shares one call between concurrent callers and caches a failure briefly", async () => {
-    let calls = 0;
-    let fail = false;
-    let t = 0;
-    const fee = feeStatsInclusionFee(
-      {
-        getFeeStats: async () => {
-          calls++;
-          if (fail) throw new Error("down");
-          return stats("200");
-        },
-      },
-      { cacheMs: 100, failureCacheMs: 50, now: () => t },
-    );
-    expect(await Promise.all(Array.from({ length: 50 }, () => fee()))).toEqual(Array(50).fill(200));
-    expect(calls).toBe(1);
-
-    t = 200;
-    fail = true;
-    expect(await Promise.all([fee(), fee(), fee()])).toEqual([200, 200, 200]);
-    expect(calls).toBe(2);
-    t = 220; // within failureCacheMs: no new call
-    expect(await fee()).toBe(200);
-    expect(calls).toBe(2);
-    t = 260;
-    await fee();
-    expect(calls).toBe(3);
   });
 });

@@ -17,7 +17,6 @@ import {
   type Channel,
 } from "./channel-pool.js";
 import { failureCause } from "./failure-cause.js";
-import { feeStatsInclusionFee } from "./fees.js";
 import { LedgerClock } from "./ledger-clock.js";
 import {
   SubmitterStats,
@@ -39,10 +38,10 @@ export interface SubmitterOptions {
   /** Channel account addresses. Each must list `signer.address` as a signer. */
   channels: readonly string[];
   /**
-   * Inclusion fee bid in stroops, or a provider. Default: {@link feeStatsInclusionFee} on `rpc`
-   * (p90 of recent Soroban inclusion fees, at least 100).
+   * Inclusion fee bid per operation, in stroops: the most a settlement pays for its place in a
+   * ledger. The network charges the ledger's own price, however much higher the bid is.
    */
-  inclusionFee?: number | (() => Promise<number>);
+  inclusionFee: number;
   /**
    * Upper bound on the total fee in stroops (resource fee plus inclusion fees). Simulations
    * above it are refused before signing. 0006 measured ~41,000 per settlement and 151,550 for
@@ -311,7 +310,7 @@ export class SettlementSubmitter {
   private readonly rpc: SorobanRpc;
   private readonly signer: TransactionSigner;
   private readonly passphrase: string;
-  private readonly inclusionFee: () => Promise<number>;
+  private readonly inclusionFee: number;
   private readonly maxFee: bigint;
   private readonly timeoutSeconds: number;
   private readonly confirmGraceSeconds: number;
@@ -339,8 +338,7 @@ export class SettlementSubmitter {
     this.pool = new ChannelPool(opts.channels);
     if (opts.channels.includes(opts.signer.address))
       throw new Error("the facilitator account cannot also be a channel");
-    const fee = opts.inclusionFee ?? feeStatsInclusionFee(this.rpc);
-    this.inclusionFee = typeof fee === "number" ? async () => fee : fee;
+    this.inclusionFee = opts.inclusionFee;
     this.maxFee = BigInt(opts.maxFeeStroops ?? 250_000);
     this.timeoutSeconds = opts.timeoutSeconds ?? 60;
     this.confirmGraceSeconds = opts.confirmGraceSeconds ?? 30;
@@ -674,7 +672,7 @@ export class SettlementSubmitter {
     call: ContractCall,
     opts: SubmitOptions,
   ): Promise<Prepared> {
-    const fee = await this.inclusionFee();
+    const fee = this.inclusionFee;
     const { maxLedger } = opts;
     // A ledger bound is the authorization's expiry: no time bound may end the envelope before it,
     // or a payload that can still land elsewhere would be reported `expired` (0073 decision 1).

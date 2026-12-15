@@ -1,7 +1,8 @@
 # ADR 0003: Settle each payment as its own transaction through a channel-account pool
 
 - Status: accepted
-- Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits)
+- Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits) and
+  2026-12-15 (task 0010: a fixed fee bid)
 
 ## Context
 
@@ -53,9 +54,10 @@ accounts (`packages/signer-pool`).
   or past its time bound.
 - **Pipelining.** While a channel's transaction is pending, the next queued call prepares the
   next envelope for it and sends it once the first one lands.
-- **One fee bid.** The inclusion fee is a `getFeeStats` percentile or a value the app sets. It
-  does not rise with the pool's backlog: task 0010 removed that: the network charges the
-  ledger's price, not the bid, so a bid set high once does the same job.
+- **One fee bid.** The inclusion fee is a fixed bid per operation. The app sets it (1,000 stroops by
+  default, task 0010). It does not rise with the pool's backlog: a backlog means busy channels, not
+  a dear ledger, and the network charges the ledger's price, so a bid set high once does the same
+  job up to that bid.
 - **`pending` instead of failure.** If a transaction isn't final within its bound plus a grace
   period, `submit()` returns `pending` with the hash and keeps confirming in the background. The
   app maps this to x402's `settlement_pending` (task 0009).
@@ -118,8 +120,8 @@ accounts (`packages/signer-pool`).
 - A prepared envelope is simulated before the previous transaction lands. No testnet
   settlement failed because of this, but it is unmeasured on mainnet.
 - The app still has to build `settlement_pending`, a durable settlement record, the deadline
-  from the client's signature and zero-amount handling (task 0009). The mainnet fee curve is
-  task 0010.
+  from the client's signature and zero-amount handling (task 0009). Task 0010 set the
+  mainnet bid from closed ledgers.
 
 ## References
 

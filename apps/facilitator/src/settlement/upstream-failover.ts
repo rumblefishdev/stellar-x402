@@ -38,17 +38,14 @@ export interface UpstreamFailoverOptions {
  * which moves the state at once. A call never moves the state on an answer either: the shared
  * `FallbackRpc` decides when calls go back to the first endpoint (its probe, AD-3).
  *
- * `endpoints` is read once per call, before the active endpoint is read and before any endpoint's
- * timer starts: with fee-stats bids it reads the bid (AD-10) over the shared `FallbackRpc`, whose
- * own failover then counts for this call too. It must return the same endpoints in the same order
- * on every call. The name of the endpoint that answered goes in `trace.rpc`.
+ * The name of the endpoint that answered goes in `trace.rpc`.
  *
  * A call cut off by `timeoutMs` keeps running: upstream's clients can't be cancelled. Verifying
  * sends nothing, so trying it again elsewhere is safe; `main()` bounds the abandoned HTTP requests
  * with undici's global timeouts.
  */
 export function failoverUpstream(
-  endpoints: () => Promise<readonly UpstreamEndpoint[]>,
+  endpoints: readonly UpstreamEndpoint[],
   opts: UpstreamFailoverOptions,
 ): UpstreamVerifier {
   const { timeoutMs = 10_000 } = opts;
@@ -64,15 +61,14 @@ export function failoverUpstream(
 
   return {
     async verify(payload, requirements, trace) {
-      const list = await endpoints();
-      if (list.length === 0) throw new Error("failoverUpstream needs at least one endpoint");
+      if (endpoints.length === 0) throw new Error("failoverUpstream needs at least one endpoint");
       const { index: start, token } = opts.active.begin();
       // `undefined` once calls moved without this call: it reports nothing more.
       let reporting: number | undefined = token;
       const tried: { name: string; failure: EndpointFailure }[] = [];
-      for (let i = 0; i < list.length; i++) {
-        const idx = (start + i) % list.length;
-        const { name, verifier } = list[idx]!;
+      for (let i = 0; i < endpoints.length; i++) {
+        const idx = (start + i) % endpoints.length;
+        const { name, verifier } = endpoints[idx]!;
         let answer: VerifyResponse;
         try {
           answer = await withTimeout(

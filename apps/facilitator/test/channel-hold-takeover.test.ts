@@ -84,9 +84,6 @@ class PaymentRpc extends FakeRpc {
 function sharedNetwork() {
   const fake = new PaymentRpc({ [first]: 1_000n, [second]: 2_000n, [facilitator.publicKey()]: 1n });
   fake.balances.set(facilitator.publicKey(), 10_000_000_000n);
-  fake.feeStats = {
-    sorobanInclusionFee: { p90: "1000" },
-  } as unknown as NonNullable<FakeRpc["feeStats"]>;
   fake.stalled = true;
   // Until `thaw()` no ledger closes: the ledgers of a payment's bound would otherwise pass in a
   // few reads.

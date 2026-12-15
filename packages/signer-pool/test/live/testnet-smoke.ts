@@ -28,7 +28,6 @@ import {
   SettlementSubmitter,
   buildCreateChannelsTx,
   checkChannel,
-  feeStatsInclusionFee,
   readAccountEntry,
 } from "../../src/index.js";
 import { keypairSigner } from "../testing.js";
@@ -187,7 +186,7 @@ const submitter = new SettlementSubmitter({
   networkPassphrase: passphrase,
   signer: keypairSigner(facilitator),
   channels,
-  inclusionFee: feeStatsInclusionFee(server),
+  inclusionFee: 100,
   timeoutSeconds: 60,
   pipeline: process.env.PIPELINE !== "0",
   pollIntervalMs: Number(process.env.POLL_MS ?? 1000),

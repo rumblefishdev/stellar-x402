@@ -66,7 +66,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: undefined },
+      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n },
       settlement: {
         minValidityLedgers: 4,
         maxValidityLedgers: 66,
@@ -313,17 +313,14 @@ describe("parseConfig", () => {
     ).toMatchObject({ maxFeeStroops: 1000n, inclusionFeeStroops: 499n });
   });
 
-  it("keeps twice the fee-stats floor below the fee ceiling without a fixed bid", () => {
-    for (const max of ["100", "200"]) {
-      expect(problems({ ...minimal, MAX_FEE_STROOPS: max })).toEqual([
-        "MAX_FEE_STROOPS must be above 200, twice the fee-stats bid's floor",
-      ]);
-    }
-    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "201" }).fees.maxFeeStroops).toBe(201n);
-    // A fixed bid replaces the floor: 2 × 100 < 201.
-    expect(
-      parseConfig({ ...minimal, MAX_FEE_STROOPS: "201", INCLUSION_FEE_STROOPS: "100" }).fees,
-    ).toMatchObject({ maxFeeStroops: 201n, inclusionFeeStroops: 100n });
+  it("holds the default bid to the same rule when only the ceiling is lowered", () => {
+    expect(problems({ ...minimal, MAX_FEE_STROOPS: "2000" })).toEqual([
+      "INCLUSION_FEE_STROOPS must be below half of MAX_FEE_STROOPS",
+    ]);
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "2001" }).fees).toMatchObject({
+      maxFeeStroops: 2_001n,
+      inclusionFeeStroops: 1_000n,
+    });
   });
 
   it("keeps the /settle budget at or above /verify's: the seller calls both, settle after serving", () => {
