@@ -3166,8 +3166,9 @@ OPENBAO_KEY_VERSION_PUBNET=1
 
 ### Opening mainnet
 
-Once, in this order. Testnet keeps running; only step 7's router deploy interrupts both networks,
-for the length of its restart.
+Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
+route to them. Steps 7 and 8 open it to sellers and can wait. Testnet keeps running; only step 7's
+router deploy interrupts both networks, for the length of its restart.
 
 1. **The playbook** (The playbook), from the promotion that brought this section. Then mainnet's
    socket must answer; if it doesn't, OpenBao still runs the config without it and needs the
@@ -3218,19 +3219,21 @@ for the length of its restart.
    pgb info   # one full backup
    ```
 
-5. **Its money and channels.** Send the fee account its XLM from the funding wallet: the first
-   payment creates the account. Then its channels, from `packages/signer-pool` on the admin's
-   machine, each locking 1.5 XLM of the funding wallet's:
+5. **Its channels.** The facilitator starts only with channels that exist on mainnet. One is enough
+   for steps 1 to 6; `/settle` needs more, and XLM on the fee account, before step 7. From
+   `packages/signer-pool` on the admin's machine, each channel takes 1.5 XLM from the funding
+   wallet:
 
    ```sh
    read -rs FUNDER_SECRET && export FUNDER_SECRET   # paste, Enter
-   NETWORK=pubnet RPC_URL=https://mainnet.sorobanrpc.com pnpm exec tsx scripts/create-channels.ts ADDRESS 10
+   NETWORK=pubnet RPC_URL=https://mainnet.sorobanrpc.com pnpm exec tsx scripts/create-channels.ts ADDRESS 1
    unset FUNDER_SECRET
    ```
 
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
-6. **Its first deploy,** with the digest testnet runs now:
+6. **Its first deploy,** with testnet's digest, once testnet runs the image of step 1's promotion:
+   an older image refuses mainnet.
 
    ```sh
    digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
@@ -3240,7 +3243,7 @@ for the length of its restart.
 
    It ends only once the facilitator is ready, listed and signing.
 
-7. **The router,** only now: with mainnet in its table and no facilitator to answer, `/supported`
+7. **The router,** only now, with the fee account funded: with mainnet in its table and no facilitator to answer, `/supported`
    is a 503 for testnet too. Deploy the router that has `stellar:pubnet` in its table (The router,
    Deploy and rollback). `/supported` on the public address then lists both networks.
 
