@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 3
 related_adr: ["0001", "0008", "0010"]
-related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107", "0183"]
+related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107", "0186"]
 tags: [docs, bazaar, dev-tools, priority-medium, effort-small]
 links: []
 history:
@@ -56,7 +56,7 @@ history:
     who: bstruzyk
     note: >
       Where the guide lives is settled: `docs/developer-guide/` in this repo, the PR to
-      `stellar/stellar-docs` after it (0183). ADR 0001 and `docs/README.md` amended.
+      `stellar/stellar-docs` after it (0186). ADR 0001 and `docs/README.md` amended.
   - date: "2026-12-14"
     status: active
     who: bstruzyk
@@ -144,7 +144,7 @@ check it did, so that a new service can be found without waiting for a buyer who
 
 ## Out of scope
 
-- The PR to `stellar/stellar-docs` that carries the guide there: 0183.
+- The PR to `stellar/stellar-docs` that carries the guide there: 0186.
 - A helper command that pays for the seller: dropped 2026-10-28.
 - A `seller check <url>` command that tells, without paying, whether the 402 would be listed:
   possible follow-up if sellers ask.
@@ -169,6 +169,6 @@ check it did, so that a new service can be found without waiting for a buyer who
 
 1. **The guide lives in `docs/` of this repo first** (owner, 2026-12-11): written and reviewed here,
    in `docs/developer-guide/`, beside the code it describes; the PR that carries it to
-   `stellar/stellar-docs` comes after, as 0183. ADR 0001 and `docs/README.md` are amended to say
+   `stellar/stellar-docs` comes after, as 0186. ADR 0001 and `docs/README.md` are amended to say
    so. Rejected: writing it straight in the `stellar/stellar-docs` fork (review away from the code
    it names), the http-api example's README (too narrow for three roles).

@@ -20,7 +20,7 @@ the developer guide in `stellar/stellar-docs`.
   `upto` scheme classes, and `stellar/stellar-docs` for the developer guide.
 - The service depends on the published `@x402/*` npm packages, not on the fork.
 - The developer guide is written and reviewed in `docs/developer-guide/` first, then carried to
-  the `stellar/stellar-docs` fork (amended 2026-12-14, task 0075; the PR is task 0183).
+  the `stellar/stellar-docs` fork (amended 2026-12-14, task 0075; the PR is task 0186).
 
 ## Consequences
 

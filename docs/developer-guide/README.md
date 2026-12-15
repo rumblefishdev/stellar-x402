@@ -10,4 +10,4 @@ project's facilitator and its Bazaar catalog. One part per role:
 | Agent  | not written yet (0075) | pay through the MCP server in `apps/mcp-local`                                         |
 
 The guide is written here first, beside the code it names, and carried to
-[`stellar/stellar-docs`](https://github.com/stellar/stellar-docs) after (task 0183, ADR 0001).
+[`stellar/stellar-docs`](https://github.com/stellar/stellar-docs) after (task 0186, ADR 0001).
