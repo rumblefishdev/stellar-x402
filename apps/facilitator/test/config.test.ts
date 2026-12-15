@@ -419,6 +419,8 @@ describe("parseConfig", () => {
 
   it("bounds every spend budget and the floor to int64, the store's column", () => {
     const max = "9223372036854775807";
+    // The free plan's budget must fit in `global`, so `global` is at the maximum too.
+    const globalAtMax = { ...minimal, SPEND_GLOBAL_STROOPS: max };
     for (const name of [
       "SPEND_GLOBAL_STROOPS",
       "SPEND_PER_PAYER_STROOPS",
@@ -429,9 +431,11 @@ describe("parseConfig", () => {
       "SPEND_FREE_STROOPS",
       "SPEND_FLOOR_STROOPS",
     ]) {
-      expect(() => parseConfig({ ...minimal, [name]: max })).not.toThrow();
-      expect(problems({ ...minimal, [name]: "9223372036854775808" })).toEqual([
+      expect(() => parseConfig({ ...globalAtMax, [name]: max })).not.toThrow();
+      expect(problems({ ...globalAtMax, [name]: "9223372036854775808" })).toEqual([
         `${name} must be at most ${max}`,
+        // The free plan's budget past int64 is above any `global` as well.
+        ...(name === "SPEND_FREE_STROOPS" ? [freeAboveGlobal(max)] : []),
       ]);
       // A budget at 0 is also below the fee ceiling, and says so.
       expect(problems({ ...minimal, [name]: "0" })[0]).toBe(`${name} must be at least 1`);
@@ -442,7 +446,9 @@ describe("parseConfig", () => {
   });
 
   it("refuses a spend budget below MAX_FEE_STROOPS, which would refuse every settlement", () => {
-    // A settlement reserves the fee ceiling, so a budget below it can't hold a single one.
+    // A settlement reserves the fee ceiling, so a budget below it can't hold a single one. The free
+    // plan's budget is at the ceiling too, so a `global` at the ceiling still holds it.
+    const atCeiling = { ...minimal, MAX_FEE_STROOPS: "300000", SPEND_FREE_STROOPS: "300000" };
     for (const name of [
       "SPEND_GLOBAL_STROOPS",
       "SPEND_PER_PAYER_STROOPS",
@@ -452,28 +458,36 @@ describe("parseConfig", () => {
       "SPEND_TIER_OTHER_STROOPS",
       "SPEND_FREE_STROOPS",
     ]) {
-      expect(problems({ ...minimal, MAX_FEE_STROOPS: "300000", [name]: "299999" })).toEqual([
+      expect(problems({ ...atCeiling, [name]: "299999" })).toEqual([
         `${name} must be at least MAX_FEE_STROOPS (300000): a settlement reserves the fee ceiling`,
+        // A `global` below the ceiling is below the free plan's budget as well.
+        ...(name === "SPEND_GLOBAL_STROOPS" ? [freeAboveGlobal("299999")] : []),
       ]);
-      expect(() =>
-        parseConfig({ ...minimal, MAX_FEE_STROOPS: "300000", [name]: "300000" }),
-      ).not.toThrow();
+      expect(() => parseConfig({ ...atCeiling, [name]: "300000" })).not.toThrow();
     }
     // The floor is not a budget: nothing is reserved against it.
     expect(() => parseConfig({ ...minimal, SPEND_FLOOR_STROOPS: "1" })).not.toThrow();
   });
 
-  it("keeps the free plan's shared budget within global where a key is required (0107)", () => {
-    // `global` counts the same settlements there. Pubnet is still refused, so both are named.
-    const keyed = { ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" };
-    expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000001" })).toEqual([
+  it("keeps the free plan's shared budget within global on both networks (0107)", () => {
+    // `global` counts the same settlements.
+    expect(problems({ ...minimal, SPEND_FREE_STROOPS: "500000001" })).toEqual([
+      freeAboveGlobal("500000000"),
+    ]);
+    expect(parseConfig({ ...minimal, SPEND_FREE_STROOPS: "500000000" }).spend.freeStroops).toBe(
+      500_000_000n,
+    );
+    // A `global` lowered below the free plan's default is refused too.
+    expect(problems({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" })).toEqual([
+      freeAboveGlobal("250000"),
+    ]);
+    // Pubnet is still refused, so both are named.
+    const onPubnet = { ...minimal, ...pubnet };
+    expect(problems({ ...onPubnet, SPEND_FREE_STROOPS: "500000001" })).toEqual([
       freeAboveGlobal("500000000"),
       PUBNET_REFUSED,
     ]);
-    expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).toEqual([PUBNET_REFUSED]);
-    // Testnet reserves nothing against `free`, so a `global` lowered below it still starts.
-    const testnet = parseConfig({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" });
-    expect(testnet.spend).toMatchObject({ globalStroops: 250_000n, freeStroops: 250_000_000n });
+    expect(problems({ ...onPubnet, SPEND_FREE_STROOPS: "500000000" })).toEqual([PUBNET_REFUSED]);
   });
 
   it("reads the account plans the portal reads too, refusing bad text without echoing it (0107)", () => {

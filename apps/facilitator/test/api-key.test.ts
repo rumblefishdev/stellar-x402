@@ -29,16 +29,21 @@ describe("API keys (0105)", () => {
     expect(bearerApiKey(header)).toBeUndefined();
   });
 
-  it("requires a key on stellar:pubnet only, whatever else a body names", () => {
+  it("requires a key on both Stellar networks, and on nothing else a body names", () => {
+    expect(requiresApiKey("stellar:testnet")).toBe(true);
     expect(requiresApiKey("stellar:pubnet")).toBe(true);
     for (const network of [
-      "stellar:testnet",
+      "stellar:futurenet",
+      "stellar:TESTNET",
       "stellar:PUBNET",
+      "stellar:*",
+      "testnet",
       " stellar:pubnet",
       "eip155:8453",
       "",
       undefined,
       null,
+      ["stellar:testnet"],
       ["stellar:pubnet"],
       { network: "stellar:pubnet" },
     ])
