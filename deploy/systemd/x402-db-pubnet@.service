@@ -5,9 +5,6 @@ Description=x402 mainnet PostgreSQL (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/adr/0011-facilitator-hosting.md
 PartOf=docker.service
 After=docker.service
-# The playbook enables this unit before "Opening mainnet" makes the password: until then a boot
-# skips it instead of failing.
-ConditionPathExists=/srv/x402/%i/creds/postgres-password.pubnet.cred
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
