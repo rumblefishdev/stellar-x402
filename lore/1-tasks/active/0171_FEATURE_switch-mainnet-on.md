@@ -122,7 +122,7 @@ hub sees from that moment.
   `/settle` breaks both networks at once, and no deploy checks it. Deploy production's payment
   doesn't run for a push that changes only the router.
 - Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
-  pays once after each deploy and marks the digest on the `production` environment's deployment, and
+  pays once after each deploy of a new image and marks the digest on the `production` environment's deployment, and
   `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A
   deploy by hand on the server skips it: the first deploy, and an emergency.
 - Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say.

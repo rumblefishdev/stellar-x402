@@ -381,11 +381,10 @@ After a deploy from GitHub, the workflow's `payment` job settles one payment on 
 public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
 requires an API key (task 0171), the job needs a testnet key in the repository secret
 `E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
-image. If testnet or friendbot was down, re-run the job; it refuses once GitHub has recorded a
-newer deploy. GitHub doesn't record a deploy by hand on the server, nor one whose job lost its SSH
-session: don't re-run the job after either, or it marks an image that didn't take the payment. If
-settlement is broken, cancel the run if it still goes, since a rollback waits for it, and roll back
-(below).
+image. If testnet or friendbot was down, re-run the job: it asks the facilitator which commit it
+runs and refuses any other than its own. A rollback isn't paid for again: an older digest keeps the
+mark it earned. If settlement is broken, cancel the run if it still goes, since a rollback waits for
+it, and roll back (below).
 
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for

@@ -302,7 +302,7 @@ One request or one stop must never outlast the layer in front of it:
   successful deploy records its digest and SHA as a GitHub Deployment in the `production`
   environment, for rollback and the record. Each network deploys and rolls back on its own
   ([ADR 0016](0016-a-facilitator-per-network.md)); every network runs the same image.
-  After each testnet deploy one payment settles through it and marks the digest, and mainnet's
+  After each testnet deploy of a new image one payment settles through it and marks the digest, and mainnet's
   workflow takes only a marked digest (decided 2026-12-15, task 0171). The mark covers one `exact`
   payment in XLM, not USDC, `upto` or mainnet's own settings. A staging environment ahead
   of production was rejected: a third set of containers and channels to keep.

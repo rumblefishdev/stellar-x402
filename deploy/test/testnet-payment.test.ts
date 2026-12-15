@@ -18,39 +18,32 @@ const B = `sha256:${"b".repeat(64)}`;
 const script = (workflow: string, step: string) =>
   workflow.split(`- name: ${step}\n`)[1]!.match(/^ +run: \|\n((?: {10}.*\n)+)/m)![1]!;
 
-/** Runs a script as GitHub does, with a `gh` that answers from each deployment's statuses. */
-function run(body: string, digest: string, deployments: [id: number, descriptions: string[]][]) {
+/** Runs a script as GitHub does, with `gh` a shell script's body. */
+function run(body: string, env: Record<string, string>, gh: string) {
   const dir = mkdtempSync(join(tmpdir(), "x402-testnet-payment-"));
+  writeFileSync(join(dir, "gh"), `#!/bin/sh\n${gh}\n`);
+  chmodSync(join(dir, "gh"), 0o755);
+  const result = spawnSync("bash", ["-e", "-c", body], {
+    encoding: "utf8",
+    env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", ...env },
+  });
+  return { status: result.status, text: result.stdout };
+}
+
+/** A `gh` that answers from each deployment's statuses. */
+function ghWith(deployments: [id: number, descriptions: string[]][]) {
   const statuses = deployments.map(
     ([id, descriptions]) =>
       `*/${id}/statuses*) body='${JSON.stringify(descriptions.map((description) => ({ description })))}' ;;`,
   );
   const ids = JSON.stringify(deployments.map(([id]) => ({ id })));
-  writeFileSync(
-    join(dir, "gh"),
-    `#!/bin/sh
-case "$*" in
+  return `case "$*" in
 ${statuses.join("\n")}
 *environment=production'&'*) body='${ids}' ;;
 *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 for filter; do :; done
-printf '%s' "$body" | jq -r "$filter"
-`,
-  );
-  chmodSync(join(dir, "gh"), 0o755);
-  const output = join(dir, "output");
-  writeFileSync(output, "");
-  const result = spawnSync("bash", ["-e", "-c", body], {
-    encoding: "utf8",
-    env: {
-      PATH: `${dir}:${process.env.PATH}`,
-      DIGEST: digest,
-      GITHUB_REPOSITORY: "o/r",
-      GITHUB_OUTPUT: output,
-    },
-  });
-  return { status: result.status, text: result.stdout, output: readFileSync(output, "utf8") };
+printf '%s' "$body" | jq -r "$filter"`;
 }
 
 describe.skipIf(STUBS)("the testnet payment after a deploy", () => {
@@ -60,26 +53,22 @@ describe.skipIf(STUBS)("the testnet payment after a deploy", () => {
     expect(read("e2e/test/payments.e2e.test.ts")).toContain(`it("${name}`);
   });
 
-  const check = STUBS ? "" : script(TESTNETS, "Check that testnet still runs this image");
-
-  test("goes on for the image testnet's latest finished deploy recorded", () => {
-    // The newest deployment still waits for its approval and has no digest.
-    const { status, output } = run(check, A, [
-      [3, [""]],
-      [2, [A, ""]],
-      [1, [B]],
-    ]);
-    expect(status).toBe(0);
-    expect(output).toBe("deployment=2\n");
+  test("pays only through the commit this run built, as the image reports it", () => {
+    expect(TESTNETS).toContain("build-args: GIT_COMMIT=${{ github.sha }}\n");
+    expect(TESTNETS).toContain("E2E_COMMIT: ${{ github.sha }}\n");
+    expect(read("e2e/test/payments.e2e.test.ts")).toContain("toBe(process.env.E2E_COMMIT)");
   });
 
-  test("refuses once a newer image is deployed", () => {
-    const { status, text } = run(check, A, [
-      [2, [`${B} paid on testnet`, B]],
-      [1, [A]],
+  test("marks the digest on this commit's deployment", () => {
+    const out = mkdtempSync(join(tmpdir(), "x402-testnet-payment-"));
+    const calls = join(out, "calls");
+    const env = { DIGEST: A, GITHUB_SHA: "abc", GITHUB_STEP_SUMMARY: join(out, "summary") };
+    const mark = script(TESTNETS, "Mark the digest as paid");
+    expect(run(mark, env, `echo "$*" >> "${calls}"; echo 7`).status).toBe(0);
+    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
+      "api repos/o/r/deployments?environment=production&sha=abc&per_page=1 --jq .[0].id",
+      `api repos/o/r/deployments/7/statuses -f state=success -f description=${A} paid on testnet`,
     ]);
-    expect(status).toBe(1);
-    expect(text).toContain(`testnet's latest deploy is ${B}, not ${A}`);
   });
 });
 
@@ -91,11 +80,11 @@ describe.skipIf(STUBS)("mainnet's deploy", () => {
   ];
 
   test("takes a digest a testnet payment settled through, also an older one", () => {
-    expect(run(check, B, deployments).status).toBe(0);
+    expect(run(check, { DIGEST: B }, ghWith(deployments)).status).toBe(0);
   });
 
   test("refuses one that was deployed on testnet and not paid through", () => {
-    const { status, text } = run(check, A, deployments);
+    const { status, text } = run(check, { DIGEST: A }, ghWith(deployments));
     expect(status).toBe(1);
     expect(text).toContain(`no testnet payment settled through ${A}`);
   });

@@ -103,38 +103,17 @@ jobs:
 
   # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
   # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
-  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was down, re-run this job.
+  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was
+  # down, re-run this job. A rollback skips it, as it skips the image job: an older digest keeps the
+  # mark it earned.
   payment:
     needs: [image, deploy]
-    # A rollback skips the image job, and a job after a skipped one is skipped too without this.
-    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       deployments: write
-    env:
-      DIGEST: ${{ inputs.digest || needs.image.outputs.digest }}
     steps:
-      # Re-run after a newer deploy, this job would pay through the newer image and mark this one.
-      - name: Check that testnet still runs this image
-        id: testnet
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          api="repos/$GITHUB_REPOSITORY/deployments"
-          latest=""
-          for id in $(gh api "$api?environment=production&per_page=100" --jq '.[].id'); do
-            latest=$(gh api "$api/$id/statuses" \
-              --jq 'map(.description | select(test("^sha256:[0-9a-f]{64}$")))[0] // ""')
-            if [ -n "$latest" ]; then break; fi
-          done
-          if [ "$latest" != "$DIGEST" ]; then
-            echo "::error::testnet's latest deploy is ${latest:-not recorded}, not $DIGEST"
-            exit 1
-          fi
-          echo "deployment=$id" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -147,13 +126,16 @@ jobs:
       - name: Pay on testnet
         env:
           E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
+          # Refuses to pay through any other image: a later deploy's, or one put there by hand.
+          E2E_COMMIT: ${{ github.sha }}
         run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"
 
       - name: Mark the digest as paid
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOYMENT: ${{ steps.testnet.outputs.deployment }}
+          DIGEST: ${{ needs.image.outputs.digest }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT/statuses" -f state=success \
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
             -f description="$DIGEST paid on testnet" > /dev/null
           echo "A testnet payment settled through \`$DIGEST\`." >> "$GITHUB_STEP_SUMMARY"

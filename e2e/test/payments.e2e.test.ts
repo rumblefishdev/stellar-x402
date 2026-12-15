@@ -2,7 +2,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { beforeAll, describe, expect, it } from "vitest";
 import { usdcBuyer } from "../src/buyer.js";
-import { settle, verify } from "../src/facilitator.js";
+import { call, settle, verify } from "../src/facilitator.js";
 import { signPayment, terms } from "../src/payment.js";
 import {
   frontRun,
@@ -29,6 +29,12 @@ describe("payments: exact on testnet", () => {
   let runner: Keypair;
 
   beforeAll(async () => {
+    // Deploy production pays only through the image it has just deployed.
+    if (process.env.E2E_COMMIT) {
+      const health = await call<{ networks: Record<string, { commit?: string }> }>("/health");
+      const running = health.body.networks["stellar:testnet"]?.commit;
+      expect(running, "the commit testnet runs").toBe(process.env.E2E_COMMIT);
+    }
     [payer, payTo, other, runner] = await Promise.all([
       fundedAccount(),
       fundedAccount(),
