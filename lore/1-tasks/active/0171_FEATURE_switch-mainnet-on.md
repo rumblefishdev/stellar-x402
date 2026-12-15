@@ -71,7 +71,8 @@ hub sees from that moment.
 - Opening mainnet to payments waits for:
   - the parts of 0038 that gate traffic, decided 2026-12-15: a promotion must settle a payment on
     testnet first; `production-pubnet` has `production`'s reviewers and rules; Cloudflare stays on
-    the Free plan; the registry's pool stays at 3;
+    the Free plan. The registry's pool isn't decided: it starts at 3, as on testnet, and is
+    checked on mainnet's traffic (below);
   - 0126's last PR and 0179's part 2: the threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
@@ -120,9 +121,8 @@ hub sees from that moment.
 - Mainnet's deploy takes only a digest that a testnet payment settled through: `deploy-production.yml`
   pays once after each deploy and marks the digest on the `production` environment's deployment, and
   `deploy-pubnet.yml` refuses a digest without the mark. This is what a promotion must pass (0038). A
-  deploy by hand on the server skips it, for an emergency.
-- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
-  0038 decides what a promotion must pass first.
+  deploy by hand on the server skips it: the first deploy, and an emergency.
+- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say.
 - The rehearsal also stops one network's database and takes its lease, and shows the other still
   settles (0126's criterion, never exercised there).
 - The rehearsal of mainnet's unit, `deploy/scripts/check-pubnet-unit.sh`, run again before the
@@ -238,7 +238,7 @@ hub sees from that moment.
   `spend_limit_reached`, filtered to `@logStream = "facilitator-pubnet"`, and its `keys plan`
   command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
   never reads one, so neither shows anything there (from 0126).
-- After 0038 decides the edge and the registry's pool, check them on mainnet's traffic.
+- Check the edge's limits and the registry's pool of 3 on mainnet's traffic.
 - The portal and its role move to mainnet's database, and the keys issued in testnet's registry move
   with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
   of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a

@@ -378,10 +378,14 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy
 ```
 
 After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
-public address, with the testnet API key in the repository secret `E2E_API_KEY`, and marks the
-digest; **Deploy pubnet** takes only a marked digest. A failed payment
-leaves testnet on the new image. If testnet or friendbot was down, re-run the job; it refuses once
-a newer image is deployed. If settlement is broken, roll back (below).
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
+requires an API key (task 0171), the job needs a testnet key in the repository secret
+`E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
+image. If testnet or friendbot was down, re-run the job; it refuses once GitHub has recorded a
+newer deploy. GitHub doesn't record a deploy by hand on the server, nor one whose job lost its SSH
+session: don't re-run the job after either, or it marks an image that didn't take the payment. If
+settlement is broken, cancel the run if it still goes, since a rollback waits for it, and roll back
+(below).
 
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
@@ -414,7 +418,7 @@ hash.
   ```sh
   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=10' \
     --jq '.[] | "\(.id) \(.sha[:7]) \(.created_at)"'
-  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep sha256
+  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep -x 'sha256:[0-9a-f]*'
   gh workflow run deploy-production.yml --ref deploy/production -f digest=sha256:…
   ```
 
@@ -3297,7 +3301,11 @@ Not set up yet (task 0171):
    playbook again), the environment `production-pubnet` with `production`'s reviewers.
 2. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
-3. The `refuse` job and the deploy's `needs` leave `deploy-pubnet.yml`.
+3. The `refuse` job leaves `deploy-pubnet.yml`, and the deploy's `needs` becomes `paid`: without it
+   mainnet would take an image no testnet payment settled through.
+
+A deploy by hand on the server skips that check, so it stays for the first deploy and an
+emergency.
 
 ### The rehearsal
 

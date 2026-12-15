@@ -31,7 +31,8 @@ function run(body: string, digest: string, deployments: [id: number, description
     `#!/bin/sh
 case "$*" in
 ${statuses.join("\n")}
-*) body='${ids}' ;;
+*environment=production'&'*) body='${ids}' ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 for filter; do :; done
 printf '%s' "$body" | jq -r "$filter"

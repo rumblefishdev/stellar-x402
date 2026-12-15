@@ -31,8 +31,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Goes, with the deploy's `needs`, once the `production-pubnet` environment has its reviewers
-  # (task 0171).
+  # Goes, and the deploy then needs `paid` alone, once the `production-pubnet` environment has its
+  # reviewers (task 0171).
   refuse:
     runs-on: ubuntu-24.04
     steps:
@@ -42,7 +42,8 @@ jobs:
           exit 1
 
   # Mainnet takes only an image a testnet payment settled through: Deploy production's `payment` job
-  # marks its digest. A deploy by hand on the server skips this, for an emergency (runbook).
+  # marks its digest. Any workflow that may write deployments can set that mark, so the environment's
+  # reviewers stay the gate. A deploy by hand on the server skips this (runbook).
   paid:
     runs-on: ubuntu-24.04
     permissions:

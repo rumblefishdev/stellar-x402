@@ -298,13 +298,13 @@ One request or one stop must never outlast the layer in front of it:
   every deploy, only from `deploy/production`, and deploys the digest its own build reports: a
   tag can be overwritten by any workflow that may write packages, so it is never read back. The
   image is public, so the server needs no registry credential.
-- **Production deploys the image built from `deploy/production`, with no promotion step.** A
+- **Production deploys the image built from `deploy/production`.** A
   successful deploy records its digest and SHA as a GitHub Deployment in the `production`
   environment, for rollback and the record. Each network deploys and rolls back on its own
-  ([ADR 0016](0016-a-facilitator-per-network.md)); since every network runs the same image, before
-  mainnet joins 0038 decides between a staging environment ahead of
-  production, whose recorded digest production would take (testnet → mainnet promotion, as this
-  ADR had it until 2026-10-28), and stricter rules on production deploys.
+  ([ADR 0016](0016-a-facilitator-per-network.md)); every network runs the same image.
+  After each testnet deploy one payment settles through it and marks the digest, and mainnet's
+  workflow takes only a marked digest (decided 2026-12-15, task 0171). A staging environment ahead
+  of production was rejected: a third set of containers and channels to keep.
 - **GitHub Actions deploys over SSH:**
   - GitHub-hosted runners reach the server's SSH port, which the server's setup already opens to
     the internet, with key-only logins and fail2ban. There is no allowlist, since GitHub's address
@@ -386,9 +386,8 @@ One request or one stop must never outlast the layer in front of it:
     other than whoever made it, and no bypass, admins included. The
     workflow runs as it is on that branch, so a change to it is reviewed too.
     - A job outside those rules never gets the key.
-    - Before mainnet joins, 0038 weighs the rules the `mainnet` environment was to have: `v*`
-      tags, required reviewers, and "Prevent self-review", so the person who starts a deploy
-      can't approve it.
+    - Mainnet's environment, `production-pubnet`, gets `production`'s reviewers and rules: one
+      approval, never of one's own deploy, and no bypass for admins (decided 2026-12-15).
     - All four of us are repo admins, and an admin can switch the protection off. It stops
       unreviewed and accidental changes, not a deliberate admin, whose change stays in the
       repo's audit log.
@@ -396,8 +395,7 @@ One request or one stop must never outlast the layer in front of it:
     `cancel-in-progress: false`, so a newer push waits instead of cancelling a deploy in progress.
   - Every action is pinned to a commit SHA, and the workflow sets `permissions: {}` and grants
     only what each job needs.
-  - Before mainnet joins (0038): the deploy rules above or a staging environment, named
-    reviewers, and who may edit the environments.
+  - Who may edit the environments is open (0038).
 - **Rollback** redeploys an earlier digest through the same workflow; a failed deploy rolls back
   by itself (above).
 - **An Ansible playbook in `deploy/ansible/` provisions the server's x402 parts:** the `x402`
@@ -1049,9 +1047,9 @@ One request or one stop must never outlast the layer in front of it:
   - two facilitator containers with separate channel sets on this server, which give deploys
     without downtime but no protection from hardware faults;
   - a second machine or a standby;
-  - edge rate limiting, and whether mainnet needs a paid Cloudflare plan for its uptime SLA;
-  - once every production deploy reaches mainnet: a staging environment ahead of it or
-    stricter deploy rules (above), and each facilitator's memory limit;
+  - whether mainnet needs a paid Cloudflare plan for its uptime SLA or a rate rule of its own; it
+    opens on the Free plan (decided 2026-12-15);
+  - each facilitator's memory limit;
   - one uptime check, the 99% figure, the zone's rate limit and its analytics then cover both
     networks at once;
   - what one process would cost once both networks ran in it: answered by a process per network
