@@ -49,7 +49,8 @@ history:
     status: active
     who: karolkow
     note: >
-      Started with the least a first mainnet payment needs; the rest of the list follows the opening.
+      Started with mainnet's files, backups and first start; the whole list lands before the router
+      sends mainnet payments.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -63,14 +64,15 @@ hub sees from that moment.
 
 ## Context
 
-- The opening comes first, with the least a first payment needs: the config's refusal gone, the
-  RPC URL list, the WAL push and daily backup, the units enabled, the owner's steps on the server
-  (the runbook's Opening mainnet), a first deploy by hand, and then the router's entry with testnet
-  still the default network. The rest of this list follows the opening: alarms, the restore drill, the deploy from GitHub and its image checks, the default
-  network, the portal.
-- The router's entry waits for 0179's parts 1 and 2: the router drops a seller's API key on its way
-  to testnet, and the threat model has the router's entry. 0038's edge limits and the registry's
-  pool follow the opening: mainnet serves only the holders of keys issued by hand until then.
+- The whole list below comes before the router sends mainnet payments, alarms included: mainnet
+  opens with every operational piece testnet has. The database and the facilitator start first
+  (the runbook's Opening mainnet, steps 1 to 6), since an alarm is fired once against a running
+  unit.
+- Opening mainnet to payments waits for:
+  - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
+    the edge's limits and the registry's pool;
+  - 0179's parts 1 and 2: the router drops a seller's API key on its way to testnet, and the
+    threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
   the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
@@ -149,7 +151,7 @@ hub sees from that moment.
     one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
     names no unit. Make each of them one alarm per network, or word them for both, when
     `stellar:pubnet` joins `networks`.
-- From the review of mainnet's unit (#321, 2026-12-09), now after its first start:
+- From the review of mainnet's unit (#321, 2026-12-09), before its first start:
   - OpenBao's unit reports ready once testnet's socket answers
     (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
     show that mainnet's socket is there. Wait for both.

@@ -3177,7 +3177,7 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 and 8 open it to sellers and can wait. Before step 1: the rehearsal (below)
+route to them. Steps 7 and 8 open it to sellers, and wait for mainnet's alarms. Before step 1: the rehearsal (below)
 passes, and testnet runs the image of the promotion that brought this section. Steps 3 and 4 go in
 one sitting: a reboot between them starts the database with no push of its WAL.
 

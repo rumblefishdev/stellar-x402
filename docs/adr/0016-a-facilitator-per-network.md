@@ -104,7 +104,7 @@ path only.
   and deploy on the server, switched off. Task 0171 gives it what its first start needs: its RPC
   URL list, pgBackRest under a stanza of its own, its WAL push and daily backup, and its units
   enabled; its key, AppRole and credentials are made on the server (the runbook's Opening
-  mainnet). Its signals and alarms follow the opening. The router serves testnet's live traffic
+  mainnet). Its signals and alarms come before the router sends it payments. The router serves testnet's live traffic
   from 0126 on and knows testnet alone until mainnet's facilitator is ready: until then a mainnet
   request gets its own `invalid_network`.
 - **Mainnet's unit is rehearsed off the server.** `deploy/scripts/check-pubnet-unit.sh` runs
