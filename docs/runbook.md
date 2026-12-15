@@ -2398,7 +2398,7 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
 reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
 that network's facilitator; `/discovery/*` goes to the network the query names or the default
-one (testnet until task 0171); `/health` and `/supported` answer for every network. It holds no
+one (testnet); `/health` and `/supported` answer for every network. It holds no
 key and no database, and it never retries.
 
 It is `x402-router@production`, one container in a Compose project of its own,
@@ -2422,8 +2422,9 @@ sudo tail -F /var/log/x402/production/router.log
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
 holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
-each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
-holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+each network's answer under `networks`. While one network's facilitator doesn't answer,
+`/supported` is a 503 for both, so a network joins the router's table only once its facilitator is
+ready. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
 answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
 
 ### Before its first deploy
