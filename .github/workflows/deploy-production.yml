@@ -100,3 +100,42 @@ jobs:
     # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
     # repository's DEPLOY_HOST.
     secrets: inherit
+
+  # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
+  # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
+  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was
+  # down, re-run this job. A rollback skips it, as it skips the image job: an older digest keeps the
+  # mark it earned.
+  payment:
+    needs: [image, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+
+      - name: Pay on testnet
+        env:
+          E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
+          # Refuses to pay through another commit's image: a later deploy's, or one put there by hand.
+          E2E_COMMIT: ${{ github.sha }}
+        run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"
+
+      - name: Mark the digest as paid
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&sha=$GITHUB_SHA&per_page=1" --jq '.[0].id')
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
+            -f description="$DIGEST paid on testnet" > /dev/null
+          echo "A testnet payment settled through \`$DIGEST\`." >> "$GITHUB_STEP_SUMMARY"

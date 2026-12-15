@@ -84,12 +84,15 @@ remove, and how deploys stay safe once every one of them reaches mainnet.
   same answer covers a body over the limit, which the router reads to its end before its 413.
 - **Cloudflare's plan:** the Free plan has no uptime SLA. Business (about $200 a month, for the
   whole zone) has one. Decide whether mainnet needs it, weighed against the one server, which
-  is the larger risk.
+  is the larger risk. Mainnet opens on the Free plan (decided 2026-12-15, 0171).
 - **The ECS Fargate variant** in the first version of ADR 0011 remains the managed alternative.
 - **From 0077, deploys once mainnet is in production:** production deploys straight from
   `deploy/production` with no promotion step, and every deploy will reach mainnet. A bug that
   passes `ready` and `listed` but breaks settlement goes straight to mainnet, and the automatic
-  rollback doesn't see it. Decide:
+  rollback doesn't see it.
+  Decided 2026-12-15 (0171): no staging; a testnet payment before mainnet takes a digest, and
+  `production`'s reviewers and rules for mainnet. Who may edit the environments stays open. The
+  choices were:
   - a staging environment ahead of production (its own hostname,
     `x402-facilitator-staging.sorobanscan.com`, a second set of containers and a second testnet
     channel set), with production taking only a digest that ran there, as testnet → mainnet did

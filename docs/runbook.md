@@ -128,6 +128,9 @@ in a planned break, with the services it touches stopped.
    gh run watch <run id> --exit-status
    ```
 
+   The run ends with the testnet payment. If only its `payment` job failed, the deploy itself is
+   done.
+
 3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
    its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
    first, which drains, so no settlement loses its database or the tunnel mid-request, then
@@ -377,6 +380,15 @@ A pull request from `develop` to `deploy/production`, approved and merged; the w
 sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy.sh
 ```
 
+After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
+requires an API key (task 0171), the job needs a testnet key in the repository secret
+`E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
+image. If testnet or friendbot was down, or the router was restarting, re-run the job: it asks the
+facilitator which commit it runs and refuses any other than its own. A rollback isn't paid for
+again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
+goes, since a rollback waits for it, and roll back (below).
+
 The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
 facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
 `ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
@@ -408,7 +420,7 @@ hash.
   ```sh
   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=10' \
     --jq '.[] | "\(.id) \(.sha[:7]) \(.created_at)"'
-  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep sha256
+  gh api repos/rumblefishdev/stellar-x402/deployments/ID/statuses --jq '.[].description' | grep -x 'sha256:[0-9a-f]*'
   gh workflow run deploy-production.yml --ref deploy/production -f digest=sha256:…
   ```
 
@@ -3248,11 +3260,28 @@ between them starts the database with no push of its WAL.
 
    Then `/srv/x402/pubnet/.env` (above), with step 2's address and these channels.
 
-6. **Its first deploy,** with testnet's digest:
+6. **Its first deploy,** with testnet's digest. `digest.good` says that the image started, not that a
+   payment settled through it, and a deploy by hand skips that check. So first read the digest on
+   the server:
 
    ```sh
-   digest=$(sudo cat /srv/x402/testnet/digest.good); echo "$digest"
-   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND="$digest" /srv/x402/pubnet/deploy.sh && echo deployed
+   sudo cat /srv/x402/testnet/digest.good
+   ```
+
+   Then, on the admin's machine, read testnet's latest marks; go on only if that digest is among
+   them:
+
+   ```sh
+   gh api 'repos/rumblefishdev/stellar-x402/deployments?environment=production&per_page=5' --jq '.[].id' |
+     while read -r id; do
+       gh api "repos/rumblefishdev/stellar-x402/deployments/$id/statuses" --jq '.[].description'
+     done | grep 'paid on testnet'
+   ```
+
+   Then on the server, with that digest:
+
+   ```sh
+   sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
@@ -3292,7 +3321,10 @@ Not set up yet (task 0171):
    playbook again), the environment `production-pubnet` with `production`'s reviewers.
 2. **A stub of `deploy-pubnet.yml` on `main`,** as the facilitator's, or **Run workflow** doesn't
    find it.
-3. The `refuse` job and the deploy's `needs` leave `deploy-pubnet.yml`.
+3. The `refuse` job leaves `deploy-pubnet.yml`, and the deploy's `needs` becomes `paid`: without it
+   mainnet would take an image no testnet payment settled through. Only once testnet requires an
+   API key and `E2E_API_KEY` is set: until then the payment skips the key's check and its account's
+   budget, which every mainnet payment passes.
 
 ### The rehearsal
 
