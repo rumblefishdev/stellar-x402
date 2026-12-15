@@ -2,11 +2,11 @@
 id: "0010"
 title: "Measure inclusion-fee bids against inclusion delay on mainnet"
 type: RESEARCH
-status: active
+status: completed
 owner: karolkow
 milestone: 3
-related_adr: []
-related_tasks: ["0007", "0006"]
+related_adr: ["0003", "0007"]
+related_tasks: ["0007", "0006", "0125", "0184"]
 tags: [fees, mainnet, throughput, priority-medium, effort-small, payments]
 links:
   - ../../archive/0007_FEATURE_facilitator-settlement-submitter.md
@@ -42,6 +42,13 @@ history:
     note: >
       Read mainnet's whole history since February 2024: bids above 200 do gain in dear periods.
       The bid becomes a fixed 1,000 stroops per operation, and the fee-stats bid goes.
+  - date: "2026-12-15"
+    status: completed
+    who: karolkow
+    note: >
+      PR #363 fixed the bid at 1,000 stroops per operation and PR #364 removed escalation. All 4
+      criteria are met. signer-pool 187 tests and facilitator 1,614 pass; on testnet 8 payers over 2
+      channels settled 8 of 8. Sending a dropped settlement again is 0184.
 ---
 
 # Measure inclusion-fee bids against inclusion delay on mainnet
@@ -91,3 +98,35 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 - [x] Recommended `feeEscalation` and `maxFeeStroops` defaults
 - [x] The bid decided (a fixed 1,000), and the documents that wait for this task's values
       (ADR 0003, ADR 0007, the spine, `config.ts`) updated
+
+## Design Decisions
+
+### From Plan
+
+1. **Measured from closed ledgers, not our own payments.** Every closed ledger holds the bids that
+   got in, so no mainnet payment was needed. The delay is modelled, not timed.
+
+### Emerged
+
+2. **A fixed bid instead of the `getFeeStats` percentile.** The task asked only for values. The
+   percentile met past prices as well as a fixed bid does; the fixed bid is simpler and shortens the
+   worst `/verify`.
+3. **1,000, not 10,000.** #363 first set 10,000. It would meet 5 more ledgers in 10,000 and refuse
+   payments whose resource fee is above 230,000 stroops.
+4. **Escalation removed, in its own PR.** The task asked for its values.
+5. **A leftover `FEE_ESCALATION_*` stops the start,** so a setting that does nothing isn't ignored
+   silently.
+
+## Issues Encountered
+
+- **The first reason for the fixed bid was wrong.** #363 first said the percentile lags dear periods.
+  A replay on 400 random ledgers priced 101–10,000 showed that it met the price in 396.
+- **A bid that loses doesn't wait on.** stellar-core drops a transaction that missed 4 ledgers, and
+  the pool doesn't send it again. This is older than both PRs.
+
+**Modified tests:** the fee-stats and escalation tests went with their code. `fee-escalation.test.ts`
+now checks that the bid stays the same while calls wait.
+
+## Future Work
+
+- Send a settlement again when the network dropped it or refused its fee: 0184.
