@@ -68,8 +68,8 @@ export interface UptoSimulateDeps {
   assets: Pick<AssetKinds, "kind" | "confirmed">;
   /** `UPTO_MAX_FEE_STROOPS`: `upto`'s own ceiling (task 0015, "Stacked rent"). */
   maxFeeStroops: number;
-  /** The current inclusion bid, the same as the pool's. */
-  inclusionFee: () => Promise<number>;
+  /** The inclusion bid, the same as the pool's: `INCLUSION_FEE_STROOPS` (0010). */
+  inclusionFee: number;
 }
 
 export interface UptoSimulation {
@@ -200,7 +200,7 @@ export async function simulateUpto(
 
   const minResourceFee = BigInt(sim.minResourceFee);
   if (enforcing) {
-    const total = minResourceFee + BigInt(settlementInclusionFee(await deps.inclusionFee()));
+    const total = minResourceFee + BigInt(settlementInclusionFee(deps.inclusionFee));
     if (total > BigInt(deps.maxFeeStroops)) {
       return refuse(
         UPTO_SIMULATION_REASONS.feeExceedsMaximum,

@@ -22,6 +22,7 @@ const config = parseConfig({
   DATABASE_URL: "postgres://db.internal/x402",
   CLIENT_IP: "socket",
   SEARCH_MODEL_URL: "http://127.0.0.1:9",
+  RPC_URLS: "http://127.0.0.1:9",
   CHANNELS: Keypair.random().publicKey(),
   MAX_FEE_STROOPS: "300000",
   UPTO_VERIFY: "true",
@@ -90,7 +91,7 @@ function setup(t: UptoTerms, auth: xdr.SorobanAuthorizationEntry[] = []) {
   const deps = buildUptoChecks(
     config,
     { getLatestLedger: vi.fn(), getLedgerEntries, simulateTransaction } as never,
-    { inclusionFee: async () => 100 },
+    { inclusionFee: 100 },
     { kind: async () => "sac", confirmed: () => true },
     { warn: vi.fn() },
   );
