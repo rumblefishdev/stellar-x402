@@ -66,8 +66,7 @@ hub sees from that moment.
 - The opening comes first, with the least a first payment needs: the config's refusal gone, the
   RPC URL list, the WAL push and daily backup, the units enabled, the owner's steps on the server
   (the runbook's Opening mainnet), a first deploy by hand, and then the router's entry with testnet
-  still the default network. The rest of this list follows the opening: alarms, the guard on the
-  RPC URL list, the restore drill, the deploy from GitHub and its image checks, the default
+  still the default network. The rest of this list follows the opening: alarms, the restore drill, the deploy from GitHub and its image checks, the default
   network, the portal.
 - The router's entry waits for 0179's parts 1 and 2: the router drops a seller's API key on its way
   to testnet, and the threat model has the router's entry. 0038's edge limits and the registry's

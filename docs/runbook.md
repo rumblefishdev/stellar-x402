@@ -42,7 +42,7 @@ portal's backend, below).
 | `x402@testnet`                      | the facilitator                                           |
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
 | `x402@pubnet`                       | mainnet's facilitator, skipped until its first deploy     |
-| `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL, started with `x402@pubnet`          |
+| `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL                                      |
 | `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
@@ -3154,8 +3154,10 @@ it keeps running.
 earlier digest from `/var/log/x402/pubnet/deploy.log`. An image older than its first deploy's
 refuses mainnet.
 
-Still to come with task 0171: its signals and alarms and the metrics agent's target, the guard
-against a hand edit of its RPC URL list (a playbook run overwrites one), and a deploy from GitHub:
+Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
+
+Still to come with task 0171: its signals and alarms, the metrics agent's target and a deploy from
+GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
 account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire

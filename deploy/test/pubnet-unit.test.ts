@@ -145,6 +145,27 @@ describe("the playbook, for mainnet", () => {
     expect(touched.map((t) => param(t, "path"))).toContain(`${SRV}/digest.next`);
   });
 
+  // Task by task what testnet's .env check and RPC URL list guard do, under mainnet's names;
+  // playbook.test.ts checks testnet's.
+  test("checks its .env and guards its RPC URL list as testnet's", () => {
+    const tasks = (network: string) =>
+      RENDERED.map((t) =>
+        t
+          .replace(/^ {4}- name: .*\n/, "")
+          .replace(/^\s*#.*\n?/gm, "")
+          .trimEnd(),
+      ).filter((t) => /\.env\b|rpc-urls/.test(t) && t.includes(`/${network}/`));
+    const mainnets = tasks("pubnet").map((t) =>
+      t
+        .replaceAll("x402_pubnet_", "x402_")
+        .replaceAll("pubnet", "testnet")
+        .replaceAll("_PUBNET", "_TESTNET")
+        .replaceAll("Opening mainnet", "Before the first deploy"),
+    );
+    expect(mainnets.length).toBeGreaterThan(8);
+    expect(mainnets).toEqual(tasks("testnet"));
+  });
+
   test("makes its two networks, which the router and the metrics agent join, before any compose file", () => {
     const firstCompose = RENDERED.findIndex((t) => /compose\.yaml$/.test(param(t, "dest") ?? ""));
     expect(firstCompose).toBeGreaterThan(0);
@@ -181,6 +202,7 @@ describe("the playbook, for mainnet", () => {
         .sort(),
     ).toEqual([
       "x402-backup-pubnet@pubnet.timer",
+      "x402-db-pubnet@pubnet.service",
       "x402-wal-pubnet@pubnet.path",
       "x402-watchdog@pubnet.timer",
       "x402@pubnet.service",

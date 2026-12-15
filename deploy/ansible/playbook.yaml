@@ -8,7 +8,7 @@
 # backend's compose file, its units and its own deploy key, held to deploy-app.sh. Since 0126:
 # the router's, the same way, and the Docker network it reaches each facilitator on.
 # Since 0117: testnet's RPC URL list, from the repo, kept from overwriting a hand edit. Since
-# 0171: mainnet's list and its pgBackRest config.
+# 0171: mainnet's list, the same way, and its pgBackRest config.
 # Never the server's base setup (firewall, Docker's daemon.json, sshd, the admins), which the
 # explorer's playbook owns. An admin runs it from a commit on `deploy/production`, which takes only
 # an approved pull request, never from `develop`, which takes pushes without one; CI never runs it
@@ -399,6 +399,34 @@
         - OPENBAO_KEY_VERSION_TESTNET
       when: x402_env_file.stat.exists
 
+    # Mainnet's, the same way.
+    - name: Mainnet's .env, if any
+      ansible.builtin.stat:
+        path: "/srv/x402/pubnet/.env"
+      register: x402_pubnet_env_file
+
+    - name: Read mainnet's .env
+      ansible.builtin.slurp:
+        src: "/srv/x402/pubnet/.env"
+      register: x402_pubnet_env_content
+      when: x402_pubnet_env_file.stat.exists
+
+    - name: Mainnet's .env holds every name compose.yaml requires, with a value
+      ansible.builtin.assert:
+        that: (x402_pubnet_env_content.content | b64decode) is search(x402_pubnet_env_set | replace('NAME', item))
+        fail_msg: >-
+          /srv/x402/pubnet/.env has no {{ item }} with a value: add it before
+          this playbook copies compose.yaml (runbook, "Opening mainnet").
+        quiet: true
+      vars:
+        x402_pubnet_env_set: '(?m)^[ \t]*(export[ \t]+)?NAME=[ \t]*(?![''"]{2}[ \t]*$)\S'
+      loop:
+        - FACILITATOR_ADDRESS_PUBNET
+        - CHANNELS_PUBNET
+        - OPENBAO_KEY_PUBNET
+        - OPENBAO_KEY_VERSION_PUBNET
+      when: x402_pubnet_env_file.stat.exists
+
     # Testnet's RPC URL list (0117, ADR 0011), kept in the repo beside compose.yaml. The runbook's
     # emergency swap edits the server's copy by hand; a later run must not quietly put the failed
     # order back. So the run stops when the server's copy is neither what the last run copied (its
@@ -460,6 +488,63 @@
       ansible.builtin.copy:
         content: "{{ x402_rpc_urls_repo.stat.checksum }}\n"
         dest: "/srv/x402/{{ x402_network }}/rpc-urls.testnet.sha256"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # Mainnet's, the same way.
+    - name: Read mainnet's RPC URL list in the repo
+      ansible.builtin.stat:
+        path: "{{ repo_deploy }}/pubnet/rpc-urls.pubnet"
+        checksum_algorithm: sha256
+      delegate_to: localhost
+      become: false
+      register: x402_pubnet_rpc_urls_repo
+
+    - name: Read mainnet's RPC URL list on the server
+      ansible.builtin.stat:
+        path: "/srv/x402/pubnet/rpc-urls.pubnet"
+        checksum_algorithm: sha256
+      register: x402_pubnet_rpc_urls_server
+
+    - name: Read the stamp of mainnet's RPC URL list the last run copied
+      ansible.builtin.stat:
+        path: "/srv/x402/pubnet/rpc-urls.pubnet.sha256"
+      register: x402_pubnet_rpc_urls_stamp_file
+
+    - name: Read the checksum in mainnet's stamp
+      ansible.builtin.slurp:
+        src: "/srv/x402/pubnet/rpc-urls.pubnet.sha256"
+      register: x402_pubnet_rpc_urls_stamp
+      when: x402_pubnet_rpc_urls_stamp_file.stat.exists
+
+    - name: Mainnet's RPC URL list on the server has no hand edit the repo lacks
+      ansible.builtin.assert:
+        that: >-
+          not x402_pubnet_rpc_urls_server.stat.exists
+          or x402_pubnet_rpc_urls_server.stat.checksum == x402_pubnet_rpc_urls_repo.stat.checksum
+          or (x402_pubnet_rpc_urls_stamp_file.stat.exists
+              and x402_pubnet_rpc_urls_server.stat.checksum == (x402_pubnet_rpc_urls_stamp.content | b64decode | trim))
+          or (rpc_urls_override | default(false) | bool)
+        fail_msg: >-
+          /srv/x402/pubnet/rpc-urls.pubnet was edited on the server and differs
+          from the repo's: merge the pull request with the same list first, or run again with
+          -e rpc_urls_override=true to replace it (runbook, "The RPC URL list").
+        quiet: true
+
+    - name: Mainnet's RPC URL list
+      ansible.builtin.copy:
+        src: "{{ repo_deploy }}/pubnet/rpc-urls.pubnet"
+        dest: "/srv/x402/pubnet/rpc-urls.pubnet"
+        owner: x402
+        group: x402
+        mode: "0644"
+        backup: true
+
+    - name: The stamp of mainnet's RPC URL list copied
+      ansible.builtin.copy:
+        content: "{{ x402_pubnet_rpc_urls_repo.stat.checksum }}\n"
+        dest: "/srv/x402/pubnet/rpc-urls.pubnet.sha256"
         owner: root
         group: root
         mode: "0644"
@@ -537,7 +622,6 @@
         group: x402
         mode: "{{ item.mode }}"
       loop:
-        - { name: rpc-urls.pubnet, mode: "0644" }
         - { name: compose.yaml, mode: "0644" }
         - { name: deploy.sh, mode: "0755" }
         - { name: pgbackrest.conf, mode: "0644" }
@@ -764,6 +848,7 @@
         - "x402-db-testnet@{{ x402_network }}.service"
         - "x402-tunnel@{{ x402_environment }}.service"
         - "x402@{{ x402_network }}.service"
+        - x402-db-pubnet@pubnet.service
         # Skipped at boot until mainnet's first deploy writes its digest.
         - x402@pubnet.service
 
