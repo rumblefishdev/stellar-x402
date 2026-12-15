@@ -429,12 +429,11 @@ One request or one stop must never outlast the layer in front of it:
     `x402-facilitator-staging.sorobanscan.com`.
   - Only testnet is served for now; mainnet's facilitator is made ready and switched off in 0126,
     and switched on in 0171.
-  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844,
-    UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, testnet's
-    Compose service, until the switch to the router (`http://router:4021`, ADR 0016; a line in
-    `cloudflare/x402.tf`); anything else gets 404. The server opens no
-    port for it. The compose file keeps
-    `PORT` at 4021; changing it means changing `cloudflare/x402.tf` too.
+  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844, UDP
+    for QUIC and TCP) and forwards the hostname to the router (`http://router:4021`, ADR 0016; a
+    line in `cloudflare/x402.tf`), switched from testnet's facilitator on 2026-12-14; anything else
+    gets 404. The server opens no port for it. The compose file keeps `PORT` at 4021; changing it
+    means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
     They carry signed payments, never a signing key; a pubnet request also carries its seller's
     API key (0105), and the portal's backend, behind the same tunnel, answers the hub's `reveal`

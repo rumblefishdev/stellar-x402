@@ -108,6 +108,8 @@ hub sees from that moment.
   settled on testnet. A deploy by hand on the server skips the step, for an emergency.
 - Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say;
   0038 decides what a promotion must pass first.
+- The rehearsal also stops one network's database and takes its lease, and shows the other still
+  settles (0126's criterion, never exercised there).
 - The rehearsal of mainnet's unit, `deploy/scripts/check-pubnet-unit.sh`, run again before the
   first start (ADR 0016).
 - The router sends `stellar:pubnet` to mainnet's facilitator; `/supported` lists both networks, and

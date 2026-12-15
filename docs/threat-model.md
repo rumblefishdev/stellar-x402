@@ -614,7 +614,7 @@ covered here.
   Workers are (0060). A budget of their own for refused requests has the same fault if it is
   checked before the read, and spares no read if it is checked after; remembering unknown hashes
   stops only a repeated key, and a flood makes up a new one each time. To settle before pubnet
-  opens, in 0126 or 0038. No alarm watches the 401s
+  opens, in 0038. No alarm watches the 401s
   yet: they are in `http_requests_total` under their route, with the status as a log field only.
 
 #### Guessing a key, or learning which keys exist

@@ -184,7 +184,7 @@ path only.
   marks a success before it answers, so an answer lost on the way back means paid but not
   served, as a dropped connection does today. Its tests cover a closed client, a reset, a large
   and a compressed body, and an unknown network.
-- **Deploy scripts must take a network first** (task 0126): today a deploy names testnet's
+- **Deploy scripts take a network first** (task 0126): before it, a deploy named testnet's
   migration service and database URL.
 - **Alarms and the host probe must carry the network:** today's backup and WAL alarms take the
   minimum over all series, so a healthy testnet would hide a stalled mainnet.
