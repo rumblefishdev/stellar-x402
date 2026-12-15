@@ -3533,7 +3533,12 @@ describe("an account's quota and fee budget (0107)", () => {
     const plans = new PostgresAccountPlanStore(db.pool);
     const policy = createSpendPolicy({
       store: stores.spend,
-      assets: { tier: () => "known", kind: async () => "sac", confirmed: () => true },
+      assets: {
+        tier: () => "known",
+        kind: async () => "sac",
+        confirmed: () => true,
+        missing: () => false,
+      },
       floor: { below: () => false },
       budgets: {
         windowMs: DAY,

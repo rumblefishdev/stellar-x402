@@ -196,7 +196,7 @@ export function buildUptoChecks(
   config: Config,
   rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
   fees: Pick<FeeSettings, "inclusionFee">,
-  assets: Pick<AssetKinds, "kind" | "confirmed">,
+  assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">,
   logger: Pick<Logger, "warn">,
 ): UptoVerifyDeps {
   const proxy = UPTO_PROXY[config.network];
