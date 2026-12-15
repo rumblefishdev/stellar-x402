@@ -15,6 +15,7 @@ import { RpcUnavailableError } from "@stellar-x402/signer-pool";
 import { FakeRpc } from "@stellar-x402/signer-pool/testing";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Logger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "../src/settlement/nonce-used.js";
 import type { FindMissingTrustline, MissingTrustline } from "../src/settlement/trustline.js";
@@ -205,6 +206,7 @@ function setup(
   const missingTrustline = vi.fn<FindMissingTrustline>(async () => missing);
   const nonceUsed = vi.fn<IsNonceUsed>(async () => false);
   const metrics = memoryMetrics();
+  const logger = { warn: vi.fn<Logger["warn"]>() };
   const rpc = new LedgerRpc();
   const verify = createVerifier({
     network,
@@ -217,12 +219,13 @@ function setup(
     missingTrustline,
     nonceUsed,
     metrics: metrics.for({ network }),
+    logger,
     // No token is known: each one's kind is read from the ledger, as for any token but USDC.
     assets: createAssetKinds({ rpc, known: [] }),
     rpc,
     ...deps,
   });
-  return { verify, upstream, latestLedger, missingTrustline, nonceUsed, metrics, rpc };
+  return { verify, upstream, latestLedger, missingTrustline, nonceUsed, metrics, logger, rpc };
 }
 
 const rejected = (invalidReason: string) =>
@@ -486,6 +489,7 @@ describe("createVerifier", () => {
     const verify = createVerifier({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: { verify: () => new Promise<never>(() => {}) },
       facilitator,
       channels: [channel],
@@ -725,6 +729,7 @@ describe("createVerifier", () => {
       const check = createChecker({
         network,
         metrics: memoryMetrics().for({ network }),
+        logger: { warn: () => {} },
         upstream: { verify: async () => ({ isValid: true, payer }) },
         facilitator,
         channels: [channel],
