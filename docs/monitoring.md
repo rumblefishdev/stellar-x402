@@ -434,7 +434,7 @@ the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms a
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
 `event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
-`sequence-resync`, `send-retry`, `fee-raised`) are counted in `pool_events_total`, not logged, so
+`sequence-resync`, `send-retry`) are counted in `pool_events_total`, not logged, so
 the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
 Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 

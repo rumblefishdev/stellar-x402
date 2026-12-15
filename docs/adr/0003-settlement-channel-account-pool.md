@@ -54,8 +54,8 @@ accounts (`packages/signer-pool`).
 - **Pipelining.** While a channel's transaction is pending, the next queued call prepares the
   next envelope for it and sends it once the first one lands.
 - **One fee bid.** The inclusion fee is a `getFeeStats` percentile or a value the app sets. It
-  does not rise with the pool's backlog: task 0010 removed that, as the network charges the
-  ledger's price and a higher bid gained nothing in mainnet's history.
+  does not rise with the pool's backlog: task 0010 removed that: the network charges the
+  ledger's price, not the bid, so a bid set high once does the same job.
 - **`pending` instead of failure.** If a transaction isn't final within its bound plus a grace
   period, `submit()` returns `pending` with the hash and keeps confirming in the background. The
   app maps this to x402's `settlement_pending` (task 0009).
