@@ -5,6 +5,12 @@ import { call, DEPLOYED_FACILITATOR_URL, FACILITATOR_URL } from "../src/facilita
 import { terms } from "../src/payment.js";
 
 const DEPLOYED = FACILITATOR_URL === DEPLOYED_FACILITATOR_URL;
+// A facilitator checks a pubnet payment's key before anything else. The router lists each network's
+// signers under its own id, and refuses a payment for a network it doesn't serve itself, before any
+// key is checked: until mainnet is switched on (0171), pubnet is such a network.
+const { body: supported } = await call<SupportedResponse>("/supported");
+const PUBNET_UNSERVED =
+  "stellar:testnet" in supported.signers && !("stellar:pubnet" in supported.signers);
 
 describe("service: what the facilitator answers before any payment", () => {
   it("lists exact on testnet with the Bazaar extension and one signer", async () => {
@@ -44,9 +50,7 @@ describe("service: what the facilitator answers before any payment", () => {
     expect(body).toEqual({ error: "bad_request" });
   });
 
-  // The deployed router doesn't serve pubnet until mainnet is switched on (0171). Then this test
-  // goes, and the two 401 tests below run against the deployed address again.
-  it.runIf(DEPLOYED)("refuses a pubnet payment with invalid_network", async () => {
+  it.runIf(PUBNET_UNSERVED)("refuses a pubnet payment with invalid_network", async () => {
     const requirements = { ...terms(Keypair.random().publicKey()), network: "stellar:pubnet" };
     const request = {
       body: { x402Version: 2, paymentPayload: {}, paymentRequirements: requirements },
@@ -64,17 +68,20 @@ describe("service: what the facilitator answers before any payment", () => {
     });
   });
 
-  it.skipIf(DEPLOYED)("refuses a keyless pubnet /settle with 401 missing_api_key", async () => {
-    const requirements = { ...terms(Keypair.random().publicKey()), network: "stellar:pubnet" };
-    const { status, body, headers } = await call("/settle", {
-      body: { x402Version: 2, paymentPayload: {}, paymentRequirements: requirements },
-    });
-    expect(status).toBe(401);
-    expect(body).toEqual({ error: "missing_api_key" });
-    expect(headers.get("www-authenticate")).toBe("Bearer");
-  });
+  it.skipIf(PUBNET_UNSERVED)(
+    "refuses a keyless pubnet /settle with 401 missing_api_key",
+    async () => {
+      const requirements = { ...terms(Keypair.random().publicKey()), network: "stellar:pubnet" };
+      const { status, body, headers } = await call("/settle", {
+        body: { x402Version: 2, paymentPayload: {}, paymentRequirements: requirements },
+      });
+      expect(status).toBe(401);
+      expect(body).toEqual({ error: "missing_api_key" });
+      expect(headers.get("www-authenticate")).toBe("Bearer");
+    },
+  );
 
-  it.skipIf(DEPLOYED)(
+  it.skipIf(PUBNET_UNSERVED)(
     "refuses an unknown key on a pubnet /verify with 401 invalid_api_key",
     async () => {
       const requirements = { ...terms(Keypair.random().publicKey()), network: "stellar:pubnet" };
