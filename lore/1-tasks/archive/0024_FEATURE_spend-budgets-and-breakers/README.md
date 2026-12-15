@@ -134,9 +134,9 @@ prior art, a [facilitator survey](notes/R-facilitator-survey.md) and a
   budgets (0024) and the channel lease (0025) land (rate limits, 0023, and store pruning, 0050,
   already have): the rule after the `STORE` one in `config.ts`, with tests in `config.test.ts`
   and `main.test.ts`. Whichever of the two lands last removes it; the other narrows its message
-  to what is still missing, together with the facilitator README. _Since 0025 (PR #70, Adam's
-  review):_ the lease landed, and its fencing token (0071) took its place, so the rule waited
-  for budgets (0024) and fencing (0071). _Since 0071 (PR #92, Adam's review):_ fencing landed, and
+  to what is still missing, together with the facilitator README. *Since 0025 (PR #70, Adam's
+  review):* the lease landed, and its fencing token (0071) took its place, so the rule waited
+  for budgets (0024) and fencing (0071). *Since 0071 (PR #92, Adam's review):* fencing landed, and
   it waits for budgets (0024) and for skipping a channel with an open hash (0090).
 - From 0050 (Oskar's PR #61 review): **the pruner's `spendWindowMs` must be the longest budget
   window.** `main()` passes `config.spend.windowMs` to `createPruner`, which keeps reservations
@@ -150,25 +150,25 @@ Recorded per the last criterion. Every budget sums one rolling window, `SPEND_WI
 ([facilitator README](../../../../apps/facilitator/README.md#spend-budgets-and-breakers),
 `deploy/*.env.example`).
 
-| Env var                         | Default (stroops) | XLM | Scope                                                                                                |
-| ------------------------------- | ----------------- | --- | ---------------------------------------------------------------------------------------------------- |
-| `SPEND_GLOBAL_STROOPS`          | 500 000 000       | 50  | `global`                                                                                             |
-| `SPEND_PER_PAYER_STROOPS`       | 20 000 000        | 2   | `payer:<addr>` (known assets), `payer:<addr>/<C…>` (each other asset)                                |
-| `SPEND_PER_PAY_TO_STROOPS`      | 100 000 000       | 10  | `payTo:<addr>` (known assets), `payTo:<addr>/<C…>` (each other asset)                                |
-| `SPEND_PER_ASSET_STROOPS`       | 250 000 000       | 25  | `asset:<C…>`, known tier (USDC)                                                                      |
-| `SPEND_PER_ASSET_OTHER_STROOPS` | 20 000 000        | 2   | `asset:<C…>`, other tier                                                                             |
-| `SPEND_TIER_OTHER_STROOPS`      | 100 000 000       | 10  | `tier:other`, every other asset together                                                             |
-| `SPEND_FLOOR_STROOPS`           | 50 000 000        | 5   | the fee account's floor on its spendable balance, below ADR 0013's alarms                            |
+| Env var                         | Default (stroops) | XLM | Scope                                                     |
+| ------------------------------- | ----------------- | --- | --------------------------------------------------------- |
+| `SPEND_GLOBAL_STROOPS`          | 500 000 000       | 50  | `global`                                                  |
+| `SPEND_PER_PAYER_STROOPS`       | 20 000 000        | 2   | `payer:<addr>` (known assets), `payer:<addr>/<C…>` (each other asset) |
+| `SPEND_PER_PAY_TO_STROOPS`      | 100 000 000       | 10  | `payTo:<addr>` (known assets), `payTo:<addr>/<C…>` (each other asset) |
+| `SPEND_PER_ASSET_STROOPS`       | 250 000 000       | 25  | `asset:<C…>`, known tier (USDC)                           |
+| `SPEND_PER_ASSET_OTHER_STROOPS` | 20 000 000        | 2   | `asset:<C…>`, other tier                                  |
+| `SPEND_TIER_OTHER_STROOPS`      | 100 000 000       | 10  | `tier:other`, every other asset together                  |
+| `SPEND_FLOOR_STROOPS`           | 50 000 000        | 5   | the fee account's floor on its spendable balance, below ADR 0013's alarms |
 | `SPEND_BALANCE_INTERVAL_MS`     | 30 000            |     | how often the floor reads the balance; a reading 10 intervals old (at least 5 min) fails closed (44) |
 
 Breakers are fixed in code (`apps/facilitator/src/spend/policy.ts`, `BREAKERS`):
 
-| Breaker    | Opens at                                                     | Window | First  | Repeat | Cap  |
-| ---------- | ------------------------------------------------------------ | ------ | ------ | ------ | ---- |
-| payer      | 3 attributed failures; 1 in a C-account payer's own contract | 1 h    | 1 h    | ×4     | 24 h |
-| payTo      | 3 attributed failures (keyed by tier, like its budget)       | 1 h    | 1 h    | ×4     | 24 h |
-| wasm asset | 5 attributed failures and failures ≥ successes               | 10 min | 10 min | ×2     | 6 h  |
-| SAC asset  | never                                                        |        |        |        |      |
+| Breaker    | Opens at                                                   | Window | First | Repeat | Cap  |
+| ---------- | ---------------------------------------------------------- | ------ | ----- | ------ | ---- |
+| payer      | 3 attributed failures; 1 in a C-account payer's own contract | 1 h    | 1 h   | ×4     | 24 h |
+| payTo      | 3 attributed failures (keyed by tier, like its budget)     | 1 h    | 1 h   | ×4     | 24 h |
+| wasm asset | 5 attributed failures and failures ≥ successes             | 10 min | 10 min | ×2     | 6 h  |
+| SAC asset  | never                                                      |        |       |        |      |
 
 `BREAKER_FAILURES` and `BREAKER_COOLDOWN_MS` are no longer read; a leftover one refuses to start.
 Every budget must be at least `MAX_FEE_STROOPS` (a settlement reserves the ceiling), or the
@@ -198,12 +198,12 @@ facilitator refuses to start.
 10. **The payer scope is split per other-tier asset**, for budgets and breakers alike.
 11. **Sybil exhaustion of the shared budgets is accepted** (akot, 2026-10-30) and documented: the
     threat model entry, ADR 0007's amendment, the 80 % alert, a README runbook and a note in 0060.
-    _Since 31:_ accepted on testnet only.
+    *Since 31:* accepted on testnet only.
 12. **The pubnet rule no longer names 0024**, but doesn't wait for 0071 alone either: it also
     waits for caller authentication with per-key fee budgets (0060) or per-settle pricing (akot,
     2026-10-30, against this task's "whichever of the two lands last removes it"). **Landing 0071
     no longer lifts it.** 0071's task text isn't edited here (another person's active task); the
-    rule's comment in `config.ts` and the facilitator README say so. _Since 31:_ "0060 or
+    rule's comment in `config.ts` and the facilitator README say so. *Since 31:* "0060 or
     pricing" became 0105 and 0107.
 
 ### From the implementation (rulings)
@@ -215,13 +215,13 @@ facilitator refuses to start.
 15. **`config.spend` keeps env-shaped names** (`perAssetStroops` is the known tier); `compose`
     maps them onto the policy's `SpendBudgets`.
 16. **"Auth failure in a C-account payer's frame"** means the payer is a `C…` address and the error
-    is `sceAuth`, or the failing contract is the payer. _Narrowed by 23._
+    is `sceAuth`, or the failing contract is the payer. *Narrowed by 23.*
 17. **`recordFailure` returns `lastOpenedAt`**, so the policy judges whether strikes are fresh.
 18. **SAC errors 11/13 blame `payTo` only when the event names `payTo` and not the payer**; every
     other SAC contract error blames the payer, so one payer can't trip a seller's breaker.
-    _Narrowed by 24._
+    *Narrowed by 24.*
 19. **`breakerRefusal` reads up to three scope rows in parallel** (primary-key lookups), within the
-    design's "one read" in cost. _Since 41:_ one `breakersOpen` query for all of them.
+    design's "one read" in cost. *Since 41:* one `breakersOpen` query for all of them.
 20. **Payer and `payTo` strikes reset 24 h after the last opening**, so after a 24 h opening a party
     needs three fresh failures to reopen at 1 h.
 21. **`/verify` treats a breaker store failure as no open breaker**: it answers upstream's verdict,
@@ -237,7 +237,7 @@ facilitator refuses to start.
     holding the payload (the seller, say) submitted it first; the fee still counts against the
     budgets. The threshold of 1 applies only when the failing contract is the `C…` payer itself;
     any other auth error takes the usual 3. Costs a flaky smart wallet three failures, not one.
-    _Since 43:_ the payer's-frame rule stays ahead of this one, as testnet shows a front-run
+    *Since 43:* the payer's-frame rule stays ahead of this one, as testnet shows a front-run
     names the token.
 24. **SAC 11/13 blame `payTo` only for a known asset** (ruling 16): anyone can wrap a classic
     asset they issue and deauthorize a seller, so on another token the payer is blamed. Costs a
@@ -270,7 +270,7 @@ facilitator refuses to start.
 29. **The migrations are `0009`–`0011`**: `0007_settlement_reopened` and `0008_lease_token` are on
     develop, and #89 keeps `0006` (0073 decision 27).
 30. **The pubnet rule waits for 0090, and for 0060 or pricing**: 0071 landed, and this task
-    narrows the message rather than lifting the rule (12). _Since 31:_ for 0090, 0105 and 0107, and 0036's 0027 and 0048.
+    narrows the message rather than lifting the rule (12). *Since 31:* for 0090, 0105 and 0107, and 0036's 0027 and 0048.
 
 ### From the discussion of the shared budgets (2026-11-03)
 
@@ -281,7 +281,8 @@ facilitator refuses to start.
     it ($0.001 a settlement) comes later and doesn't block pubnet (0108). Testnet ignores a key
     and stays as it is, so T1's acceptance needs nothing more. Nothing in the RFP or the M1 plan
     asks for an open `/settle` on mainnet: the keyless "gate proxy" is our conformance harness
-    (0028). The pubnet rule now names 0090, 0105 and 0107, next to 0036's 0027 and 0048.
+    (0028). The pubnet rule now names 0090, 0105 and 0107, next to 0036's 0027 and
+    0048.
 32. **The docs' numbers for the Sybil case are corrected**: with one payment per payer in flight,
     13 payers fill `asset:USDC` in about two hours, and half an hour needs about 50 payers. The
     budgets bound the rate, not the sum: kept up for under three days, the attack takes the float
@@ -315,7 +316,7 @@ facilitator refuses to start.
 38. **The busy wait reads its blocker directly**: a failed read counts as missing and the next
     claim decides, without `settlement_record_failed`, which is this record's outage alarm.
 39. **`spend_scopes` is pruned** (`pruneScopes`, 0050's pruner, the reservations' horizon). This
-    takes in 0097. _Narrowed by 42._
+    takes in 0097. *Narrowed by 42.*
 40. **The nearing report**: at 80 % of any budget, at most once per scope in 15 minutes, with at
     most 10,000 scopes remembered (the oldest forgotten first, so it may report again).
 41. **One `breakersOpen` query** reads the payer's, the `payTo`'s and (wasm) the asset's breaker

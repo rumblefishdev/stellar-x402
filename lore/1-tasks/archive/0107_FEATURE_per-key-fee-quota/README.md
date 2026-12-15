@@ -18,7 +18,7 @@ history:
   - date: "2026-11-23"
     status: active
     who: akot
-    note: 'Work starts, with a design first: the decisions in "Decisions to make here".'
+    note: "Work starts, with a design first: the decisions in \"Decisions to make here\"."
   - date: "2026-11-24"
     status: active
     who: akot
@@ -89,7 +89,6 @@ Summary and inputs to the design: [S-research](notes/S-research.md). The notes:
 ## Decisions to make here
 
 All made on 2026-11-23, in "Design Decisions" below:
-
 - ~~Whether the per-payer and per-`payTo` budgets apply to keyed traffic~~: decision 2.
 - ~~Settlements, fees or both~~: decision 3.
 - ~~The month~~: decision 4.
@@ -207,13 +206,13 @@ Claude's calls in the design (14 to 25), approved with it. 26 is the plan's.
     on the over-the-ceiling path.
 21. **The privacy paragraph says what is kept:** the payments and fees counted per account for
     about two months, and the plan row.
-22. **A refusal's message and `extra` are stored with the record,** so a repeat answers the same
+25. **A refusal's message and `extra` are stored with the record,** so a repeat answers the same
     (from the builder check).
-23. **Pubnet is prepared in M2 and opened later.** That is Claude's reading: SCF's plan has the
+22. **Pubnet is prepared in M2 and opened later.** That is Claude's reading: SCF's plan has the
     mainnet launch in Tranche #3. akot has not confirmed it.
-24. **Three criteria are proposed:** the use in the hub, the use carrying over to a new key, and
+23. **Three criteria are proposed:** the use in the hub, the use carrying over to a new key, and
     the balance-missing refusal (S-design, the end).
-25. **The pruner keeps rows for the longest window,** about 62 days.
+24. **The pruner keeps rows for the longest window,** about 62 days.
 26. **In the plan:** `extra.resetsAt` comes from the record's creation time, so a first answer and
     a repeat agree. The plan is read in `beforeSubmit`, and a plan read that fails refuses as a
     store failure does. The plans are one setting, `ACCOUNT_PLANS`, read by both services. The
