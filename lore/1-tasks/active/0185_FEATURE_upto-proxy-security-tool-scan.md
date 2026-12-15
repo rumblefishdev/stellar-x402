@@ -2,7 +2,8 @@
 id: "0185"
 title: "Run a security analysis tool on UptoProxy before the audit"
 type: FEATURE
-status: backlog
+status: active
+owner: okarcz
 milestone: 3
 related_adr: ["0010"]
 related_tasks: ["0003", "0035", "0121", "0133"]
@@ -18,6 +19,10 @@ history:
     note: >
       Created after a check found that no security analysis tool (Scout, Almanax or another)
       has been run on contracts/upto-proxy.
+  - date: "2026-12-15"
+    status: active
+    who: okarcz
+    note: "Started by okarcz."
 ---
 
 # Run a security analysis tool on UptoProxy before the audit
