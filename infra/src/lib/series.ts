@@ -6,8 +6,7 @@ import type { SeriesRef } from "./alarms/factory.js";
 
 /** Written whatever happens, so its absence means the path is broken. */
 export function alwaysWritten(s: SeriesRef): boolean {
-  if (s.namespace === "AWS/Lambda")
-    return s.metricName === "Invocations" || s.metricName === "Errors";
+  if (s.namespace === "AWS/Lambda") return s.metricName === "Invocations";
   if (s.namespace === "AWS/Logs") return s.metricName === "IncomingBytes";
   // The only zero the facilitator writes (the spine's AD-4).
   if (s.metricName === "settlement_sweeps_total") return s.dims["outcome"] === "listed";

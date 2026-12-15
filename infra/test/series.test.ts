@@ -35,7 +35,7 @@ describe("alwaysWritten", () => {
     ["an off-server count", series("x402-watch", "account_effects_unexpected"), true],
     ["the uptime probe's ready", series("x402-watch", "ready"), true],
     ["a Lambda's invocations", series("AWS/Lambda", "Invocations", { FunctionName: "f" }), true],
-    ["a Lambda's errors", series("AWS/Lambda", "Errors", { FunctionName: "f" }), true],
+    ["a Lambda's errors", series("AWS/Lambda", "Errors", { FunctionName: "f" }), false],
     ["a Lambda's throttles", series("AWS/Lambda", "Throttles", { FunctionName: "f" }), false],
     ["a log group's bytes", series("AWS/Logs", "IncomingBytes", { LogGroupName: "g" }), true],
     ["an EMF error", series("AWS/Logs", "EMFValidationErrors", { LogGroupName: "g" }), false],

@@ -3311,8 +3311,8 @@ between them starts the database with no push of its WAL.
 
    **Its alarms** come on now, in this order: the playbook, the new rule file on the monitoring VM,
    the fee account's XLM (step 7), then infra's Watch stack and its Alarms stack. Sooner, they fire
-   for what isn't there yet: the rules for a facilitator that hasn't started, and `watch-errors`
-   for an account that doesn't exist. It then stays in ALARM and hides a failed read of testnet's.
+   for what isn't there yet: the rules for a facilitator that hasn't started, and mainnet's
+   `watch-errors` for an account that doesn't exist.
 
 7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
    account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less

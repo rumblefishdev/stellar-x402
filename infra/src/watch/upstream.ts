@@ -60,7 +60,7 @@ export async function fetchText(url: string, signal: AbortSignal): Promise<strin
 /**
  * One run of the section: the files that changed since the pin, published as their count. A read
  * that fails publishes nothing, is logged as `watch_section_failed` like the other sections, and
- * throws, so the run counts in `watch-errors`.
+ * throws, so the run counts in `AWS/Lambda Errors`.
  */
 export async function runUpstream(deps: UpstreamDeps): Promise<string[]> {
   try {

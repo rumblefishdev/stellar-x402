@@ -174,7 +174,7 @@ the Stellar `exact` scheme, the suite's Stellar routes and the discovery spec. I
 | Alarm | Signal | Shape | Fires when | Missing data |
 | --- | --- | --- | --- | --- |
 | `upstream-changed` | `upstream_files_changed` | Level, `Maximum`, 1 of 1 one-day period | One of the four files differs from the pin; it clears once the pin moves | Ignore: `upstream-silent` |
-| `upstream-silent` | `upstream_files_changed` | Level, `SampleCount` below 1, 2 of 2 one-day periods | No point for two days: the daily read fails, and `watch-errors` (2 of 3 five-minute runs) can't see a once-a-day failure | Breaching: no point is what it is for |
+| `upstream-silent` | `upstream_files_changed` | Level, `SampleCount` below 1, 2 of 2 one-day periods | No point for two days: the daily read fails, and `watch-errors` doesn't read this section | Breaching: no point is what it is for |
 
 ## Protocol
 
@@ -255,7 +255,7 @@ with 0026, and in `host` they would keep the probe's other alarms off until then
 | `facilitator-silent` | `settlement_sweeps_total{outcome:"listed"}`, per network, written every minute once the service has started, 0 included | Silence | 15 minutes. Fires beside `uptime` when the process is down, or when its start hangs or fails, a crash loop included: a start writes the point only once it has started | Breaching |
 | `gauges-silent` | The six facilitator gauges' `SampleCount`, and `channel_longest_hold_seconds`'s once `channelHeld` is on, per network, against the sweeps' | Metric math: `(MIN([FILL(g, 0), ...]) < 1) * (FILL(sweeps, 0) >= 1)` at 1, 3 of 3 five-minute periods, with an OK message | A gauge sent no point for 15 minutes while sweeps arrived: its read keeps throwing, and its Level alarm keeps its state (decision 28). Quiet when the whole process is down | Not breaching: the expression always has a value |
 | `probe-silent` | `host_probe_heartbeat` | Silence | 15 minutes | Breaching |
-| `watch-errors` | `AWS/Lambda Errors` of the off-server check | Level, `Sum` at 1 or more, 2 of 3 five-minute periods | 2 of 3 runs. Each section that fails throws at the end of the run, after the others publish | Ignore: `watch-no-invocations` |
+| `watch-errors` | `spendable_stroops` and `protocol_version` from the off-server check, per network: `MIN([FILL(balance, 0), FILL(protocol, 0)])` | Silence | 15 minutes of either: that network's balance or protocol read fails. One alarm per network, so testnet's failure can't hide mainnet's (0171). Fires beside `watch-no-invocations` when the check doesn't run | Breaching |
 | `watch-no-invocations` | `AWS/Lambda Invocations` of the off-server check | Silence | 15 minutes | Breaching |
 | `delivery-test` | A manual state change | None | Every deploy of the alarm stack: done only when a person sees it in Slack | None |
 

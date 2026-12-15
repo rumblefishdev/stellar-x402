@@ -51,6 +51,8 @@ the backup secret, with the server down too. This task adds those two sections a
 - The theft section: `account_state_mismatches` and `account_effects_unexpected`, as the alarm list
   defines them.
 - The secret-read section: `backup_secret_reads`.
+- `watch-errors` fires on a missing balance or protocol point, one alarm per network (0171), not on a
+  failed run: make a new section's silence fire too, as the threat model and the three alarms say.
 - Tests against a faked Horizon and a faked secret-read source, as `watch-balance.test.ts` does.
 - `docs/monitoring.md` sections for the three alarms; `make check-series GROUP=watchSecurity`, then
   `watchSecurity` on, the Watch and Alarms deploys, and each alarm fired once and recorded in

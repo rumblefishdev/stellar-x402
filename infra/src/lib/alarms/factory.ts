@@ -22,7 +22,7 @@ export const AWS_METRICS = {
     metrics: ["EMFValidationErrors", "EMFParsingErrors", "IncomingBytes"],
     dim: "LogGroupName",
   },
-  "AWS/Lambda": { metrics: ["Errors", "Invocations"], dim: "FunctionName" },
+  "AWS/Lambda": { metrics: ["Invocations"], dim: "FunctionName" },
 } as const;
 type AwsNamespace = keyof typeof AWS_METRICS;
 
@@ -100,7 +100,7 @@ export interface LevelSpec extends Common {
   readonly periodMinutes: number;
   /** M in "M of M periods". */
   readonly periods: number;
-  /** Default M: every period of the window. `watch-errors` takes 2 of 3. */
+  /** Default M: every period of the window. `uptime-flapping` takes fewer. */
   readonly datapoints?: number;
   readonly comparison: ">" | ">=" | "<";
   readonly threshold: number;

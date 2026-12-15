@@ -53,8 +53,8 @@ export class WatchStack extends cdk.Stack {
       memorySize: 256,
       // One run at a time: a second, queued behind a slow one, would only repeat its points.
       reservedConcurrentExecutions: 1,
-      // The next run, 5 minutes later, is the retry. A retry would count one failure as several in
-      // `watch-errors`, and a run queued past its slot would stamp an old time.
+      // The next run, 5 minutes later, is the retry: a run queued past its slot would stamp an old
+      // time.
       retryAttempts: 0,
       maxEventAge: cdk.Duration.seconds(60),
       environment: {
