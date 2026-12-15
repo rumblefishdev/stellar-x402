@@ -521,7 +521,7 @@ async function withFeeCause(
   response: VerifyResponse,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
-  deps: Pick<VerifierDeps, "assets" | "rpc">,
+  deps: Pick<VerifierDeps, "assets" | "rpc" | "logger" | "network">,
   trace: VerifyTrace | undefined,
 ): Promise<VerifyResponse> {
   if (response.invalidReason !== FEE_EXCEEDS_MAXIMUM) return response;
@@ -634,11 +634,12 @@ const PAY_TO_BALANCE_READ_MS = 3_000;
  * Read only for a SAC, whose balance key is known, and a contract `payTo`: an account holds a
  * SAC's token in its trustline or, for XLM, in the account itself. A kind the ledger doesn't
  * confirm, or a read that fails or outruns `PAY_TO_BALANCE_READ_MS`, is `false`: the refusal
- * stays upstream's, which is still true.
+ * stays upstream's, which is still true. A read that fails or outruns it is logged, as
+ * `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can be found.
  */
 async function payToBalanceMissing(
   { asset, payTo }: PaymentRequirements,
-  deps: Pick<VerifierDeps, "assets" | "rpc">,
+  deps: Pick<VerifierDeps, "assets" | "rpc" | "logger" | "network">,
 ): Promise<boolean> {
   if (!StrKey.isValidContract(payTo)) return false;
   const read = async () => {
@@ -648,7 +649,8 @@ async function payToBalanceMissing(
   };
   try {
     return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "payTo balance read");
-  } catch {
+  } catch (error) {
+    deps.logger.warn("pay_to_balance_read_failed", { network: deps.network, asset, payTo, error });
     return false;
   }
 }
