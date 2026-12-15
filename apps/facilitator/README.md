@@ -638,7 +638,8 @@ fee upstream measured is in the `verified` and `settled` lines' `upstreamMessage
 `message`. An account (`G…`) holds a SAC's token in its trustline, or XLM in itself, so a
 G-address `payTo` never gets this reason, and another token keeps upstream's, since its balance's
 key isn't known. Only this path reads the entry, within 3 s, so no other `/verify` costs the call;
-a read that fails or takes longer keeps upstream's reason. `/settle`'s check before the claim
+a read that fails or takes longer keeps upstream's reason, and is logged as
+`pay_to_balance_read_failed` with the network, the token and `payTo`. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one
