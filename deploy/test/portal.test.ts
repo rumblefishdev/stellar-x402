@@ -279,12 +279,14 @@ describe("x402-app-deploy, for the portal", () => {
 
   beforeAll(() => {
     mkdirSync(fakes);
+    // `run` is cosign's check of an image, its last argument; it exits FAKE_VERIFY_EXIT.
     // `compose … ps --format {{.Health}} portal` reports Docker's health status of the image
     // x402-app-compose named: healthy when FAKE_HEALTHY lists its digest, starting otherwise.
     fake(
       "docker",
-      `if [ "$1" = compose ]; then echo "docker compose $4 image=$APP_IMAGE"; else echo "docker $*"; fi >> "$FAKE_LOG"
+      `if [ "$1" = compose ]; then echo "docker compose $4 image=$APP_IMAGE"; elif [ "$1" = run ]; then for image; do :; done; echo "cosign verify $image"; else echo "docker $*"; fi >> "$FAKE_LOG"
 case "$1" in
+  run) exit "\${FAKE_VERIFY_EXIT:-0}" ;;
   pull) exit "\${FAKE_PULL_EXIT:-0}" ;;
   image) [ "$2" = ls ] && printf '%s\\n' $FAKE_IMAGES; exit 0 ;;
   compose) case " $FAKE_HEALTHY " in *" \${APP_IMAGE#*@} "*) echo healthy ;; *) echo starting ;; esac ;;
@@ -333,6 +335,7 @@ esac`,
     expect([r.status, r.stdout.trim()]).toEqual([0, `deployed ${B}`]);
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([B, B]);
     expect(calls()).toEqual([
+      `cosign verify ${IMAGE}@${B}`,
       `docker pull --quiet ${IMAGE}@${B}`,
       `systemctl reset-failed x402-portal@${SERVER_DIR}`,
       `systemctl restart x402-portal@${SERVER_DIR}`,
@@ -354,6 +357,11 @@ esac`,
     expect(r.stderr).toContain(`${B} wasn't healthy within 0 s; back to ${A}`);
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([A, A]);
     expect(calls().filter((c) => c.startsWith("systemctl restart"))).toHaveLength(2);
+    // Going back neither checks nor pulls the good image, so it needs no network.
+    expect(calls().filter((c) => /^(cosign|docker pull)/.test(c))).toEqual([
+      `cosign verify ${IMAGE}@${B}`,
+      `docker pull --quiet ${IMAGE}@${B}`,
+    ]);
   });
 
   test("a unit that doesn't start is a failed deploy too", () => {
@@ -390,7 +398,22 @@ esac`,
     const r = deploy({ FAKE_PULL_EXIT: "1" });
     expect(r.status).not.toBe(0);
     expect([state("portal.digest"), state("portal.digest.good")]).toEqual([A, A]);
-    expect(calls()).toEqual([`docker pull --quiet ${IMAGE}@${B}`]);
+    expect(calls()).toEqual([`cosign verify ${IMAGE}@${B}`, `docker pull --quiet ${IMAGE}@${B}`]);
+  });
+
+  test.each([
+    ["over a good one", A],
+    ["on a first deploy", undefined],
+  ])("an image our workflow didn't sign, %s, is never pulled and restarts nothing", (_, good) => {
+    put("portal.digest.next", B);
+    if (good) put("portal.digest", good);
+    if (good) put("portal.digest.good", good);
+    const r = deploy({ FAKE_VERIFY_EXIT: "10" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`refused ${IMAGE}@${B}`);
+    expect(deploy({ SERVICE_RESULT: "exit-code" }, ["stopped"]).status).toBe(0);
+    expect([state("portal.digest"), state("portal.digest.good")]).toEqual([good, good]);
+    expect(calls()).toEqual([`cosign verify ${IMAGE}@${B}`]);
   });
 
   describe("after the unit ends", () => {

@@ -117,11 +117,13 @@ hub sees from that moment.
   its Transit key, policy and AppRole in OpenBao, its credentials and `.env`, its deploy key, the
   `production-pubnet` environment and the stub of `deploy-pubnet.yml` on `main` (the runbook's
   "Mainnet's unit", steps 3 to 6). Then its funded account and channels.
-- Before the first deploy, a check that our workflow built the image: today a deploy takes any
-  digest of our image name. The workflow that builds the image signs or attests it, and mainnet's
-  deploy verifies that for its digest and refuses without it. The router's image and deploy get
-  the same: once mainnet is on, the router carries its `/verify` and `/settle`, and a forged one
-  could answer a seller `success` for a payment that never settled (from 0126).
+- Before the first deploy, a check that our workflow built the image. Each of the three image
+  workflows signs its digest with cosign, and the deploy units of both facilitators, the router and
+  the portal verify that on the server before the pull (`deploy/libexec/x402-verify-image`, ADR
+  0011). The router's matters as much as mainnet's: once mainnet is on, the router carries its
+  `/verify` and `/settle`, and a forged one could answer a seller `success` for a payment that never
+  settled (from 0126). Left: the playbook, only after the promotion that brings this has signed its
+  images (runbook, A refused image), then one refusal shown on the server.
 - A payment after the router's deploy too, before its table lists mainnet: a router that breaks
   `/settle` breaks both networks at once, and no deploy checks it. Deploy production's payment
   doesn't run for a push that changes only the router.

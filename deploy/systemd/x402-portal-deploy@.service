@@ -18,5 +18,6 @@ ExecStart=/usr/local/libexec/x402/x402-app-deploy portal %i
 # After any end: removes the marker and, unless the deploy succeeded, puts the backend back on
 # portal.digest.good.
 ExecStopPost=/usr/local/libexec/x402/x402-app-deploy portal %i stopped
-# A pull, a restart and the 60 s wait; there is no migration to wait for.
+# The image's check (130 s at most), a pull, a restart and the 60 s wait; there is no migration to
+# wait for.
 TimeoutStartSec=10min
