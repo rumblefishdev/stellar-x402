@@ -99,7 +99,11 @@ hub sees from that moment.
     empty;
   - the success stamps, the host probe's signals and the `wal-failing`, `wal-stale` and
     `backup-age` alarms carry the network, so a healthy testnet can't hide a stalled mainnet
-    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`);
+    (today all three are testnet's alone: `x402-host-probe`, `infra/src/lib/alarms/host.ts`). The
+    rules group by `network` first, and only then does mainnet join `X402_NETWORKS` and the scrape
+    targets: `wal-stale`, `backup-age`, `search-model-down` and `facilitator-silent` read both as
+    one until then, so a healthy testnet would hide mainnet. A test holds that order. The probe's
+    50 s limit is raised or its timeouts cut then: each network adds up to 30 s;
   - `x402-watchdog@pubnet.timer` enabled with mainnet's units;
   - OpenBao's daily snapshot checked to hold mainnet's key too;
   - a restore drill of mainnet's backup, as the runbook asks of Postgres backups before mainnet;

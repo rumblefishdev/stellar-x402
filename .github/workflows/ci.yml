@@ -97,6 +97,12 @@ jobs:
           -v "$PWD/deploy/metrics/rules:/rules:ro"
           prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
           check rules /rules/x402-production.yml
+      # The agent's own config. Syntax only: the certificates it names are on the server.
+      - run: >-
+          docker run --rm --entrypoint promtool
+          -v "$PWD/deploy/metrics:/metrics:ro"
+          prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+          check config --syntax-only --agent /metrics/prometheus.yml
       # When the rules fire, not only whether they parse: a scenario fails when a change to the
       # generator makes a rule fire later, earlier, for longer or not at all. Every *.test.yml.
       - run: >-

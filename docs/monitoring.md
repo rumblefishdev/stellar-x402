@@ -896,7 +896,7 @@ fires beside it). A crash after `ready` in cycles of a minute or more never reac
 start limit, so this is what shows it. A planned stop doesn't fire it: the unit takes Compose's
 130 after a stop as a success.
 
-1. Its line in `/var/log/x402/host/metrics.log` has `result` and `exit_status`.
+1. Its line in `/var/log/x402/host/metrics.log` has `network`, `result` and `exit_status`.
 2. Then the end of `/var/log/x402/testnet/facilitator.log` and `facilitator.err.log` before it
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
@@ -1130,7 +1130,9 @@ the AWS metrics the alarms read. What each one measures and where it comes from 
 set marked "only" is written for those values alone; "none" is a series with no dimension. A metric with no alarm is read in Prometheus on the VM or in the weekly review. `infra/test/alarms.test.ts` fails when the catalog gains a metric this table
 lacks. Since 0139's switch the `x402-facilitator` metrics are Prometheus series on the VM, where the
 Dimensions column's names are labels, and each field the catalog closes in `fieldValues` is one
-too, such as `settlement_outcomes_total`'s `replay`; the `x402-host` ones also still reach
+too, such as `settlement_outcomes_total`'s `replay`. The column doesn't show the `network` that
+collection adds: the agent's scrape to every `x402-facilitator` series, and the host probe to what
+each network has of its own (Host metrics). The `x402-host` ones also still reach
 CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are CloudWatch's alone.
 
 | Metric                                      | Namespace          | Kind, unit     | Dimensions                                               | Alarms                                                                                                        |

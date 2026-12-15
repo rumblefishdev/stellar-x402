@@ -3163,8 +3163,8 @@ GitHub:
 **Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
 reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
 account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire
-testnet's `facilitator-failed` and `watchdog-restart`, whose counters name no network: when one
-fires, look at `systemctl status x402@pubnet` too.
+testnet's `facilitator-failed` and `watchdog-restart`, whose messages name testnet alone: when one
+fires, read `network` in its line in `/var/log/x402/host/metrics.log`.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
