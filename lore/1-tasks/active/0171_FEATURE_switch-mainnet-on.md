@@ -93,6 +93,16 @@ history:
       GBQM6KPAE66CSEGHSNTALAOHAYCQ2XPJUQMKWQ7VNXTUSILA634MWZAA. On chain it holds 1.5 XLM, its own
       key has weight 0 and mainnet's hot key is its only signer. Mainnet's env file names it. Step 6
       waits for testnet to run the promotion's image (95b97149) and settle a payment.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      The restore drill of mainnet's database passed, on its first full backup (20261215-150358F)
+      and the 5 WAL segments after it, from only the secret in AWS and the repository on the Storage
+      Box, read with the read-only account. pgBackRest's verify found no error, and the restored
+      Postgres started outside the server with no network, with the system identifier of the live
+      database. Neither has tables yet: the first deploy makes them, so the drill runs once more
+      after it, and then compares the rows. The runbook still has no steps for it.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
