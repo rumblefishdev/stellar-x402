@@ -29,7 +29,8 @@
   [ADR 0016](0016-a-facilitator-per-network.md)); 2026-12-11 (task 0015: while delegated `upto`
   runs, a planned rotation takes two steps a window apart,
   [ADR 0017](0017-facilitator-upto-authorization.md)); 2026-12-14 (task 0100: whether the server can
-  have a TPM, and mainnet starting without one)
+  have a TPM, and mainnet starting without one); 2026-12-15 (task 0100 canceled: the upgrade path
+  says when a TPM comes back)
 - Supersedes: the key custody part of [ADR 0011](0011-facilitator-hosting.md) ("Keys, secrets and
   access": the SSM parameter for `FACILITATOR_SECRET` and the mainnet KMS key)
 
@@ -112,7 +113,7 @@
   decrypts it at start and hands it to OpenBao, which unseals by itself after a restart.
   - TPM mode (`tpm2` or `host+tpm2`) would bind the credential to the board, so a copied disk
     couldn't open it. It is the first upgrade to consider; it isn't used now, and mainnet starts
-    without it (task 0100 names what brings it back).
+    without it (task 0100). The upgrade path below says when it comes back.
 - **Daily Raft snapshots leave the server.** They go to our own sub-account and Borg repository on
   the company's existing Hetzner Storage Box, daily, keeping 14. The snapshots are encrypted
   by OpenBao, and the Borg repository is encrypted too. The snapshot job has its own AppRole and
@@ -315,7 +316,8 @@
   and its runbook.
 - **The upgrade path** when the float or `upto` (0015) raises the stakes: TPM-bound credentials,
   then OpenBao on its own machine, then a KMS. The `TransactionSigner` stays the same. The server
-  can most likely have a TPM, but turning it on probably means rebuilding it (task 0100).
+  can most likely have a TPM, but turning it on probably means rebuilding it, so a
+  reinstall for another reason is the cheap moment for it (task 0100).
 - **ADR 0011 describes the hosting on Hetzner** (task 0039): the containers, the deploys and the one
   AWS role above. A new AWS role on the server needs its own entry and reason there.
 
