@@ -217,6 +217,16 @@ describe("the operator's plan commands (0107)", () => {
     expect(await plans()).toMatchObject([{ owner: "discord:2", plan: "pro" }]);
   });
 
+  it("sets nothing when the keys can't be read: they are read before the plan is set", async () => {
+    await db.pool.query("ALTER TABLE api_keys RENAME TO api_keys_away");
+    try {
+      await expect(keysAs("akot", "plan", "discord:2", "pro")).rejects.toThrow(/api_keys/);
+      expect(await plans()).toEqual([]);
+    } finally {
+      await db.pool.query("ALTER TABLE api_keys_away RENAME TO api_keys");
+    }
+  });
+
   it("doesn't warn for an owner whose only key is revoked: it had one", async () => {
     await keys("issue", "acme");
     await keys("revoke", "acme");
