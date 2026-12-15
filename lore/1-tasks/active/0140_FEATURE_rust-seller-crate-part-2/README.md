@@ -6,7 +6,7 @@ status: active
 owner: akot
 milestone: 3
 related_adr: ["0001"]
-related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165", "0182"]
+related_tasks: ["0136", "0015", "0034", "0041", "0075", "0102", "0163", "0165", "0186"]
 tags: [sdk, rust, seller, priority-medium, effort-medium, platform]
 links:
   - ../../../../docs/rfp/07-x402-facilitator-bazaar.md
@@ -535,7 +535,7 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
     the real network the crate's entry and upstream's differ in kind; on the fixture's answers,
     where the RPC records the first kind, they are equal byte for byte. Signing `AddressV2` (a
     second preimage, with the address in it) is left for when a facilitator stops taking the
-    first kind, or with a newer `stellar-xdr` (task 0182). Confirmed by akot, 2026-12-15.
+    first kind, or with a newer `stellar-xdr` (task 0186). Confirmed by akot, 2026-12-15.
 22. **The buyer signs only its own transfer.** Upstream signs the entries a simulation returns
     once their signer is the payer. The crate compares the returned entry with the transfer it
     built (token, from, to, amount, nothing under it) and refuses anything else, a second entry
@@ -656,7 +656,7 @@ What is left of this task, and what it waits for:
 
 Spawned:
 
-- **0182**: the Rust buyer pays with `upto` and signs the newer address credentials.
+- **0186**: the Rust buyer pays with `upto` and signs the newer address credentials.
 
 Elsewhere already: a receiver authorizer behind a contract is 0146; the TypeScript `upto`
 helpers are 0163; the seller guide's other parts are 0075.

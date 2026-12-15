@@ -1,5 +1,5 @@
 ---
-id: "0182"
+id: "0186"
 title: "Rust buyer: pay with upto, and sign the newer address credentials"
 type: FEATURE
 status: backlog
@@ -16,6 +16,12 @@ history:
       Spawned from 0140 future work. 0140 built the Rust buyer for `exact` only (akot's scope of
       2026-12-14): the buyer's `upto` waits for 0015, and the newer credentials for a reason to
       sign them.
+  - date: "2026-12-15"
+    status: backlog
+    who: akot
+    note: >
+      Renumbered from 0182 before the merge: `develop` had given that number to the e2e suite's
+      `upto` paths.
 ---
 
 # Rust buyer: pay with upto, and sign the newer address credentials
