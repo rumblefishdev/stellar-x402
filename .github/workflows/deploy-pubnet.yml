@@ -1,8 +1,9 @@
 # Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
 # by the shared deploy job (deploy-app.yml) over SSH to mainnet's deploy key's forced command
 # (deploy/pubnet/deploy.sh), which waits for the server's deploy unit. One image serves both
-# networks. Refused until task 0171 (its first job), which also adds a deploy on every promotion:
-# the code refuses stellar:pubnet at start until then. The rehearsal runs off the server
+# networks. Refused (its first job) until its key and environment exist: GitHub makes a missing
+# environment with no reviewers. Until then mainnet is deployed by hand on the server (runbook,
+# Mainnet's unit). Task 0171 adds both, and a deploy on every promotion. The rehearsal runs off the server
 # (deploy/scripts/check-pubnet-unit.sh).
 #
 # The `production-pubnet` environment holds the rules (deploy/production only) and:
@@ -30,15 +31,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Task 0171 removes this job and the deploy's `needs` (ADR 0016): until then the code refuses
-  # stellar:pubnet, and a deploy would start mainnet's database and count its facilitator's failed
-  # starts as testnet's.
+  # Goes, with the deploy's `needs`, once the `production-pubnet` environment has its reviewers
+  # (task 0171).
   refuse:
     runs-on: ubuntu-24.04
     steps:
-      - name: Refuse until task 0171
+      - name: Refuse until the environment has its reviewers
         run: |
-          echo "::error::mainnet's facilitator starts in task 0171; until then this deploy refuses"
+          echo "::error::mainnet is deployed by hand on the server until production-pubnet has its reviewers (runbook, Mainnet's unit)"
           exit 1
 
   deploy:
