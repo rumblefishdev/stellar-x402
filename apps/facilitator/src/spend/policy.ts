@@ -92,6 +92,27 @@ const NEARING_COOLDOWN_MS = 15 * 60_000;
 const NEARING_SCOPES_MAX = 10_000;
 
 /**
+ * Whether a report for `key` may go out at `at`, and if so records it: at most one per key in
+ * `cooldownMs`, with the last report of at most `max` keys remembered, the oldest forgotten first.
+ */
+function cooldown(cooldownMs: number, max: number): (key: string, at: number) => boolean {
+  /** When each key last reported, oldest first (a `Map` keeps insertion order). */
+  const reportedAt = new Map<string, number>();
+  return (key, at) => {
+    const last = reportedAt.get(key);
+    if (last !== undefined && at - last < cooldownMs) return false;
+    // Delete first, so the key moves to the end: the first key is the oldest report.
+    reportedAt.delete(key);
+    reportedAt.set(key, at);
+    if (reportedAt.size > max) {
+      const oldest = reportedAt.keys().next().value;
+      if (oldest !== undefined) reportedAt.delete(oldest);
+    }
+    return true;
+  };
+}
+
+/**
  * Checks the balance floor and the breakers before a settlement is submitted, then reserves its
  * fee ceiling against every budget that applies, all or none (S-design §5-§8). A settlement with a
  * caller, an API key's owner, counts in that owner's account by the plan the registry names for it
@@ -118,8 +139,7 @@ export function createSpendPolicy(deps: {
   const now = deps.now ?? Date.now;
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  /** When each scope last reported nearing, oldest first (a `Map` keeps insertion order). */
-  const nearingAt = new Map<SpendScope, number>();
+  const nearingDue = cooldown(NEARING_COOLDOWN_MS, NEARING_SCOPES_MAX);
   const free = accountPlans.get(FREE_PLAN);
   if (free === undefined) throw new RangeError(`the account plans have no ${FREE_PLAN} plan`);
 
@@ -169,15 +189,7 @@ export function createSpendPolicy(deps: {
     for (const { scope, usedStroops, maxStroops, windowMs } of usage) {
       if (budgetKind(scope) === "account") continue;
       if (usedStroops * 100n < maxStroops * NEARING_PERCENT) continue;
-      const last = nearingAt.get(scope);
-      if (last !== undefined && at - last < NEARING_COOLDOWN_MS) continue;
-      // Delete first, so the scope moves to the end: the first key is the oldest report.
-      nearingAt.delete(scope);
-      nearingAt.set(scope, at);
-      if (nearingAt.size > NEARING_SCOPES_MAX) {
-        const oldest = nearingAt.keys().next().value;
-        if (oldest !== undefined) nearingAt.delete(oldest);
-      }
+      if (!nearingDue(scope, at)) continue;
       // The address is in the line only: a label holds the budget's kind, a closed set.
       logger.warn("spend_budget_nearing", {
         scope,
