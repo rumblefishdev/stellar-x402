@@ -861,8 +861,9 @@ function planSetter(env: Record<string, string | undefined>): string {
  *
  * `issue` prints the new key once, through `write` (stdout) and never through the logger: only
  * its SHA-256 is stored, so a lost key is replaced, not read back. `revoke` holds from the
- * caller's next request, on every instance. `plan` takes only a plan the config names. A mistake
- * rejects with a {@link KeysError}.
+ * caller's next request, on every instance. `plan` takes only a plan the config names, and warns
+ * after the row it prints when the owner never had a key. A mistake rejects with a
+ * {@link KeysError}.
  */
 export async function keysMain(
   argv: readonly string[],
@@ -906,10 +907,20 @@ export async function keysMain(
     }
     if (parsed.command === "plan") {
       const { owner, plan, note } = parsed;
+      // Read before the plan is set, so a failed read sets nothing. A revoked key counts: the
+      // owner had one.
+      const hadKey = (await apiKeys.list()).some((key) => key.owner === owner);
       const now = Date.now();
       const setBy = planSetter(env);
       await accountPlans.setPlan({ owner, plan, now, setBy, note });
       write(planLine({ owner, plan, setAt: now, setBy, note }));
+      // A warning, not a refusal: a plan may be set before the first key. But an owner with a
+      // typo gets the plan as well, and the seller stays on `free`.
+      if (!hadKey)
+        write(
+          `warning: no API key was ever issued to ${owner}; the plan is set anyway. ` +
+            "keys list shows every owner that had one.",
+        );
       return;
     }
     const { owner } = parsed;

@@ -1584,7 +1584,14 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. On testnet no settlement reads a key: a plan set there shows only in
+   plan is the same command.
+
+   `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
+   owner that never held a key, revoked ones included. A plan before the first key is fine; a
+   typo in the id is not: the seller you meant stays on `free`, and whoever holds the mistyped
+   account gets the plan once they sign in. No command removes a plan's row, so set the typo back
+   with `keys plan <the mistyped owner> free`, then set the right one. `keys list` shows every
+   owner that had a key. On testnet no settlement reads a key: a plan set there shows only in
    the hub's tab, which reads testnet's database until the portal moves to mainnet's (0171).
 
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
