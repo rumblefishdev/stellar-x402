@@ -21,7 +21,7 @@ export async function readFacilitator(url: string): Promise<Facilitator> {
   }
 
   const answer = await fetch(`${url}/health`);
-  const health = parseHealth(await answer.text());
+  const health = parseHealth(await answer.text(), `GET ${url}/health answered ${answer.status}`);
   // Behind the router the commit on top is the default network's, maybe another build than
   // testnet's, so one that testnet doesn't name stays unknown.
   const commit = health.networks ? health.networks["stellar:testnet"]?.commit : health.commit;
@@ -34,11 +34,13 @@ interface Health {
 }
 
 /** Whatever the status: the router answers 503 while its default network isn't ready. */
-function parseHealth(body: string): Health {
+function parseHealth(body: string, answered: string): Health {
   try {
     return JSON.parse(body) as Health;
   } catch {
-    // A public facilitator may have no /health, or a page there: it names no commit.
+    // A public facilitator may have no /health, or a page there: it names no commit, and the
+    // run says why its record has none.
+    console.warn(`${answered}, not JSON: no commit recorded`);
     return {};
   }
 }

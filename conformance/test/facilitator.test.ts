@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFacilitator } from "../src/facilitator.js";
 
 const servers: http.Server[] = [];
@@ -82,6 +82,16 @@ describe("readFacilitator", () => {
   ])("has no commit when /health %s", async (_name, health) => {
     const url = await startFake(single, health);
     expect(await readFacilitator(url)).toEqual({ signers: ["GTESTNET"], commit: null });
+  });
+
+  it("says why there is no commit when /health isn't JSON", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const url = await startFake(single, { status: 502, body: "<html>Bad gateway</html>" });
+    await readFacilitator(url);
+    expect(warn).toHaveBeenCalledWith(
+      `GET ${url}/health answered 502, not JSON: no commit recorded`,
+    );
+    warn.mockRestore();
   });
 
   it("rejects a /supported that isn't OK, naming the status", async () => {
