@@ -68,8 +68,10 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
 
 ## Recommended for mainnet
 
-- **`feeEscalation`: removed.** It was off, and its default maximum of 1,000 is the bid itself,
-  so it would raise nothing.
+- **`feeEscalation`: removed,** with its settings and its `fee-raised` event. It raised the bid while
+  calls waited for a channel. It was off, and its default maximum of 1,000 is the bid itself, so it
+  would raise nothing. A queue means busy channels, not a dear ledger, and the network charges the
+  ledger's price, so one bid set high once does the same job up to that bid.
 - **`maxFeeStroops`: 250,000,** as it is now. The bid takes 2,000 of it at most, so rent decides it, not the
   fee market. That leaves 248,000 for the resource fee, where the old bid of 200 left 249,600: a
   payment between the two is now refused, and how often one comes wasn't measured. Payments that create a C-address balance stay refused (about 443,000, see

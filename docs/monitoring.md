@@ -616,12 +616,12 @@ so the payer's payment didn't settle and the payer has to sign a new one. One is
 mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
-2. The `fee-raised` and `send-retry` counts around that time (counts only, task 0125), and the
-   RPC ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+2. The `send-retry` count around that time (a count only, task 0125), and the RPC
+   ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
    (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
-   sum by (type) (increase(pool_events_total{project="x402",type=~"fee-raised|send-retry"}[5m]))
+   sum by (type) (increase(pool_events_total{project="x402",type="send-retry"}[5m]))
    ```
 
 ### landed-after-expired

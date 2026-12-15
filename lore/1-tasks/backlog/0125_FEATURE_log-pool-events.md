@@ -26,10 +26,10 @@ history:
 ## Summary
 
 `pool-health`, `settlement-expired` and `channel-held` tell on-call to look at pool events
-(`sequence-resync`, `send-retry`, and until 0010 removed it `fee-raised`) for the channel. The
-facilitator only counts them
-in `pool_events_total` and logs `resolved` alone (`apps/facilitator/src/main.ts`, the submitter's
-`onEvent`), so no log line names the channel. This task logs the two that remain.
+(`sequence-resync`, `send-retry`; `fee-raised` until 0010 removed it) for the channel. The
+facilitator only counts them in `pool_events_total` and logs `resolved` alone
+(`apps/facilitator/src/main.ts`, the submitter's `onEvent`), so no log line names the channel. This
+task logs the two that remain.
 
 `channel-quarantined` is not in it: the read's `Account not found: <channel>` reaches
 `settlement_submit_failed` (`apps/facilitator/src/settlement/settle.ts`), which names the channel.
@@ -48,8 +48,6 @@ lines' `type` field for the others). The events and their fields are `SubmitterE
   `event` set to the type and the `network`:
   - `sequence-resync` (`channel`) at `warn`;
   - `send-retry` (`channel`, `hash`, `reason`) at `info`.
-- Drop `fee-raised` from `docs/monitoring.md` and from `settlement-expired`'s alarm text: the
-  pool no longer raises its bid (0010).
 - Keep the per-event volume in mind: `send-retry` can repeat under load, and
   `log-volume` caps the app group at 200 MB an hour. Decide whether either needs a sample or a
   per-minute summary instead.

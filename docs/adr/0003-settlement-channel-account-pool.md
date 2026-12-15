@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-07, amended 2026-11-06 (the network's raised ledger limits) and
-  2026-12-15 (task 0010: a fixed fee bid)
+  2026-12-15 (task 0010: a fixed fee bid that does not rise with the backlog)
 
 ## Context
 

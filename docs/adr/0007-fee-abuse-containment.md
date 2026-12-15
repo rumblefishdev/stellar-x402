@@ -7,7 +7,7 @@
   task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted), 2026-11-23
   (task 0107: each account's quota and fee budget), 2026-12-04 (task 0126: the rule in
   either network's process, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-15 (task
-  0010: a fixed fee bid)
+  0010: a fixed fee bid that does not rise with the queue)
 
 ## Context
 
