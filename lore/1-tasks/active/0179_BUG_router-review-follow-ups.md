@@ -1,6 +1,6 @@
 ---
 id: "0179"
-title: "Keep sellers' API keys off testnet behind the router, and close ADR 0016's review"
+title: "Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review"
 type: BUG
 status: active
 owner: karolkow
@@ -12,6 +12,7 @@ links:
   - https://github.com/rumblefishdev/stellar-x402/pull/305
   - https://github.com/rumblefishdev/stellar-x402/pull/314
   - https://github.com/rumblefishdev/stellar-x402/pull/321
+  - https://github.com/rumblefishdev/stellar-x402/pull/361
 history:
   - date: "2026-12-09"
     status: backlog
@@ -25,21 +26,25 @@ history:
     note: >
       Started with what 0171 needs first: parts 1 to 4, and the e2e tests that don't match the
       router's answers since it took the public address on 2026-12-14.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Part 1 dropped: the router keeps passing a seller's API key on to testnet. Whether testnet
+      takes a key is open (0171), and the threat model names the risk.
 ---
 
-# Keep sellers' API keys off testnet behind the router, and close ADR 0016's review
+# Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review
 
 ## Summary
 
-The review of ADR 0016 (#305) left findings that the router (#314, merged 2026-12-09) and
-mainnet's unit (#321) don't cover. One is a leak that starts when 0171 adds `stellar:pubnet` to
-the router's table and mainnet takes keys. From then on, the router forwards a seller's
-`Authorization` header to testnet's facilitator, which takes no key. The router is the one place
-to stop it. The threat model has no entry for the router. Two more things go wrong once 0171
-makes mainnet the default network: the conformance gate and the MCP server's search. The rest is
-mostly docs that describe the router differently from its code. Part 5 also caps the router's
-drain of an oversized body. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the
-default network. Parts 5 to 8 are mostly docs.
+The review of ADR 0016 (#305) left findings that the router (#314, merged 2026-12-09) and mainnet's
+unit (#321) don't cover. The threat model has no entry for the router. Two more things go wrong once
+0171 makes mainnet the default network: the conformance gate and the MCP server's search. The rest
+is mostly docs that describe the router differently from its code. Whether the router caps its drain
+of an oversized body is 0038's question. Part 1, a seller's API key that reaches testnet, is dropped
+and its risk accepted. Part 2 blocks 0171. Parts 3 and 4 land before 0171 changes the default
+network. Parts 5 to 8 are mostly docs.
 
 ## Context
 
@@ -52,32 +57,25 @@ default network. Parts 5 to 8 are mostly docs.
 
 ## Implementation
 
-1. **`Authorization` will reach testnet (finding 2; blocks 0171).** `forward` (`router.ts:67-83`)
-   passes every header on, as ADR 0016:46-48 says ("body and headers unchanged"). The SDK sends
-   the seller's key on every `/verify` and `/settle`, whatever the network
-   (`packages/sdk/src/seller/facilitator.ts:27-31`). Nothing leaks today. The router isn't
-   deployed yet (#318), and its table holds testnet only (`main.ts:8-10`). Today's keys come from
-   testnet's registry and spend nothing. Once 0171 adds `stellar:pubnet` and mainnet takes keys,
-   testnet's process will receive keys that will spend mainnet budgets. It ignores them (AD-11,
-   `m1-spine.md:206`), but only while it runs unmodified code. A break-in on testnet's container
-   would then read mainnet's keys. ADR 0016:84-86 rules out the same crossing for the signing
-   key. The router is the one place to stop it, so this lands before 0171.
-   - Drop `authorization` from the forwarded request unless the target network takes a key.
-     Only `stellar:pubnet` takes one (AD-11, `m1-spine.md:206`). It joins the table in 0171, so
-     the list starts with it and the table follows. Keep the list next to the table in `main.ts`.
-   - Drop it on `/discovery/*` too: no network takes a key there (`m1-spine.md:206`).
-   - A body the router can't read a network from (`router.ts:110`) follows the default
-     network's rule.
-   - Change ADR 0016:46-48 and the router README (`apps/router/README.md:6-7`) to say so.
-   - `router.test.ts:111-137` asserts that the header reaches pubnet. Keep that test and rename
-     it. Add tests that a testnet-bound `/verify`, a testnet-bound `/settle` and a
-     `/discovery/*` request arrive without the header.
+1. **`Authorization` reaches testnet (finding 2): dropped on 2026-12-15, the risk accepted.** The SDK
+   sends the seller's key on every `/verify` and `/settle`, whatever the network
+   (`packages/sdk/src/seller/facilitator.ts:27-31`), and the router passes every header on, as ADR
+   0016 says. Once mainnet takes keys, testnet's process sees keys that spend mainnet's budgets.
+   The plan was that the router drops the header for a network that takes no key. It is not built:
+   - whether testnet takes a key is open (0171), and if it does, the drop would turn every testnet
+     payment into a 401;
+   - it stops only a break-in that stays in testnet's container: root on the one server reads both
+     networks;
+   - with `exact`, a key moves no funds. It spends its owner's budgets and can be revoked.
+
+   The threat model names the risk. Keys of their own for each network would end it, if the seller's
+   client also picks the key by network (0171).
 2. **The threat model has no entry for the router (finding 10; blocks 0171).**
    `docs/threat-model.md` mentions the router only at :636-639, and its list of what is written
    (:3-6) doesn't name it. ADR 0016:79 ("It holds no key and no state") is the only security
    statement about the router. Add a "Router" section with the entry drafted below, and name the
-   router at :3-6. The security review (0121) gates mainnet (0171:30-31), so the entry has to
-   exist before that review.
+   router at :3-6. The security review (0121) reads the threat model, so the entry has to exist
+   before that review.
 3. **The conformance gate after the default changes (finding 4).**
    - `conformance/src/gate.ts:61-64` reads `commit` from the top of `/health`, and only on a
      2xx. The router puts the default network's fields on top. It answers 503 when that network
@@ -118,16 +116,15 @@ default network. Parts 5 to 8 are mostly docs.
      parses.
    - The 413 is different: the drain has no byte cap. Only Node's default `requestTimeout` and
      Cloudflare's upload cap stop it, and `417da3dc`'s message records 100 MB being read.
-     `threat-model.md:687-688` covers a parse of at most 64 KiB, not an unbounded read. A caller
-     on the shared Docker networks never passes the edge. Today those networks hold the
-     facilitators, not the router, so reaching the router is a further step. Cap the drain: past
-     N bytes or N seconds, stop reading and close the connection. If it stays uncapped, name
-     Cloudflare's upload cap and the router's `requestTimeout` as its only bounds in ADR 0016
-     and the threat model.
-   - Reword ADR 0016:72-73. The router keeps at most 64 KiB and drops the rest up to the cap,
+     `threat-model.md:687-688` covers a parse of at most 64 KiB, not an unbounded read. A caller on
+     the shared Docker networks never passes the edge. Today those networks hold the facilitators,
+     not the router, so reaching the router is a further step. Whether to cap the drain is 0038's
+     question (the owner, 2026-12-15); until then ADR 0016 and the threat model name Cloudflare's
+     upload cap and the router's `requestTimeout` as its only bounds.
+   - Reword ADR 0016:72-73. The router keeps at most 64 KiB and reads the rest to its end,
      then answers its own 413. Add that its 413 and its `invalid_network` count in no limiter.
-   - Correct `m1-spine.md:208`, `threat-model.md:683-684` and the facilitator README at :59 and
-     :84-85.
+   - Correct `m1-spine.md:208` and the facilitator README at :59 and :84-85. The threat model's
+     passage already says it (PR #361).
    - ADR 0007:186-188 still holds for a malformed body, which goes to the default network's
      facilitator (`router.ts:110`). Add that behind the router, an oversized body gets the
      router's 413 and counts nowhere.
@@ -179,45 +176,42 @@ network. It holds no key and no state.
   changed on the way fails the facilitator's checks. Each facilitator refuses any network but its
   own (`invalid_network`), so a request sent to the wrong facilitator is not settled there. A key
   read here is revoked like a leaked one ("A key leaks"), and the revocation holds from the next
-  request. Testnet's facilitator never receives a key: the router drops `Authorization` for a
-  network that takes none.
+  request.
 - **Residual risk:** A key read here spends its owner's budgets until someone notices and revokes
   it, and nothing shows that it was read. A forged `/verify` or `/settle` answer goes unseen
   unless the seller checks the transaction on chain. A seller's server that starts while
   `/supported` is falsified keeps the false list until its next start. The router is one process
   for both networks: if it stops or hangs, both networks stop at once.
 
-#### A flood of oversized bodies
-
-- **Attack:** Someone sends bodies larger than 64 KiB. The router reads every byte of such a body
-  before it answers its own 413, and that answer counts in no limiter.
-- **Mitigation:** The router stops reading past a cap (N bytes or N seconds) and closes the
-  connection. Cloudflare's upload cap bounds what comes through the edge.
-- **Residual risk:** A caller that doesn't pass the edge is bounded only by the router's cap.
-  The router serves both networks, so a flood slows both at once.
+Oversized and unfinished bodies went into the threat model under "The router stops"; a cap on
+them is 0038's question.
 ```
+
+### Left to do
+
+Parts 2 to 4 and the e2e fix are done (PR #361). Parts 5 and 6, the docs on what the router counts
+and on `signers`, are left. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
+network, and already waits for this task.
 
 ## Acceptance Criteria
 
-- [ ] A testnet-bound `/verify` and `/settle` and any `/discovery/*` request reach their
-      facilitator without `Authorization`, while a pubnet-bound `/verify` and `/settle` keep it.
-      Tests pin both, and ADR 0016:46-48 and the router README say so
-- [ ] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
-      and "A flood of oversized bodies", and its list at :3-6 names the router
-- [ ] Behind a router whose default network is mainnet, the gate records testnet's commit and
+- [x] The threat model names the risk that a seller's API key reaches testnet's facilitator, and why
+      the router doesn't drop it
+- [x] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
+      and, under "The router stops", oversized and unfinished bodies, and its list at :3-6 names
+      the router
+- [x] Behind a router whose default network is mainnet, the gate records testnet's commit and
       takes testnet's fee account. This also holds when mainnet answers `/supported` but its
       `/health` is a 503. The gate still works against a single facilitator. The reading of
       `/supported` and `/health` is a function, and a test in `conformance/test` pins both cases
-- [ ] The conformance README says that a 503 on `/supported` stops the run, and 0171:63-65
+- [x] The conformance README says that a 503 on `/supported` stops the run, and 0171:63-65
       points here
-- [ ] `search_resources` without a network searches `PAY_NETWORK`, a test pins it, and the three
+- [x] `search_resources` without a network searches `PAY_NETWORK`, a test pins it, and the three
       texts say so
-- [ ] The router stops draining an oversized body past a byte or time cap, and a test pins it.
-      If it stays uncapped, ADR 0016 and the threat model name Cloudflare's upload cap and
-      `requestTimeout` as its only bounds
-- [ ] ADR 0016:72-73, `m1-spine.md:208`, `threat-model.md:683-684`, the facilitator README at :59
+- [x] Whether the router limits an oversized or unfinished body is 0038's question, with the memory
+      it measured; the threat model names today's bounds
+- [x] The e2e suite passes against the deployed address, which is the router since 2026-12-14
+- [ ] ADR 0016:72-73, `m1-spine.md:208`, the facilitator README at :59
       and :84-85, and ADR 0007:186-188 describe what the router reads and counts, as the code does
 - [ ] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
       copy in sorobanscan-api-portal match the router
-- [ ] ADR 0011:1039-1040 and ADR 0016:65-68 point to 0171's readiness signal per network
-- [ ] 0171's Context lists this task among what it waits for

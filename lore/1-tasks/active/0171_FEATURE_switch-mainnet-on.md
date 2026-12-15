@@ -69,8 +69,7 @@ hub sees from that moment.
 - Opening mainnet to payments waits for:
   - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
     the edge's limits and the registry's pool;
-  - 0126's last PR and 0179's parts 1 and 2: the router drops a seller's API key on its way to
-    testnet, and the threat model has the router's entry.
+  - 0126's last PR and 0179's part 2: the threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
   the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
@@ -134,8 +133,10 @@ hub sees from that moment.
   - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
     that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
     `networks`: give each network its own readiness signal before the default changes. The
-    conformance gate reads `commit` from the top of `/health` and pays on testnet: point it at
-    `networks["stellar:testnet"]`.
+    conformance gate already reads testnet's own part (0179).
+  - The e2e suite expects `invalid_network` for pubnet while the deployed router lists no pubnet
+    signers, and its two 401 tests from then on (`e2e/test/service.e2e.test.ts`, 0179): nothing
+    to edit, but run it once after the switch.
   - A body the router can't read a network from goes to the default network's facilitator, so
     from the switch on mainnet's process answers, and counts, malformed traffic.
   - While either network's facilitator doesn't answer, `/supported` is a 503 for both: a seller's
@@ -239,8 +240,12 @@ hub sees from that moment.
 - After mainnet opens, decide with the portal's author; none of it blocks the opening:
   - one portal for each network, each on its own database, or one portal on both;
   - which network the keys issued so far belong to. The API hub offers them for mainnet, and the
-    earlier plan was that nobody who took one has to take a new one;
+    earlier plan was that nobody who took one has to take a new one. If their rows are copied,
+    decide how they are checked first: whoever broke into testnet's facilitator could have added a
+    key or raised a plan there (threat model, "Router");
   - whether a key shows its network, such as a prefix of its own for testnet;
+  - how a seller on both networks sends each its own key: the SDK's client sends its one key
+    whatever the network;
   - how the API hub shows two keys and two counts, and who changes it.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
@@ -255,7 +260,7 @@ hub sees from that moment.
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
-- [ ] Whether testnet needs an API key is decided and recorded in ADR 0007
+- [ ] Whether testnet needs an API key, and whether one key works on both networks, is decided and recorded in ADR 0007
 - [ ] Mainnet's alarms were each fired once
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill
