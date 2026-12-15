@@ -2,7 +2,7 @@
 id: "0107"
 title: "Give each API key holder a free quota and a fee budget apart from the shared ones"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 2
 related_adr: ["0007", "0013"]
@@ -18,7 +18,7 @@ history:
   - date: "2026-11-23"
     status: active
     who: akot
-    note: "Work starts, with a design first: the decisions in \"Decisions to make here\"."
+    note: 'Work starts, with a design first: the decisions in "Decisions to make here".'
   - date: "2026-11-24"
     status: active
     who: akot
@@ -27,6 +27,13 @@ history:
     status: active
     who: akot
     note: "Review of #236 by Stanisław and Oskar, 14 points, each checked on the branch: the reopen's double count fixed (decision 34), the docs brought in line (35 to 37), the rest in 0157, 0126, 0108 and 0161."
+  - date: "2026-12-15"
+    status: completed
+    who: akot
+    note: >
+      Closed. On production since 2026-11-25 (#236, the seventh promotion), and the hub's card
+      (sorobanscan-api-portal #13) is live: seven criteria of seven. Decisions 1 to 37 here, the
+      leftovers in 0161, charging past the quota in 0108.
 ---
 
 # Give each API key holder a free quota and a fee budget apart from the shared ones
@@ -82,6 +89,7 @@ Summary and inputs to the design: [S-research](notes/S-research.md). The notes:
 ## Decisions to make here
 
 All made on 2026-11-23, in "Design Decisions" below:
+
 - ~~Whether the per-payer and per-`payTo` budgets apply to keyed traffic~~: decision 2.
 - ~~Settlements, fees or both~~: decision 3.
 - ~~The month~~: decision 4.
@@ -106,10 +114,12 @@ run too. Each names what it rests on.
       (`settle.test.ts`, "free accounts fill free; a raised account still settles")
 - [x] Given the quota and budget values, when this task ends, then they are config and recorded
       (`SPEND_FREE_STROOPS`, `ACCOUNT_PLANS`; `config.test.ts`; the facilitator README's table)
-- [ ] Given an account with a key, when it opens the hub's x402 tab, then it sees this month's
+- [x] Given an account with a key, when it opens the hub's x402 tab, then it sees this month's
       payments, its limit, its plan and the reset date
-      (the portal answers `details.usage`, `apps/portal/test/app.test.ts`; the card is a pull
-      request of its own in sorobanscan-api-portal)
+      (the portal answers `details.usage`, `apps/portal/test/app.test.ts`; the card is
+      sorobanscan-api-portal #13. Seen live by akot on 2026-12-15 on an account of akot's: 0 of
+      1,000 payments. The plan and the reset date rest on the hub's code, which shows the card's
+      figures only when it has both)
 - [x] Given an account that used part of its quota, when it revokes its key and gets a new one,
       then its use carries over (0106's third criterion)
       (`settle.test.ts`, "the quota carries over to a new key")
@@ -197,13 +207,13 @@ Claude's calls in the design (14 to 25), approved with it. 26 is the plan's.
     on the over-the-ceiling path.
 21. **The privacy paragraph says what is kept:** the payments and fees counted per account for
     about two months, and the plan row.
-25. **A refusal's message and `extra` are stored with the record,** so a repeat answers the same
+22. **A refusal's message and `extra` are stored with the record,** so a repeat answers the same
     (from the builder check).
-22. **Pubnet is prepared in M2 and opened later.** That is Claude's reading: SCF's plan has the
+23. **Pubnet is prepared in M2 and opened later.** That is Claude's reading: SCF's plan has the
     mainnet launch in Tranche #3. akot has not confirmed it.
-23. **Three criteria are proposed:** the use in the hub, the use carrying over to a new key, and
+24. **Three criteria are proposed:** the use in the hub, the use carrying over to a new key, and
     the balance-missing refusal (S-design, the end).
-24. **The pruner keeps rows for the longest window,** about 62 days.
+25. **The pruner keeps rows for the longest window,** about 62 days.
 26. **In the plan:** `extra.resetsAt` comes from the record's creation time, so a first answer and
     a repeat agree. The plan is read in `beforeSubmit`, and a plan read that fails refuses as a
     store failure does. The plans are one setting, `ACCOUNT_PLANS`, read by both services. The
