@@ -2,7 +2,7 @@
 id: "0100"
 title: "Bind the server's credentials to a TPM when the stakes grow or the server is reinstalled"
 type: FEATURE
-status: backlog
+status: canceled
 related_adr: ["0013", "0015"]
 related_tasks: ["0026", "0038", "0133", "0171"]
 tags: [deploy, security, priority-low, effort-large, platform]
@@ -19,6 +19,15 @@ history:
     note: >
       Checked: the server can most likely have a TPM, but turning it on probably means rebuilding
       it. It no longer gates mainnet (0171); it waits for one of the triggers below.
+  - date: "2026-12-15"
+    status: canceled
+    who: karolkow
+    reason: obsolete
+    note: >
+      Not worth it at today's stakes: a stolen disk costs about 130 XLM and an hour of rebuild, and
+      turning a TPM on probably means rebuilding a shared server. ADR 0013 keeps the TPM in its
+      upgrade path, and the weekly review checks ADR 0015's 500 XLM line. The `upto` trigger listed
+      here on 2026-12-14 was out of date and is removed: ADR 0015 had accepted that risk on 2026-12-07.
 ---
 
 # Bind the server's credentials to a TPM when the stakes grow or the server is reinstalled
@@ -36,7 +45,6 @@ Whichever comes first:
 
 - the fee account's float plus the channels' reserves pass 500 XLM on mainnet (ADR 0015; the weekly
   review checks it);
-- before `upto` goes to mainnet: a stolen key can then charge payers (ADR 0015, 0133);
 - the server is reinstalled or replaced for another reason: choose UEFI boot then, and the TPM
   costs little.
 
