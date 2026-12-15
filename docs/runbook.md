@@ -3119,7 +3119,8 @@ sudo ls -la /srv/x402/production /srv/x402/production/creds /run/x402/production
 
 The old log files in `/var/log/x402/production` stop growing; the rotation empties them within 30
 days, after which `facilitator.log`, `facilitator.err.log`, `postgres-testnet.log`, `deploy.log`,
-their rotations and the `emf/` symlink there can go.
+their rotations and the `emf/` symlink there can go. So can `/var/log/x402/testnet/emf`: the CloudWatch agent
+no longer reads it, since the facilitator's metrics go to Prometheus (0139).
 
 ## Mainnet's unit
 
