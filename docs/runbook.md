@@ -2863,6 +2863,11 @@ change pins that digest in `deploy/testnet/compose.yaml`.
 
 ## Moving testnet to /srv/x402/testnet (task 0126)
 
+Done on 2026-12-14, from the promotion `5f91cd9e`. Its one-off steps are no longer in the playbook
+(the guard, the removal of the old files, the disabling of the old instances), so T+6 and a rollback
+use that commit's playbook, never a later one: a later run would enable the `@testnet` instances
+beside re-enabled `@production` ones, and both would start at the next boot.
+
 Once, on the server that ran testnet's units as `@production` in `/srv/x402/production`. After it,
 testnet's compose file, deploy script, pgBackRest config, `.env`, digests and credentials live in
 `/srv/x402/testnet`, its units run as `@testnet`, and its log files are under
@@ -2970,7 +2975,7 @@ their containers again.
 If the server rebooted between T+0 and T+6, the old units started again at boot: repeat T+0 and
 T+5 before the playbook.
 
-**T+6, the playbook** from the promotion's commit on `deploy/production` (The playbook). It
+**T+6, the playbook** from the promotion's commit on `deploy/production`, `5f91cd9e` (The playbook). It
 stops at its first task, changing nothing, while `x402@production` or `x402-db-testnet@production`
 still runs or before testnet's `.env` is copied: then finish T+0 or the copy and run it again. It
 copies testnet's files into `/srv/x402/testnet` and the tunnel's compose file into
@@ -3091,6 +3096,8 @@ sudo sh -c 'cd /srv/x402/testnet/creds && cp -a ./* /srv/x402/production/creds/'
 Then the playbook from `deploy/production`'s commit before the promotion
 (`git switch --detach 56c3b77a`, the rest as in The playbook): it copies the old files back,
 re-enables the `@production` instances and the old agent config. Start them as in T+0's rollback.
+To move again after this rollback, run the whole section from T+0 with `5f91cd9e`'s playbook: a
+later one no longer stops while the old units run, nor disables them.
 
 **Cleanup, a day later,** once testnet ran a night's backup from the new directory (`backup-age`
 OK): testnet's leftovers in the shared unit's directories.

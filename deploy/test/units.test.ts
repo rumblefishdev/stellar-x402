@@ -1,6 +1,6 @@
 // The units and the rotation against the files table and each other (lore 0027 server-side spine:
-// AD-2, AD-8, AD-9, AD-10, AD-13): every file is rotated by exactly one glob and the symlink by
-// none, the probe writes where the agent reads, and the signing helper's unit has the settings
+// AD-2, AD-8, AD-9, AD-10, AD-13): every file is rotated by exactly one glob, the probe writes
+// where the agent reads, and the signing helper's unit has the settings
 // whose absence would leave the agent without keys.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
