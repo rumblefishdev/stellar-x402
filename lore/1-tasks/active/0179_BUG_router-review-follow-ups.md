@@ -1,6 +1,6 @@
 ---
 id: "0179"
-title: "Keep sellers' API keys off testnet behind the router, and close ADR 0016's review"
+title: "Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review"
 type: BUG
 status: active
 owner: karolkow
@@ -25,21 +25,25 @@ history:
     note: >
       Started with what 0171 needs first: parts 1 to 4, and the e2e tests that don't match the
       router's answers since it took the public address on 2026-12-14.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Part 1 dropped: the router keeps passing a seller's API key on to testnet. Whether testnet
+      takes a key is open (0171), and the threat model names the risk.
 ---
 
-# Keep sellers' API keys off testnet behind the router, and close ADR 0016's review
+# Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review
 
 ## Summary
 
 The review of ADR 0016 (#305) left findings that the router (#314, merged 2026-12-09) and mainnet's
-unit (#321) don't cover. One is a leak that starts when 0171 adds `stellar:pubnet` to the router's
-table and mainnet takes keys. From then on, the router forwards a seller's `Authorization` header to
-testnet's facilitator, which takes no key. The router is the one place to stop it. The threat model
-has no entry for the router. Two more things go wrong once 0171 makes mainnet the default network:
-the conformance gate and the MCP server's search. The rest is mostly docs that describe the router
-differently from its code. Whether the router caps its drain of an oversized body is 0038's
-question. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the default network.
-Parts 5 to 8 are mostly docs.
+unit (#321) don't cover. The threat model has no entry for the router. Two more things go wrong once
+0171 makes mainnet the default network: the conformance gate and the MCP server's search. The rest
+is mostly docs that describe the router differently from its code. Whether the router caps its drain
+of an oversized body is 0038's question. Part 1, a seller's API key that reaches testnet, is dropped
+and its risk accepted. Part 2 blocks 0171. Parts 3 and 4 land before 0171 changes the default
+network. Parts 5 to 8 are mostly docs.
 
 ## Context
 
@@ -52,27 +56,18 @@ Parts 5 to 8 are mostly docs.
 
 ## Implementation
 
-1. **`Authorization` will reach testnet (finding 2; blocks 0171).** `forward` (`router.ts:67-83`)
-   passes every header on, as ADR 0016:46-48 says ("body and headers unchanged"). The SDK sends
-   the seller's key on every `/verify` and `/settle`, whatever the network
-   (`packages/sdk/src/seller/facilitator.ts:27-31`). Nothing leaks today. The router isn't
-   deployed yet (#318), and its table holds testnet only (`main.ts:8-10`). Today's keys come from
-   testnet's registry and spend nothing. Once 0171 adds `stellar:pubnet` and mainnet takes keys,
-   testnet's process will receive keys that will spend mainnet budgets. It ignores them (AD-11,
-   `m1-spine.md:206`), but only while it runs unmodified code. A break-in on testnet's container
-   would then read mainnet's keys. ADR 0016:84-86 rules out the same crossing for the signing
-   key. The router is the one place to stop it, so this lands before 0171.
-   - Drop `authorization` from the forwarded request unless the target network takes a key.
-     Only `stellar:pubnet` takes one (AD-11, `m1-spine.md:206`). The router asks the rule the
-     facilitator checks keys by, `requiresApiKey`, moved to `@stellar-x402/config`, so the two
-     can't disagree.
-   - Drop it on `/discovery/*` too: no network takes a key there (`m1-spine.md:206`).
-   - A body the router can't read a network from (`router.ts:110`) follows the default
-     network's rule.
-   - Change ADR 0016:46-48 and the router README (`apps/router/README.md:6-7`) to say so.
-   - `router.test.ts:111-137` asserts that the header reaches pubnet. Keep that test and rename
-     it. Add tests that a testnet-bound `/verify`, a testnet-bound `/settle` and a
-     `/discovery/*` request arrive without the header.
+1. **`Authorization` reaches testnet (finding 2): dropped on 2026-12-15, the risk accepted.** The SDK
+   sends the seller's key on every `/verify` and `/settle`, whatever the network
+   (`packages/sdk/src/seller/facilitator.ts:27-31`), and the router passes every header on, as ADR
+   0016 says. Once mainnet takes keys, testnet's process sees keys that spend mainnet's budgets.
+   The plan was that the router drops the header for a network that takes no key. It is not built:
+   - whether testnet takes a key is open (0171), and if it does, the drop would turn every testnet
+     payment into a 401;
+   - it stops only a break-in that stays in testnet's container: root on the one server reads both
+     networks;
+   - with `exact`, a key moves no funds. It spends its owner's budgets and can be revoked.
+
+   The threat model names the risk. Keys of their own for each network would end it (0171).
 2. **The threat model has no entry for the router (finding 10; blocks 0171).**
    `docs/threat-model.md` mentions the router only at :636-639, and its list of what is written
    (:3-6) doesn't name it. ADR 0016:79 ("It holds no key and no state") is the only security
@@ -179,8 +174,7 @@ network. It holds no key and no state.
   changed on the way fails the facilitator's checks. Each facilitator refuses any network but its
   own (`invalid_network`), so a request sent to the wrong facilitator is not settled there. A key
   read here is revoked like a leaked one ("A key leaks"), and the revocation holds from the next
-  request. Testnet's facilitator never receives a key: the router drops `Authorization` for a
-  network that takes none.
+  request.
 - **Residual risk:** A key read here spends its owner's budgets until someone notices and revokes
   it, and nothing shows that it was read. A forged `/verify` or `/settle` answer goes unseen
   unless the seller checks the transaction on chain. A seller's server that starts while
@@ -193,15 +187,14 @@ them is 0038's question.
 
 ### Left to do
 
-Parts 1 to 4 and the e2e fix are one pull request. Parts 5 and 6, the docs on what the router counts
+Parts 2 to 4 and the e2e fix are one pull request. Parts 5 and 6, the docs on what the router counts
 and on `signers`, come after it. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
 network, and already waits for this task.
 
 ## Acceptance Criteria
 
-- [x] A testnet-bound `/verify` and `/settle` and any `/discovery/*` request reach their
-      facilitator without `Authorization`, while a pubnet-bound `/verify` and `/settle` keep it.
-      Tests pin both, and ADR 0016:46-48 and the router README say so
+- [x] The threat model names the risk that a seller's API key reaches testnet's facilitator, and why
+      the router doesn't drop it
 - [x] `docs/threat-model.md` has the router's section with "Code runs in the router's container"
       and, under "The router stops", oversized and unfinished bodies, and its list at :3-6 names
       the router

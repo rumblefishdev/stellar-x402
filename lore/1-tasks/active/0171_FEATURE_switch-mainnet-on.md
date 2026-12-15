@@ -69,8 +69,7 @@ hub sees from that moment.
 - Opening mainnet to payments waits for:
   - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
     the edge's limits and the registry's pool;
-  - 0126's last PR and 0179's parts 1 and 2: the router drops a seller's API key on its way to
-    testnet, and the threat model has the router's entry.
+  - 0126's last PR and 0179's part 2: the threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
   the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
@@ -243,8 +242,7 @@ hub sees from that moment.
   needs no key and ignores one that is sent (ADR 0007), so a seller with a mistyped key learns it
   only on mainnet. Either testnet stays so, or it checks a key that is sent, or it requires one. Checking on
   testnet needs the keys kept in step in both networks' databases, and changes ADR 0018 decision 6.
-  The router sends testnet no key (0179): if testnet is to check one, change `requiresApiKey` in
-  `@stellar-x402/config`, which the router and the facilitator both follow.
+  The router passes a key on to both networks, so it needs no change either way.
   Decide with it whether one key works on both networks or each network has its own, for example
   by a prefix per network. Today the move copies testnet's keys to mainnet, so a key read on
   testnet, in transit or in its database, spends on mainnet; a key per network makes it worthless

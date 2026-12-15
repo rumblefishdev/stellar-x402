@@ -608,7 +608,7 @@ covered here.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
   behind it and may get a 500. Until mainnet is on, the flood reads no registry: the router answers
-  a request that names `stellar:pubnet` itself, and passes testnet no key. Counting these requests
+  a request that names `stellar:pubnet` itself, and testnet reads no key. Counting these requests
   by IP would stop it, but one caller
   without a key could then lock out every seller behind its address, as sellers on Cloudflare
   Workers are (0060). A budget of their own for refused requests has the same fault if it is
@@ -791,14 +791,17 @@ plaintext.
 - **Attack:** A seller's client sends its key on every `/verify` and `/settle`, whatever the network
   (`createAuthHeaders` in `@x402/core` isn't told the network). Testnet reads no key, but whoever
   runs code in its container could collect the keys and use them on mainnet.
-- **Mitigation:** The router passes `Authorization` on only to a network that takes keys, mainnet
-  alone, and never on `/discovery/*`. Tests pin both. Over Docker's networks a facilitator can't
-  call the router or the other facilitator: no network holds two facilitators, and the router
-  listens only on the tunnel's (ADR 0016; still to be checked on the server itself, task 0171).
-- **Residual risk:** A key sent to testnet before the router dropped it may have been seen there, and
-  the keys issued so far stay valid on mainnet (task 0171). One that leaked is revoked as in "A key
-  leaks". A break-in can also write to testnet's registry ("The registry or its backup is read"): a
-  key added there would reach mainnet with 0171's copy, unless the rows are checked first.
+- **Mitigation:** With `exact`, a key moves no funds: it spends its owner's budgets, and is revoked
+  as in "A key leaks". Testnet's container is read-only, has no capabilities and doesn't run as
+  root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
+  network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be
+  checked on the server itself, task 0171).
+- **Residual risk:** Accepted (2026-12-15): the router passes the key on to testnet too. Dropping it
+  there would stop only this one break-in, since root on the one server reads both networks, and
+  would break testnet's payments if testnet takes a key one day. Task 0171 decides that, and whether
+  each network gets keys of its own, which would end this risk. A break-in can also write to
+  testnet's registry ("The registry or its backup is read"): a key added there would reach mainnet
+  with 0171's copy, unless the rows are checked first.
 
 #### Code runs in the router's container
 
