@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { byName, CATALOG, EMF_LINE_PREFIX, seriesDims } from "@stellar-x402/metrics-catalog";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -33,7 +33,7 @@ const PROBE_NAMES = CATALOG.filter(
 const dir = mkdtempSync(join(tmpdir(), "x402-probe-"));
 const fakes = join(dir, "bin");
 const stamps = join(dir, "last-ok");
-const walDir = join(dir, "wal");
+const walRoot = join(dir, "wal");
 const cert = join(dir, "agent.crt");
 // The metrics agent's, with another end date, so each labelled sample is checked against its file.
 const metricsCert = join(dir, "metrics-agent.crt");
@@ -61,7 +61,7 @@ const listen = (path: string) =>
 beforeAll(async () => {
   mkdirSync(fakes);
   mkdirSync(stamps);
-  mkdirSync(walDir);
+  for (const n of ["testnet", "pubnet"]) mkdirSync(join(walRoot, n), { recursive: true });
   mkdirSync(join(dir, "docker/volumes/x402-openbao-testnet/_data"), { recursive: true });
   script(
     "docker",
@@ -155,7 +155,7 @@ async function probe(
       X402_HOST_EMF: out,
       X402_OPENBAO_SOCKET: socket,
       X402_STAMPS: stamps,
-      X402_WAL_DIR: walDir,
+      X402_WAL: walRoot,
       X402_CERT: cert,
       X402_CREDENTIALS: credentials,
       X402_TEXTFILE: textfileDir,
@@ -214,8 +214,12 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
         },
         [],
       ],
-      ["the watchdog's count", {}, ["count", "watchdog_restarts_total"]],
-      ["a failed end of x402@", { SERVICE_RESULT: "exit-code", EXIT_STATUS: "137" }, ["stopped"]],
+      ["the watchdog's count", {}, ["count", "watchdog_restarts_total", "testnet"]],
+      [
+        "a failed end of x402@",
+        { SERVICE_RESULT: "exit-code", EXIT_STATUS: "137" },
+        ["stopped", "testnet"],
+      ],
     ])("%s", async (_, env, args) => {
       const { objects, lines } = await probe(env, args as string[]);
       expect(lines.length).toBeGreaterThan(0);
@@ -274,9 +278,10 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(r.stderr).toMatch(/docker info/);
     });
 
-    /** A WAL folder holding `n` segments and the given other files, made fresh for one run. */
+    /** Testnet's WAL folder holding `n` segments and the given other files, made for one run. */
     const walFolder = (n: number, others: string[] = []) => {
-      const d = mkdtempSync(join(dir, "wal-"));
+      const d = join(mkdtempSync(join(dir, "wal-")), "testnet");
+      mkdirSync(d);
       for (let i = 1; i <= n; i++) writeFileSync(join(d, String(i).padStart(24, "0")), "");
       for (const f of others) writeFileSync(join(d, f), "");
       return d;
@@ -287,13 +292,15 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       ["over the limit", 11, [], 1],
       ["with copies in progress, which don't count", 10, [".000000010000000000000011", ".x"], 0],
     ])("wal_failing when the folder is %s", async (_, n, others, failing) => {
-      const r = await probe({ X402_WAL_DIR: walFolder(n, others as string[]) });
+      const r = await probe({ X402_WAL: dirname(walFolder(n, others as string[])) });
       expect(r.values["wal_failing"]).toBe(failing);
       if (failing) expect(r.stderr).toMatch(/wal: 11 segments wait in .*, over 10/);
     });
     test("wal_failing when the folder is missing or not a folder: never read as empty", async () => {
-      for (const path of [join(dir, "no-wal"), credentials]) {
-        const r = await probe({ X402_WAL_DIR: path });
+      const file = mkdtempSync(join(dir, "wal-"));
+      writeFileSync(join(file, "testnet"), "");
+      for (const path of [join(dir, "no-wal"), file]) {
+        const r = await probe({ X402_WAL: path });
         expect(r.values["wal_failing"]).toBe(1);
         expect(r.stderr).toMatch(/wal: can't list/);
       }
@@ -301,19 +308,19 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
     test("wal_failing counts files only, not a folder inside", async () => {
       const d = walFolder(10);
       mkdirSync(join(d, "000000010000000000000099"));
-      expect((await probe({ X402_WAL_DIR: d })).values["wal_failing"]).toBe(0);
+      expect((await probe({ X402_WAL: dirname(d) })).values["wal_failing"]).toBe(0);
     });
     test("wal_failing follows a symlinked folder", async () => {
-      const link = join(dir, `wal-link-${Math.random().toString(36).slice(2)}`);
-      symlinkSync(walFolder(11), link);
-      expect((await probe({ X402_WAL_DIR: link })).values["wal_failing"]).toBe(1);
+      const root = mkdtempSync(join(dir, "wal-link-"));
+      symlinkSync(walFolder(11), join(root, "testnet"));
+      expect((await probe({ X402_WAL: root })).values["wal_failing"]).toBe(1);
     });
     // Root lists any folder: the probe runs as root on the server, so this is about a later change.
     test.skipIf(process.getuid?.() === 0)("wal_failing when the folder can't be read", async () => {
       const d = walFolder(1);
       chmodSync(d, 0o000);
       try {
-        const r = await probe({ X402_WAL_DIR: d });
+        const r = await probe({ X402_WAL: dirname(d) });
         expect(r.values["wal_failing"]).toBe(1);
         expect(r.stderr).toMatch(/wal: can't list/);
       } finally {
@@ -386,13 +393,16 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
 
   describe("stopped, x402@'s ExecStopPost", () => {
     test("writes nothing when the unit ended in success", async () => {
-      const r = await probe({ SERVICE_RESULT: "success", EXIT_STATUS: "0" }, ["stopped"]);
+      const r = await probe({ SERVICE_RESULT: "success", EXIT_STATUS: "0" }, [
+        "stopped",
+        "testnet",
+      ]);
       expect([r.status, r.lines]).toEqual([0, []]);
     });
     test("counts any other end once, with how it ended as log fields", async () => {
       const r = await probe(
         { SERVICE_RESULT: "exit-code", EXIT_CODE: "killed", EXIT_STATUS: "KILL" },
-        ["stopped"],
+        ["stopped", "testnet"],
       );
       expect(r.status).toBe(0);
       expect(r.values).toEqual({ facilitator_failures_total: 1 });
@@ -405,17 +415,20 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
     });
     // systemd 255 sets neither when no main process ran: a failed ExecStartPre, a start timeout.
     test("counts a failed start with neither EXIT_ variable set", async () => {
-      const r = await probe({ SERVICE_RESULT: "exit-code" }, ["stopped"]);
+      const r = await probe({ SERVICE_RESULT: "exit-code" }, ["stopped", "testnet"]);
       expect(r.values).toEqual({ facilitator_failures_total: 1 });
       expect(r.objects[0]).toMatchObject({ exit_code: "", exit_status: "" });
     });
     test("keeps a value it can't vouch for out of the line", async () => {
-      const r = await probe({ SERVICE_RESULT: 'exit-code"}', EXIT_STATUS: "1\n2" }, ["stopped"]);
+      const r = await probe({ SERVICE_RESULT: 'exit-code"}', EXIT_STATUS: "1\n2" }, [
+        "stopped",
+        "testnet",
+      ]);
       expect(r.values).toEqual({ facilitator_failures_total: 1 });
       expect(r.objects[0]).toMatchObject({ result: "", exit_status: "" });
     });
     test("refuses to run outside systemd", async () => {
-      const r = await probe({}, ["stopped"]);
+      const r = await probe({}, ["stopped", "testnet"]);
       expect([r.status, r.lines]).toEqual([2, []]);
     });
   });
@@ -430,6 +443,71 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
           .map((l) => [l.slice(0, l.lastIndexOf(" ")), Number(l.slice(l.lastIndexOf(" ") + 1))]),
       );
 
+    /** The gauges a run writes for each network; the others are the server's own. */
+    const PER_NETWORK = new Set([
+      "openbao_up",
+      "wal_failing",
+      "wal_push_age_seconds",
+      "wal_copy_failing",
+      "backup_age_seconds",
+    ]);
+    const testnets = (name: string) => `${name}{network="stellar:testnet"}`;
+
+    test("with both networks, each reads its own folder and stamps under its own label", async () => {
+      const now = 2_000_000_000;
+      const own = mkdtempSync(join(dir, "stamps-"));
+      mkdirSync(join(own, "pubnet"));
+      for (const [path, age] of [
+        ["wal-push", 10],
+        ["pgbackrest-backup", 20],
+        ["pubnet/wal-push", 1000],
+        ["pubnet/pgbackrest-backup", 2000],
+      ] as const) {
+        writeFileSync(join(own, path), "");
+        touched(join(own, path), now - age);
+      }
+      const root = mkdtempSync(join(dir, "wal-both-"));
+      mkdirSync(join(root, "testnet")); // mainnet's is missing
+      const r = await probe({
+        ...at(now),
+        X402_NETWORKS: "testnet pubnet",
+        X402_STAMPS: own,
+        X402_WAL: root,
+      });
+      const s = samples(r.textfiles["host-probe.prom"]!);
+      const both = (name: string) => [s[testnets(name)], s[`${name}{network="stellar:pubnet"}`]];
+      expect(both("wal_push_age_seconds")).toEqual([10, 1000]);
+      expect(both("backup_age_seconds")).toEqual([20, 2000]);
+      expect(both("wal_failing")).toEqual([0, 1]);
+    });
+
+    test("a counter's file keeps the networks and the router apart", async () => {
+      const t = mkdtempSync(join(dir, "textfile-"));
+      await probe({ SERVICE_RESULT: "exit-code" }, ["stopped", "pubnet"], t);
+      await probe({}, ["count", "watchdog_restarts_total", "router"], t);
+      const r = await probe({}, [], t);
+      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toMatchObject({
+        'facilitator_failures_total{network="stellar:testnet"}': 0,
+        'facilitator_failures_total{network="stellar:pubnet"}': 1,
+      });
+      expect(samples(r.textfiles["watchdog_restarts_total.prom"]!)).toEqual({
+        'watchdog_restarts_total{network="stellar:testnet"}': 0,
+        'watchdog_restarts_total{network="stellar:pubnet"}': 0,
+        watchdog_restarts_total: 1,
+      });
+    });
+
+    test("counts every one of several ends at once, as a dockerd crash makes them", async () => {
+      const t = mkdtempSync(join(dir, "textfile-"));
+      const ends = ["testnet", "pubnet", "testnet", "pubnet", "testnet", "pubnet"];
+      await Promise.all(ends.map((n) => probe({ SERVICE_RESULT: "exit-code" }, ["stopped", n], t)));
+      const r = await probe({}, [], t);
+      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toMatchObject({
+        'facilitator_failures_total{network="stellar:testnet"}': 3,
+        'facilitator_failures_total{network="stellar:pubnet"}': 3,
+      });
+    });
+
     test("a run writes its gauges with the EMF values, each certificate by name", async () => {
       const r = await probe();
       expect(Object.keys(r.textfiles).sort()).toEqual([
@@ -439,7 +517,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       ]);
       const s = samples(r.textfiles["host-probe.prom"]!);
       for (const name of PROBE_NAMES.filter((n) => n !== "certificate_days_left"))
-        expect(s[name], name).toBe(r.values[name]);
+        expect(s[PER_NETWORK.has(name) ? testnets(name) : name], name).toBe(r.values[name]);
       const days = r.values["certificate_days_left"];
       expect(s['certificate_days_left{certificate="cloudwatch-agent"}']).toBe(days);
       // 365 against 200 days, made a moment apart: each sample read its own file.
@@ -450,7 +528,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
 
     test("each counter starts at 0 and keeps its total across runs", async () => {
       const t = mkdtempSync(join(dir, "textfile-"));
-      const total = (r: Run, name: string) => samples(r.textfiles[`${name}.prom`]!)[name];
+      const total = (r: Run, name: string) => samples(r.textfiles[`${name}.prom`]!)[testnets(name)];
       let r = await probe({}, [], t);
       expect([total(r, "watchdog_restarts_total"), total(r, "facilitator_failures_total")]).toEqual(
         [0, 0],
@@ -458,15 +536,15 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(r.textfiles["watchdog_restarts_total.prom"]).toMatch(
         /^# TYPE watchdog_restarts_total counter\n/,
       );
-      await probe({}, ["count", "watchdog_restarts_total"], t);
-      await probe({}, ["count", "watchdog_restarts_total"], t);
-      await probe({ SERVICE_RESULT: "exit-code" }, ["stopped"], t);
+      await probe({}, ["count", "watchdog_restarts_total", "testnet"], t);
+      await probe({}, ["count", "watchdog_restarts_total", "testnet"], t);
+      await probe({ SERVICE_RESULT: "exit-code" }, ["stopped", "testnet"], t);
       r = await probe({}, [], t);
       expect([total(r, "watchdog_restarts_total"), total(r, "facilitator_failures_total")]).toEqual(
         [2, 1],
       );
       // A clean stop counts nothing.
-      r = await probe({ SERVICE_RESULT: "success" }, ["stopped"], t);
+      r = await probe({ SERVICE_RESULT: "success" }, ["stopped", "testnet"], t);
       expect(total(r, "facilitator_failures_total")).toBe(1);
       expect(Object.keys(r.textfiles).every((f) => f.endsWith(".prom"))).toBe(true);
     });
@@ -475,14 +553,14 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       // ADR 0011's age rule reads every textfile: an event-only file would go stale.
       const t = mkdtempSync(join(dir, "textfile-"));
       await probe({}, [], t);
-      await probe({}, ["count", "watchdog_restarts_total"], t);
+      await probe({}, ["count", "watchdog_restarts_total", "testnet"], t);
       const file = join(t, "watchdog_restarts_total.prom");
       utimesSync(file, 1_000, 1_000);
       const r = await probe({}, [], t);
       expect(statSync(file).mtimeMs).toBeGreaterThan(1_000_000);
-      expect(samples(r.textfiles["watchdog_restarts_total.prom"]!)["watchdog_restarts_total"]).toBe(
-        1,
-      );
+      expect(
+        samples(r.textfiles["watchdog_restarts_total.prom"]!)[testnets("watchdog_restarts_total")],
+      ).toBe(1);
     });
 
     test("a directory it can't write fails the run, and the EMF lines still go out", async () => {
@@ -506,10 +584,12 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(r.status).toBe(1);
     });
     test("count takes only a host counter", async () => {
-      expect((await probe({}, ["count", "openbao_up"])).status).toBe(2);
-      const unknown = await probe({}, ["count", "nope_total"]);
+      expect((await probe({}, ["count", "openbao_up", "testnet"])).status).toBe(2);
+      const unknown = await probe({}, ["count", "nope_total", "testnet"]);
       expect([unknown.status, unknown.lines]).toEqual([2, []]);
-      const ok = await probe({}, ["count", "facilitator_failures_total"]);
+      const nobody = await probe({}, ["count", "watchdog_restarts_total"]);
+      expect([nobody.status, nobody.lines]).toEqual([2, []]);
+      const ok = await probe({}, ["count", "facilitator_failures_total", "testnet"]);
       expect(ok.values).toEqual({ facilitator_failures_total: 1 });
     });
     test("an unknown mode writes nothing", async () => {

@@ -775,7 +775,10 @@ rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`
 stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
 disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
 failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
-rather than reading as healthy.
+rather than reading as healthy. What each network has of its own (its OpenBao socket, WAL folder,
+backup, facilitator and watchdog) carries `network` in the textfiles, and as a log field in the EMF
+lines; the snapshot, the certificates and the disk are the server's and carry none. The
+facilitator's own series get `network` from the agent's scrape target (`deploy/metrics/prometheus.yml`).
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
 (`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)

@@ -2531,7 +2531,8 @@ the ClickHouse project's CA. Its write-ahead log, the volume `x402-metrics-wal`,
 while the VM can't be reached. node_exporter's textfile collector reads the host probe's files in
 `/var/lib/x402/textfile`: `host-probe.prom`, the gauges of its last run, replaced whole each
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
-`facilitator_failures_total.prom`), the total since the file was made, written when the event
+`facilitator_failures_total.prom`), the total since the file was made for each network, and for
+the router a watchdog total with no network, written when the event
 happens and rewritten by every run, so every file's age is the probe's. The agent scrapes the
 facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
 facilitator alone (`deploy/metrics/prometheus.yml`):
