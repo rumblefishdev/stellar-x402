@@ -1,0 +1,16 @@
+# cargo-audit's settings for the contracts workspace (task 0185).
+#
+# Each ignored advisory is in a crate that only proc macros, build scripts or test utilities use,
+# so it runs on the build machine and never in the contract's WASM. Checked with
+# `cargo tree -p upto-proxy --target wasm32v1-none -e normal,no-proc-macro -i <crate>`;
+# the triage is in docs/security/upto-proxy-tool-scan.md. Remove an entry once the crate is
+# updated or if it ever reaches the WASM.
+
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0387", # crypto-bigint 0.5.5: timing variability. Build and test only.
+  "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3, 5.0.0: AVX-512 backend bug. Build and test only.
+  "RUSTSEC-2026-0649", # serde_json 1.0.151: RawValue from Map. Build and test only.
+  "RUSTSEC-2026-0650", # serde_json 1.0.151: stack overflow on deep input. Build and test only.
+  "RUSTSEC-2026-0659", # serde_json 1.0.151: non-UTF-8 error message. Build and test only.
+]
