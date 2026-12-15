@@ -401,7 +401,7 @@ Labels come from closed sets; addresses are in log lines only.
 - log `spend_caller_missing` (error): a pubnet settlement with no caller, refused (above).
 - log `account_plan_unknown` (error) with the owner and the plan its row names, which the config
   doesn't have: the account is counted as `free` until the plan is set again or put back in
-  `ACCOUNT_PLANS`.
+  `ACCOUNT_PLANS`. At most once per account and plan name in 15 minutes, in each process.
 - `spend_breaker_opened_total{breaker}`; log `spend_breaker_opened` with the scope and its end.
 - `spend_failure_attributed_total{fault}`: `payer`, `pay_to`, `asset` or `ours`. Log
   `spend_failure_ours` (warn) with the failure cause, for a failure charged to us, and
