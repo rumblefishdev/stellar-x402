@@ -468,7 +468,7 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
    the whole service would answer 402 to a `POST` or a browser's `OPTIONS` (0136, decision 17).
 
 10. **An `upto` route starts only against a facilitator that lists `upto` with a receiver
-    authorizer** (proposed and built, akot to confirm). Three versions were weighed:
+    authorizer** (confirmed by akot, 2026-12-15). Three versions were weighed:
     - **A, strict (built).** What decision 13 of 0136 does for `exact`: a connected gate refuses
       the route at start (`GateError::Unsupported`, or `NoReceiverAuthorizer`), a lazy one
       answers 500 and reports `Unsupported`. No new setting. Until 0015 lists `upto`, a route
@@ -531,7 +531,7 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
     the real network the crate's entry and upstream's differ in kind; on the fixture's answers,
     where the RPC records the first kind, they are equal byte for byte. Signing `AddressV2` (a
     second preimage, with the address in it) is left for when a facilitator stops taking the
-    first kind, or with a newer `stellar-xdr`.
+    first kind, or with a newer `stellar-xdr` (task 0182). Confirmed by akot, 2026-12-15.
 22. **The buyer signs only its own transfer.** Upstream signs the entries a simulation returns
     once their signer is the payer. The crate compares the returned entry with the transfer it
     built (token, from, to, amount, nothing under it) and refuses anything else, a second entry
@@ -575,7 +575,7 @@ Points 1 to 9 of the scope, and the verdicts on 0136's leftovers.
     changed, and `cargo update` keeps actix-web where it is (the floor leaves the resolver no
     1.81-compatible version to fall back to). Licences: MIT or Apache-2.0, one with a
     BSD-3-Clause part (`encoding_rs`), one Zlib (`foldhash`): inside the M1 audit's list. CI
-    checks 1.81 for every set of features without `actix`. **akot to confirm.**
+    checks 1.81 for every set of features without `actix`. Confirmed by akot, 2026-12-15.
 31. **`PaidRoute` is the actix-web middleware itself**, as it is the tower layer: no second type
     to keep equal. It goes on the route after `.to(…)`, axum's `route_layer`.
 32. **No dev-dependency on actix-web.** Its tests and example use the optional dependency and
@@ -649,8 +649,6 @@ What is left of this task, and what it waits for:
   with `charge_up_to` against the facilitator, an unmodified client's payment, the hash here.
 - **The publication** (the crates.io criterion): the owner's account and token, then the tag
   `rust-v0.1.0`, after the task's pull requests are merged.
-- **For akot to confirm:** decision 10 (a route the facilitator does not settle does not start),
-  decision 21 (the buyer's kind of credentials), decision 30 (the feature `actix` needs Rust 1.88).
 
 Spawned:
 
