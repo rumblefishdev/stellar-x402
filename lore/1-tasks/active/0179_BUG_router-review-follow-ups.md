@@ -77,8 +77,8 @@ Parts 5 to 8 are mostly docs.
    `docs/threat-model.md` mentions the router only at :636-639, and its list of what is written
    (:3-6) doesn't name it. ADR 0016:79 ("It holds no key and no state") is the only security
    statement about the router. Add a "Router" section with the entry drafted below, and name the
-   router at :3-6. The security review (0121) gates mainnet (0171:30-31), so the entry has to
-   exist before that review.
+   router at :3-6. The security review (0121) reads the
+     threat model, so the entry has to exist before that review.
 3. **The conformance gate after the default changes (finding 4).**
    - `conformance/src/gate.ts:61-64` reads `commit` from the top of `/health`, and only on a
      2xx. The router puts the default network's fields on top. It answers 503 when that network
