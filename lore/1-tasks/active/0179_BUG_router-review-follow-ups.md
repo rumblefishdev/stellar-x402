@@ -31,15 +31,15 @@ history:
 
 ## Summary
 
-The review of ADR 0016 (#305) left findings that the router (#314, merged 2026-12-09) and
-mainnet's unit (#321) don't cover. One is a leak that starts when 0171 adds `stellar:pubnet` to
-the router's table and mainnet takes keys. From then on, the router forwards a seller's
-`Authorization` header to testnet's facilitator, which takes no key. The router is the one place
-to stop it. The threat model has no entry for the router. Two more things go wrong once 0171
-makes mainnet the default network: the conformance gate and the MCP server's search. The rest is
-mostly docs that describe the router differently from its code. Whether the router caps its
-drain of an oversized body is 0038's question. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the
-default network. Parts 5 to 8 are mostly docs.
+The review of ADR 0016 (#305) left findings that the router (#314, merged 2026-12-09) and mainnet's
+unit (#321) don't cover. One is a leak that starts when 0171 adds `stellar:pubnet` to the router's
+table and mainnet takes keys. From then on, the router forwards a seller's `Authorization` header to
+testnet's facilitator, which takes no key. The router is the one place to stop it. The threat model
+has no entry for the router. Two more things go wrong once 0171 makes mainnet the default network:
+the conformance gate and the MCP server's search. The rest is mostly docs that describe the router
+differently from its code. Whether the router caps its drain of an oversized body is 0038's
+question. Parts 1 and 2 block 0171. Parts 3 and 4 land before 0171 changes the default network.
+Parts 5 to 8 are mostly docs.
 
 ## Context
 
@@ -118,11 +118,11 @@ default network. Parts 5 to 8 are mostly docs.
      parses.
    - The 413 is different: the drain has no byte cap. Only Node's default `requestTimeout` and
      Cloudflare's upload cap stop it, and `417da3dc`'s message records 100 MB being read.
-     `threat-model.md:687-688` covers a parse of at most 64 KiB, not an unbounded read. A caller
-     on the shared Docker networks never passes the edge. Today those networks hold the
-     facilitators, not the router, so reaching the router is a further step. Whether to cap the drain
-     is 0038's question (the owner, 2026-12-15); until then ADR 0016 and the threat model name
-     Cloudflare's upload cap and the router's `requestTimeout` as its only bounds.
+     `threat-model.md:687-688` covers a parse of at most 64 KiB, not an unbounded read. A caller on
+     the shared Docker networks never passes the edge. Today those networks hold the facilitators,
+     not the router, so reaching the router is a further step. Whether to cap the drain is 0038's
+     question (the owner, 2026-12-15); until then ADR 0016 and the threat model name Cloudflare's
+     upload cap and the router's `requestTimeout` as its only bounds.
    - Reword ADR 0016:72-73. The router keeps at most 64 KiB and reads the rest to its end,
      then answers its own 413. Add that its 413 and its `invalid_network` count in no limiter.
    - Correct `m1-spine.md:208` and the facilitator README at :59 and :84-85. The threat model's
