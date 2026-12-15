@@ -26,11 +26,11 @@ describe("the rotation", () => {
     .filter((l) => l.startsWith("/"))
     .flatMap((l) => l.replace(/\s*\{\s*$/, "").split(/\s+/));
 
-  test("rotates every file but the symlink with exactly one glob", () => {
+  test("rotates every file with exactly one glob", () => {
     expect(globs.length).toBeGreaterThan(0);
     for (const row of FILES) {
       const hits = globs.filter((g) => globRe(g).test(absolute(row)));
-      expect(hits, row.path).toHaveLength(row.symlinkTo ? 0 : 1);
+      expect(hits, row.path).toHaveLength(1);
     }
   });
 
