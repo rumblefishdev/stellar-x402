@@ -60,9 +60,20 @@ findings a free tool already reports.
 
 ## Acceptance Criteria
 
-- [ ] Scout's report on `contracts/upto-proxy` is in `docs/security/`, with each finding fixed or
+- [x] Scout's report on `contracts/upto-proxy` is in `docs/security/`, with each finding fixed or
       explained
-- [ ] `cargo audit` on `contracts/Cargo.lock` is clean, or each advisory is explained
-- [ ] The tool versions and the commit they ran on are recorded
+- [x] `cargo audit` on `contracts/Cargo.lock` is clean, or each advisory is explained
+- [x] The tool versions and the commit they ran on are recorded
 - [ ] The audit scope (0133) links the results
 - [ ] A recorded decision on whether these tools run in CI
+
+## Implementation Notes
+
+- **Scan, 2026-12-15** (`docs/security/upto-proxy-tool-scan.md`, raw JSON in
+  `docs/security/upto-proxy-tool-scan/`). Scout 0.3.19: 1 critical (`unrestricted_transfer_from`
+  at `lib.rs:163`, a false positive: `from` authorizes the call and its `approve` first) and 1
+  enhancement (soroban-sdk 28 vs 30, left to 0133). cargo-audit 0.23.0: 6 vulnerabilities and 16
+  warnings; only `heapless` 0.8.0 reaches the WASM, through `stellar-strkey`, and its advisories
+  cover types strkey doesn't use.
+- **Scout ran from Docker** (`coinfabrik/scout`, digest in the report): the local install needs
+  Rust 1.98, newer than the contract's 1.97.1.

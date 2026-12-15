@@ -1,0 +1,74 @@
+# UptoProxy: security tool scan (2026-12-15)
+
+Two tools ran on `contracts/upto-proxy` before the SCF Audit Bank's audit. Neither found a way to
+move funds without the payer's signature. One finding is a false positive, and the rest are
+dependency advisories, of which only `heapless` reaches the contract's WASM. Task 0185.
+
+## What ran
+
+| Tool               | Version                    | How                                                                                                                                                        | On                                                                                            |
+| ------------------ | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Scout (CoinFabrik) | `cargo-scout-audit` 0.3.19 | Docker image `coinfabrik/scout@sha256:cd0cf6ae9687a340b8a511449c6594a7618475a94addacfb42ed233dd566647a` (published 2026-12-11), `-m upto-proxy/Cargo.toml` | `develop` at `3512169f`; the last change to `contracts/` is `2953b5a4`                        |
+| cargo-audit        | 0.23.0                     | `cargo audit` in `contracts/`                                                                                                                              | `contracts/Cargo.lock`, 243 crates; RustSec database `e38d1f95`, 2026-12-14, 1,650 advisories |
+
+Raw reports: [`upto-proxy-tool-scan/scout.json`](upto-proxy-tool-scan/scout.json),
+[`upto-proxy-tool-scan/cargo-audit.json`](upto-proxy-tool-scan/cargo-audit.json).
+
+Scout ran from its Docker image because installing it locally needs Rust 1.98, newer than the
+1.97.1 the contract builds with (`contracts/rust-toolchain.toml`).
+
+## Scout: 1 critical, 1 enhancement
+
+| #   | Detector                                | Where                                       | Verdict                 |
+| --- | --------------------------------------- | ------------------------------------------- | ----------------------- |
+| S1  | `unrestricted_transfer_from` (Critical) | `lib.rs:163`, the `from` of `transfer_from` | False positive          |
+| S2  | `soroban_version` (Enhancement)         | crate                                       | Known, accepted for now |
+
+**S1.** The detector flags a `transfer_from` whose `from` comes from a function argument. Here
+`from` authorizes the call first: `from.require_auth_for_args` (`lib.rs:123`) covers the token,
+`to`, the receiver authorizer, `max_amount`, `nonce` and the time window, with the token's
+`approve` as its sub-invocation. The allowance that `transfer_from` spends is the one that `approve`
+grants in the same call, with the proxy as spender. Without the payer's signature the host
+refuses the call before any transfer. Unit tests pin this: `a_signature_by_another_key_is_rejected`,
+`signed_entry_without_approve_is_rejected`, `a_signed_entry_cannot_be_replayed` and
+`changing_any_signed_field_fails_the_signature` (`src/test/real_signatures.rs`),
+`leftover_allowance_needs_a_new_client_signature` and `proxy_as_payer_cannot_drain_its_balance`
+(`src/test/adversarial.rs`).
+
+**S2.** The contract builds with `soroban-sdk` 28.0.0, and the latest is 30.0.0. A contract built
+with an older SDK runs on a newer protocol; 0133 already records this and puts the version in the
+audit scope. Upgrading changes the WASM and needs a new deployment, so it is 0133's decision, not
+this scan's. It is also the only way to update `heapless` (D1).
+
+## cargo-audit: 6 vulnerabilities, 16 warnings
+
+Whether a crate reaches the contract was checked with
+`cargo tree -p upto-proxy --target wasm32v1-none -e normal,no-proc-macro -i <crate>`. Crates that
+only proc macros, build scripts or test utilities use run on the developer's machine at build
+time, never in the contract.
+
+| #   | Crate                                                                    | Advisories                                          | In the WASM                                          | Verdict                  |
+| --- | ------------------------------------------------------------------------ | --------------------------------------------------- | ---------------------------------------------------- | ------------------------ |
+| D1  | `heapless` 0.8.0                                                         | 9 unsound: RUSTSEC-2026-0574 to 0582                | Yes, through `soroban-sdk` → `stellar-strkey` 0.0.16 | Not reachable, see below |
+| D2  | `crypto-bigint` 0.5.5                                                    | RUSTSEC-2026-0387 (timing)                          | No                                                   | Build and test only      |
+| D3  | `curve25519-dalek` 4.1.3, 5.0.0                                          | RUSTSEC-2026-0620 (AVX-512 backend)                 | No                                                   | Build and test only      |
+| D4  | `serde_json` 1.0.151                                                     | RUSTSEC-2026-0649, 0650, 0659                       | No                                                   | Build and test only      |
+| D5  | `rustix` 1.1.5                                                           | RUSTSEC-2026-0486 (unsound)                         | No                                                   | Build and test only      |
+| D6  | `chrono` 0.4.45, `paste` 1.0.15                                          | unmaintained (RUSTSEC-2026-0543, RUSTSEC-2024-0436) | No                                                   | Build and test only      |
+| D7  | `pin-project-lite` 0.2.17, `serde`, `serde_core`, `serde_derive` 1.0.229 | yanked                                              | No                                                   | Build and test only      |
+
+**D1.** `soroban-sdk` 28.0.0 pins `stellar-strkey = "=0.0.16"`, which uses only heapless's
+`String` and `Vec` (`convert.rs`, `strkey.rs`, `ed25519.rs`). The advisories concern other types:
+the treiber stack, `Deque`, `IndexMap`, `Spsc`, `SortedLinkedList` and `FindMutView`. The
+remaining one, RUSTSEC-2026-0577, is about a panicking `Drop` while unwinding. The contract builds
+with `panic = "abort"` (`contracts/Cargo.toml`), and strkey stores only `u8` and `char`, whose
+drop can't panic. Nothing in `lib.rs` converts strkeys. heapless 0.9.4 fixes all nine; it comes
+with a `soroban-sdk` that depends on a newer strkey (S2).
+
+D2 to D7 can be updated in `Cargo.lock` without changing the contract, but none of them affects it.
+They are left to the next dependency update.
+
+## Not decided here
+
+- Whether Scout or `cargo audit` runs in CI's `contracts` job (0185).
+- The `soroban-sdk` upgrade (S2, D1), decided by 0133 with the audit scope.

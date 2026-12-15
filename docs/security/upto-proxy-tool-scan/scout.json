@@ -1,0 +1,147 @@
+{
+  "name": "Scoutme",
+  "date": "2026-12-15",
+  "summary": {
+    "executed_on": [
+      {
+        "name": "upto-proxy",
+        "id": "path+file:///scoutme/upto-proxy#0.0.0",
+        "relative_path": "./Cargo.toml",
+        "absolute_path": "/scoutme/upto-proxy/Cargo.toml"
+      }
+    ],
+    "total_vulnerabilities": 2,
+    "by_severity": {
+      "enhancement": 1,
+      "minor": 0,
+      "medium": 0,
+      "critical": 1
+    },
+    "table": {
+      "header": {
+        "cells": [
+          {
+            "content": "Crate",
+            "color": {
+              "Importance": "Header"
+            }
+          },
+          {
+            "content": "Status",
+            "color": {
+              "Importance": "Header"
+            }
+          },
+          {
+            "content": "Critical",
+            "color": {
+              "Importance": "Header"
+            }
+          },
+          {
+            "content": "Medium",
+            "color": {
+              "Importance": "Header"
+            }
+          },
+          {
+            "content": "Minor",
+            "color": {
+              "Importance": "Header"
+            }
+          },
+          {
+            "content": "Enhancement",
+            "color": {
+              "Importance": "Header"
+            }
+          }
+        ]
+      },
+      "rows": [
+        {
+          "cells": [
+            {
+              "content": "upto_proxy",
+              "color": "Default"
+            },
+            {
+              "content": "Analyzed",
+              "color": "Default"
+            },
+            {
+              "content": "1",
+              "color": "Default"
+            },
+            {
+              "content": "0",
+              "color": "Default"
+            },
+            {
+              "content": "0",
+              "color": "Default"
+            },
+            {
+              "content": "1",
+              "color": "Default"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "categories": [
+    {
+      "id": "Authorization",
+      "name": "Unrestricted Transfer From",
+      "vulnerabilities": [
+        {
+          "id": "unrestricted_transfer_from",
+          "name": "Unrestricted Transfer From",
+          "short_message": "This argument comes from a user-supplied argument",
+          "long_message": "In an smart contract, allowing unrestricted transfer_from operations poses a significant vulnerability. When from arguments for that function is provided directly by the user, this might enable the withdrawal of funds from any actor with token approval on the contract. This could result in unauthorized transfers and loss of funds. To mitigate this vulnerability, instead of allowing an arbitrary from address, the from address should be restricted.",
+          "severity": "Critical",
+          "help": "https://coinfabrik.github.io/scout-audit/docs/detectors/soroban/unrestricted-transfer-from"
+        }
+      ]
+    },
+    {
+      "id": "Best Practices",
+      "name": "Soroban Version",
+      "vulnerabilities": [
+        {
+          "id": "soroban_version",
+          "name": "Soroban Version",
+          "short_message": "Use the latest version of Soroban",
+          "long_message": "Using a older version of Soroban can be dangerous, as it may have bugs or security issues. Use the latest version available.",
+          "severity": "Enhancement",
+          "help": "https://coinfabrik.github.io/scout-audit/docs/detectors/soroban/soroban-version"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": 0,
+      "occurrence_index": 1,
+      "category_id": "Best Practices",
+      "vulnerability_id": "soroban_version",
+      "error_message": "[ENHANCEMENT] Use the latest version of Soroban",
+      "span": "lib.rs:1:1 - 1:1",
+      "code_snippet": "",
+      "package": "upto-proxy",
+      "file_path": "upto-proxy/src/lib.rs"
+    },
+    {
+      "id": 1,
+      "occurrence_index": 1,
+      "category_id": "Authorization",
+      "vulnerability_id": "unrestricted_transfer_from",
+      "error_message": "[CRITICAL] This argument comes from a user-supplied argument",
+      "span": "lib.rs:163:49 - 163:53",
+      "code_snippet": "from",
+      "package": "upto-proxy",
+      "file_path": "upto-proxy/src/lib.rs"
+    }
+  ]
+}
