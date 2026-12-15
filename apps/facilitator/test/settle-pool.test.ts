@@ -528,8 +528,8 @@ describe("main()'s /settle wiring, with the real pool", () => {
 describe("main()'s composition (compose)", () => {
   /**
    * The graph `main()` serves; it takes the lease as `start()` does, unless `lease: false`. With
-   * `network`, the config is parsed as testnet's and given that network after, past
-   * `parseConfig`'s refusal of pubnet (0048), as `api-key-route.test.ts` does.
+   * `network`, the config is parsed as testnet's and given that network after: `parseConfig` takes
+   * only https RPC URLs on pubnet.
    */
   async function composed(
     env: Record<string, string> = {},

@@ -1213,7 +1213,7 @@ describe("createSettler", () => {
 
   it("refuses a stellar:testnet payment on mainnet's settler with invalid_network, with nothing claimed or sent (0126)", async () => {
     // Mainnet's own process behind the router, with its real checks: a testnet payment sent to it
-    // by mistake is refused there, whatever the router did. The program won't start on pubnet yet.
+    // by mistake is refused there, whatever the router did.
     const pubnet = STELLAR_NETWORKS.pubnet;
     const upstream = { verify: vi.fn(async () => ({ isValid: true, payer })) };
     const check = createChecker({

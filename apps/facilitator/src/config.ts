@@ -452,16 +452,6 @@ const envSchema = z
       message: `must be at most SPEND_GLOBAL_STROOPS (${env.SPEND_GLOBAL_STROOPS}): the free plan's settlements count in global too`,
       path: ["SPEND_FREE_STROOPS"],
     });
-  })
-  // `/settle` spends on pubnet, so not before deciding again how far the hot key's power reaches
-  // (0048). Whatever lands narrows the message to what is still missing (0009 decision 49). Landed:
-  // spend budgets (0024); holding back a channel left open after a deploy (0090); an alarm on a
-  // failing signer (0027's `signer-failures`, one per network the alarms list); and each API key
-  // owner's settlements counted in its own account (0107), so self-payments from many cheap
-  // addresses can no longer use up a budget other sellers need (0024's residual risk).
-  .refine((env) => env.NETWORK !== STELLAR_NETWORKS.pubnet, {
-    message: "stellar:pubnet is refused until the hot key's re-check (0048) lands",
-    path: ["NETWORK"],
   });
 
 /** `pnpm migrate` needs only the database. */

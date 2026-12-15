@@ -49,7 +49,8 @@ history:
     status: active
     who: karolkow
     note: >
-      Started with the least a first mainnet payment needs; the rest of the list follows the opening.
+      Started with mainnet's files, backups and first start; the whole list lands before the router
+      sends mainnet payments.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -63,9 +64,10 @@ hub sees from that moment.
 
 ## Context
 
-- Its preparation can start now: mainnet's units, backups, signals and alarms, the tests that hold
-  mainnet's unit to testnet's, the top-up written out, and the owner's steps that spend no money
-  (key, AppRole, `.env`, deploy key, the `production-pubnet` environment).
+- The whole list below comes before the router sends mainnet payments, alarms included: mainnet
+  opens with every operational piece testnet has. The database and the facilitator start first
+  (the runbook's Opening mainnet, steps 1 to 6), since an alarm is fired once against a running
+  unit.
 - Opening mainnet to payments waits for:
   - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
     the edge's limits and the registry's pool;
@@ -185,16 +187,22 @@ hub sees from that moment.
   - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
   - The dashboard's panels without a network (up, uptime, requests, catalog, OpenBao, backup and
     WAL ages) show the healthy network's value.
-  - The playbook refuses to copy testnet's compose file while its `.env` lacks a name the file
-    requires; mainnet's is copied without that check, so a new required name would stop its next
-    start.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
+  - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by
+    hand, a run that replaces testnet's on purpose replaces mainnet's too, unnoticed. The loop
+    above gives each network its own.
+  - The facilitator refuses to start while one RPC URL doesn't answer, so a restart then leaves
+    mainnet down, and once the router lists it, `/supported` is a 503 for testnet too. Settle
+    before the router's step whether a start needs every URL or one.
+  - The first real payment comes after the router lists mainnet (the runbook's steps 8 and 9).
+    Settle whether one goes straight to mainnet's facilitator first.
   - The fee values need no way in: 0010 recommends today's defaults for mainnet. Read what 0010
     couldn't from the first real settlements: the time from send to inclusion, and any
     `txInsufficientFee`.
-  - Decide whether mainnet's backups share testnet's Storage Box account, path and passphrase, or
-    get their own, so that neither unit can read or delete the other's.
+  - Mainnet's backups share testnet's Storage Box account, key and passphrase, under a stanza of
+    their own (decided 2026-12-15): both keys would lie on the same server, so a second account
+    would not protect against someone who breaks into it.
   - Decide whether 0172's network for the tunnel lands first: the tunnel's one way out is
     testnet's `edge` network, so on a rebuilt server mainnet has no public address until
     testnet's project has started once.

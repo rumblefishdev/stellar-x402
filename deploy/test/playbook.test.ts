@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { absolute, AWS_ENV, FILES, LOG_ROOT, SERVER_DIR, TESTNET_DIR } from "./files.js";
+import { param, RENDERED } from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
@@ -129,14 +130,12 @@ describe("the playbook", () => {
   });
 
   test("starts only the watchdog's, the probe's and the rotation's timers", () => {
-    const started = [...TASKS.values()].filter((t) => /state: started/.test(t));
-    const units = started.flatMap((t) => [
-      ...t.matchAll(/(?:name: "|- )(x402[\w@{}.-]*\.(?:timer|service)|amazon[\w.-]*)/g),
-    ]);
-    expect(units.map((m) => m[1]).sort()).toEqual([
+    const started = RENDERED.filter((t) => /^ {8}state: started$/m.test(t));
+    expect(started.map((t) => param(t, "name")).sort()).toEqual([
       "x402-host-probe.timer",
       "x402-logrotate.timer",
       `x402-router-watchdog@${SERVER_DIR}.timer`,
+      "x402-watchdog@pubnet.timer",
       `x402-watchdog@${TESTNET_DIR}.timer`,
     ]);
   });
