@@ -90,6 +90,10 @@ const NEARING_PERCENT = 80n;
 const NEARING_COOLDOWN_MS = 15 * 60_000;
 /** Scopes whose last report is remembered; past it the oldest is forgotten. */
 const NEARING_SCOPES_MAX = 10_000;
+/** How long an account whose row names a plan the config lacks stays quiet, for that plan. */
+const PLAN_UNKNOWN_COOLDOWN_MS = 15 * 60_000;
+/** Accounts and plan names whose last report is remembered; past it the oldest is forgotten. */
+const PLAN_UNKNOWN_MAX = 10_000;
 
 /**
  * Whether a report for `key` may go out at `at`, and if so records it: at most one per key in
@@ -140,6 +144,7 @@ export function createSpendPolicy(deps: {
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const nearingDue = cooldown(NEARING_COOLDOWN_MS, NEARING_SCOPES_MAX);
+  const planUnknownDue = cooldown(PLAN_UNKNOWN_COOLDOWN_MS, PLAN_UNKNOWN_MAX);
   const free = accountPlans.get(FREE_PLAN);
   if (free === undefined) throw new RangeError(`the account plans have no ${FREE_PLAN} plan`);
 
@@ -152,13 +157,16 @@ export function createSpendPolicy(deps: {
 
   /**
    * The plan an account's row names, or `free` without one. A name the config no longer has
-   * counts as `free` too, and is logged: the operator removed a plan someone is still on.
+   * counts as `free` too, and is logged: the operator removed a plan someone is still on. At most
+   * once per account and name in the cooldown, not on each of its settlements.
    */
-  const planNamed = (owner: string, name: string | undefined): AccountPlan => {
+  const planNamed = (owner: string, name: string | undefined, at: number): AccountPlan => {
     if (name === undefined) return free;
     const plan = accountPlans.get(name);
     if (plan !== undefined) return plan;
-    logger.error("account_plan_unknown", { owner, plan: name });
+    // JSON, so no owner and name can join into another pair's key.
+    if (planUnknownDue(JSON.stringify([owner, name]), at))
+      logger.error("account_plan_unknown", { owner, plan: name });
     return free;
   };
 
@@ -269,7 +277,7 @@ export function createSpendPolicy(deps: {
         }
         account = {
           owner: caller.owner,
-          plan: planNamed(caller.owner, name),
+          plan: planNamed(caller.owner, name, ctx.now),
           monthStart: monthStart(ctx.now),
         };
       }

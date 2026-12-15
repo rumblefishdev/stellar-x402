@@ -1595,7 +1595,8 @@ its variables by name, so both services run on the defaults built into their ima
 the same. Until 0171 a change is a pull request that adds the variable to both files with the
 same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
 `FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
-lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
+lacks counts as `free`, and its settlements log `account_plan_unknown`, at most once in 15
+minutes for each account and plan name. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
 **Which accounts reach a limit.** Each refusal by a budget logs `spend_limit_reached` with the
