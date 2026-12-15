@@ -272,7 +272,7 @@ describe("the units' output", () => {
     const sockets = [...read("openbao/config.hcl").matchAll(/"(\/run\/openbao\/.+\.sock)"/g)];
     expect(sockets).toHaveLength(2);
     const [wait] = settings(unit("x402-openbao.service"), "ExecStartPost");
-    for (const [, socket] of sockets) expect(wait).toContain(`-S ${socket}`);
+    expect(wait).toContain(sockets.map(([, socket]) => `-S ${socket}`).join(" -a "));
   });
 
   test("no unit re-owns a shared directory or changes its files' mode", () => {
