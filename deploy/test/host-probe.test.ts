@@ -496,7 +496,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       await probe({ SERVICE_RESULT: "exit-code" }, ["stopped", "pubnet"], t);
       await probe({}, ["count", "watchdog_restarts_total", "router"], t);
       const r = await probe({}, [], t);
-      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toMatchObject({
+      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toEqual({
         'facilitator_failures_total{network="stellar:testnet"}': 0,
         'facilitator_failures_total{network="stellar:pubnet"}': 1,
       });
@@ -512,7 +512,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       const ends = ["testnet", "pubnet", "testnet", "pubnet", "testnet", "pubnet"];
       await Promise.all(ends.map((n) => probe({ SERVICE_RESULT: "exit-code" }, ["stopped", n], t)));
       const r = await probe({}, [], t);
-      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toMatchObject({
+      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toEqual({
         'facilitator_failures_total{network="stellar:testnet"}': 3,
         'facilitator_failures_total{network="stellar:pubnet"}': 3,
       });
@@ -521,6 +521,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
     test("a run writes its gauges with the EMF values, each certificate by name", async () => {
       const r = await probe();
       expect(Object.keys(r.textfiles).sort()).toEqual([
+        "events.log",
         "facilitator_failures_total.prom",
         "host-probe.prom",
         "watchdog_restarts_total.prom",
@@ -556,7 +557,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       // A clean stop counts nothing.
       r = await probe({ SERVICE_RESULT: "success" }, ["stopped", "testnet"], t);
       expect(total(r, "facilitator_failures_total")).toBe(1);
-      expect(Object.keys(r.textfiles).every((f) => f.endsWith(".prom"))).toBe(true);
+      expect(Object.keys(r.textfiles).filter((f) => f.startsWith("."))).toEqual([]); // no temporary left
     });
 
     test("rewrites every counter file on each run, keeping its total", async () => {
@@ -571,6 +572,26 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       expect(
         samples(r.textfiles["watchdog_restarts_total.prom"]!)[testnets("watchdog_restarts_total")],
       ).toBe(1);
+    });
+
+    test("takes over from a file that held one total for every network", async () => {
+      const t = mkdtempSync(join(dir, "textfile-"));
+      const old = "# TYPE facilitator_failures_total counter\nfacilitator_failures_total 3\n";
+      writeFileSync(join(t, "facilitator_failures_total.prom"), old);
+      const r = await probe({}, [], t);
+      expect(samples(r.textfiles["facilitator_failures_total.prom"]!)).toEqual({
+        'facilitator_failures_total{network="stellar:testnet"}': 0,
+        'facilitator_failures_total{network="stellar:pubnet"}': 0,
+      });
+    });
+
+    test("an events file it can't read fails the run and leaves the counters' files to go stale", async () => {
+      const t = mkdtempSync(join(dir, "textfile-"));
+      mkdirSync(join(t, "events.log"));
+      const r = await probe({}, [], t);
+      expect(r.status).toBe(1);
+      expect(readdirSync(t).sort()).toEqual(["events.log", "host-probe.prom"]);
+      expect(r.stderr).toMatch(/can't count facilitator_failures_total/);
     });
 
     test("a directory it can't write fails the run, and the EMF lines still go out", async () => {

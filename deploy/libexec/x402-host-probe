@@ -7,7 +7,7 @@
 # threshold. Nothing goes to stdout;
 # diagnostics go to stderr (the journal, or the calling unit's file).
 #   x402-host-probe              every check once (x402-host-probe.timer, root, every minute)
-#   x402-host-probe count NAME UNIT   one line with 1 for the counter NAME (the watchdog); UNIT is
+#   x402-host-probe count NAME UNIT   one event of the counter NAME (the watchdog); UNIT is
 #                                     a network, for its facilitator, or router
 #   x402-host-probe stopped NETWORK   x402@<network>'s ExecStopPost: facilitator_failures_total
 #                                     unless SERVICE_RESULT is success
@@ -32,7 +32,9 @@ prom=""
 # The network the values are about, testnet or pubnet: the alarms tell the two apart by it. Empty
 # for the server's own (the snapshot, the certificates) and for the router, which serves both.
 network=""
-COUNTERS="watchdog_restarts_total facilitator_failures_total"
+# One line per event, the series it counts: an append needs no turn, so ends at the same moment are
+# all kept, and every run counts the lines.
+EVENTS=$X402_TEXTFILE/events.log
 
 warn() { printf 'x402-host-probe: %s\n' "$*" >&2; }
 is_int() { case $1 in '' | - | *[!0-9-]* | ?*-*) return 1 ;; esac; }
@@ -66,8 +68,12 @@ emit() { # name value [timestamp-ms [log fields, each ,"key":"value"]]
   printf '{"_aws":{"Timestamp":%s,"CloudWatchMetrics":[{"Namespace":"%s","Dimensions":[[]],"Metrics":[{"Name":"%s","Unit":"%s"}]}]}%s,"%s":%s}\n' \
     "${3:-$(date +%s%3N)}" "$NAMESPACE" "$1" "$unit" "$fields" "$1" "$2" >> "$X402_HOST_EMF" ||
     { warn "can't append $1 to $X402_HOST_EMF"; status=1; }
-  [ "$unit" = Count ] || prom="$prom$1$label $2
+  if [ "$unit" = Count ]; then
+    printf '%s\n' "$1$label" >> "$EVENTS" || { warn "can't append $1 to $EVENTS"; status=1; }
+  else
+    prom="$prom$1$label $2
 "
+  fi
 }
 
 # A textfile replaced whole, through a temporary file in the same directory, so node_exporter
@@ -78,27 +84,21 @@ textfile() { # name content
     { warn "can't write $1.prom in $X402_TEXTFILE"; rm -f "$tmp"; status=1; }
 }
 
-# A counter's file: its total since the file was made, so a restart of node_exporter or the
-# server never resets it. Written when its event happens and again by every run with its total,
-# so the age rule ADR 0011 puts on every textfile holds for it too.
-# One file holds every unit's total, and a dockerd crash ends both facilitators at once, so the
-# writers take turns on a lock of the directory.
-count_file() { # counter [whose total grows by 1: testnet, pubnet or router]
-  (
-    flock -w 5 9 || { warn "$1: another writer holds $X402_TEXTFILE"; exit 1; }
-    text="# TYPE $1 counter
+# A counter's file: how many lines the events hold of each of its series, 0 from the first run. A
+# restart of node_exporter or the server never resets it.
+counter_file() { # counter series...
+  name=$1
+  shift
+  text="# TYPE $name counter
 "
-    for who in testnet pubnet router; do
-      series="$1{network=\"stellar:$who\"}"
-      [ "$who" != router ] || series=$1
-      v=$(sed -n "s/^$series \([0-9][0-9]*\)$/\1/p" "$X402_TEXTFILE/$1.prom" 2> /dev/null)
-      [ "$who" != "${2:-}" ] || v=$((${v:-0} + 1))
-      text="$text$series ${v:-0}
+  for series; do
+    total=$(grep -cxF "$series" "$EVENTS")
+    # grep ends in 1 when it counts none, in 2 when it can't read the file.
+    [ $? -le 1 ] || { warn "can't count $series in $EVENTS"; status=1; return; }
+    text="$text$series $total
 "
-    done
-    textfile "$1" "$text"
-    exit "$status"
-  ) 9< "$X402_TEXTFILE" || status=1
+  done
+  textfile "$name" "$text"
 }
 
 # 1 when the network's listener, the one its facilitator signs through, answers unsealed. sys/health
@@ -214,7 +214,6 @@ case ${1:-} in
       *) warn "count: '${3:-}' is not testnet, pubnet or router"; exit 2 ;;
     esac
     emit "$2" 1
-    count_file "$2" "$3"
     exit "$status"
     ;;
   stopped)
@@ -227,7 +226,6 @@ case ${1:-} in
     fields=$(printf ',"result":"%s","exit_code":"%s","exit_status":"%s"' \
       "$(word "$SERVICE_RESULT")" "$(word "${EXIT_CODE:-}")" "$(word "${EXIT_STATUS:-}")")
     emit facilitator_failures_total 1 "$(date +%s%3N)" "$fields"
-    count_file facilitator_failures_total "$2"
     exit "$status"
     ;;
   '') ;;
@@ -260,7 +258,14 @@ textfile host-probe "$prom
 certificate_days_left{certificate=\"cloudwatch-agent\"} $cloudwatch
 certificate_days_left{certificate=\"metrics-agent\"} $(certificate_days_left "$X402_METRICS_CERT")
 "
-# Every counter's file on every run, at its total (0 the first time): a missing one reads as a
-# fault, and its age is the probe's like host-probe.prom's.
-for c in $COUNTERS; do count_file "$c"; done
+# Every counter's file on every run: a missing one reads as a fault, and its age is the probe's
+# like host-probe.prom's. The router serves both networks, so its restarts name none.
+touch "$EVENTS"
+counter_file facilitator_failures_total \
+  'facilitator_failures_total{network="stellar:testnet"}' \
+  'facilitator_failures_total{network="stellar:pubnet"}'
+counter_file watchdog_restarts_total \
+  'watchdog_restarts_total{network="stellar:testnet"}' \
+  'watchdog_restarts_total{network="stellar:pubnet"}' \
+  watchdog_restarts_total
 exit "$status"
