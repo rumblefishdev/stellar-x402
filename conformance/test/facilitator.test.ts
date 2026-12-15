@@ -53,6 +53,23 @@ describe("readFacilitator", () => {
     },
   );
 
+  it("has no commit, never the default network's, when testnet's names none behind a router", async () => {
+    const url = await startFake(
+      { body: { signers: { "stellar:testnet": ["GTESTNET"], "stellar:pubnet": ["GPUBNET"] } } },
+      {
+        body: {
+          network: "stellar:pubnet",
+          commit: "c0de9b",
+          networks: {
+            "stellar:testnet": { ready: false, error: "unreachable" },
+            "stellar:pubnet": { ready: true, commit: "c0de9b" },
+          },
+        },
+      },
+    );
+    expect(await readFacilitator(url)).toEqual({ signers: ["GTESTNET"], commit: null });
+  });
+
   it("reads a single facilitator's signers and commit", async () => {
     const url = await startFake(single, { body: { ready: true, commit: "c0de7e" } });
     expect(await readFacilitator(url)).toEqual({ signers: ["GTESTNET"], commit: "c0de7e" });
