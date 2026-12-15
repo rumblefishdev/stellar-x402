@@ -125,6 +125,11 @@ Decided by okarcz on 2026-12-15, before any code.
     account, channels signed by the new key and its config, so the runbook replaces lost channels
     with `create-channels.ts` (runbook step 6), funded by the outside wallet, updates `CHANNELS`
     and restarts. The old key isn't needed for that; the move only saves what is still ours.
+22. **In fallback mode the CLI prints the create and waits.** It shows the new key's address and the
+    amount; the operator sends it from the outside wallet in that wallet's own app, and the CLI
+    goes on once the account exists on chain. The wallet's secret never reaches a server the thief
+    may own. The amount is the float's refill (100 XLM, ADR 0013), so the facilitator can restart
+    without a second top-up.
 
 ## Acceptance Criteria
 
