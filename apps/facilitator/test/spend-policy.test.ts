@@ -64,6 +64,7 @@ function fakeAssets(
     tier: (asset) => (asset === USDC ? "known" : "other"),
     kind: async (asset) => kinds[asset] ?? "sac",
     confirmed: (asset) => !un.has(asset),
+    missing: () => false,
   };
 }
 

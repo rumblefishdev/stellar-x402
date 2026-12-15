@@ -15,9 +15,13 @@ interface SearchAnswer {
   pagination: { limit: number; cursor: string | null };
 }
 
+/** Both name testnet: a request that names no network gets the router's default one (ADR 0016). */
 const list = (query: string) =>
-  call<DiscoveryResourcesResponse & { items: Listing[] }>(`/discovery/resources?${query}`);
-const search = (query: string) => call<SearchAnswer>(`/discovery/search?${query}`);
+  call<DiscoveryResourcesResponse & { items: Listing[] }>(
+    `/discovery/resources?network=stellar:testnet&${query}`,
+  );
+const search = (query: string) =>
+  call<SearchAnswer>(`/discovery/search?network=stellar:testnet&${query}`);
 
 /** What a refused query answers: a 400 that names the parameter. */
 async function refused(path: string, param: string) {

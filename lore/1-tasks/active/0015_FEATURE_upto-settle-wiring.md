@@ -101,6 +101,28 @@ history:
       Stan's approval of #340 applied: ADR 0017 decisions 5 (a missed bound reopens once the
       client's nonce is unused) and 6 (a retired receiver authorizer accepted for one window,
       ADR 0013 and 0015 amended), ADR 0018's verifier contract for C accounts, text fixes.
+  - date: "2026-12-14"
+    status: active
+    who: okarcz
+    note: >
+      Slice 2 (the simulation at /verify) decided after a testnet spike: decisions 1-5 below.
+  - date: "2026-12-14"
+    status: active
+    who: okarcz
+    note: >
+      Slice 2's code review: a C client in self-managed mode had no signature check at /verify.
+      Second spike: a G seller's own account can source an enforcing draft, so decisions 4-6 now
+      enforce for G sellers; C client with a C seller refused; fee rule only with UPTO_VERIFY;
+      stateful C wallets refused for now (0146).
+  - date: "2026-12-15"
+    status: active
+    who: okarcz
+    note: >
+      Slices 1 and 2 merged: #344 (/verify for upto behind UPTO_VERIFY) and #351 (the simulation
+      at /verify), both approved by Adam. #351 also took his last point (a token whose contract
+      doesn't exist is refused with simulation_failed, not a 503) and, after #344's rebase-merge,
+      two adaptations to develop: 0010's fixed inclusion bid and #348's required RPC_URLS. Full
+      facilitator suite 1701 passed. Next: slice 3, /settle for upto.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -241,15 +263,62 @@ since they touch the spec's "Receiver Authorizer Modes".
   settlements are cataloged.
 - The `upto` e2e harness's account reads (from 0058) are now **0177**.
 
+## Decisions (slice 2, the simulation at `/verify`)
+
+Decided by okarcz on 2026-12-14, after a testnet spike (fresh accounts, the XLM SAC, the canonical
+proxy).
+
+1. **Facilitator-delegated mode simulates with enforcing auth, and signs nothing.** The draft's
+   source is the receiver authorizer (the fee account), and its authorization is a
+   source-account entry, which the transaction's signature authorizes. The simulation doesn't
+   check that signature, so the host still enforces the client's entry: the spike passed a valid
+   client, refused a stranger's signature (`Error(Auth, InvalidAction)`) and a used nonce
+   (`Error(Auth, ExistingValue)`), and refused the same entry with a draft from another account.
+   The unsigned draft sent signed by another key was refused (`txBadAuth`). A signed
+   address-credential entry at the ceiling would have left a complete call with the RPC, which
+   anyone reading it could land outside `/settle` (threat model). ADR 0017's "sign after the claim"
+   stays. Rejected: recording in both modes (breaks the spec's MUST; a `C…` client's
+   `__check_auth` only at `/settle`), and a signed entry with a short expiry.
+2. **The simulation runs straight on the RPC,** as `trustline.ts` does: no channel account, no
+   lease, no signer. The pool's only simulation is inside `submit()`, which signs and sends.
+3. **The balance check reads `stateChanges`, SAC tokens only.** The writes may be only `from`'s and
+   `payTo`'s balances by the maximum (an account entry for XLM, a trustline for an issued asset's
+   `G…` holder, a `Balance` entry for a `C…` holder, every other field unchanged), the
+   `(from, proxy)` allowance spent to 0, the host's nonce entries and TTLs. A token that isn't a
+   SAC is refused with `unexpected_balance_change` until a decoder exists for it.
+4. **The fee is checked on an enforcing simulation only.** Recording reported 624,875 stroops for a
+   call that enforcing reported at 22,895, over the 500,000 ceiling, so with a `C…` seller (5) the
+   fee waits for `/settle`'s enforcing simulation, before anything is sent.
+   `UPTO_MAX_FEE_STROOPS`, 500,000 by default, is `upto`'s ceiling; it must be at least
+   `MAX_FEE_STROOPS` only while `UPTO_VERIFY` is on, so raising `MAX_FEE_STROOPS` on a network
+   without `upto` never stops the process from starting (code review, 2026-12-14).
+5. **Self-managed mode with a `G…` seller enforces too,** the draft sourced from the seller's own
+   account with a source-account entry, as in delegated mode (revised after the code review found
+   that recording never checks a `C…` client's signature). A second testnet spike (2026-12-14, the
+   repo's `test-wallet` contract as the client): from the seller, a `G…` client passed (fee
+   22,898), a `C…` wallet signed by its owner passed (22,249), the same wallet signed by a stranger
+   was refused (`Error(Auth, InvalidAction)`), and so was the valid wallet from the fee account;
+   recording passed the stranger-signed wallet. A missing seller account is refused. A `C…` seller
+   (0146) can't be a transaction's source, so it still records with no auth entries, sourced from
+   the fee account (the RPC refuses recording with any: `cannot set authMode to 'record' with an
+   auth footprint`): the two recorded trees must be the client's signed one and the seller's
+   `settle_upto` call, a `G…` client's signature and every nonce are the earlier checks', and a
+   `C…` client is refused until 0146 finds a check.
+6. **Only the payment's parties write nonces, and stateful wallets wait.** A nonce entry may be
+   only `from`'s or the receiver authorizer's. A `C…` wallet whose `__check_auth` writes its own
+   storage is refused with `unexpected_balance_change` for now; 0146 decides whether the write
+   check loosens, with a real wallet to test (code review, 2026-12-14).
+
 ## Acceptance Criteria
 
 - [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
 - [ ] A zero-amount `upto` settlement submits nothing
-- [ ] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
+- [x] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
 - [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
-      whose simulated fee is between 250,000 and 500,000 stroops is accepted
+      whose simulated fee is between 250,000 and 500,000 stroops is accepted (`/verify` side done
+      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` waits on slice 3)
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)

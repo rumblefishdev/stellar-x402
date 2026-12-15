@@ -170,6 +170,9 @@ export type Settle = (
   caller?: Caller,
 ) => Promise<Settled>;
 
+/** `/settle`'s answer to an `upto` payment until it settles them (task 0015). */
+export const UPTO_NOT_SETTLED_REASON = "unsupported_scheme";
+
 /**
  * `/settle` for `exact` (AD-2, AD-3, AD-6): rerun the `/verify` checks, claim
  * `network:payer:nonce`, run `beforeSubmit`, and submit the client's `{func, auth}` through the
@@ -820,6 +823,17 @@ export function createSettler(deps: SettlerDeps): Settle & {
     caller: Caller | undefined,
     validOnce: () => Promise<Validity | undefined>,
   ): Promise<Settled> => {
+    // `/verify` judges `upto` while `UPTO_VERIFY` is on, but nothing settles it yet (task 0015):
+    // refused before any record, so the same payment can settle once it does.
+    if (requirements.scheme === "upto") {
+      return {
+        response: failure(
+          UPTO_NOT_SETTLED_REASON,
+          undefined,
+          "this facilitator doesn't settle upto payments yet",
+        ),
+      };
+    }
     const startedAt = now();
     const left = () => deps.budgetMs - (now() - startedAt);
     const fingerprint = fingerprintOf(payload, requirements);
