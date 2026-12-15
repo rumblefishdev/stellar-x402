@@ -124,7 +124,7 @@ function setup(
     sequence: async () => "77",
     assets: { kind: async () => "sac", confirmed: () => true },
     maxFeeStroops: 500_000,
-    inclusionFee: async () => 100,
+    inclusionFee: 100,
     ...overrides,
   };
   return { deps, simulate };
