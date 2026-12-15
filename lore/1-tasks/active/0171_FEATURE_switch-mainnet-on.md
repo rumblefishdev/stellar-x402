@@ -187,11 +187,16 @@ hub sees from that moment.
   - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
   - The dashboard's panels without a network (up, uptime, requests, catalog, OpenBao, backup and
     WAL ages) show the healthy network's value.
-  - The playbook refuses to copy testnet's compose file while its `.env` lacks a name the file
-    requires; mainnet's is copied without that check, so a new required name would stop its next
-    start.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
+  - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by
+    hand, a run that replaces testnet's on purpose replaces mainnet's too, unnoticed. The loop
+    above gives each network its own.
+  - The facilitator refuses to start while one RPC URL doesn't answer, so a restart then leaves
+    mainnet down, and once the router lists it, `/supported` is a 503 for testnet too. Settle
+    before the router's step whether a start needs every URL or one.
+  - The first real payment comes after the router lists mainnet (the runbook's steps 8 and 9).
+    Settle whether one goes straight to mainnet's facilitator first.
   - The fee values need no way in: 0010 recommends today's defaults for mainnet. Read what 0010
     couldn't from the first real settlements: the time from send to inclusion, and any
     `txInsufficientFee`.
