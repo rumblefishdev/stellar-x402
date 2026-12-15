@@ -59,14 +59,9 @@ function json(res: http.ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-// A URL where nothing listens: a server is started and stopped to free its port.
-async function deadUrl(): Promise<string> {
-  const server = http.createServer();
-  const url = await listen(server);
-  servers.splice(servers.indexOf(server), 1);
-  await stopServer(server);
-  return url;
-}
+// Nothing listens here. The tests' servers take any free port, and the system never gives out one
+// below 1024, so the router can't get this port and then ask itself.
+const DEAD_URL = "http://127.0.0.1:1023";
 
 async function startRouter(networks: Record<string, string>, defaultNetwork = TESTNET) {
   const { createRouter } = await import("../src/router.js");
@@ -336,7 +331,7 @@ describe("3. a payment body over 65,536 bytes", () => {
 describe("4. a facilitator that can't be reached", () => {
   it("gets 502 with a JSON body at once, with no retry and nothing sent to the other network", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, {}));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const started = Date.now();
     const answer = await send(router, "POST", "/settle", paymentBody(PUBNET), {
@@ -381,7 +376,7 @@ describe("6. the client closing its connection", () => {
       arrived();
       // Never answers.
     });
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const client = http.request(`${router}/settle`, {
       method: "POST",
@@ -403,7 +398,7 @@ describe("7. no short default timeout", () => {
     const testnet = await startFake((_req, res) =>
       setTimeout(() => json(res, 200, { success: true }), 2000),
     );
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const answer = await send(router, "POST", "/settle", paymentBody(TESTNET), {
       "content-type": "application/json",
@@ -466,7 +461,7 @@ describe("9. /health carries the default network's fields on top and every netwo
 
   it("answers 200 when only the non-default network is down, ready on top, that network not ready", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const answer = await send(router, "GET", "/health");
     const body = parse(answer) as Health;
@@ -482,7 +477,7 @@ describe("9. /health carries the default network's fields on top and every netwo
 
   it("answers 503 when the default network is down, still with `network` and `networks` on top", async () => {
     const pubnet = await startFake((_req, res) => json(res, 200, ready(PUBNET)));
-    const router = await startRouter({ [TESTNET]: await deadUrl(), [PUBNET]: pubnet.url });
+    const router = await startRouter({ [TESTNET]: DEAD_URL, [PUBNET]: pubnet.url });
 
     const answer = await send(router, "GET", "/health");
     const body = parse(answer) as Health;
@@ -548,15 +543,14 @@ describe("9a. /health hides why a network can't answer", () => {
 
   it("shows a network whose facilitator can't be reached as exactly ready: false, error: unreachable", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, ready(TESTNET)));
-    const pubnetUrl = await deadUrl();
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnetUrl });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const answer = await send(router, "GET", "/health");
     const body = parse(answer) as Health;
 
     expect(answer.status).toBe(200);
     expect(body.networks[PUBNET]).toEqual({ ready: false, error: "unreachable" });
-    expectNoCause(answer.body.toString(), pubnetUrl);
+    expectNoCause(answer.body.toString(), DEAD_URL);
   });
 
   it("shows the same object when a facilitator answers /health with 500, with no address or error text", async () => {
@@ -628,7 +622,7 @@ describe("10. /supported merges every network's answer", () => {
 
   it("answers 503 facilitator_unavailable when one network can't be reached, never a partial list", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, supportedT));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     expectUnavailable(await send(router, "GET", "/supported"));
   });
@@ -669,7 +663,7 @@ describe("10. /supported merges every network's answer", () => {
   }
 
   it("answers the same 503 when no network answers", async () => {
-    const router = await startRouter({ [TESTNET]: await deadUrl(), [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: DEAD_URL, [PUBNET]: DEAD_URL });
 
     expectUnavailable(await send(router, "GET", "/supported"));
   });
@@ -678,7 +672,7 @@ describe("10. /supported merges every network's answer", () => {
 describe("11. an unknown path", () => {
   it("gets 404 with a JSON body", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, {}));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     const answer = await send(router, "GET", "/no-such-path");
 
@@ -1067,7 +1061,7 @@ describe("log lines", () => {
 
   it("logs forward_failed as an error with the payment's network, and nothing on stderr", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, {}));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     await send(router, "POST", "/settle", paymentBody(PUBNET), {
       "content-type": "application/json",
@@ -1084,7 +1078,7 @@ describe("log lines", () => {
 
   it("logs health_unavailable as a warning with the network and the cause /health hides", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     await send(router, "GET", "/health");
 
@@ -1101,7 +1095,7 @@ describe("log lines", () => {
     const testnet = await startFake((_req, res) =>
       json(res, 200, { kinds: [], extensions: [], signers: {} }),
     );
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     await send(router, "GET", "/supported");
 
@@ -1114,7 +1108,7 @@ describe("log lines", () => {
 
   it("gives every line a time that parses as a date, a level and an event", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
-    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: await deadUrl() });
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: DEAD_URL });
 
     await send(router, "POST", "/settle", paymentBody(PUBNET), {
       "content-type": "application/json",

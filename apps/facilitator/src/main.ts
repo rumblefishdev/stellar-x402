@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { rpc as stellarRpc } from "@stellar/stellar-sdk";
+import { Keypair, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -60,6 +60,7 @@ import { createChannelHolder, type ChannelHolder } from "./settlement/open-chann
 import { createRecords } from "./settlement/records.js";
 import { SETTLE_MIN_VALIDITY_LEDGERS, createSettler, type Settle } from "./settlement/settle.js";
 import { createNonceLookup } from "./settlement/nonce-used.js";
+import { simulateUpto, type UptoSimulateDeps } from "./settlement/simulate-upto.js";
 import { createTrustlineLookup } from "./settlement/trustline.js";
 import {
   UPSTREAM_TIMEOUT_MS,
@@ -80,6 +81,11 @@ import {
   type VerifierDeps,
   type Verify,
 } from "./settlement/verify.js";
+import {
+  UPTO_PROXY,
+  createCloseTimeReader,
+  type UptoVerifyDeps,
+} from "./settlement/verify-upto.js";
 
 /** How often the shared `FallbackRpc` probes `RPC_URLS[0]` while calls are off it (AD-3). */
 export const PRIMARY_PROBE_INTERVAL_MS = 60_000;
@@ -162,6 +168,8 @@ export function buildChecks(
   // Upstream knows only the facilitator key, and only in plain form; the channels and the muxed
   // facilitator are `createChecker`'s check (AD-5).
   const facilitator = verifyOnlySigner(config.signer.address);
+  // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
+  const assets = createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] });
   return {
     network: config.network,
     ...buildUpstream(config, fees, logger, facilitator, rpc, seams),
@@ -173,9 +181,54 @@ export function buildChecks(
     missingTrustline: createTrustlineLookup(rpc, config.network, logger),
     nonceUsed: createNonceLookup(rpc, config.network, logger),
     metrics,
-    // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
-    assets: createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] }),
+    assets,
     rpc,
+    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, fees, assets, logger) }),
+  };
+}
+
+/**
+ * `upto`'s checks (task 0015): the network's canonical UptoProxy, the fee account as the one
+ * receiver authorizer (ADR 0017), the ledger reads and the simulation at the maximum, straight on
+ * the RPC. The config allows `UPTO_VERIFY` only on testnet, the one network with a proxy.
+ */
+export function buildUptoChecks(
+  config: Config,
+  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
+  fees: Pick<FeeSettings, "inclusionFee">,
+  assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">,
+  logger: Pick<Logger, "warn">,
+): UptoVerifyDeps {
+  const proxy = UPTO_PROXY[config.network];
+  if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
+  const account = async (address: string) => {
+    const key = xdr.LedgerKey.account(
+      new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }),
+    );
+    const { entries } = await rpc.getLedgerEntries(key);
+    return entries[0]?.val.account();
+  };
+  const simulation: UptoSimulateDeps = {
+    proxy,
+    passphrase: getNetworkPassphrase(config.network),
+    facilitator: config.signer.address,
+    simulate: (tx, authMode) => rpc.simulateTransaction(tx, undefined, authMode),
+    sequence: async (address) => (await account(address))?.seqNum().toString(),
+    assets,
+    maxFeeStroops: config.upto.maxFeeStroops,
+    inclusionFee: fees.inclusionFee,
+  };
+  return {
+    proxy,
+    receiverAuthorizers: [config.signer.address],
+    latest: async () => {
+      const latest = await rpc.getLatestLedger();
+      return { sequence: latest.sequence, closeTime: Number(latest.closeTime) };
+    },
+    ledgerCloseSeconds: createCloseTimeReader(rpc),
+    account,
+    nonceUsed: createNonceLookup(rpc, config.network, logger, { strict: true }),
+    simulate: (payment) => simulateUpto(simulation, payment),
   };
 }
 

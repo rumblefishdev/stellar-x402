@@ -304,7 +304,7 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
    the listing, never had it, or keeps it on other terms. A listing is written when a payment
    settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
    with `examples/pay-per-request` (task 0041), and read
-   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?network=stellar:testnet&payTo=<payTo>`.
 6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
    refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
    the seller again (0063); check the listing's amount and `lastUpdated` afterwards.

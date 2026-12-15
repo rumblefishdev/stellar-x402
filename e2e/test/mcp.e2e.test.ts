@@ -121,7 +121,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       for (let attempt = 0; attempt < 3; attempt++) {
         const [tool, served] = await Promise.all([
           reader.call<{ items: Listing[] }>("list_resources", { limit: 100 }),
-          call<{ items: Listing[] }>("/discovery/resources?limit=100"),
+          call<{ items: Listing[] }>("/discovery/resources?network=stellar:testnet&limit=100"),
         ]);
         expect(tool.isError).toBe(false);
         const names = (items: Listing[]) => items.map((i) => i.resource).sort();

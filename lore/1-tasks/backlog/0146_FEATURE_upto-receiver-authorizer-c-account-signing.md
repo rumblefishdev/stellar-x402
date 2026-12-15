@@ -62,6 +62,12 @@ Whichever ships first sets the signer interface; the other follows it.
   `allowance_expiration_ledger`.
 - Note in the docs that a failing `__check_auth` on the seller's side surfaces only at settlement,
   when the facilitator runs the enforcing simulation.
+- **The facilitator's side (0015, slice 2, decisions 5-6):** a `C…` seller can't be a transaction's
+  source, so `/verify` simulates its payments by recording, which never runs a `C…` client's
+  `__check_auth`: a `C…` client paying a `C…` seller is refused until this task finds a check. The
+  same write check runs at `/settle`, where the seller's `__check_auth` does run, and it refuses
+  any storage a wallet writes for itself: decide here whether it loosens (writes under the payer's
+  or the receiver authorizer's own address), with a real wallet to test.
 
 ## Acceptance Criteria
 
