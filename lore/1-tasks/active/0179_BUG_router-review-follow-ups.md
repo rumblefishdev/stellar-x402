@@ -12,6 +12,7 @@ links:
   - https://github.com/rumblefishdev/stellar-x402/pull/305
   - https://github.com/rumblefishdev/stellar-x402/pull/314
   - https://github.com/rumblefishdev/stellar-x402/pull/321
+  - https://github.com/rumblefishdev/stellar-x402/pull/361
 history:
   - date: "2026-12-09"
     status: backlog
@@ -188,8 +189,8 @@ them is 0038's question.
 
 ### Left to do
 
-Parts 2 to 4 and the e2e fix are one pull request. Parts 5 and 6, the docs on what the router counts
-and on `signers`, come after it. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
+Parts 2 to 4 and the e2e fix are done (PR #361). Parts 5 and 6, the docs on what the router counts
+and on `signers`, are left. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
 network, and already waits for this task.
 
 ## Acceptance Criteria
