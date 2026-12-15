@@ -12,11 +12,12 @@ const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
 /**
  * Only settings count: no comments, no blank lines, a line continued with `\` as one line. In a unit
- * and a `.conf` a comment is a whole line: a `#` after a setting is part of its value.
+ * and a `.conf` a comment is a whole line: a `#` after a setting is part of its value. A script's
+ * `#!` says what runs it, so it stays.
  */
 const code = (file: string, text: string) =>
   text
-    .replace(/^systemd\/|\.conf$/.test(file) ? /^[ \t]*#.*$/gm : /(^|[ \t]+)#.*$/gm, "")
+    .replace(/^systemd\/|\.conf$/.test(file) ? /^[ \t]*#.*$/gm : /(^|[ \t]+)#(?!!).*$/gm, "")
     .replace(/\\\n\s*/g, " ")
     .replace(/^\s*\n/gm, "");
 
@@ -154,7 +155,8 @@ const NOT_SHARED = [
   "testnet",
 ];
 const sharedDirs = readdirSync(DEPLOY, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && !NOT_SHARED.includes(d.name))
+  // A dot folder is a tool's own: `.turbo` keeps the last test run's log, which names testnet.
+  .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !NOT_SHARED.includes(d.name))
   .map((d) => d.name);
 
 const filesIn = (dir: string) =>
