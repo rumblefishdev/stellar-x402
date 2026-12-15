@@ -7,6 +7,7 @@ import {
   getNetworkPassphrase,
 } from "@x402/stellar";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
+import type { Logger } from "../logger.js";
 import type { NetworkMetrics } from "../metrics.js";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "./nonce-used.js";
@@ -56,6 +57,8 @@ export interface VerifierDeps {
   nonceUsed: IsNonceUsed;
   /** Counts that refusal, here where `/verify` and `/settle`'s re-check both give it (0141). */
   metrics: NetworkMetrics;
+  /** Logs what the checks learned on the way, a lookup that failed among it. */
+  logger: Pick<Logger, "warn">;
   /**
    * Tells a SAC from a wasm token behind upstream's fee refusal: only a SAC's balance key is known,
    * so only its payment can be refused for creating `payTo`'s balance (0107).

@@ -181,6 +181,7 @@ export function buildChecks(
     missingTrustline: createTrustlineLookup(rpc, config.network, logger),
     nonceUsed: createNonceLookup(rpc, config.network, logger),
     metrics,
+    logger,
     assets,
     rpc,
     ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, fees, assets, logger) }),

@@ -1165,6 +1165,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -1219,6 +1220,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network: pubnet,
       metrics: memoryMetrics().for({ network: pubnet }),
+      logger: { warn: () => {} },
       upstream,
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
@@ -1312,6 +1314,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
