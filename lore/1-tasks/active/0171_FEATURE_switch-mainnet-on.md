@@ -193,8 +193,9 @@ hub sees from that moment.
   - The fee values need no way in: 0010 recommends today's defaults for mainnet. Read what 0010
     couldn't from the first real settlements: the time from send to inclusion, and any
     `txInsufficientFee`.
-  - Decide whether mainnet's backups share testnet's Storage Box account, path and passphrase, or
-    get their own, so that neither unit can read or delete the other's.
+  - Mainnet's backups share testnet's Storage Box account, key and passphrase, under a stanza of
+    their own (decided 2026-12-15): both keys would lie on the same server, so a second account
+    would not protect against someone who breaks into it.
   - Decide whether 0172's network for the tunnel lands first: the tunnel's one way out is
     testnet's `edge` network, so on a rebuilt server mainnet has no public address until
     testnet's project has started once.
