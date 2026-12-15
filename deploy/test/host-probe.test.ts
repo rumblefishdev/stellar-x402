@@ -67,7 +67,7 @@ beforeAll(async () => {
     "docker",
     `case $1 in
   info) [ -n "\${FAKE_DOCKER_ROOT:-}" ] && echo "$FAKE_DOCKER_ROOT" && exit 0; exit 1 ;;
-  ps) [ -n "\${FAKE_PG_ID:-}" ] && echo "$FAKE_PG_ID"; exit 0 ;;
+  ps) case "$*" in *"service=\${FAKE_PG_SERVICE:-postgres-testnet} "*) echo "\${FAKE_PG_ID:-}" ;; esac; exit 0 ;;
   exec) [ -n "\${FAKE_PSQL:-}" ] && echo "$FAKE_PSQL"; exit "\${FAKE_PSQL_EXIT:-0}" ;;
 esac
 exit 1`,
@@ -453,7 +453,7 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
     ]);
     const testnets = (name: string) => `${name}{network="stellar:testnet"}`;
 
-    test("with both networks, each reads its own folder and stamps under its own label", async () => {
+    test("with both networks, each reads its own socket, database, folder and stamps", async () => {
       const now = 2_000_000_000;
       const own = mkdtempSync(join(dir, "stamps-"));
       mkdirSync(join(own, "pubnet"));
@@ -468,17 +468,27 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       }
       const root = mkdtempSync(join(dir, "wal-both-"));
       mkdirSync(join(root, "testnet")); // mainnet's is missing
-      const r = await probe({
+      const networks = {
         ...at(now),
         X402_NETWORKS: "testnet pubnet",
         X402_STAMPS: own,
         X402_WAL: root,
-      });
+        X402_OPENBAO_SOCKET: "",
+        FAKE_DOCKER_ROOT: dockerRoot, // testnet's socket alone is there
+      };
+      const r = await probe(networks);
       const s = samples(r.textfiles["host-probe.prom"]!);
       const both = (name: string) => [s[testnets(name)], s[`${name}{network="stellar:pubnet"}`]];
       expect(both("wal_push_age_seconds")).toEqual([10, 1000]);
       expect(both("backup_age_seconds")).toEqual([20, 2000]);
       expect(both("wal_failing")).toEqual([0, 1]);
+      expect(both("openbao_up")).toEqual([1, 0]);
+      expect(both("wal_copy_failing")).toEqual([0, 1]); // testnet's database alone runs
+      const pubnets = await probe({ ...networks, FAKE_PG_SERVICE: "postgres-pubnet" });
+      const p = samples(pubnets.textfiles["host-probe.prom"]!);
+      expect(p['wal_copy_failing{network="stellar:pubnet"}']).toBe(0);
+      const logged = r.objects.filter((o) => metricOf(o).Name === "backup_age_seconds");
+      expect(logged.map((o) => o["network"])).toEqual(["stellar:testnet", "stellar:pubnet"]);
     });
 
     test("a counter's file keeps the networks and the router apart", async () => {
