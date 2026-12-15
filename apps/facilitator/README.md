@@ -643,6 +643,42 @@ testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the 
 transfer from the seller's own account that created the balance, then a payment that settled
 (`test/live/pay-to-balance-missing.ts`, its results in `test/live/results/`).
 
+### `upto` (task 0015, in progress)
+
+With `UPTO_VERIFY=true` (testnet only, `false` by default), `/verify` judges an `upto` payment by the
+spec's rules, answering its `invalid_upto_stellar_*` reasons: the protocol fields, the client's one
+auth entry and its tree against the canonical UptoProxy, a `G…` client's signature against its
+account's signers and medium threshold (one more ledger read), the time bounds
+read from the latest ledger and the network's ledger close time, with 12 ledgers' margin on the
+allowance's window, the facilitator's own accounts, and the nonce on chain. Last comes the
+simulation of `settle_upto` at the maximum (spec §6), straight on the RPC, never signed or sent:
+
+- **Facilitator-delegated:** enforcing, the draft sourced from the fee account, whose authorization
+  is a source-account entry. The host checks the client's signature, a `C…` client's
+  `__check_auth` included, and its nonce, while nothing the facilitator signs leaves it, so ADR
+  0017's "sign after the claim" holds. Without the fee account's signature on the transaction the
+  draft can't land (testnet, 2026-12-14).
+- **Self-managed, a `G…` seller:** the same, the draft sourced from the seller's own account with
+  its source-account entry. The seller signs nothing at `/verify`, and a `C…` client's
+  `__check_auth` runs as in delegated mode (testnet, 2026-12-14).
+- **Self-managed, a `C…` seller** (task 0146): a contract can't be a transaction's source, so
+  recording with no auth entries (the RPC refuses recording with any), sourced from the fee
+  account. The two recorded trees must be the client's signed one and the seller's `settle_upto`
+  call. Recording never runs a `C…` client's `__check_auth`, so a `C…` client paying a `C…` seller
+  is refused with `simulation_failed`.
+- **Both:** only SAC tokens; any other gets `unexpected_balance_change`. The simulated writes may
+  be only `from`'s and `payTo`'s balances by the maximum, the `(from, proxy)` allowance, the nonce
+  entries of `from` and the receiver authorizer, and TTLs. A `C…` wallet whose `__check_auth`
+  writes its own storage (a spend counter, say) is refused for now; 0146 decides more.
+- **The fee:** against `UPTO_MAX_FEE_STROOPS` (500,000 by default; while `UPTO_VERIFY` is on, at
+  least `MAX_FEE_STROOPS`), on every enforcing simulation. Recording overestimates the resource fee
+  (624,875 stroops against 22,895 for one call), so a `C…` seller's payment's fee waits for
+  `/settle`'s enforcing simulation.
+
+`/settle` refuses every `upto` payment with
+`unsupported_scheme` before recording anything, and `/supported` doesn't list `upto`. With the flag
+off, an `upto` payment is refused as before.
+
 ## `/settle` answers
 
 Every outcome is a 200 with an x402 `SettleResponse`. A 400 is a malformed request. A 503 comes

@@ -745,6 +745,26 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
   authorizer key and no window cap; a change to the fee account's thresholds re-considers a
   separate key ([ADR 0015](adr/0015-hot-key-full-power.md), task 0133).
 
+#### A `/verify` simulation leaks a settleable `upto` call
+
+- **Attack:** The spec's §6 asks `/verify` for an enforcing simulation of `settle_upto` at the
+  maximum in facilitator-delegated mode, which needs the receiver authorizer's authorization too.
+  Signed as an address-credential entry, it would sit beside the client's entry in the request to
+  the RPC: whoever reads that request (the RPC operator, its logs, a proxy) holds a complete call
+  and lands it at the ceiling, outside `/settle` and its payTo check (ADR 0018). The payer pays the
+  ceiling for what it didn't use.
+- **Mitigation:** `/verify` signs nothing (task 0015). The draft's source is the fee account, and
+  its authorization is a source-account entry, which the transaction's signature authorizes; the
+  simulation doesn't check that signature, so the host still enforces the client's entry. The RPC
+  sees the client's entry and an unsigned draft, which the chain refuses without the fee account's
+  signature (`txBadAuth`, testnet 2026-12-14). The fee account signs its address entry only at
+  `/settle`, after it wins the claim (ADR 0017).
+  A self-managed payment to a `G…` seller is simulated the same way, from the seller's account.
+- **Residual risk:** None from `/verify`. The client's own entry is in every request, as in `exact`;
+  alone it settles nothing. One gap stays open, refused rather than leaked: with a `C…` seller
+  (task 0146) the simulation can only record, which never runs a `C…` client's `__check_auth`, so
+  `/verify` refuses a `C…` client paying a `C…` seller until 0146 finds a check.
+
 #### A copied disk or snapshot
 
 - **Attack:** Someone copies a Raft snapshot from the Storage Box, or the server's disk.

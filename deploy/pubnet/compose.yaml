@@ -1,8 +1,8 @@
 # Mainnet's facilitator (ADR 0016): the facilitator, the search model it starts with, its
 # database and migration service, as testnet's (deploy/testnet/compose.yaml) with mainnet's own
-# names, networks, volumes and credentials; nothing here is testnet's. Each service but the
-# search model has a systemd unit of its own (`deploy/systemd`), so none has a restart policy, and
-# none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
+# names, networks, volumes and credentials; only the backups' repository is testnet's too. Each
+# service but the search model has a systemd unit of its own (`deploy/systemd`), so none has a
+# restart policy, and none publishes a port. On the server this is /srv/x402/pubnet/compose.yaml.
 #
 #   FACILITATOR_IMAGE  the facilitator's image; `x402-compose` sets it from `digest`
 #   SECRETS_DIR        the decrypted credentials, /run/x402/pubnet unless set (local runs);

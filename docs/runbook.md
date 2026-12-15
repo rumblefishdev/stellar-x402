@@ -272,7 +272,9 @@ sudo systemctl restart x402@testnet   # only once the check above printed just "
 The check prints any line that isn't one URL with its comma: a dropped comma would glue two URLs
 into one. It also counts the lines, so an empty file or more than 3 URLs (`MAX_RPC_URLS`) stops it
 too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. The facilitator
-refuses all three at its start, and `Restart=on-failure` would keep restarting it.
+refuses all three at its start, and `Restart=on-failure` would keep restarting it. It also refuses to
+start while one URL doesn't answer: remove that line instead of moving it. Mainnet's list is the same
+with `pubnet` for `testnet`.
 
 Then open the pull request with the same file, and merge it before the next playbook run. The
 playbook stops when the server's copy is neither what it copied last (its stamp,
@@ -3176,9 +3178,10 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 and 8 open it to sellers, and wait for mainnet's alarms. Before step 1: the rehearsal (below)
-passes, and testnet runs the image of the promotion that brought this section. Steps 3 and 4 go in
-one sitting: a reboot between them starts the database with no push of its WAL.
+route to them. Steps 7 to 9 open it to sellers, and wait for everything task 0171 lists before
+payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
+the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
+between them starts the database with no push of its WAL.
 
 1. **The playbook** (The playbook), from the promotion that brought this section. Then mainnet's
    socket must answer; if it doesn't, OpenBao still runs the config without it and needs
@@ -3232,7 +3235,7 @@ one sitting: a reboot between them starts the database with no push of its WAL.
    ```
 
 5. **Its channels.** The facilitator starts only with channels that exist on mainnet. One is enough
-   for steps 1 to 6; `/settle` needs more, and XLM on the fee account, before step 7. From
+   for steps 1 to 6; step 7 adds the rest. From
    `packages/signer-pool` on the admin's machine, each channel takes 1.5 XLM from the funding
    wallet:
 
@@ -3255,12 +3258,22 @@ one sitting: a reboot between them starts the database with no push of its WAL.
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
-7. **The router,** only now, with the fee account funded: with mainnet in its table and no
+7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
+   account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less
+   than 5 XLM is left to spend. Then step 5's command again for 19 more channels, 20 with the first
+   (ADR 0013's ~30 XLM of reserves). Add them to
+   `CHANNELS_PUBNET` in `/srv/x402/pubnet/.env`, beside the first, and restart, a drain:
+
+   ```sh
+   sudo systemctl restart x402@pubnet
+   ```
+
+8. **The router,** only now, with the fee account funded: with mainnet in its table and no
    facilitator to answer, `/supported` is a 503 for testnet too. Its deploy interrupts both
    networks for the length of its restart. Deploy the router that has `stellar:pubnet` in its table (The router,
    Deploy and rollback). `/supported` on the public address then lists both networks.
 
-8. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own
+9. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own
    registry, where the portal issues none yet:
 
    ```sh
