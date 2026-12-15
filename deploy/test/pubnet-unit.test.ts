@@ -62,11 +62,12 @@ describe("mainnet's units", () => {
 
   test("the database's is testnet's under mainnet's names, but waits for its password", () => {
     const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
-    const waits = "ConditionPathExists=/srv/x402/%i/creds/postgres-password.pubnet.cred\n";
-    expect(db).toContain(waits);
-    expect(settings(db).replace(waits, "")).toBe(
-      settings(renamed(read("systemd/x402-db-testnet@.service"))),
+    // In [Unit], right after `After=`: systemd ignores a condition in any other section.
+    const expected = settings(renamed(read("systemd/x402-db-testnet@.service"))).replace(
+      "After=docker.service\n",
+      "After=docker.service\nConditionPathExists=/srv/x402/%i/creds/postgres-password.pubnet.cred\n",
     );
+    expect(settings(db)).toBe(expected);
   });
 
   test("the database's sets every variable the compose file requires to `unused`", () => {

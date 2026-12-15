@@ -3155,7 +3155,8 @@ but the backups' repository. `deploy/pubnet/compose.yaml` is Compose project `x4
 `x402-openbao-pubnet`, its credentials in `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`,
 `x402-db-pubnet@pubnet`, `x402-deploy@pubnet`, `x402-watchdog@pubnet.timer`,
 `x402-wal-pubnet@pubnet.path` and `x402-backup-pubnet@pubnet.timer`. `x402@pubnet` is skipped until
-a deploy writes `digest`; the last two until their marker exists (Opening mainnet, step 4).
+a deploy writes `digest`; the database until its password exists (Opening mainnet, step 3); the last
+two until their marker exists (step 4).
 
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
@@ -3234,7 +3235,7 @@ between them starts the database with no push of its WAL.
    ```sh
    sudo ls -A /var/lib/x402/wal/pubnet   # empty, or segments the push sends later
    sudo systemctl start x402-db-pubnet@pubnet   # skipped, without an error, while step 3's password is missing
-   systemctl is-active x402-db-pubnet@pubnet   # active
+   systemctl is-active x402-db-pubnet@pubnet   # active, or stop here
    cd /srv/x402/pubnet
    sudo /usr/local/libexec/x402/x402-creds pubnet storage-box-ssh-key:5432 pgbackrest-cipher.conf:5432
    pgb() { sudo FACILITATOR_IMAGE=unused FACILITATOR_ADDRESS_PUBNET=unused CHANNELS_PUBNET=unused \
