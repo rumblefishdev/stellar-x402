@@ -88,7 +88,13 @@ const settled = new Map<TokenKind, { terms: UptoTerms; auth: xdr.SorobanAuthoriz
 
 beforeAll(async () => {
   world = await prepareWorld({ needUsdc: TOKENS.includes("usdc") });
-  const options = { rpc: server, networkPassphrase: PASSPHRASE, timeoutSeconds: 60 };
+  // The facilitator's default bid (0010).
+  const options = {
+    rpc: server,
+    networkPassphrase: PASSPHRASE,
+    timeoutSeconds: 60,
+    inclusionFee: 10_000,
+  };
   submitter = new SettlementSubmitter({
     ...options,
     signer: keypairSigner(world.facilitator),

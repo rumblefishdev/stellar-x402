@@ -96,8 +96,8 @@ export interface FeeEscalation {
   /** Multiplier per full round of waiting calls. Default 2. */
   factor?: number;
   /**
-   * Ceiling of a raised bid, in stroops. Default 1,000; 0006 measured a 200-stroop mainnet
-   * market. A bid already above it is used as is. A raised bid is also lowered to keep the
+   * Ceiling of a raised bid, in stroops. Default 1,000. A bid already above it is used as is, so
+   * the ceiling must be above the base bid for the bid to rise. A raised bid is also lowered to keep the
    * total under `maxFeeStroops`, never below the base bid.
    */
   max?: number;
