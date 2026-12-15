@@ -103,24 +103,10 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
   {
     file: RULES,
     texts: [
-      "The search model has not answered",
-      "No reconciliation sweep on",
-      "OpenBao has been down",
-      "More than 10 WAL segments wait",
-      "No push has finished for 10 minutes",
-      "The facilitator's liveness series has been missing",
-      "search-words-only",
-      "search-vector-failed",
-      "store-outage",
-      "facilitator-failed",
-      "The watchdog stopped an unhealthy facilitator",
+      "absent(facilitator_started_timestamp_seconds",
+      "absent(settlement_oldest_open_seconds_last_read_timestamp_seconds",
     ],
-    why: "missing, task 0171: the alarm's text names testnet's unit, socket or folder alone",
-  },
-  {
-    file: RULES,
-    texts: ["absent(settlement_oldest_open_seconds_last_read_timestamp_seconds"],
-    why: "missing, task 0171: gauge-stale looks for testnet's gauges alone",
+    why: "missing, task 0171: facilitator-silent and gauge-stale expect infra's `networks` alone",
   },
   {
     file: "systemd/x402-portal@.service",
