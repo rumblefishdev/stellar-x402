@@ -2,7 +2,8 @@
 id: "0161"
 title: "Warn when keys plan names an owner without a key, and the other small leftovers of 0107"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 2
 related_adr: ["0007"]
 related_tasks: ["0107", "0126"]
@@ -13,6 +14,10 @@ history:
     status: backlog
     who: akot
     note: "Spawned from 0107: what its build left out, and Oskar's review of #236 asked for the first."
+  - date: "2026-12-15"
+    status: active
+    who: akot
+    note: "Started: all four items can be done now, before pubnet opens with 0171."
 ---
 
 # Warn when keys plan names an owner without a key, and the other small leftovers of 0107

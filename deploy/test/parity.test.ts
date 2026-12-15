@@ -29,6 +29,13 @@ const DIFFERENCES = [
     testnet: "Description=x402 pubnet PostgreSQL",
     pubnet: "Description=x402 mainnet PostgreSQL",
   },
+  // The playbook enables mainnet's database before its password is made: until then a boot skips it.
+  {
+    file: "systemd/x402-db-testnet@.service",
+    testnet: "After=docker.service\n",
+    pubnet:
+      "After=docker.service\nConditionPathExists=/srv/x402/%i/creds/postgres-password.pubnet.cred\n",
+  },
   // Mainnet's jobs stamp a folder of their own, so they never make testnet's stamps look fresh.
   {
     file: "systemd/x402-wal-testnet@.service",

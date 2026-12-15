@@ -1,0 +1,32 @@
+name: Contracts audit
+
+# RustSec advisories for the contracts workspace (task 0185). Runs only when the contracts change:
+# the advisory database changes every day, so on every PR a new advisory in some build tool would
+# turn unrelated PRs red. It fails on vulnerabilities; unsound, unmaintained and yanked crates
+# print as warnings. Ignored advisories and their reasons: contracts/.cargo/audit.toml.
+# No schedule: run it by hand (workflow_dispatch) when needed, for example before the audit.
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "contracts/**"
+      - ".github/workflows/contracts-audit.yml"
+  pull_request:
+    paths:
+      - "contracts/**"
+      - ".github/workflows/contracts-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Installed outside contracts/, whose rust-toolchain.toml would ask rustup for 1.97.1.
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      # The binary directly, not `cargo audit`, for the same reason. It reads .cargo/audit.toml.
+      - run: cargo-audit audit
+        working-directory: contracts
