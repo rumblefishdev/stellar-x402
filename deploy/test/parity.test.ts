@@ -58,7 +58,7 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
   {
     file: PLAYBOOK_FILE,
     texts: ["command=/srv/x402/testnet/deploy.sh"],
-    why: "mainnet's line reads a deploy key of its own",
+    why: "mainnet's line reads a deploy key of its own, which task 0171 still has to make",
   },
   {
     file: "libexec/x402-host-probe",
@@ -76,11 +76,6 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
     why: "the fee account and the RPC are each network's own; infra's config check refuses a network in `networks` without them",
   },
   // Missing on mainnet's side until task 0171 adds it.
-  {
-    file: "systemd/x402-openbao.service",
-    texts: ["/run/openbao/testnet/bao.sock"],
-    why: "missing, task 0171: OpenBao is ready once testnet's socket is there, mainnet's unchecked",
-  },
   {
     file: "libexec/x402-host-probe",
     texts: ["X402_NETWORKS:=testnet"],
@@ -167,9 +162,11 @@ const SHARED_DIRS = [
 
 const testnetsFiles = [
   ...readdirSync(join(DEPLOY, "testnet")).map((f) => `testnet/${f}`),
-  ...readdirSync(join(DEPLOY, "systemd"))
-    .filter((f) => f.includes("testnet"))
-    .map((f) => `systemd/${f}`),
+  ...SHARED_DIRS.flatMap((dir) =>
+    readdirSync(join(DEPLOY, dir))
+      .filter((f) => f.includes("testnet"))
+      .map((f) => `${dir}/${f}`),
+  ),
 ];
 
 describe("testnet's own files", () => {
