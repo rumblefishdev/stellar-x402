@@ -53,6 +53,7 @@ import {
   createCloseTimeReader,
   type UptoTerms,
 } from "../../src/settlement/verify-upto.js";
+import { registeredKey } from "../api-key.js";
 import { fakeOpenBao, signerEnv } from "../fake-openbao.js";
 import { startSearchModel } from "../search-model.js";
 
@@ -127,6 +128,7 @@ const searchModel = await startSearchModel();
 const facilitatorServer = await main(
   {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
+    RPC_URLS: RPC_URL,
     SEARCH_MODEL_URL: searchModel.url,
     CLIENT_IP: "socket",
     CHANNELS: channelKeys.map((keypair) => keypair.publicKey()).join(","),
@@ -137,6 +139,7 @@ const facilitatorServer = await main(
   },
   { write },
 );
+const apiKey = await registeredKey(facilitatorServer.stores, `operator:live-${Date.now()}`);
 
 const requirementsFor = (receiverAuthorizer: string): PaymentRequirements => ({
   scheme: "upto",
@@ -281,7 +284,7 @@ const post = async <T>(
   const response = await fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
     dispatcher: http,
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...apiKey },
     body: JSON.stringify({
       x402Version: 2,
       paymentPayload: {
