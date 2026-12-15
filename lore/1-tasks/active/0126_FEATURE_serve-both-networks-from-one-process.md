@@ -83,7 +83,8 @@ it ready with mainnet switched off; 0171 switches it on.
 
 ### Left to do
 
-The eight PRs are merged (2026-12-14). In this order:
+The eight PRs are merged (2026-12-14). Steps 1 and 2 are done (2026-12-14): the router answers on
+the public address. Step 3 is the PR `lore-0126-drop-testnet-move-code`. In this order:
 
 1. The GitHub environment `production-router` and the router's deploy key, its public half committed
    as `deploy/ansible/files/deploy-router-production.pub`, before the promotion (runbook, The
