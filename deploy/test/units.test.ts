@@ -569,7 +569,7 @@ describe("pgBackRest's units", () => {
     expect(probe).toContain(': "${X402_STAMPS:=/var/lib/x402/last-ok}"');
     expect(push).toContain(': "${X402_LAST_OK:=/var/lib/x402/last-ok}"');
     expect(push).toContain('touch "$X402_LAST_OK/wal-push"');
-    expect(probe).toContain("stamp_age wal-push");
+    expect(probe).toContain('stamp_age "${stamps}wal-push"');
   });
 
   test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
