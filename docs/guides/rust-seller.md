@@ -4,8 +4,8 @@ A seller's first paid request on Stellar testnet: a Rust service that answers `4
 Required`, a buyer that pays it, and the payment settled on chain. It takes two testnet accounts
 and about fifteen minutes; nothing is installed but Rust.
 
-The service charges with [x402](https://www.x402.org). It signs nothing and holds no key: the
-buyer signs the payment, and a facilitator checks it, settles it and pays the network fee. This
+The service charges with [x402](https://www.x402.org). It signs nothing and holds no account's key:
+the buyer signs the payment, and a facilitator checks it, settles it and pays the network fee. This
 page uses our public testnet facilitator, `https://x402-facilitator.sorobanscan.com`, and the
 crate [`stellar-x402`](../../packages/sdk/rust/README.md).
 
@@ -62,7 +62,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seller = std::env::var("SELLER_ADDRESS")?;
 
     // The facilitator checks each payment, settles it on chain and pays the network fee.
-    let facilitator = Facilitator::new("https://x402-facilitator.sorobanscan.com")?;
+    let mut facilitator = Facilitator::new("https://x402-facilitator.sorobanscan.com")?;
+    if let Ok(key) = std::env::var("X402_API_KEY") {
+        facilitator = facilitator.with_api_key(key);
+    }
     let gate = PaymentGate::connect(facilitator)
         .await?
         .on_event(|event| match event {
@@ -94,6 +97,16 @@ SELLER_ADDRESS=G... cargo run
 
 The seller reads what the facilitator supports when it starts, and does not start with a mistyped
 address or a facilitator it cannot reach.
+
+**The facilitator's API key.** Testnet takes payments without one today, and mainnet needs one. Where
+the facilitator asks for a key, a payment without it is not settled: the buyer gets 402 again, with
+`(401)` and `missing_api_key` in the 402's `error`. Get a key at
+[sorobanscan.com/api](https://sorobanscan.com/api/) and start the seller with it; each network has
+its own keys:
+
+```bash
+SELLER_ADDRESS=G... X402_API_KEY=x402_... cargo run
+```
 
 ## 3. Ask without paying
 
@@ -223,5 +236,4 @@ In the [crate's README](../../packages/sdk/rust/README.md):
 
 Mainnet is `Network::Pubnet` with a mainnet facilitator, and two things more: a price in a
 mainnet token (`TESTNET_XLM` above is testnet's contract; `Price::usdc` follows the network), and
-the facilitator's API key (`Facilitator::with_api_key`), which pubnet's `/verify` and `/settle`
-ask for.
+a mainnet API key in `X402_API_KEY`, which pubnet's `/verify` and `/settle` ask for.

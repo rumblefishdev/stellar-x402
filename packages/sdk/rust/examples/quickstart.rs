@@ -5,6 +5,8 @@
 //! ```bash
 //! SELLER_ADDRESS=G... cargo run --example quickstart
 //! ```
+//!
+//! `X402_API_KEY`, when set, is the facilitator's API key.
 
 use axum::{routing::get, Router};
 use stellar_x402::axum::{PaymentEvent, PaymentGate};
@@ -18,7 +20,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seller = std::env::var("SELLER_ADDRESS")?;
 
     // The facilitator checks each payment, settles it on chain and pays the network fee.
-    let facilitator = Facilitator::new("https://x402-facilitator.sorobanscan.com")?;
+    let mut facilitator = Facilitator::new("https://x402-facilitator.sorobanscan.com")?;
+    if let Ok(key) = std::env::var("X402_API_KEY") {
+        facilitator = facilitator.with_api_key(key);
+    }
     let gate = PaymentGate::connect(facilitator)
         .await?
         .on_event(|event| match event {
