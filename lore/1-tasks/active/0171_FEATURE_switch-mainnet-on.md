@@ -69,8 +69,9 @@ hub sees from that moment.
   (the runbook's Opening mainnet, steps 1 to 6), since an alarm is fired once against a running
   unit.
 - Opening mainnet to payments waits for:
-  - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
-    the edge's limits and the registry's pool;
+  - the parts of 0038 that gate traffic, decided 2026-12-15: a promotion must settle a payment on
+    testnet first; `production-pubnet` has `production`'s reviewers and rules; Cloudflare stays on
+    the Free plan; the registry's pool stays at 3;
   - 0179's parts 1 and 2: the router drops a seller's API key on its way to testnet, and the
     threat model has the router's entry.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
@@ -214,8 +215,8 @@ hub sees from that moment.
     (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
   - On the server, check that a container on one facilitator's network can't reach the router's
     other addresses: the rehearsal shows it on another machine's Docker only.
-  - The balance alarms have one pair of thresholds for both networks, 25 and 10 XLM
-    (`infra/envs/production.json`): set mainnet's once its float is decided.
+  - The balance alarms keep one pair of thresholds for both networks, 25 and 10 XLM
+    (`infra/envs/production.json`; decided 2026-12-15): raise mainnet's if they prove too low.
   - Two comments in `packages/metrics-catalog` say both networks share one database, the reason
     given for `store_prune_failures_total` and `search_card_failures_total` carrying no network:
     each network has its own since ADR 0016.

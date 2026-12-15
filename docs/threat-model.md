@@ -604,7 +604,8 @@ covered here.
   such a request, so it costs no RPC call and no fee. The facilitator is reachable only through
   Cloudflare (ADR 0011), whose rate rules are the place to stop a flood. The Free plan has one
   rate-limit rule for the whole `sorobanscan.com` zone, shared with sorobanscan and the Prices
-  API, and a paid plan is 0038's to decide, so today that rule may not be ours to set.
+  API, so that rule may not be ours to set. Its DDoS protection is always on and unmetered, and
+  stops large floods by itself.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
   behind it and may get a 500. The flood needs no pubnet: today's testnet process reads the
@@ -613,8 +614,11 @@ covered here.
   without a key could then lock out every seller behind its address, as sellers on Cloudflare
   Workers are (0060). A budget of their own for refused requests has the same fault if it is
   checked before the read, and spares no read if it is checked after; remembering unknown hashes
-  stops only a repeated key, and a flood makes up a new one each time. To settle before pubnet
-  opens, in 0038. No alarm watches the 401s
+  stops only a repeated key, and a flood makes up a new one each time. Mainnet opens on the Free
+  plan (decided 2026-12-15): a small flood that looks like normal traffic may pass Cloudflare, and
+  a paid plan with a rate rule for our hostname follows if one hurts. The registry's lookup alone
+  answered about 4,800 keys a second on 3 connections (a local Postgres, not the server), so the
+  pool stays at 3. No alarm watches the 401s
   yet: they are in `http_requests_total` under their route, with the status as a log field only.
 
 #### Guessing a key, or learning which keys exist
