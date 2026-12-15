@@ -79,7 +79,8 @@ with no payment of our own: [R-bids-from-closed-ledgers](notes/R-bids-from-close
   2,000 stroops per settlement. 10,000 would meet 5 more ledgers in 10,000 and leave 18,000 less for
   the resource fee. The `getFeeStats` bid goes: it met the price as well as a fixed one does
   ([replayed](notes/R-bids-from-closed-ledgers.md#the-automatic-bid-removed)), but added a read
-  before every `/verify` and fell to 100 when `getFeeStats` had never answered.
+  at most every 30 s, up to 20 s more on a `/verify` whose RPC URLs hang, and fell to 100 when
+  `getFeeStats` had never answered.
 
 ## Acceptance Criteria
 

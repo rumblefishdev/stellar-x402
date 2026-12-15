@@ -47,6 +47,10 @@ every 5 s. The delay is modelled from what got in, not timed on payments of ours
 | 1,000  |        99.3% |   0.4% |           0.3% |    4 ledgers | 200–2,000             |
 | 10,000 |        99.3% |   0.4% |           0.3% |    4 ledgers | 200–20,000            |
 
+The table assumes a transaction waits as long as it needs. In fact stellar-core drops one that missed 4
+ledgers and refuses the same envelope for 10 more (`HerderImpl.cpp:64-65`, v30.0.0), and the pool
+doesn't send it again: it ends `expired`.
+
 The charge is 200 in a ledger at the minimum base fee, about 98% of them. A second sample of 2,400
 single ledgers agrees: no room for a bid of 100 in 20.9%, for 200 in 1.0% (95% range 0.7–1.5%), for
 1,000 in 0.96%. By week, 100 misses 7–37% and 200 misses 0–1.9%; the time of day doesn't matter.
@@ -103,7 +107,7 @@ Replayed on 150 random windows of 50 ledgers, it was 200 in 148 and did as well 
 It kept up in 2025 too. Replayed on random ledgers from the whole history priced 101–10,000, with the
 50 ledgers before each, it met the price in 396 of 400, and in June 2025 in 200 of 200. On the same
 400 a fixed 1,000 meets 397. This compares prices only, not the room left. So the fixed bid is no
-better on price: it saves the read before every `/verify`, and can't fall to 100.
+better on price: it saves a read that could add 20 s to a `/verify` when the RPC URLs hang, and can't fall to 100.
 
 In these two months it was 200 rather than 100 by luck: the RPC reports the whole inclusion fee of a fee bump, which is
 two operations, and we bid that number per operation. It drops to 100 if most traffic stops using fee
@@ -124,7 +128,7 @@ its first settlement, already there on the next.
 
 - The time from our send to the network, and a bid refused in the validators' queue before any
   ledger: core answers `txINSUFFICIENT_FEE`, and the pool ends that settlement as `rejected` without
-  a retry. One still waiting for a cheaper ledger at its time bound ends `expired`. Nothing is paid, and the
+  a retry. One that core dropped after 4 ledgers ends `expired` at its bound. Nothing is paid, and the
   buyer signs again. Closed ledgers hold only winners.
 - Many settlements at once: 50 in one ledger miss about 3% at 200 instead of 1%.
 - A different market. These are two months under today's limits.
