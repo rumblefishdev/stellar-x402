@@ -68,7 +68,35 @@ with a `soroban-sdk` that depends on a newer strkey (S2).
 D2 to D7 can be updated in `Cargo.lock` without changing the contract, but none of them affects it.
 They are left to the next dependency update.
 
-## Not decided here
+## Deployed contract and spec
 
-- Whether Scout or `cargo audit` runs in CI's `contracts` job (0185).
-- The `soroban-sdk` upgrade (S2, D1), decided by 0133 with the audit scope.
+Checked on 2026-12-15, read-only.
+
+**The testnet deployment is the scanned code.** The WASM fetched from
+`CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X` and a local build of `develop`
+(`stellar contract build`, stellar-cli 28.1.0, Rust 1.97.1) both hash to
+`a3d7bd0a4d8f24002b2a07162b32c36abe4620bc60d3550262da05b4ef52f666`. The contract's source hasn't
+changed since `376fd19e` (2026-12-08). There is no mainnet deployment yet (0133).
+
+**The contract matches the upstream spec.** It was compared with `scheme_upto_stellar.md` at the
+spec PR's head commit `a38160af`, using the source and the interface read from testnet:
+
+| Spec                                                                                                   | Contract                                   |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| Canonical testnet address and WASM hash (Appendix)                                                     | Same                                       |
+| `settle_upto`'s 11 parameters, order and types                                                         | Same on chain                              |
+| Execution order, steps 1 to 10                                                                         | Same (`lib.rs`, `settle_upto`)             |
+| Client's signed args `[token, to, receiver_authorizer, max_amount, nonce, valid_after, deadline]`      | Same vector and order                      |
+| `MAX_ALLOWANCE_LEDGERS` 17,280; TTL 518,400 / 120 / 720                                                | Same                                       |
+| Errors 1 to 6 and 8, 7 retired                                                                         | Same codes on chain                        |
+| `upto_settled`: topics `token, from, to`; data `receiver_authorizer, max_amount, actual_amount, nonce` | Same on chain                              |
+| The contract stores no data of its own                                                                 | Its only storage call is the TTL extension |
+
+No difference was found.
+
+## After this scan
+
+- **CI.** `cargo audit` runs when `contracts/**` changes (`.github/workflows/contracts-audit.yml`),
+  and fails on a new vulnerability. D2 to D4's five IDs are ignored in `contracts/.cargo/audit.toml`,
+  each with its reason. Scout isn't in CI; run it by hand, as above, after a change to the contract.
+- **Not decided here:** the `soroban-sdk` upgrade (S2, D1), decided by 0133 with the audit scope.

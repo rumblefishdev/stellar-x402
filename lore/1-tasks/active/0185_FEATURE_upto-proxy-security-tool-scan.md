@@ -55,7 +55,7 @@ findings a free tool already reports.
 - Triage every finding: fix it, or explain why it doesn't apply (false positive or accepted risk).
   A fix that changes the WASM means a new deployment and an update to the README and the
   deploy env.
-- Put the reports and the triage in `docs/security/`, and link them from the audit scope (0133).
+- Put the reports and the triage in `docs/security/`.
 - Decide whether Scout or `cargo audit` joins CI's `contracts` job; if it does, add it.
 
 ## Acceptance Criteria
@@ -64,8 +64,7 @@ findings a free tool already reports.
       explained
 - [x] `cargo audit` on `contracts/Cargo.lock` is clean, or each advisory is explained
 - [x] The tool versions and the commit they ran on are recorded
-- [ ] The audit scope (0133) links the results
-- [ ] A recorded decision on whether these tools run in CI
+- [x] A recorded decision on whether these tools run in CI
 
 ## Implementation Notes
 
@@ -77,3 +76,24 @@ findings a free tool already reports.
   cover types strkey doesn't use.
 - **Scout ran from Docker** (`coinfabrik/scout`, digest in the report): the local install needs
   Rust 1.98, newer than the contract's 1.97.1.
+- **CI:** `.github/workflows/contracts-audit.yml` runs `cargo-audit` 0.23.0 when `contracts/**`
+  changes. `contracts/.cargo/audit.toml` ignores the 5 build-only vulnerabilities, each with its
+  reason. Checked locally: with the file the scan exits 0 with 16 warnings; without it, it fails on
+  6 vulnerabilities.
+
+## Design Decisions
+
+### Emerged
+
+1. **No link from 0133's audit scope** (okarcz, 2026-12-15). The criterion "the audit scope (0133)
+   links the results" was dropped. The scope isn't written yet (0133 is blocked on the Audit Bank),
+   and the report is listed in `docs/security/README.md`, next to where the scope will go.
+2. **`cargo audit` in CI for contract changes only; Scout by hand** (okarcz, 2026-12-15). A
+   separate workflow with a path filter, because the advisory database changes daily and on every
+   PR a new advisory in a build tool would fail PRs that don't touch the contracts. It fails on
+   vulnerabilities only, so heapless's unsound warnings stay visible without blocking. Scout stays
+   out of CI: it needs Rust 1.98 through its Docker image, and its one finding is already triaged.
+3. **Installed with `cargo install --locked`, pinned to 0.23.0, and run as `cargo-audit audit`**
+   (proposed, confirmed at the implementation checkpoint). No new third-party action, at about two
+   minutes a run. The binary runs directly because `cargo audit` in `contracts/` would make rustup
+   fetch the pinned 1.97.1 toolchain first.
