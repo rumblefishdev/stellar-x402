@@ -169,7 +169,9 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   since the service would read that account as on `free`; the rest of the line is the note of
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
-  carry. `plans` prints every row: owner, plan, when, by whom and the note. The new key is printed
+  carry. After the row it warns, and still sets the plan, when the owner never had a key, revoked
+  ones included: a typo in the id would otherwise go unseen (runbook, "Account plans"). `plans`
+  prints every row: owner, plan, when, by whom and the note. The new key is printed
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
 
