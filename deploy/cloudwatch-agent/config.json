@@ -19,13 +19,6 @@
             "filters": [{ "type": "exclude", "expression": "^\\{\"_aws\":" }]
           },
           {
-            "file_path": "/var/log/x402/testnet/emf/facilitator.log",
-            "log_group_name": "/x402/production/metrics",
-            "log_stream_name": "facilitator",
-            "multi_line_start_pattern": "^",
-            "filters": [{ "type": "include", "expression": "^\\{\"_aws\":" }]
-          },
-          {
             "file_path": "/var/log/x402/testnet/facilitator.err.log",
             "log_group_name": "/x402/production/app",
             "log_stream_name": "facilitator-stderr"
@@ -44,6 +37,28 @@
             "file_path": "/var/log/x402/testnet/deploy.log",
             "log_group_name": "/x402/production/app",
             "log_stream_name": "deploy"
+          },
+          {
+            "file_path": "/var/log/x402/pubnet/facilitator.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "facilitator-pubnet",
+            "multi_line_start_pattern": "^",
+            "filters": [{ "type": "exclude", "expression": "^\\{\"_aws\":" }]
+          },
+          {
+            "file_path": "/var/log/x402/pubnet/facilitator.err.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "facilitator-stderr-pubnet"
+          },
+          {
+            "file_path": "/var/log/x402/pubnet/postgres-pubnet.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "postgres-pubnet"
+          },
+          {
+            "file_path": "/var/log/x402/pubnet/deploy.log",
+            "log_group_name": "/x402/production/app",
+            "log_stream_name": "deploy-pubnet"
           },
           {
             "file_path": "/var/log/x402/production/portal.log",

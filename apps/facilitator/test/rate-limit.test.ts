@@ -33,6 +33,7 @@ async function serve(env: Record<string, string> = {}, stores: Stores = db.store
     ...signerEnv(Keypair.random().publicKey()),
     DATABASE_URL: db.urlFor(db.schema),
     CLIENT_IP: "socket",
+    RPC_URLS: "http://127.0.0.1:9",
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: Keypair.random().publicKey(),
     PORT: "0",

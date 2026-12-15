@@ -92,6 +92,7 @@ const searchModel = await startSearchModel();
 const facilitatorServer = await main(
   {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
+    RPC_URLS: RPC_URL,
     SEARCH_MODEL_URL: searchModel.url,
     ...env,
     CLIENT_IP: "socket",

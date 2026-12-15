@@ -688,6 +688,72 @@ describe("11. an unknown path", () => {
   });
 });
 
+// A facilitator matches a path in any letter case and with one slash at its end, so a caller that
+// writes it so is served today.
+describe("a path in another letter case or with one slash at its end", () => {
+  for (const path of ["/verify/", "/Verify", "/settle/", "/SETTLE/"]) {
+    it(`${path} goes to the payment's network, the path unchanged`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+      const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+      const answer = await send(router, "POST", `${path}?trace=abc`, paymentBody(PUBNET), {
+        "content-type": "application/json",
+      });
+
+      expect(answer.status).toBe(200);
+      expect(parse(answer)).toEqual({ from: "pubnet" });
+      expect(pubnet.seen.map((s) => s.url)).toEqual([`${path}?trace=abc`]);
+      expect(testnet.seen).toHaveLength(0);
+    });
+  }
+
+  it("gets the refusal of its own endpoint for a network the router doesn't serve", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+    const refusal = async (path: string) =>
+      parse(
+        await send(router, "POST", path, paymentBody("eip155:8453"), {
+          "content-type": "application/json",
+        }),
+      );
+
+    expect(await refusal("/Verify/")).toMatchObject({ isValid: false });
+    expect(await refusal("/Settle/")).toMatchObject({ success: false });
+    expect(testnet.seen).toHaveLength(0);
+  });
+
+  it("/Discovery/Resources/ goes to the named network, the path unchanged", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    const answer = await send(router, "GET", "/Discovery/Resources/?network=stellar%3Apubnet");
+
+    expect(parse(answer)).toEqual({ from: "pubnet" });
+    expect(pubnet.seen.map((s) => s.url)).toEqual([
+      "/Discovery/Resources/?network=stellar%3Apubnet",
+    ]);
+  });
+
+  for (const path of ["/health/", "/Health", "/supported/", "/Supported"]) {
+    it(`${path} gets the router's own answer`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, { ready: true, kinds: [] }));
+      const router = await startRouter({ [TESTNET]: testnet.url });
+
+      expect((await send(router, "GET", path)).status).toBe(200);
+    });
+  }
+
+  it("two slashes at the end are an unknown path, as on a facilitator", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+    const router = await startRouter({ [TESTNET]: testnet.url });
+
+    expect((await send(router, "POST", "/settle//", paymentBody(TESTNET))).status).toBe(404);
+    expect(testnet.seen).toHaveLength(0);
+  });
+});
+
 describe("a request line the router can't parse", () => {
   it("gets an answer and leaves the router serving", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, { ready: true }));
@@ -820,8 +886,11 @@ describe("stopping", () => {
     const onNew = await send(router.url, "POST", "/settle", paymentBody(TESTNET), {
       "content-type": "application/json",
     });
+    const onSlash = await send(router.url, "POST", "/Settle/", paymentBody(TESTNET), {
+      "content-type": "application/json",
+    });
 
-    for (const answer of [onKeptAlive, onNew]) {
+    for (const answer of [onKeptAlive, onNew, onSlash]) {
       expect(answer.status).toBe(503);
       expect(answer.headers["retry-after"]).toBe("5");
       expect(parse(answer)).toEqual({ error: "shutting_down" });

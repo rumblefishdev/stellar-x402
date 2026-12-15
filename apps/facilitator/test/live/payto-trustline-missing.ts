@@ -226,6 +226,7 @@ const facilitator = await main(
     LISTEN_HOST: "127.0.0.1",
     LOG_LEVEL: "info",
     DATABASE_URL: process.env.DATABASE_URL,
+    RPC_URLS: RPC_URL,
   },
   { write },
 );

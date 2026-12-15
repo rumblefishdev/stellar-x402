@@ -2,7 +2,8 @@
 id: "0099"
 title: "Give the key theft transaction a tool and a testnet rehearsal before mainnet"
 type: FEATURE
-status: backlog
+status: active
+owner: okarcz
 milestone: 2
 related_adr: ["0013"]
 related_tasks: ["0026", "0036", "0038", "0048"]
@@ -13,6 +14,10 @@ history:
     status: backlog
     who: stkrolikiewicz
     note: "Spawned from 0026: karczuRF's review of #104, which dropped the transaction's only rehearsal."
+  - date: "2026-12-15"
+    status: active
+    who: okarcz
+    note: "Started."
 ---
 
 # Give the key theft transaction a tool and a testnet rehearsal before mainnet

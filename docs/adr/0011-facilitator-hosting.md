@@ -45,7 +45,8 @@
   2026-10-28: one facilitator for both networks in one `production` environment, with a database
   per network (task 0077); the per-network layout before it is in git history. 2026-12-04: a
   facilitator and a database server per network behind a router on the one hostname,
-  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126).
+  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
+  worst-case table has no fee-stats rows (task 0010).
 
 ## Context
 
@@ -97,17 +98,17 @@ a whole zone, to Cloudflare on the Free plan.
 - **Docker Compose on the company Hetzner server, in one environment, `production`,** which
   serves testnet now and mainnet later. A staging environment may come later (0038); nothing
   below needs renaming for it. [ADR 0016](0016-a-facilitator-per-network.md) makes a network the
-  unit on the server, with its own directory, Compose file and units; what follows is today's
-  layout, testnet's.
+  unit on the server.
   - Our files live in `/srv/x402`, outside the ClickHouse project's directory, which that
     project's deploy overwrites, and are owned by our own Linux user, `x402`.
-  - Each environment has its own directory, `/srv/x402/<environment>/` (today
-    `/srv/x402/production/`), with its compose file, deploy script, `digest` file and encrypted
-    credentials, and is its own Compose project, `x402-<environment>`, separate from ClickHouse's
-    `app` project. OpenBao has `/srv/x402/openbao/` and its own project, `x402-openbao`.
-    Since task 0126, testnet's files and units are named by its network, in `/srv/x402/testnet/`,
-    and `/srv/x402/production/` keeps only the shared portal, tunnel and CloudWatch agent: the
-    runbook's "Moving testnet to /srv/x402/testnet (task 0126)".
+  - Each network has its own directory, `/srv/x402/<network>/` (`/srv/x402/testnet/`,
+    `/srv/x402/pubnet/`), with its compose file, deploy script, `digest` file and encrypted
+    credentials, and is its own Compose project, separate from ClickHouse's `app` project.
+    Mainnet's is `x402-pubnet`; testnet's keeps the name `x402-production` until task 0172.
+    `/srv/x402/production/` holds the unit both networks share: the tunnel, the router, the
+    portal and the CloudWatch agent's key and certificate. OpenBao has `/srv/x402/openbao/` and
+    its own project, `x402-openbao`. Testnet moved out of `/srv/x402/production/` in task 0126:
+    the runbook's "Moving testnet to /srv/x402/testnet (task 0126)".
   - Nothing else is there apart from the data volumes.
 - **Per environment, a tunnel connector and a router; per network, a facilitator, a database
   and a migration service** (ADR 0016):
@@ -134,18 +135,20 @@ a whole zone, to Cloudflare on the Free plan.
   under 100 long texts at once (2026-11-25); amd64 follows the first deploy. The facilitator
   starts it but never waits for it: without the model, search ranks by words alone.
 - **The limits add up to 2.375 GiB for production with testnet's database and the search model,**
-  2.625 GiB with OpenBao; mainnet's facilitator and database add 1.5 GiB (ADR 0016). They are
-  ceilings; testnet uses less. On
+  2.625 GiB with OpenBao; mainnet's facilitator, database and search model add 2.25 GiB (ADR
+  0016). They are ceilings; testnet uses less. On
   2026-11-19 the server had 125 GiB of RAM, every container's limit together came to about
   110 GiB, and ours used 181 MiB.
 - **Testnet and mainnet share OpenBao, the router and the tunnel,** never a facilitator process,
   a database, a key or a channel set (AD-12, [ADR 0016](0016-a-facilitator-per-network.md)).
-- **No container publishes a port on the host,** and each environment gets three Docker networks
-  of its own, all part of its compose project:
-  - `x402-<environment>-edge`: `cloudflared` and the facilitator only. Both reach the internet
-    through it: `cloudflared` to Cloudflare, the facilitator to its RPC URLs;
+- **No container publishes a port on the host,** and each network's unit has three Docker networks
+  of its own, all part of its compose project (testnet's keep `production` in their names until
+  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016):
+  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. On testnet's
+    are also `cloudflared`, for its own way to Cloudflare, pgBackRest, for the Storage Box, and the
+    portal;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
-    services only, with no route out. Only the facilitator and a network's migration
+    services only, and on testnet's the portal, with no route out. Only the facilitator and a network's migration
     service hold that network's database password. With a unit per network (ADR 0016), each
     network has its own database network, so a facilitator or migration service reaches only
     its own network's Postgres;
@@ -243,15 +246,13 @@ One request or one stop must never outlast the layer in front of it:
 - **The checks run inside the budget.** They are upstream verify plus the AD-22 ledger read,
   which `FallbackRpc` bounds at 10 s per RPC URL. Their worst case:
 
-  | `RPC_URLS`, bid                   | Upstream verify  | Ledger read  | Worst check            |
-  | --------------------------------- | ---------------- | ------------ | ---------------------- |
-  | before 0045, any                  | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
-  | 0045, 2 URLs, fixed bid           | 21 s             | 20 s         | 41 s                   |
-  | 0045, 2 URLs, fee-stats bid       | 41 s             | 20 s         | 61 s                   |
-  | 0045, 3 URLs (its cap), fee-stats | 61 s             | 30 s         | 91 s                   |
+  | `RPC_URLS`             | Upstream verify  | Ledger read  | Worst check            |
+  | ---------------------- | ---------------- | ------------ | ---------------------- |
+  | before 0045            | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
+  | 0045, 2 URLs           | 21 s             | 20 s         | 41 s                   |
+  | 0045, 3 URLs (its cap) | 31 s             | 30 s         | 61 s                   |
 
-  Upstream verify after 0045 is 10 s per URL, twice that with a fee-stats bid (the read before
-  the URLs), plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
+  Upstream verify after 0045 is 10 s per URL plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
   trustline lookup, at most 3 s, on the shared client (0078). Past the budget the answer is `…_timeout` before the claim, so the same
   payment may be sent again; a valid payment can still get it when the first URLs hang and the
   last one answers late. These worst cases need hung RPC URLs, not slow ones.
@@ -310,14 +311,15 @@ One request or one stop must never outlast the layer in front of it:
     ranges change, and the workflow pins the server's host key in `known_hosts`. A self-hosted
     runner on the server would run workflow code next to ClickHouse and is rejected; a tunnel is
     a mainnet option (0038).
-  - It logs in as a deploy user with one key per environment, and each key's `authorized_keys`
-    entry fixes its environment: `command="/srv/x402/production/deploy.sh",restrict`. The script
+  - It logs in as a deploy user with one key per network, and each key's `authorized_keys`
+    entry fixes its network: `command="/srv/x402/testnet/deploy.sh",restrict`. The script
     reads only an image digest from `SSH_ORIGINAL_COMMAND` and refuses anything but `sha256:` and
     64 hex digits.
-  - The deploy user isn't in the `docker` group. It may write the environment's `digest.next`
-    and run one command through `sudo`, `systemctl start x402-deploy@<environment>`. A second
-    environment would share the user, the forced command keeping each key to its environment; a
-    user per environment is a question for then (0038).
+  - The deploy user isn't in the `docker` group. It may write each deploy's own `digest.next`
+    and run, through `sudo`, only the start of each deploy's unit: a network's
+    (`systemctl start x402-deploy@<network>`), the portal's and the router's. One user serves
+    every deploy, and the forced command keeps each key to its own; a user per network is
+    0038's question.
   - **The deploy itself is a unit, `x402-deploy@<environment>.service`** (a oneshot, as root), so a
     cancelled job or a dropped runner can't cut it between stopping the old facilitator and
     starting the new one. `deploy.sh` checks the digest, then, holding a `flock` on `digest.next`,
@@ -337,9 +339,10 @@ One request or one stop must never outlast the layer in front of it:
     (ADR 0016) other than this image's and the previous good one's, each with the name its image
     was pulled under, since the disk is shared. If the restart fails or
     either doesn't come, it puts `digest.good` back into `digest`, restarts again and fails.
-  - The first deploy has no `digest.good`, so it fails into the alarms. When `ready` fails
-    because of a dependency, the previous image does no better: the deploy fails and the
-    facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
+  - The first deploy has no `digest.good`, so it fails into the alarms. The script
+    then stops the unit and removes `digest`, and with neither file `x402@` is skipped, at a boot
+    too (0126). When `ready` fails because of a dependency on a later deploy, the previous image
+    does no better: the deploy fails and the facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
     checks the RPC networks and the channels before it starts the HTTP server and exits with
     `startup_failed`, so the unit crash-loops until its start limit leaves it `failed`.
     `/health` then doesn't answer at all, and the uptime probe counts that as down (0027).
@@ -359,22 +362,23 @@ One request or one stop must never outlast the layer in front of it:
   - **`x402-tunnel@<environment>.service` owns `cloudflared`.** It decrypts the tunnel token
     itself, as OpenBao's unit does, and is enabled at boot. `x402@` runs after it, so at a reboot
     the tunnel stops last and answers reach the clients while the facilitator drains.
-  - **`x402-db-<network>@<environment>.service` owns that network's Postgres** (today
-    `x402-db-testnet@production`: the network is in the template's name, a template per network,
-    so `%i` is the environment as in every other unit). It decrypts its own credentials with the
-    same script, since it starts first at boot, and its `TimeoutStopSec` of 150 s is above
-    Postgres's 120 s grace. The facilitator's unit wants every one of them and runs after them
-    (`Wants=` and `After=`, not `Requires=`), so at a reboot the facilitator drains while the
-    databases are still up, and stopping, upgrading or failing to start one network's database
-    never stops or restarts the facilitator: only that network stops settling, once the code
-    serves both (0077). All are enabled at boot.
+  - **`x402-db-<network>@<network>.service` owns that network's Postgres** (`x402-db-testnet@testnet`,
+    `x402-db-pubnet@pubnet`: a template per network, its instance the network's directory, as in
+    every unit of that network). It decrypts its own credentials with the same script, since it
+    starts first at boot, and its `TimeoutStopSec` of 150 s is above Postgres's 120 s grace. Each
+    network's facilitator unit, `x402@<network>`, wants its own network's database and runs after
+    it (`Wants=` and `After=`, not `Requires=`), so at a reboot the facilitator drains while its
+    database is still up, and stopping, upgrading or failing to start a database never stops or
+    restarts a facilitator. Nothing of one network's units names the other's, so only that
+    network stops settling (ADR 0016). Testnet's are enabled at boot; mainnet's from task 0171.
   - **Every unit that runs a container is `PartOf=docker.service`, runs after it, and runs
     Compose the same way** (`--exit-code-from`, `Restart=on-failure`, the start limit). A
     Docker restart, such as a `docker-ce` upgrade, first stops them through their own
     `ExecStop`, so the facilitator drains with its full grace instead of `dockerd`'s 15 s, and
     starts them again afterwards.
-  - Production deploys on a push to `deploy/production` unless only `lore/**`, `docs/**` or
-    Markdown files changed, or by hand. A deploy is a pull request from `develop` to
+  - Production deploys on a push to `deploy/production` unless only `lore/**`, `docs/**`,
+    Markdown files or the files of a unit with a deploy of its own changed (`paths-ignore`), or by
+    hand. A deploy is a pull request from `develop` to
     `deploy/production`. `develop` stays open for direct pushes such as lore status changes.
   - The SSH key is a secret of the `production` GitHub environment, which carries the rules the
     OIDC trust policy used to: deployment branches limited to `deploy/production`, which is
@@ -398,7 +402,7 @@ One request or one stop must never outlast the layer in front of it:
   by itself (above).
 - **An Ansible playbook in `deploy/ansible/` provisions the server's x402 parts:** the `x402`
   user, `/srv/x402/<environment>/`, the systemd units and timers, the compose files,
-  `deploy.sh`, the deploy user's one `sudo` rule and its `authorized_keys` forced command,
+  `deploy.sh`, the deploy user's `sudo` rules and `authorized_keys`, one line of each per deploy,
   `cloudflared`, and the pgBackRest and CloudWatch agent config. An admin runs it, as the
   explorer's own playbook is run, from a reviewed commit on `deploy/production`; never from
   `develop`, which takes unreviewed pushes (0091). It touches only x402's parts, never the server's
@@ -424,12 +428,11 @@ One request or one stop must never outlast the layer in front of it:
     `x402-facilitator-staging.sorobanscan.com`.
   - Only testnet is served for now; mainnet's facilitator is made ready and switched off in 0126,
     and switched on in 0171.
-  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844,
-    UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, testnet's
-    Compose service, until the switch to the router (`http://router:4021`, ADR 0016; a line in
-    `cloudflare/x402.tf`); anything else gets 404. The server opens no
-    port for it. The compose file keeps
-    `PORT` at 4021; changing it means changing `cloudflare/x402.tf` too.
+  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844, UDP
+    for QUIC and TCP) and forwards the hostname to the router (`http://router:4021`, ADR 0016; a
+    line in `cloudflare/x402.tf`), switched from testnet's facilitator on 2026-12-14; anything else
+    gets 404. The server opens no port for it. The compose file keeps `PORT` at 4021; changing it
+    means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
     They carry signed payments, never a signing key; a pubnet request also carries its seller's
     API key (0105), and the portal's backend, behind the same tunnel, answers the hub's `reveal`
@@ -446,9 +449,13 @@ One request or one stop must never outlast the layer in front of it:
     apply zone-wide and would challenge sellers' server-to-server requests and the uptime
     check.
   - Caddy and the ClickHouse project's repo are not involved.
-- **The client IP is `CF-Connecting-IP`** (AD-11), which Cloudflare sets on every request. Only
-  `cloudflared` reaches the facilitator, so a client can't forge it, and `X-Forwarded-For` is
-  ignored (0023).
+- **The client IP is `CF-Connecting-IP`** (AD-11), which Cloudflare sets on every request and the
+  router passes on. No client reaches a facilitator's port, so none can forge it, and
+  `X-Forwarded-For` is ignored (0023). What shares a Docker network with a facilitator, and so
+  could: the router and the metrics agent, each on a network of that facilitator's own, and its
+  own project's services; for testnet also `cloudflared` and the portal, on its `edge`. Never
+  another network's facilitator, and never the network where the tunnel reaches the router
+  (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with
   sorobanscan and the Prices API, so the in-app limits (AD-11, AD-18) carry the load. Mainnet
   revisits this (0038).
@@ -834,7 +841,7 @@ One request or one stop must never outlast the layer in front of it:
 ## Rationale
 
 - **The capacity is already paid for.** The server has a lot of free RAM and disk, and our
-  containers are limited to 2.625 GiB today and 3.625 GiB with mainnet's database. Running there
+  containers are limited to 2.625 GiB today and 4.875 GiB with mainnet's unit. Running there
   costs about €0 more, against about $60–70 a month on testnet and $150 on mainnet for ECS
   Fargate.
 - **It meets both hard rules.** Compose stops the old container first, and the grace period has no
@@ -911,7 +918,9 @@ One request or one stop must never outlast the layer in front of it:
 - **A facilitator per network,** each with its own directory, units, tunnel, hostname and deploy
   key, with mainnet promoted by a digest that ran on testnet. This was this ADR until
   2026-10-28. Replaced at the 2026-10-26 daily: one hostname and one service, the client naming
-  the network in the request (tasks 0076, 0077).
+  the network in the request (tasks 0076, 0077). ADR 0016 brought back the process, directory
+  and units per network, and kept the one hostname and tunnel: a router in front reads the
+  network the client names.
 - **A staging environment ahead of production now.** Not yet: while production serves only
   testnet, a deploy that breaks it costs testnet. It costs a second set of containers, a second
   testnet channel set and its own hostname, and 0038 weighs it before mainnet joins.

@@ -89,8 +89,11 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://router");
-      if (url.pathname === "/verify" || url.pathname === "/settle") {
-        const settle = url.pathname === "/settle";
+      // A facilitator matches a path in any letter case and with one slash at its end; so does the
+      // router, or a caller that writes `/settle/` would lose its payment here.
+      const path = url.pathname.toLowerCase().replace(/(.)\/$/, "$1");
+      if (path === "/verify" || path === "/settle") {
+        const settle = path === "/settle";
         if (settle && stopping) return shuttingDown(res);
         const body = await readBody(req);
         if (body === undefined) return sendJson(res, 413, { error: "payload_too_large" });
@@ -109,15 +112,15 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
         // it, as it answers any malformed request.
         if (network === undefined) return await forward(req, res, defaultNetwork, body);
         // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
-        if (!served(network)) return sendJson(res, 200, unserved(url.pathname, network));
+        if (!served(network)) return sendJson(res, 200, unserved(path, network));
         return await forward(req, res, network, body);
       }
-      if (url.pathname.startsWith("/discovery/")) {
+      if (path.startsWith("/discovery/")) {
         const network = url.searchParams.get("network") ?? defaultNetwork;
         return await forward(req, res, served(network) ? network : defaultNetwork);
       }
-      if (url.pathname === "/health") return await health(res);
-      if (url.pathname === "/supported") return await mergedSupported(res);
+      if (path === "/health") return await health(res);
+      if (path === "/supported") return await mergedSupported(res);
       return sendJson(res, 404, { error: "not_found" });
     } catch (error) {
       log("error", "router_error", { url: req.url, error: withCause(error) });

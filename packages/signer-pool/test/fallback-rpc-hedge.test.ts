@@ -7,7 +7,7 @@ import {
   type SorobanRpc,
 } from "../src/index.js";
 
-// FallbackRpc's reads of chain state (getLatestLedger, getLedgerEntries, getFeeStats) are hedged:
+// FallbackRpc's reads of chain state (getLatestLedger, getLedgerEntries) are hedged:
 // a slow active endpoint gets company from every other endpoint after `hedgeDelayMs`, and the
 // first answer wins. The calls of a transaction's lifecycle (simulate, send, getTransaction) stay
 // on one endpoint at a time.
@@ -45,7 +45,6 @@ function heldEndpoint() {
   const rpc = {
     getLatestLedger: method("getLatestLedger"),
     getLedgerEntries: method("getLedgerEntries"),
-    getFeeStats: method("getFeeStats"),
     simulateTransaction: method("simulateTransaction"),
     getTransaction: method("getTransaction"),
     sendTransaction: method("sendTransaction"),
@@ -66,8 +65,7 @@ function heldEndpoint() {
 function atLedger(ledger: number) {
   return (method: string) => {
     if (method === "getLatestLedger") return { sequence: ledger };
-    if (method === "getLedgerEntries") return { entries: [], latestLedger: ledger };
-    return { latestLedger: ledger };
+    return { entries: [], latestLedger: ledger };
   };
 }
 
@@ -127,7 +125,7 @@ describe("FallbackRpc hedged reads", () => {
   it("asks nobody else when the active answers within hedgeDelayMs", async () => {
     const { rpc, a, b, c } = setup(3);
     a.state.reply = atLedger(100);
-    expect(await rpc.getFeeStats()).toEqual({ latestLedger: 100 });
+    expect(await rpc.getLatestLedger()).toEqual({ sequence: 100 });
     await sleep(HEDGE * 3);
     expect(b.asked).toEqual([]);
     expect(c.asked).toEqual([]);
@@ -176,7 +174,7 @@ describe("FallbackRpc hedged reads", () => {
 
   it("names the active's timeout as the cause when it timed out and the others threw", async () => {
     const { rpc, b } = setup(2, { timeoutMs: 60 });
-    const read = rpc.getFeeStats().catch((e: unknown) => e);
+    const read = rpc.getLedgerEntries().catch((e: unknown) => e);
     (await b.call()).fail(new Error("b down"));
     const error = await read;
     expect(error).toBeInstanceOf(RpcUnavailableError);
@@ -238,10 +236,10 @@ describe("FallbackRpc promotion of a hedged winner", () => {
     expect(rpc.active).toBe("b");
   });
 
-  it("reads the ledger of getLedgerEntries and getFeeStats answers from latestLedger", async () => {
+  it("reads the ledger of a getLedgerEntries answer from latestLedger", async () => {
     const { rpc, a, b, switches } = setup(2);
-    const first = rpc.getFeeStats();
-    (await a.call()).answer({ latestLedger: 103 });
+    const first = rpc.getLedgerEntries();
+    (await a.call()).answer({ entries: [], latestLedger: 103 });
     await first;
     b.state.reply = atLedger(100);
     expect(await rpc.getLedgerEntries()).toEqual({ entries: [], latestLedger: 100 });
@@ -254,10 +252,10 @@ describe("FallbackRpc promotion of a hedged winner", () => {
     const first = rpc.getLatestLedger();
     (await a.call()).answer({ sequence: 103 });
     await first;
-    b.state.reply = () => ({ feeCharged: "no ledger here" });
-    expect(await rpc.getFeeStats()).toEqual({ feeCharged: "no ledger here" });
+    b.state.reply = () => ({ entries: [] });
+    expect(await rpc.getLedgerEntries()).toEqual({ entries: [] });
     expect(rpc.active).toBe("b");
-    expect(switches).toEqual(["a->b by getFeeStats"]);
+    expect(switches).toEqual(["a->b by getLedgerEntries"]);
   });
 
   it("does not promote the winner when another switch happened since the call began", async () => {
@@ -302,7 +300,7 @@ describe("FallbackRpc promotion of a hedged winner", () => {
     for (let i = 0; i < 4; i++) {
       await sleep(HEDGE * 2);
       await rpc.getLatestLedger();
-      await rpc.getFeeStats();
+      await rpc.getLedgerEntries();
     }
     await sleep(HEDGE * 3);
     expect(rpc.active).toBe("b");

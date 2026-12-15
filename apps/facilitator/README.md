@@ -174,8 +174,8 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
   carry. `plans` prints every row: owner, plan, when, by whom and the note. The new key is printed
-  to stdout and nowhere else; errors go to stderr with exit code 1. The production compose file
-  has no service for it yet: pubnet's services come with 0126 (runbook, "Account plans").
+  to stdout and nowhere else; errors go to stderr with exit code 1. On the
+  server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
 
 ## Spend budgets and breakers
 
@@ -436,6 +436,8 @@ Labels come from closed sets; addresses are in log lines only.
 
 - Every store is PostgreSQL, tests included. A leftover `STORE` is refused at startup.
 - `DATABASE_URL`: a `postgres://` URL, required.
+- `RPC_URLS`: the Stellar RPC servers, comma-separated, tried in order, at most 3, required on every
+  network. For a local run on testnet: `https://soroban-testnet.stellar.org`.
 - A deploy passes `DATABASE_URL` and `RPC_URLS` as files instead: `DATABASE_URL_FILE` and
   `RPC_URLS_FILE` name Compose `file:` secrets, so the values never show in `docker inspect`
   (ADR 0011). Setting a value both ways refuses to start.
@@ -718,9 +720,8 @@ needs a new payment (a new nonce), but only once this one can't land ("Ended", b
   payment. A nothing-sent record whose repeat the checks refuse turns `refused` too. A store that
   can't record the refusal is a 500: send the same payment again.
   `invalid_exact_stellar_payload_fee_exceeds_maximum` is our own fee estimate above our ceiling,
-  not a fault in the payment. With the bid from fee stats (no `INCLUSION_FEE_STROOPS`),
-  the bid adds at most 20,000 stroops of it (fee stats are capped at 10,000 and the estimate
-  counts the bid twice), so rent is what usually puts it there, and waiting seldom helps. When the
+  not a fault in the payment. The default bid adds 2,000 stroops of it
+  (1,000 per operation, counted twice), so rent is what usually puts it there, and waiting seldom helps. When the
   message names archived entries
   (`the payment's transaction lists N archived entries to restore: <LedgerKey XDR>, …`), restore
   them and sign a new payment once this one can't land ([below](#restoring-archived-entries)); one

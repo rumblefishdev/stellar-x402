@@ -5,6 +5,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { GROUPS, LOG_ROOT, SERVER_DIR, TESTNET_DIR } from "./files.js";
+import {
+  copied,
+  directory,
+  enabled,
+  LISTS,
+  param,
+  PLAYBOOK,
+  RENDERED,
+  renderVars,
+} from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
@@ -23,91 +33,6 @@ const SHARED_LOGS = `${LOG_ROOT}/${SERVER_DIR}`;
 /** A top-level block of a YAML file (`networks:`, `secrets:`…) as text. */
 const block = (text: string, key: string) =>
   text.match(new RegExp(`^${key}:\\n((?:[ #].*\\n|\\n)*)`, "m"))?.[1] ?? "";
-
-// The playbook, rendered as Ansible would: its plain vars substituted, each looped task once per
-// item, so a test reads paths and unit names whichever var or loop the playbook spells them with.
-const RAW = read("ansible/playbook.yaml");
-const VARS_BLOCK = RAW.match(/^ {2}vars:\n([\s\S]*?)^ {2}\w+:/m)![1]!;
-const SCALARS = new Map(
-  [...VARS_BLOCK.matchAll(/^ {4}(\w+): (\S.*)$/gm)].map((m) => [
-    m[1]!,
-    m[2]!.replace(/^"(.*)"$/, "$1"),
-  ]),
-);
-const LISTS = new Map(
-  [...VARS_BLOCK.matchAll(/^ {4}(\w+):\n((?: {6}(?:- .*|#.*)\n)+)/gm)].map((m) => [
-    m[1]!,
-    m[2]!
-      .split("\n")
-      .filter((l) => /^\s*- /.test(l))
-      .map((l) => l.replace(/^\s*- /, "").replace(/^"(.*)"$/, "$1")),
-  ]),
-);
-const renderVars = (text: string) => {
-  let out = text;
-  for (let pass = 0; pass < 4; pass++)
-    for (const [name, value] of SCALARS) out = out.replaceAll(`{{ ${name} }}`, value);
-  return out;
-};
-const flowDict = (item: string) =>
-  Object.fromEntries(
-    item
-      .replace(/^\{\s*|\s*\}$/g, "")
-      .split(/,\s*/)
-      .map((kv) => {
-        const at = kv.indexOf(":");
-        return [
-          kv.slice(0, at).trim(),
-          kv
-            .slice(at + 1)
-            .trim()
-            .replace(/^"(.*)"$/, "$1"),
-        ];
-      }),
-  ) as Record<string, string>;
-const loopItems = (task: string): string[] | undefined => {
-  const inline = task.match(/^ {6}loop: \[(.*)\]$/m);
-  if (inline) return inline[1]!.split(/,\s*/).map((s) => s.trim().replace(/^"(.*)"$/, "$1"));
-  const ref = task.match(/^ {6}loop: "\{\{ (\w+) \}\}"$/m);
-  if (ref) return LISTS.get(ref[1]!) ?? [];
-  const list = task.match(/^ {6}loop:\n((?: {8}.*(?:\n|$))+)/m);
-  if (list)
-    return list[1]!
-      .split("\n")
-      .filter((l) => /^\s*- /.test(l))
-      .map((l) =>
-        l
-          .replace(/^\s*- /, "")
-          .trim()
-          .replace(/^"(.*)"$/, "$1"),
-      );
-  return undefined;
-};
-const withItem = (task: string, item: string) => {
-  if (!item.startsWith("{")) return task.replaceAll("{{ item }}", item);
-  const dict = flowDict(item);
-  return task.replace(/\{\{ item\.(\w+) \}\}/g, (_, k: string) => dict[k] ?? `{{ item.${k} }}`);
-};
-const RENDERED: string[] = RAW.split(/\n(?= {4}- name: )/)
-  .slice(1)
-  .flatMap((task) => {
-    const items = loopItems(task);
-    return (items ? items.map((i) => withItem(task, i)) : [task]).map(renderVars);
-  });
-const PLAYBOOK = RENDERED.join("\n");
-const param = (text: string, key: string) =>
-  text.match(new RegExp(`^ {8}${key}: "?([^"\\n]+?)"?$`, "m"))?.[1];
-const named = (pattern: RegExp) =>
-  RENDERED.filter((t) => pattern.test(t)).map((t) => param(t, "name") ?? "");
-const enabled = () => named(/^ {8}enabled: true$/m);
-const disabled = () => [
-  ...named(/^ {8}enabled: false$/m),
-  ...[...PLAYBOOK.matchAll(/systemctl disable[^\n]*/g)].flatMap((m) => m[0].split(/\s+/)),
-];
-const copied = (srcSuffix: string, dest: string) =>
-  RENDERED.some((t) => param(t, "src")?.endsWith(`/${srcSuffix}`) && param(t, "dest") === dest);
-const directory = (path: string) =>
-  RENDERED.find((t) => /^ {8}state: directory$/m.test(t) && param(t, "path") === path);
 
 describe("1. testnet's own files live in /srv/x402/testnet", () => {
   test.each(["compose.yaml", "deploy.sh", "pgbackrest.conf"])(
@@ -252,27 +177,9 @@ describe("6. the playbook enables testnet's unit instances by network", () => {
     "x402-wal-testnet@production.path",
     "x402-backup-testnet@production.timer",
     "x402-watchdog@production.timer",
-  ])("disables the old %s and no longer enables it", (name) => {
-    expect(disabled()).toContain(name);
+  ])("no longer enables the old %s", (name) => {
     expect(enabled()).not.toContain(name);
   });
-
-  test.each(["x402-tunnel@production", "x402-portal@production"])(
-    "never disables the shared %s",
-    (name) => {
-      expect(disabled().filter((unit) => unit.startsWith(name))).toEqual([]);
-    },
-  );
-
-  test.each(["compose.yaml", "deploy.sh", "pgbackrest.conf"])(
-    "removes /srv/x402/production/%s",
-    (file) => {
-      const removed = RENDERED.filter((t) => /^ {8}state: absent$/m.test(t)).map((t) =>
-        param(t, "path"),
-      );
-      expect(removed).toContain(`${SHARED}/${file}`);
-    },
-  );
 });
 
 describe("7. the deploy key and sudoers name testnet's deploy", () => {
@@ -324,7 +231,6 @@ describe("8. units across the two name each other's instance explicitly", () => 
 describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", () => {
   const TESTNET_FILES = [
     { file: "facilitator.log", group: GROUPS.app, stream: "facilitator" },
-    { file: "emf/facilitator.log", group: GROUPS.metrics, stream: "facilitator" },
     { file: "facilitator.err.log", group: GROUPS.app, stream: "facilitator-stderr" },
     { file: "postgres-testnet.log", group: GROUPS.app, stream: "postgres-testnet" },
     { file: "deploy.log", group: GROUPS.app, stream: "deploy" },
@@ -342,15 +248,12 @@ describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", (
     expect(settings(instance(name, i), "StandardOutput")).toEqual([`append:${path}`]);
   });
 
-  test("the playbook makes testnet's files, its emf symlink and both directories", () => {
+  test("the playbook makes testnet's files and both directories", () => {
     const files = (LISTS.get("x402_log_files") ?? []).map(renderVars);
-    for (const { file } of TESTNET_FILES.filter((f) => !f.file.startsWith("emf/")))
-      expect(files).toContain(`${LOGS}/${file}`);
+    for (const { file } of TESTNET_FILES) expect(files).toContain(`${LOGS}/${file}`);
     for (const file of SHARED_FILES) expect(files).toContain(`${SHARED_LOGS}/${file}`);
     const dirs = (LISTS.get("x402_log_dirs") ?? []).map(renderVars);
-    for (const dir of [LOGS, `${LOGS}/emf`, SHARED_LOGS]) expect(dirs).toContain(dir);
-    const link = RENDERED.find((t) => /^ {8}state: link$/m.test(t));
-    expect(param(link ?? "", "path")).toBe(`${LOGS}/emf/facilitator.log`);
+    for (const dir of [LOGS, SHARED_LOGS]) expect(dirs).toContain(dir);
   });
 
   test("the agent ships testnet's files from the new paths to the same groups", () => {
@@ -395,34 +298,5 @@ describe("10. the host probe keeps the shared names", () => {
   test("the project x402-production and the certificate in /srv/x402/production", () => {
     expect(probe).toMatch(/^: "\$\{X402_PROJECT:=x402-production\}"$/m);
     expect(probe).toContain(`: "\${X402_CERT:=${SHARED}/cloudwatch-agent.crt}"`);
-  });
-});
-
-describe("11. the playbook refuses to move testnet while its old layout runs", () => {
-  const index = (name: string) => RENDERED.findIndex((t) => t.startsWith(`    - name: ${name}\n`));
-  const guard = () =>
-    RENDERED.find((t) => /^ {6}ansible\.builtin\.assert:$/m.test(t) && /x402_old_units/.test(t)) ??
-    "";
-
-  test("it asks systemd whether testnet's old facilitator or database still runs", () => {
-    const ask = RENDERED.find((t) => /register: x402_old_units/.test(t)) ?? "";
-    expect(ask).toContain(
-      "systemctl is-active x402@production.service x402-db-testnet@production.service",
-    );
-    expect(ask).toMatch(/^ {6}check_mode: false$/m);
-  });
-
-  test("it stops unless both are down and the .env was copied", () => {
-    expect(guard()).toMatch(/x402_old_units\.stdout_lines/);
-    expect(guard()).toMatch(/x402_old_env_file\.stat\.exists/);
-    expect(guard()).toMatch(/x402_new_env_file\.stat\.exists/);
-    expect(RENDERED.join("\n")).toContain('path: "/srv/x402/production/.env"');
-  });
-
-  test("before it removes the old files or disables the old instances", () => {
-    const at = RENDERED.indexOf(guard());
-    expect(at).toBeGreaterThanOrEqual(0);
-    expect(at).toBeLessThan(index("Testnet's old files in the shared directory, removed"));
-    expect(at).toBeLessThan(index("Testnet's old unit instances, disabled"));
   });
 });

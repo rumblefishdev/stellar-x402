@@ -25,8 +25,6 @@ export interface FileRow {
   readonly filter?: "include-emf" | "exclude-emf";
   /** Whether the file can carry EMF lines, so every line starts an event (AD-3). */
   readonly emf: boolean;
-  /** The symlink the metrics entry reads, so it keeps its own saved offset (decision 1). */
-  readonly symlinkTo?: string;
 }
 
 export const FILES: readonly FileRow[] = [
@@ -36,14 +34,6 @@ export const FILES: readonly FileRow[] = [
     stream: "facilitator",
     filter: "exclude-emf",
     emf: true,
-  },
-  {
-    path: `${TESTNET_DIR}/emf/facilitator.log`,
-    group: "metrics",
-    stream: "facilitator",
-    filter: "include-emf",
-    emf: true,
-    symlinkTo: "../facilitator.log",
   },
   {
     path: `${TESTNET_DIR}/facilitator.err.log`,
@@ -59,6 +49,23 @@ export const FILES: readonly FileRow[] = [
   },
   { path: `${SERVER_DIR}/cloudflared.log`, group: "app", stream: "cloudflared", emf: false },
   { path: `${TESTNET_DIR}/deploy.log`, group: "app", stream: "deploy", emf: false },
+  // Mainnet's own units (0126, ADR 0016), in /var/log/x402/pubnet, each to a stream named for it.
+  // No EMF entry: the facilitator's metrics go to Prometheus (0139).
+  {
+    path: "pubnet/facilitator.log",
+    group: "app",
+    stream: "facilitator-pubnet",
+    filter: "exclude-emf",
+    emf: true,
+  },
+  {
+    path: "pubnet/facilitator.err.log",
+    group: "app",
+    stream: "facilitator-stderr-pubnet",
+    emf: false,
+  },
+  { path: "pubnet/postgres-pubnet.log", group: "app", stream: "postgres-pubnet", emf: false },
+  { path: "pubnet/deploy.log", group: "app", stream: "deploy-pubnet", emf: false },
   // The portal's backend and its deploy (0106). The backend's lines carry jti, act, the outcome and
   // a short key_id, never the owner or a Discord id.
   { path: `${SERVER_DIR}/portal.log`, group: "app", stream: "portal", emf: false },

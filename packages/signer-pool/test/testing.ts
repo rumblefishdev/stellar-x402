@@ -59,8 +59,6 @@ export class FakeRpc implements SorobanRpc {
   simulation: "ok" | "error" | "restore" = "ok";
   /** The `authMode` of each simulation. */
   readonly authModes: (string | undefined)[] = [];
-  /** Answer for `getFeeStats`; it throws while unset. */
-  feeStats?: rpc.Api.GetFeeStatsResponse;
   resourceFee = 40_000;
   /** Every included transaction fails on-chain (still consuming its sequence number). */
   failOnChain = false;
@@ -99,12 +97,6 @@ export class FakeRpc implements SorobanRpc {
     const entries =
       seq === undefined ? [] : [accountEntry(accountId, seq, [], this.balances.get(address))];
     return { entries, latestLedger: this.ledger };
-  }
-
-  async getFeeStats(): Promise<rpc.Api.GetFeeStatsResponse> {
-    this.count("getFeeStats");
-    if (!this.feeStats) throw new Error("not used");
-    return this.feeStats;
   }
 
   async simulateTransaction(

@@ -89,9 +89,6 @@ function sharedNetwork() {
   // The fee account holds the float (ADR 0013), well above the floor.
   const fake = new PaymentRpc({ [channel]: 1_000n, [facilitator.publicKey()]: 1n });
   fake.balances.set(facilitator.publicKey(), 10_000_000_000n);
-  fake.feeStats = {
-    sorobanInclusionFee: { p90: "1000" },
-  } as unknown as NonNullable<FakeRpc["feeStats"]>;
   const read = fake.getLatestLedger.bind(fake);
   let frozen = true;
   fake.getLatestLedger = async () => {
@@ -131,6 +128,7 @@ async function composed(rpc: SorobanRpc, lease: boolean) {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
     DATABASE_URL: db.urlFor(db.schema),
     CLIENT_IP: "socket",
+    RPC_URLS: "http://127.0.0.1:9",
     SEARCH_MODEL_URL: "http://127.0.0.1:9",
     CHANNELS: channel,
     SETTLE_BUDGET_MS: "1000",

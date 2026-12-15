@@ -36,6 +36,8 @@ findings resolved, so that mainnet opens only on code someone has tried to break
 
 - The RFP requires a "Security review before mainnet production" and lists a "Security review
   report with resolved findings" as a deliverable (`docs/rfp/07-x402-facilitator-bazaar.md`).
+- Mainnet opens before this review (0171, decided 2026-12-15): the review runs on its own, and
+  the evidence for Tranche #3 says why mainnet opened first.
 - `docs/planning/m1-epics.md` puts the report out of Tranche 1.
 - `docs/security/README.md` plans one review of the facilitator before mainnet and one of the
   `UptoProxy` contract. `docs/threat-model.md` still lists catalog integrity, auth-entry

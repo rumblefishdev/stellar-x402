@@ -32,6 +32,7 @@ const minimal = {
   CHANNELS: `${CHANNEL_A}, ${CHANNEL_B}`,
   CLIENT_IP: "socket",
   DATABASE_URL: "postgres://db.internal/x402",
+  RPC_URLS: "https://rpc.example",
   SEARCH_MODEL_URL: "http://search-model:8080",
 };
 /** Pubnet is refused until the hot key's re-check (0048) lands; 0090, 0107 and 0027 have. */
@@ -61,11 +62,11 @@ describe("parseConfig", () => {
       network: "stellar:testnet",
       port: 4021,
       logLevel: "info",
-      rpcUrls: ["https://soroban-testnet.stellar.org"],
+      rpcUrls: ["https://rpc.example"],
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: undefined, escalation: undefined },
+      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n, escalation: undefined },
       settlement: {
         minValidityLedgers: 4,
         maxValidityLedgers: 66,
@@ -190,17 +191,21 @@ describe("parseConfig", () => {
       CLIENT_IP: " socket ",
       DATABASE_URL: " postgres://db.internal/x402 ",
       SEARCH_MODEL_URL: " http://search-model:8080 ",
-      RPC_URLS: "",
+      RPC_URLS: " https://rpc.example ",
+      LISTEN_HOST: "",
       PORT: " ",
     });
     expect(config.signer).toEqual(SIGNER);
     expect(config.channels).toEqual([CHANNEL_A]);
     expect(config.http.clientIp).toBe("socket");
+    expect(config.rpcUrls).toEqual(["https://rpc.example"]);
+    expect(config.host).toBeUndefined();
     expect(config.port).toBe(4021);
   });
 
   it("names missing required values", () => {
     expect(problems({})).toEqual([
+      "RPC_URLS is required",
       "FACILITATOR_ADDRESS is required",
       "OPENBAO_SOCKET is required",
       "OPENBAO_KEY is required",
@@ -320,17 +325,14 @@ describe("parseConfig", () => {
     ).toMatchObject({ maxFeeStroops: 1000n, inclusionFeeStroops: 499n });
   });
 
-  it("keeps twice the fee-stats floor below the fee ceiling without a fixed bid", () => {
-    for (const max of ["100", "200"]) {
-      expect(problems({ ...minimal, MAX_FEE_STROOPS: max })).toEqual([
-        "MAX_FEE_STROOPS must be above 200, twice the fee-stats bid's floor",
-      ]);
-    }
-    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "201" }).fees.maxFeeStroops).toBe(201n);
-    // A fixed bid replaces the floor: 2 × 100 < 201.
-    expect(
-      parseConfig({ ...minimal, MAX_FEE_STROOPS: "201", INCLUSION_FEE_STROOPS: "100" }).fees,
-    ).toMatchObject({ maxFeeStroops: 201n, inclusionFeeStroops: 100n });
+  it("holds the default bid to the same rule when only the ceiling is lowered", () => {
+    expect(problems({ ...minimal, MAX_FEE_STROOPS: "2000" })).toEqual([
+      "INCLUSION_FEE_STROOPS must be below half of MAX_FEE_STROOPS",
+    ]);
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "2001" }).fees).toMatchObject({
+      maxFeeStroops: 2_001n,
+      inclusionFeeStroops: 1_000n,
+    });
   });
 
   it("keeps the /settle budget at or above /verify's: the seller calls both, settle after serving", () => {
@@ -527,10 +529,12 @@ describe("parseConfig", () => {
       "RPC_URLS must list at least one URL",
       PUBNET_REFUSED,
     ]);
-    expect(problems({ ...minimal, ...pubnet })).toEqual([
-      "RPC_URLS is required outside testnet",
-      PUBNET_REFUSED,
-    ]);
+    // Testnet has no default either.
+    for (const missing of [undefined, ""])
+      for (const network of [{}, pubnet])
+        expect(problems({ ...minimal, ...network, RPC_URLS: missing })).toEqual([
+          "RPC_URLS is required",
+        ]);
   });
 });
 
@@ -597,6 +601,7 @@ describe("settings read from files", () => {
   it("reads DATABASE_URL_FILE and RPC_URLS_FILE, trimming the file's newline", () => {
     const config = parseConfig({
       ...withoutDatabaseUrl,
+      RPC_URLS: undefined,
       DATABASE_URL_FILE: file("database-url", "postgres://db.internal/x402\n"),
       RPC_URLS_FILE: file("rpc-urls", "https://rpc-0.example, https://rpc-1.example\n"),
     });
@@ -611,6 +616,7 @@ describe("settings read from files", () => {
     // deploy/<network>/rpc-urls.<network> (0117): every image reads it as a comma list.
     const config = parseConfig({
       ...minimal,
+      RPC_URLS: undefined,
       RPC_URLS_FILE: file("rpc-urls-lines", "https://rpc-1.example,\nhttps://rpc-0.example,\n"),
     });
     expect(config.rpcUrls).toEqual(["https://rpc-1.example", "https://rpc-0.example"]);

@@ -35,6 +35,7 @@ const env = {
   PORT: "0",
   LISTEN_HOST: "127.0.0.1",
   LOG_LEVEL: "error",
+  RPC_URLS: "http://127.0.0.1:9",
   SEARCH_MODEL_URL: "http://127.0.0.1:9",
 };
 

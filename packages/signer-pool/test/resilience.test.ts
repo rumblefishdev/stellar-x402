@@ -44,6 +44,7 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),
     channels: channels.slice(0, n),
+    inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
     onEvent: (e) => events.push(e),
@@ -436,7 +437,6 @@ function endpoint(behaviour: "ok" | "fail" | "hang", calls: string[] = []): Soro
     sendTransaction: answer("sendTransaction", "sent"),
     getTransaction: answer("getTransaction", "tx"),
     getLatestLedger: answer("getLatestLedger", { sequence: 1 }),
-    getFeeStats: answer("getFeeStats", "fees"),
   } as unknown as SorobanRpc;
 }
 
@@ -468,7 +468,7 @@ describe("FallbackRpc", () => {
       ],
       { timeoutMs: 10 },
     );
-    expect(await rpc.getFeeStats()).toBe("fees");
+    expect(await rpc.getLedgerEntries()).toBe("entries");
     expect(rpc.active).toBe("fast");
   });
 
@@ -581,7 +581,7 @@ function switchable(state: { mode: "ok" | "fail" | "hang"; ledger: number }): So
   return {
     ...endpoint("ok"),
     getLatestLedger: () => run(() => ({ sequence: state.ledger })),
-    getFeeStats: () => run(() => "fees"),
+    getLedgerEntries: () => run(() => "entries"),
     sendTransaction: () => run(() => "sent"),
   } as unknown as SorobanRpc;
 }
@@ -679,8 +679,8 @@ describe("FallbackRpc's shared active endpoint", () => {
   it("names the method whose call failed in onSwitch", async () => {
     const { rpc, a, switches } = pair();
     a.mode = "fail";
-    await rpc.getFeeStats();
-    expect(switches).toEqual(["a->b by getFeeStats"]);
+    await rpc.getLedgerEntries();
+    expect(switches).toEqual(["a->b by getLedgerEntries"]);
   });
 
   it("keeps the answer when onSwitch throws", async () => {

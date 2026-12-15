@@ -2,7 +2,8 @@
 id: "0075"
 title: "Seller guide to getting a service listed in the Bazaar"
 type: FEATURE
-status: backlog
+status: active
+owner: bstruzyk
 milestone: 3
 related_adr: ["0008"]
 related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164"]
@@ -39,6 +40,10 @@ history:
     note: >
       Takes in 0094's recommendation: the guide's first step is checking that payTo can receive
       the asset, the only signal a seller can get before its first payment.
+  - date: "2026-12-14"
+    status: active
+    who: bstruzyk
+    note: "Started again."
 ---
 
 # Seller guide to getting a service listed in the Bazaar

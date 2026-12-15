@@ -49,7 +49,7 @@ export class RpcUnavailableError extends Error {
 /**
  * A {@link SorobanRpc} over several endpoints, one of them active.
  *
- * Reads that any endpoint may answer (`getLatestLedger`, `getLedgerEntries`, `getFeeStats`) go to
+ * Reads that any endpoint may answer (`getLatestLedger`, `getLedgerEntries`) go to
  * the active endpoint, and to every other one too when it has not answered in `hedgeDelayMs` or
  * has failed. The first answer is returned, and its endpoint becomes active unless it trails the
  * others by more than `maxLagLedgers`. So calls stay on the fastest endpoint that keeps up, and
@@ -140,8 +140,6 @@ export class FallbackRpc implements SorobanRpc {
     this.inTurn("getTransaction", (r) => r.getTransaction(...a));
   getLatestLedger: SorobanRpc["getLatestLedger"] = (...a) =>
     this.hedged("getLatestLedger", (r) => r.getLatestLedger(...a));
-  getFeeStats: SorobanRpc["getFeeStats"] = (...a) =>
-    this.hedged("getFeeStats", (r) => r.getFeeStats(...a));
 
   sendTransaction: SorobanRpc["sendTransaction"] = async (...a) => {
     const { index: from, token } = this.begin();
@@ -267,8 +265,8 @@ function unavailable(cause: unknown): RpcUnavailableError {
 }
 
 /**
- * The ledger an answer was read at: `getLatestLedger` gives `sequence`, `getLedgerEntries` and
- * `getFeeStats` give `latestLedger`.
+ * The ledger an answer was read at: `getLatestLedger` gives `sequence`, `getLedgerEntries` gives
+ * `latestLedger`.
  */
 function ledgerOf(answer: unknown): number | undefined {
   if (typeof answer !== "object" || answer === null) return undefined;
