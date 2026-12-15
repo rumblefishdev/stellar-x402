@@ -5,18 +5,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { renamed } from "./mainnets-names.js";
 import { copied, directory, enabled, param, PLAYBOOK, RENDERED } from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
 /** Without comments and blank lines: only settings count. */
 const code = (text: string) => text.replace(/^\s*#.*\n/gm, "").replace(/^\s*\n/gm, "");
-/** Testnet's text under mainnet's names. */
-const renamed = (text: string) =>
-  text
-    .replaceAll("x402-production", "x402-pubnet")
-    .replaceAll("testnet", "pubnet")
-    .replaceAll("TESTNET", "PUBNET");
 const SRV = "/srv/x402/pubnet";
 
 describe("mainnet's compose file", () => {

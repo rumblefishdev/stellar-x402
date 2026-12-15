@@ -283,6 +283,6 @@ hub sees from that moment.
 - [ ] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
       facilitator or search model of either fires its own
 - [ ] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
-- [ ] The parity test passes, and fails when a testnet unit is added without its mainnet one
+- [x] The parity test passes, and fails when a testnet unit is added without its mainnet one
 - [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
