@@ -10,10 +10,13 @@ import { PLAYBOOK } from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
-/** Only settings count: no comments, no blank lines, a line continued with `\` as one line. */
-const code = (text: string) =>
+/**
+ * Only settings count: no comments, no blank lines, a line continued with `\` as one line. In a unit
+ * and a `.conf` a comment is a whole line: a `#` after a setting is part of its value.
+ */
+const code = (file: string, text: string) =>
   text
-    .replace(/(^|[ \t]+)#.*$/gm, "")
+    .replace(/^systemd\/|\.conf$/.test(file) ? /^[ \t]*#.*$/gm : /(^|[ \t]+)#.*$/gm, "")
     .replace(/\\\n\s*/g, " ")
     .replace(/^\s*\n/gm, "");
 
@@ -66,6 +69,11 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
     file: PLAYBOOK_FILE,
     texts: ["command=/srv/x402/testnet/deploy.sh"],
     why: "mainnet's line reads a deploy key of its own, which task 0171 still has to make",
+  },
+  {
+    file: PLAYBOOK_FILE,
+    texts: [":role/x402-production-logging"],
+    why: "the server's one role for logs, which carries both networks' logs",
   },
   {
     file: "libexec/x402-host-probe",
@@ -156,24 +164,28 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
   },
 ];
 
-/** What runs for both networks. Not `scripts`, which run by hand or in CI, most on testnet alone. */
-const SHARED_DIRS = [
-  "systemd",
-  "libexec",
-  "metrics",
-  "openbao",
-  "logrotate",
-  "cloudwatch-agent",
-  "production",
+/** Not compared: what never runs on the server, and what is compared on its own below. */
+const NOT_SHARED = [
+  "ansible", // its playbook is read below as it renders
+  "node_modules",
+  "pubnet",
+  "scripts", // run by hand or in CI, most on testnet alone
+  "secrets", // a rehearsal's own, ignored by git
+  "test",
+  "testnet",
 ];
+const sharedDirs = readdirSync(DEPLOY, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && !NOT_SHARED.includes(d.name))
+  .map((d) => d.name);
+
+const filesIn = (dir: string) =>
+  readdirSync(join(DEPLOY, dir), { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => relative(DEPLOY, join(f.parentPath, f.name)));
 
 const testnetsFiles = [
-  ...readdirSync(join(DEPLOY, "testnet")).map((f) => `testnet/${f}`),
-  ...SHARED_DIRS.flatMap((dir) =>
-    readdirSync(join(DEPLOY, dir))
-      .filter((f) => f.includes("testnet"))
-      .map((f) => `${dir}/${f}`),
-  ),
+  ...filesIn("testnet"),
+  ...sharedDirs.flatMap(filesIn).filter((file) => file.includes("testnet")),
 ];
 
 describe("testnet's own files", () => {
@@ -181,23 +193,23 @@ describe("testnet's own files", () => {
     expect(existsSync(join(DEPLOY, renamed(file))), `${renamed(file)} is missing`).toBe(true);
     // The providers are each network's own; pubnet-unit.test.ts checks the list's form.
     if (file === "testnet/rpc-urls.testnet") return;
-    let expected = renamed(code(read(file)));
+    let expected = renamed(code(file, read(file)));
     for (const d of DIFFERENCES.filter((d) => d.file === file)) {
       expect(expected, "DIFFERENCES lists a text testnet's file no longer has").toContain(
         d.testnet,
       );
       expected = expected.replaceAll(d.testnet, d.pubnet);
     }
-    expect(code(read(renamed(file))), `${renamed(file)} differs from ${file}`).toBe(expected);
+    expect(code(renamed(file), read(renamed(file))), `${renamed(file)} differs from ${file}`).toBe(
+      expected,
+    );
   });
 });
 
 describe("the files both networks share", () => {
-  const files = SHARED_DIRS.flatMap((dir) =>
-    readdirSync(join(DEPLOY, dir), { recursive: true, withFileTypes: true })
-      .filter((f) => f.isFile() && !/testnet|pubnet|\.test\.yml$/.test(f.name))
-      .map((f) => relative(DEPLOY, join(f.parentPath, f.name))),
-  );
+  const files = sharedDirs
+    .flatMap(filesIn)
+    .filter((file) => !/testnet|pubnet|\.test\.yml$/.test(file));
   const texts = [
     // Without its tasks' names, which are prose, and the quotes only a templated value needs.
     { file: PLAYBOOK_FILE, text: PLAYBOOK.replace(/^ {4}- name: .*$/gm, "").replaceAll('"', "") },
@@ -205,11 +217,11 @@ describe("the files both networks share", () => {
     ...files.map((file) => ({ file, text: read(file).replaceAll("{{ else", "\n{{ else") })),
     { file: INFRA, text: read(INFRA) },
   ];
-  // Testnet's Docker networks keep their `production` names until task 0172.
+  // Testnet's Docker networks and containers keep their `production` names until task 0172.
   const testnetAlone = (line: string) =>
-    /testnet|x402-production-(edge|db|search)/i.test(line) && !/pubnet/i.test(line);
+    /testnet|x402-production-[a-z]/i.test(line) && !/pubnet/i.test(line);
   const found = texts.flatMap(({ file, text }) => {
-    const lines = code(text)
+    const lines = code(file, text)
       .split("\n")
       .map((line) => line.trim());
     return [...new Set(lines)]
