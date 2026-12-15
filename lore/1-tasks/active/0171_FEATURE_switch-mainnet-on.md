@@ -161,9 +161,8 @@ hub sees from that moment.
     names no unit. Make each of them one alarm per network, or word them for both, when
     `stellar:pubnet` joins `networks`.
 - From the review of mainnet's unit (#321, 2026-12-09), before its first start:
-  - OpenBao's unit reports ready once testnet's socket answers
-    (`deploy/systemd/x402-openbao.service`); `x402@pubnet` orders itself after it, which doesn't
-    show that mainnet's socket is there. Wait for both.
+  - Done: OpenBao's unit reports ready once both networks' sockets exist
+    (`deploy/systemd/x402-openbao.service`), as `x402@pubnet` orders itself after it.
   - Mainnet's search model has `restart: unless-stopped`, as testnet's: after any start of the
     unit it keeps running and comes back at every boot, also after a failed first deploy stopped
     `x402@pubnet`. Its database, started by the deploy's `Wants=`, stays up until a reboot.

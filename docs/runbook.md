@@ -3024,7 +3024,8 @@ sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.t
 ```
 
 If OpenBao doesn't start or stays sealed, put its old files back and go on: testnet needs nothing
-of the new ones, and mainnet's listener waits for another day. The next playbook run would copy the
+of the new ones, and mainnet's listener waits for another day. Put back its unit of that time too:
+today's waits for mainnet's socket, which the old files don't make. The next playbook run would copy the
 new ones back, for OpenBao to start on at its next restart: before it, take the listener and its
 volume out of `deploy/openbao/` by pull request.
 
