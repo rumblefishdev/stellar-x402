@@ -3,7 +3,7 @@ import type { FacilitatorStellarSigner } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/facilitator";
 import type { Config } from "../config.js";
 import { rpcEndpointName, type Logger } from "../logger.js";
-import { atCurrentBid, type FeeSettings } from "./fees.js";
+import { settlementInclusionFee, type FeeSettings } from "./fees.js";
 import { failoverUpstream, type EndpointFailure } from "./upstream-failover.js";
 import {
   UNEXPECTED_VERIFY_ERROR,
@@ -14,8 +14,7 @@ import {
 
 /**
  * How long upstream `verify()` may take on one RPC URL, the same as `FallbackRpc`'s timeout, which
- * `main()` sets to it. The fee-stats bid is read before it starts (AD-10), so it covers the
- * upstream call alone. Also the bound of each probe read and of undici's header and body waits.
+ * `main()` sets to it. Also the bound of each probe read and of undici's header and body waits.
  */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
@@ -24,15 +23,10 @@ export const UPSTREAM_DEADLINE_SLACK_MS = 1_000;
 
 /**
  * The deadline of the whole upstream call (AD-3): `timeoutMs` (10 s) for each of `urls` RPC URLs,
- * plus, with fee-stats bids, the bid read before them, which `FallbackRpc` bounds at 10 s per URL,
  * plus 1 s of slack. The AD-22 ledger read and the trustline lookup after it are not included.
  */
-export function upstreamDeadlineMs(
-  urls: number,
-  feeStats: boolean,
-  timeoutMs = UPSTREAM_TIMEOUT_MS,
-): number {
-  return (timeoutMs + (feeStats ? UPSTREAM_TIMEOUT_MS : 0)) * urls + UPSTREAM_DEADLINE_SLACK_MS;
+export function upstreamDeadlineMs(urls: number, timeoutMs = UPSTREAM_TIMEOUT_MS): number {
+  return timeoutMs * urls + UPSTREAM_DEADLINE_SLACK_MS;
 }
 
 /** What `buildUpstream` passes to `ExactStellarScheme`, besides the facilitator's signer. */
@@ -62,8 +56,8 @@ export function failureReason(failure: EndpointFailure | { error: unknown }): st
 
 /**
  * Upstream verify from the config, with its deadline (AD-3, AD-10): one `ExactStellarScheme` per
- * `RPC_URLS` entry, with the fee ceiling and the fee a settlement pays at the shared bid, read once
- * per call, behind `failoverUpstream`, which starts each call on `active`'s URL (the shared
+ * `RPC_URLS` entry, with the fee ceiling and the fee a settlement pays at the shared bid, behind
+ * `failoverUpstream`, which starts each call on `active`'s URL (the shared
  * {@link buildRpc}) and reports a throw or a timeout there. Logs `rpc_exhausted` (warn, with
  * `component: "verify"`, the network and `RPC_URLS[i]#…` names) when every URL failed; switches
  * are `active`'s to log.
@@ -86,16 +80,14 @@ export function buildUpstream(
   const name = (i: number) => rpcEndpointName(config.rpcUrls[i]!, i);
   // Upstream reads one RPC URL, so there is one scheme per URL, in `RPC_URLS` order: the order of
   // `active`'s endpoints.
-  const endpoints = atCurrentBid(fees.inclusionFee, (inclusionFeeStroops) =>
-    config.rpcUrls.map((url, i) => ({
-      name: name(i),
-      verifier: makeScheme(facilitator, {
-        rpcConfig: { url },
-        maxTransactionFeeStroops: fees.maxFeeStroops,
-        inclusionFeeStroops,
-      }),
-    })),
-  );
+  const endpoints = config.rpcUrls.map((url, i) => ({
+    name: name(i),
+    verifier: makeScheme(facilitator, {
+      rpcConfig: { url },
+      maxTransactionFeeStroops: fees.maxFeeStroops,
+      inclusionFeeStroops: settlementInclusionFee(fees.inclusionFee),
+    }),
+  }));
   return {
     upstream: failoverUpstream(endpoints, {
       timeoutMs,
@@ -107,6 +99,6 @@ export function buildUpstream(
           tried: tried.map((t) => ({ rpc: t.name, reason: failureReason(t.failure) })),
         }),
     }),
-    upstreamTimeoutMs: upstreamDeadlineMs(config.rpcUrls.length, fees.feeStats, timeoutMs),
+    upstreamTimeoutMs: upstreamDeadlineMs(config.rpcUrls.length, timeoutMs),
   };
 }

@@ -103,7 +103,7 @@ async function verifyWith(
   const verify = buildVerifier(
     config,
     rpc,
-    feeSettings(config.fees, rpc),
+    feeSettings(config.fees),
     logger,
     memoryMetrics().for({ network: config.network }),
   );

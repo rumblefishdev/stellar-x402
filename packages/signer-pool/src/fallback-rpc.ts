@@ -146,8 +146,6 @@ export class FallbackRpc implements SorobanRpc {
     this.call("getTransaction", (r) => r.getTransaction(...a));
   getLatestLedger: SorobanRpc["getLatestLedger"] = (...a) =>
     this.call("getLatestLedger", (r) => r.getLatestLedger(...a));
-  getFeeStats: SorobanRpc["getFeeStats"] = (...a) =>
-    this.call("getFeeStats", (r) => r.getFeeStats(...a));
 
   sendTransaction: SorobanRpc["sendTransaction"] = async (...a) => {
     const { index: from, token } = this.begin();

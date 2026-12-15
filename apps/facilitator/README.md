@@ -716,9 +716,8 @@ needs a new payment (a new nonce), but only once this one can't land ("Ended", b
   payment. A nothing-sent record whose repeat the checks refuse turns `refused` too. A store that
   can't record the refusal is a 500: send the same payment again.
   `invalid_exact_stellar_payload_fee_exceeds_maximum` is our own fee estimate above our ceiling,
-  not a fault in the payment. With the bid from fee stats (no `INCLUSION_FEE_STROOPS`),
-  the bid adds at most 20,000 stroops of it (fee stats are capped at 10,000 and the estimate
-  counts the bid twice), so rent is what usually puts it there, and waiting seldom helps. When the
+  not a fault in the payment. The default bid adds 2,000 stroops of it
+  (1,000 per operation, counted twice), so rent is what usually puts it there, and waiting seldom helps. When the
   message names archived entries
   (`the payment's transaction lists N archived entries to restore: <LedgerKey XDR>, …`), restore
   them and sign a new payment once this one can't land ([below](#restoring-archived-entries)); one

@@ -189,7 +189,6 @@ export const CATALOG = [
         "read-retry",
         "send-retry",
         "prepared-ahead",
-        "fee-raised",
         "final",
         "refused",
         "other",

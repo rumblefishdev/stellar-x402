@@ -6,7 +6,7 @@ status: active
 owner: stkrolikiewicz
 milestone: 2
 related_adr: ["0011"]
-related_tasks: ["0138", "0027", "0089", "0109", "0118", "0125", "0127"]
+related_tasks: ["0138", "0027", "0089", "0109", "0118", "0125", "0127", "0010", "0184"]
 tags: [monitoring, alarms, cost, priority-medium, effort-large, platform]
 links:
   - ../../../../docs/monitoring.md
@@ -67,6 +67,12 @@ history:
       AC 1 measured by inventory, as in 0138: ~$8.30 a month (20 metrics, 22 alarms) against
       $8, the invoice flat from 26.11 to 30.11
       ([R-cost-check-2026-12-03](notes/R-cost-check-2026-12-03.md)). Not met yet.
+  - date: "2026-12-15"
+    status: active
+    who: karolkow
+    note: >
+      Criterion handed over from 0010: an alarm for settlements the network refuses or drops, before
+      mainnet.
 ---
 
 # Carry out the monitoring decision for the facilitator, with every alarm fired again
@@ -111,6 +117,9 @@ losing an alarm that protects money or a payment.
       outside it, shown once (2026-11-25; on 2026-11-24 it fired but never reached Slack)
 - [x] `docs/monitoring.md` and the runbook describe the new setup, and ADR 0011 matches it
       (2026-11-25, amended for the three deploys and Grafana behind Access)
+- [ ] Given the network refuses or drops several settlements in a short time, also when the pool
+      itself ends them, then an alarm fires, shown once (from 0010, before mainnet;
+      [below](#settlements-the-network-refuses-or-drops))
 
 ## Design Decisions
 
@@ -158,6 +167,22 @@ losing an alarm that protects money or a payment.
    `probe-silent` alarm back in CloudWatch would page twice for one stopped probe while the VM
    runs. Their descriptions name `x402-textfile-stale` instead of `probe-silent`, which left
    CloudWatch with the switch (#277). Revisit if the probe or the VM is found stopped for a day.
+
+## Settlements the network refuses or drops
+
+From 0010. The fee bid is now a fixed 1,000 stroops per operation and no longer follows the market. If
+ledger prices stay above it, most settlements fail, and no alarm says so:
+
+- `settlement-expired` reads `settlement_reconciled_total`, so it sees only what reconciliation ends.
+  A settlement the pool ends itself, refused by the network (`…_transaction_submission_failed`) or
+  past its bound (`…_transaction_expired`), reaches only `settlement_outcomes_total`.
+- No rule reads `settlement_outcomes_total`; it is on the dashboard only.
+- Its `result="error"` can't be the signal alone: it also counts refusals that are the payer's
+  fault. The `reason` that tells them apart is a log field, not a label
+  ([S-log-only-fields](notes/S-log-only-fields.md)). These two reasons need a label or a counter.
+
+Mainnet's worst day so far, 2025-04-16, had about 30% of its sampled ledgers above 1,000 stroops. 0184 sends
+such a settlement again; the alarm is still needed when the price stays high.
 
 ## For the switch
 

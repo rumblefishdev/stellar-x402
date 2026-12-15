@@ -44,6 +44,7 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),
     channels: channels.slice(0, n),
+    inclusionFee: 100,
     now: () => fake.closeTime * 1000,
     sleep: async () => {},
     onEvent: (e) => events.push(e),
@@ -436,7 +437,6 @@ function endpoint(behaviour: "ok" | "fail" | "hang", calls: string[] = []): Soro
     sendTransaction: answer("sendTransaction", "sent"),
     getTransaction: answer("getTransaction", "tx"),
     getLatestLedger: answer("getLatestLedger", { sequence: 1 }),
-    getFeeStats: answer("getFeeStats", "fees"),
   } as unknown as SorobanRpc;
 }
 
@@ -468,7 +468,7 @@ describe("FallbackRpc", () => {
       ],
       { timeoutMs: 10 },
     );
-    expect(await rpc.getFeeStats()).toBe("fees");
+    expect(await rpc.getLedgerEntries()).toBe("entries");
     expect(rpc.active).toBe("fast");
   });
 
@@ -581,7 +581,7 @@ function switchable(state: { mode: "ok" | "fail" | "hang"; ledger: number }): So
   return {
     ...endpoint("ok"),
     getLatestLedger: () => run(() => ({ sequence: state.ledger })),
-    getFeeStats: () => run(() => "fees"),
+    getLedgerEntries: () => run(() => "entries"),
     sendTransaction: () => run(() => "sent"),
   } as unknown as SorobanRpc;
 }
@@ -679,8 +679,8 @@ describe("FallbackRpc's shared active endpoint", () => {
   it("names the method whose call failed in onSwitch", async () => {
     const { rpc, a, switches } = pair();
     a.mode = "fail";
-    await rpc.getFeeStats();
-    expect(switches).toEqual(["a->b by getFeeStats"]);
+    await rpc.getLedgerEntries();
+    expect(switches).toEqual(["a->b by getLedgerEntries"]);
   });
 
   it("keeps the answer when onSwitch throws", async () => {
@@ -792,21 +792,21 @@ describe("FallbackRpc's shared active endpoint", () => {
       expect(switches).toEqual(["a->b", "b->c", "c->b"]);
     });
 
-    // `b` fails one fee-stats read, which wraps around to `a`; its ledger reads still answer.
+    // `b` fails one entries read, which wraps around to `a`; its ledger reads still answer.
     const blip = (aLedger: number, intervalMs = 1_000) => {
       const clock = { t: 0 };
       const switches: string[] = [];
       const failbacks: string[] = [];
       const probeFailures: unknown[] = [];
-      const ep = (name: string, ledger: number, fees: () => Promise<unknown>) =>
+      const ep = (name: string, ledger: number, entries: () => Promise<unknown>) =>
         ({
           ...endpoint("ok"),
           getLatestLedger: async () => ({ sequence: ledger }),
-          getFeeStats: fees,
+          getLedgerEntries: entries,
         }) as unknown as SorobanRpc;
       const rpc = new FallbackRpc(
         [
-          { name: "a", rpc: ep("a", aLedger, async () => "fees from a") },
+          { name: "a", rpc: ep("a", aLedger, async () => "entries from a") },
           { name: "b", rpc: ep("b", 100, () => Promise.reject(new Error("blip"))) },
         ],
         {
@@ -824,7 +824,7 @@ describe("FallbackRpc's shared active endpoint", () => {
     it("keeps calls off a first endpoint that answers a wrapped-around read: it probes at once", async () => {
       // `a` came back 50 ledgers behind; its answer to the read must not bring calls back.
       const { rpc, switches, failbacks, probeFailures } = blip(50);
-      expect(await rpc.getFeeStats()).toBe("fees from a");
+      expect(await rpc.getLedgerEntries()).toBe("entries from a");
       expect(rpc.active).toBe("b");
       await vi.waitFor(() => expect(probeFailures).toEqual([{ name: "a", lagLedgers: 50 }]));
       expect(rpc.active).toBe("b");
@@ -834,7 +834,7 @@ describe("FallbackRpc's shared active endpoint", () => {
 
     it("returns to a first endpoint that answers a wrapped-around read once its probe finds it caught up", async () => {
       const { rpc, switches, failbacks, probeFailures } = blip(99);
-      expect(await rpc.getFeeStats()).toBe("fees from a");
+      expect(await rpc.getLedgerEntries()).toBe("entries from a");
       await vi.waitFor(() => expect(failbacks).toEqual(["b->a lag 1"]));
       expect(rpc.active).toBe("a");
       expect(switches).toEqual(["a->b by verify"]);
@@ -843,27 +843,27 @@ describe("FallbackRpc's shared active endpoint", () => {
 
     it("starts one probe per 5 s for reads that keep failing on the active endpoint", async () => {
       const { rpc, clock, probeFailures } = blip(50, 60_000);
-      await rpc.getFeeStats();
+      await rpc.getLedgerEntries();
       await vi.waitFor(() => expect(probeFailures).toHaveLength(1));
       clock.t = 4_999;
-      await rpc.getFeeStats();
+      await rpc.getLedgerEntries();
       await new Promise((resolve) => setTimeout(resolve, 5));
       expect(probeFailures).toHaveLength(1);
       clock.t = 5_000;
-      await rpc.getFeeStats();
+      await rpc.getLedgerEntries();
       await vi.waitFor(() => expect(probeFailures).toHaveLength(2));
       expect(rpc.active).toBe("b");
     });
 
     it("moves a read that fails on the last endpoint to the next fallback, though the first answers", async () => {
       const switches: string[] = [];
-      const fees = (from: string) => async () => `fees from ${from}`;
-      const ep = (getFeeStats: () => Promise<unknown>) =>
-        ({ ...endpoint("ok"), getFeeStats }) as unknown as SorobanRpc;
+      const entries = (from: string) => async () => `entries from ${from}`;
+      const ep = (getLedgerEntries: () => Promise<unknown>) =>
+        ({ ...endpoint("ok"), getLedgerEntries }) as unknown as SorobanRpc;
       const rpc = new FallbackRpc(
         [
-          { name: "a", rpc: ep(fees("a")) },
-          { name: "b", rpc: ep(fees("b")) },
+          { name: "a", rpc: ep(entries("a")) },
+          { name: "b", rpc: ep(entries("b")) },
           { name: "c", rpc: ep(() => Promise.reject(new Error("blip"))) },
         ],
         {
@@ -875,9 +875,9 @@ describe("FallbackRpc's shared active endpoint", () => {
       const t1 = rpc.markFailed(0, rpc.begin().token, new Error("x"), "verify")!;
       rpc.markFailed(1, t1, new Error("x"), "verify");
       // `c` fails, and the read wraps around to `a` before it reaches `b`.
-      expect(await rpc.getFeeStats()).toBe("fees from a");
+      expect(await rpc.getLedgerEntries()).toBe("entries from a");
       expect(rpc.active).toBe("b");
-      expect(switches).toEqual(["a->b by verify", "b->c by verify", "c->b by getFeeStats"]);
+      expect(switches).toEqual(["a->b by verify", "b->c by verify", "c->b by getLedgerEntries"]);
     });
 
     it("probes, not moves, when a read from the first fallback failed on every fallback", async () => {
@@ -899,7 +899,7 @@ describe("FallbackRpc's shared active endpoint", () => {
         },
       );
       rpc.markFailed(0, rpc.begin().token, new Error("x"), "verify");
-      expect(await rpc.getFeeStats()).toBe("fees");
+      expect(await rpc.getLedgerEntries()).toBe("entries");
       // `b` can't read its own ledger, so the probe returns calls to `a` (0045 decision 11).
       await vi.waitFor(() => expect(failbacks).toEqual(["b->a lag 0"]));
       expect(rpc.active).toBe("a");

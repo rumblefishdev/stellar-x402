@@ -89,9 +89,6 @@ function sharedNetwork() {
   // The fee account holds the float (ADR 0013), well above the floor.
   const fake = new PaymentRpc({ [channel]: 1_000n, [facilitator.publicKey()]: 1n });
   fake.balances.set(facilitator.publicKey(), 10_000_000_000n);
-  fake.feeStats = {
-    sorobanInclusionFee: { p90: "1000" },
-  } as unknown as NonNullable<FakeRpc["feeStats"]>;
   const read = fake.getLatestLedger.bind(fake);
   let frozen = true;
   fake.getLatestLedger = async () => {

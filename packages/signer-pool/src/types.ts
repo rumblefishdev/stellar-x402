@@ -12,7 +12,6 @@ export type SorobanRpc = Pick<
   | "sendTransaction"
   | "getTransaction"
   | "getLatestLedger"
-  | "getFeeStats"
 >;
 
 /**
