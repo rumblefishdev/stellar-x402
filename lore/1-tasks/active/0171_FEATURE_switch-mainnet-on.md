@@ -63,14 +63,15 @@ hub sees from that moment.
 
 ## Context
 
-- Its preparation can start now: mainnet's units, backups, signals and alarms, the tests that hold
-  mainnet's unit to testnet's, the top-up written out, and the owner's steps that spend no money
-  (key, AppRole, `.env`, deploy key, the `production-pubnet` environment).
-- Opening mainnet to payments waits for:
-  - the parts of 0038 that gate traffic: what a promotion must pass, the environment's reviewers,
-    the edge's limits and the registry's pool;
-  - 0126's last PR and 0179's parts 1 and 2: the router drops a seller's API key on its way to
-    testnet, and the threat model has the router's entry.
+- The opening comes first, with the least a first payment needs: the config's refusal gone, the
+  RPC URL list, the WAL push and daily backup, the units enabled, the owner's steps on the server
+  (the runbook's Opening mainnet), a first deploy by hand, and then the router's entry with testnet
+  still the default network. The rest of this list follows the opening: alarms, the guard on the
+  RPC URL list, the restore drill, the deploy from GitHub and its image checks, the default
+  network, the portal.
+- The router's entry waits for 0179's parts 1 and 2: the router drops a seller's API key on its way
+  to testnet, and the threat model has the router's entry. 0038's edge limits and the registry's
+  pool follow the opening: mainnet serves only the holders of keys issued by hand until then.
 - Mainnet opens before the security review (0121) and before a phone or SMS route for the alarms
   (0151). Both run on their own. The RFP asks for "Security review before mainnet production";
   the evidence for Tranche #3 says why mainnet opened first: the review waits for the SCF Audit
