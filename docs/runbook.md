@@ -2519,7 +2519,21 @@ answer. In that time a new `/settle` on a connection the tunnel already holds ge
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
 the tunnel, on every network.
 
-**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+After a deploy from GitHub, a rollback by digest included, the workflow's `payment` job settles one
+payment on testnet through the public address. It marks no digest: **Deploy pubnet** reads the
+facilitator's mark alone. It needs `E2E_API_KEY` as the facilitator's does (Deploy, above). A failed
+payment makes the run red and leaves the router on the new image. If testnet or friendbot was down,
+re-run the job: it pays through whatever router runs then. If the router is broken, deploy the last
+good digest.
+
+**With a facilitator deploy in the same promotion:** each waits for its own approval. Approve the
+second once the first's run has ended, its payment included: nothing holds one back for the other,
+and a restart of either can fail the other's payment. Then re-run the failed `payment` job once
+both deploys have ended; until the facilitator's passes, its digest has no mark and **Deploy
+pubnet** refuses it.
+
+**After a router deploy on the server,** which makes no payment, or when the payment failed, show
+that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
 `/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
