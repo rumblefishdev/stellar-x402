@@ -2,7 +2,7 @@
 id: "0168"
 title: "Say in the README what is live and who sells per request through it"
 type: DOCS
-status: active
+status: completed
 owner: akot
 related_adr: []
 related_tasks: ["0041", "0042"]
@@ -17,6 +17,12 @@ history:
     note: >
       Created and started. Item 3 of the M1/M2 polish list (every doc says how pay per request
       works now), the part in this repository.
+  - date: "2026-12-15"
+    status: completed
+    who: akot
+    note: >
+      Closed. #297 is merged: the README's status line and its "Pay per request" section, both
+      criteria met. Documentation only, no follow-up tasks.
 ---
 
 # Say in the README what is live and who sells per request through it
