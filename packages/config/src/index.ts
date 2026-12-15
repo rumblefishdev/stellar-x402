@@ -4,14 +4,6 @@ export const STELLAR_NETWORKS = {
   pubnet: "stellar:pubnet",
 } as const;
 
-/**
- * Whether a request for `network` must carry an API key: `stellar:pubnet` does, and every other
- * network, testnet first, takes none (ADR 0007's amendment of 2026-11-03). `network` is the
- * request's own `paymentRequirements.network`, unchecked, so it may be anything. The facilitator
- * checks the key by it, and the router passes the key on by it, so both follow one rule.
- */
-export const requiresApiKey = (network: unknown): boolean => network === STELLAR_NETWORKS.pubnet;
-
 export type StellarNetwork = (typeof STELLAR_NETWORKS)[keyof typeof STELLAR_NETWORKS];
 
 export function isStellarNetwork(value: string): value is StellarNetwork {

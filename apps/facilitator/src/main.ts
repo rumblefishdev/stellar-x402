@@ -11,7 +11,7 @@ import {
   type AccountPlan,
   type AccountPlanRecord,
 } from "@stellar-x402/api-keys";
-import { requiresApiKey, SEARCH_MODEL_ID } from "@stellar-x402/config";
+import { SEARCH_MODEL_ID } from "@stellar-x402/config";
 import {
   FallbackRpc,
   SettlementSubmitter,
@@ -39,6 +39,7 @@ import {
 } from "./config.js";
 import type { Config } from "./config.js";
 import type { AppDeps } from "./http/app.js";
+import { requiresApiKey } from "./http/api-key.js";
 import { supportedResponse } from "./http/supported.js";
 import { captureConsoleError, jsonLogger, rpcEndpointName, type Logger } from "./logger.js";
 import { memoryMetrics, type NetworkMetrics, type ProcessMetrics } from "./metrics.js";

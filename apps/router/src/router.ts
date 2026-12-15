@@ -1,6 +1,5 @@
 import http from "node:http";
 import { Readable } from "node:stream";
-import { requiresApiKey } from "@stellar-x402/config";
 import { createProxyServer } from "httpxy";
 
 /**
@@ -108,20 +107,16 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
             if (settlesInFlight === 0) settlesDone();
           });
         }
+        const network = paymentNetwork(body);
         // Not JSON, compressed, or naming no network: the default network's facilitator answers
         // it, as it answers any malformed request.
-        const network = paymentNetwork(body) ?? defaultNetwork;
+        if (network === undefined) return await forward(req, res, defaultNetwork, body);
         // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
         if (!served(network)) return sendJson(res, 200, unserved(path, network));
-        // A seller sends one key whatever the network. A facilitator that takes none must not see
-        // it: someone who broke into that one could use the key on the network that does.
-        if (!requiresApiKey(network)) delete req.headers.authorization;
         return await forward(req, res, network, body);
       }
       if (path.startsWith("/discovery/")) {
         const network = url.searchParams.get("network") ?? defaultNetwork;
-        // No network takes an API key here.
-        delete req.headers.authorization;
         return await forward(req, res, served(network) ? network : defaultNetwork);
       }
       if (path === "/health") return await health(res);

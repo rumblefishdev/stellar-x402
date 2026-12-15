@@ -44,13 +44,8 @@ path only.
 - **A router on the one address.** A small Node program of its own, with a forwarding library
   (`httpxy`), between the tunnel and the facilitators.
   - It reads `paymentRequirements.network` from the body of `/verify` and `/settle` and
-    forwards the request to that network's facilitator, body and headers unchanged but for
-    `Authorization`. It waits for the answer; it never redirects the client.
-  - It passes a seller's API key on only to a network that takes one, mainnet alone today (ADR
-    0007), and never on `/discovery/*` (task 0179). A seller's client sends one key whatever the
-    network, so testnet's facilitator would otherwise receive keys that mainnet accepts, and a
-    break-in there could read them. If testnet ever checks a key, `requiresApiKey` in
-    `@stellar-x402/config` names it, and the router follows that one rule.
+    forwards the request, body and headers unchanged, to that network's facilitator. It waits
+    for the answer; it never redirects the client.
   - It never retries a `/settle`, and when the client leaves it aborts the forwarded request, so
     the facilitator sees the client leave as it does today. It sets no time limit of its own on
     a forwarded answer, so it never cuts a settle the facilitator still runs within its budget
