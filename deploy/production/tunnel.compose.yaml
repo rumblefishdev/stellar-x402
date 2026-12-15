@@ -19,10 +19,9 @@ services:
       - entry
 
 # `edge` is testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its
-# subnet: the tunnel's route out, and where it reaches portal:4022, and facilitator:4021 until the
-# switch to the router (runbook, The router). `entry` the playbook makes: the tunnel reaches
-# router:4021 on it, and no facilitator joins it. External: this project neither makes nor
-# removes them, and cloudflared starts only once both exist.
+# subnet: the tunnel's route out, and where it reaches portal:4022. `entry` the playbook makes: the
+# tunnel reaches router:4021 on it, and no facilitator joins it. External: this project neither
+# makes nor removes them, and cloudflared starts only once both exist.
 networks:
   edge:
     external: true
