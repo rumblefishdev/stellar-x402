@@ -30,8 +30,8 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | ------------------------- | ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen), 2026-12-14 15:41:46 UTC (seen) |
 | `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                                                     |
-| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                                               |
-| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                                                          |
+| `uptime`                  | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                   |
+| `uptime-flapping`         | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                              |
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
@@ -154,13 +154,13 @@ that changed, fix it.
 The uptime probe, a Lambda in the Uptime stack for each network, reads
 `https://x402-facilitator.sorobanscan.com/health` through Cloudflare every minute and publishes
 that network's `ready` (1 or 0) to `x402-watch`. The router answers with each network's state under
-`networks`, and the probe reads its own there, whatever the status: the status follows the default
+`networks`, and the probe reads its own there, with a 200 or a 503: the status follows the default
 network. Its log is `/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line
 says what it read (`reason`).
 
 The same code runs twice more, a function and a schedule each, so that one probe failing can't
 silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
-target answers when it can serve (a network's own, whatever the status):
+target answers when it can serve (a network's own, also in the router's 503):
 
 | Function                                          | Reads                                                                                         | Ready when                        | Metric                | Alarm, group                          |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --------------------- | ------------------------------------- |

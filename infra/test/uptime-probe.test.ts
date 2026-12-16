@@ -100,8 +100,9 @@ describe("readReady on one network's part of the router's /health", () => {
     ],
     ["a router that doesn't list it", answer(200, health(true, undefined)), 0, /undefined/],
     ["no networks in the body", answer(200, '{"ready":true}'), 0, /undefined/],
-    ["the tunnel's 502", answer(502, "Bad gateway"), 0, /SyntaxError/],
-    ["a redirect", answer(302, ""), 0, /SyntaxError/],
+    ["the tunnel's 502", answer(502, "Bad gateway"), 0, /status 502/],
+    ["a redirect", answer(302, ""), 0, /status 302/],
+    ["a 503 that isn't the router's", answer(503, "<html>"), 0, /SyntaxError/],
   ])("reads %s", async (_, fetch, ready, reason) => {
     const r = await readReady({ url: URL, expect: READY, network: PUBNET, fetch });
     expect(r.ready).toBe(ready);
