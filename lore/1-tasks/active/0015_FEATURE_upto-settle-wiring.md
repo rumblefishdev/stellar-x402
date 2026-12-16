@@ -377,6 +377,42 @@ Decided by okarcz on 2026-12-16, before any code.
     (timeouts, channels, signing, the lease, the spend lane, the transaction's result) stay
     `exact`'s, shared by both schemes.
 
+## Decisions (slice 4, `/settle` for facilitator-delegated `upto`)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+1. **Slice 4 is the settle side; the proofs are slice 5.** Slice 4 builds the owner → payTo link
+   table, the owner check, the fee account's signed entry, the shared bound and the reopen after a
+   missed bound. ADR 0018's proofs (SEP-53, the payTo's `stellar.toml`, the C account verifier
+   contract) come next, in their own slice.
+2. **Until the proofs exist, an operator links by hand,** with `keys link <owner> <payTo>`, refused
+   on pubnet. The link records `operator` as its proof, so slice 5 can tell it from a proven one.
+   Mainnet never gets a link nobody proved.
+3. **The owner check comes first, then the signing,** the shared bound and the reopen, in that
+   order: the check that stops both attacks exists before the fee account signs anything.
+4. **Testnet stays keyless at `admit`.** `/settle` refuses a facilitator-delegated `upto` call with
+   no key, or whose key's owner isn't linked to the offer's payTo, with its own reason, before the
+   record lookup and without a `refused` row (slice 3 decisions 2 and 7). `exact` and self-managed
+   `upto` don't change (ADR 0018 decision 6).
+5. **The link table has the payTo as its key:** payTo, owner, when it was linked and the proof, so
+   a payTo has at most one owner (ADR 0018 decision 3).
+6. **The fee account signs through `signAuthEntry`** on the signer, and the adapter checks ADR
+   0017's shape itself: the credential is the fee account, the root is `settle_upto` on the
+   proxy with no sub-invocations, and the expiry is no later than the client's.
+7. **The bound comes from a fresh ledger read after the claim:** `min(client's
+   signatureExpirationLedger, latest + MAX_VALIDITY_LEDGERS)` is both the entry's expiry and the
+   transaction's `maxLedger`, passed to the pool for this call.
+8. **A sent envelope past its bound reopens only on a strict nonce read.** The facilitator reads
+   the client's nonce entry; unused reopens the record and signs a new entry for the same amount,
+   and a failed read answers 503 rather than guess (ADR 0017 decision 5).
+9. **A retired receiver authorizer waits** (ADR 0017 decision 6). Slice 4 signs only for the
+   current fee account, so the fee account must not be rotated while facilitator-delegated `upto`
+   runs: a rotation would leave payments in flight unpaid. This must be built before mainnet
+   (0171).
+10. **Tests:** unit tests for each piece, and the live script gets the delegated cases: the
+    client's own zero `/settle`, a stranger's `/settle` at the ceiling, and the owner's paid one.
+    `/supported` still doesn't list `upto`.
+
 ## Decisions (review of #391)
 
 Decided by okarcz on 2026-12-16, on Adam's review of #391 (slice 3). Each point of the review was
