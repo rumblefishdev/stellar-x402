@@ -40,12 +40,8 @@ shape has to be made in the document too, and the hub's copy replaced.
   120), so size the set for such stalls next to the load: with two channels, two of them make
   every new `/settle` wait for a channel until its budget ends. No metric shows a held channel
   yet (0089).
-- `NETWORK=stellar:pubnet` refuses to start until the hot key's reach is decided again (0048).
-  The rest of what it waited for has landed: a deploy can't reuse a channel left open (0090), a
-  failing signer raises an alarm (0027; pubnet gets its own once infra's `networks`, in
-  `infra/envs/production.json`, lists it), and each API key owner's settlements count in an
-  account of its own (0107, "Accounts and plans" below), so self-payments from many cheap
-  addresses can't use up a budget other sellers need.
+- `NETWORK=stellar:pubnet` takes only https RPC URLs and requires an API key on `/verify` and
+  `/settle` ("Accounts and plans" below).
 
 ## Callers and rate limits
 
@@ -173,7 +169,10 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   since the service would read that account as on `free`; the rest of the line is the note of
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
-  carry. `plans` prints every row: owner, plan, when, by whom and the note. The new key is printed
+  carry. After the row it warns, and still sets the plan, when the owner never had a key (a
+  revoked key counts as one): a typo in the id would otherwise go unseen (runbook, "Account
+  plans"). `plans`
+  prints every row: owner, plan, when, by whom and the note. The new key is printed
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
 
@@ -405,7 +404,7 @@ Labels come from closed sets; addresses are in log lines only.
 - log `spend_caller_missing` (error): a pubnet settlement with no caller, refused (above).
 - log `account_plan_unknown` (error) with the owner and the plan its row names, which the config
   doesn't have: the account is counted as `free` until the plan is set again or put back in
-  `ACCOUNT_PLANS`.
+  `ACCOUNT_PLANS`. At most once per account and plan name in 15 minutes, in each process.
 - `spend_breaker_opened_total{breaker}`; log `spend_breaker_opened` with the scope and its end.
 - `spend_failure_attributed_total{fault}`: `payer`, `pay_to`, `asset` or `ours`. Log
   `spend_failure_ours` (warn) with the failure cause, for a failure charged to us, and
@@ -642,12 +641,49 @@ fee upstream measured is in the `verified` and `settled` lines' `upstreamMessage
 `message`. An account (`G…`) holds a SAC's token in its trustline, or XLM in itself, so a
 G-address `payTo` never gets this reason, and another token keeps upstream's, since its balance's
 key isn't known. Only this path reads the entry, within 3 s, so no other `/verify` costs the call;
-a read that fails or takes longer keeps upstream's reason. `/settle`'s check before the claim
+a read that fails or takes longer keeps upstream's reason, and is logged as
+`pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one
 transfer from the seller's own account that created the balance, then a payment that settled
 (`test/live/pay-to-balance-missing.ts`, its results in `test/live/results/`).
+
+### `upto` (task 0015, in progress)
+
+With `UPTO_VERIFY=true` (testnet only, `false` by default), `/verify` judges an `upto` payment by the
+spec's rules, answering its `invalid_upto_stellar_*` reasons: the protocol fields, the client's one
+auth entry and its tree against the canonical UptoProxy, a `G…` client's signature against its
+account's signers and medium threshold (one more ledger read), the time bounds
+read from the latest ledger and the network's ledger close time, with 12 ledgers' margin on the
+allowance's window, the facilitator's own accounts, and the nonce on chain. Last comes the
+simulation of `settle_upto` at the maximum (spec §6), straight on the RPC, never signed or sent:
+
+- **Facilitator-delegated:** enforcing, the draft sourced from the fee account, whose authorization
+  is a source-account entry. The host checks the client's signature, a `C…` client's
+  `__check_auth` included, and its nonce, while nothing the facilitator signs leaves it, so ADR
+  0017's "sign after the claim" holds. Without the fee account's signature on the transaction the
+  draft can't land (testnet, 2026-12-14).
+- **Self-managed, a `G…` seller:** the same, the draft sourced from the seller's own account with
+  its source-account entry. The seller signs nothing at `/verify`, and a `C…` client's
+  `__check_auth` runs as in delegated mode (testnet, 2026-12-14).
+- **Self-managed, a `C…` seller** (task 0146): a contract can't be a transaction's source, so
+  recording with no auth entries (the RPC refuses recording with any), sourced from the fee
+  account. The two recorded trees must be the client's signed one and the seller's `settle_upto`
+  call. Recording never runs a `C…` client's `__check_auth`, so a `C…` client paying a `C…` seller
+  is refused with `simulation_failed`.
+- **Both:** only SAC tokens; any other gets `unexpected_balance_change`. The simulated writes may
+  be only `from`'s and `payTo`'s balances by the maximum, the `(from, proxy)` allowance, the nonce
+  entries of `from` and the receiver authorizer, and TTLs. A `C…` wallet whose `__check_auth`
+  writes its own storage (a spend counter, say) is refused for now; 0146 decides more.
+- **The fee:** against `UPTO_MAX_FEE_STROOPS` (500,000 by default; while `UPTO_VERIFY` is on, at
+  least `MAX_FEE_STROOPS`), on every enforcing simulation. Recording overestimates the resource fee
+  (624,875 stroops against 22,895 for one call), so a `C…` seller's payment's fee waits for
+  `/settle`'s enforcing simulation.
+
+`/settle` refuses every `upto` payment with
+`unsupported_scheme` before recording anything, and `/supported` doesn't list `upto`. With the flag
+off, an `upto` payment is refused as before.
 
 ## `/settle` answers
 
@@ -720,9 +756,8 @@ needs a new payment (a new nonce), but only once this one can't land ("Ended", b
   payment. A nothing-sent record whose repeat the checks refuse turns `refused` too. A store that
   can't record the refusal is a 500: send the same payment again.
   `invalid_exact_stellar_payload_fee_exceeds_maximum` is our own fee estimate above our ceiling,
-  not a fault in the payment. With the bid from fee stats (no `INCLUSION_FEE_STROOPS`),
-  the bid adds at most 20,000 stroops of it (fee stats are capped at 10,000 and the estimate
-  counts the bid twice), so rent is what usually puts it there, and waiting seldom helps. When the
+  not a fault in the payment. The default bid adds 2,000 stroops of it
+  (1,000 per operation, counted twice), so rent is what usually puts it there, and waiting seldom helps. When the
   message names archived entries
   (`the payment's transaction lists N archived entries to restore: <LedgerKey XDR>, …`), restore
   them and sign a new payment once this one can't land ([below](#restoring-archived-entries)); one

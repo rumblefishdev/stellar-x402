@@ -1,7 +1,7 @@
 # One run of the host probe (lore 0027 decision 10), started by x402-host-probe.timer: OpenBao,
 # the WAL folder and the push's stamp, the backup and snapshot stamps, the certificate and the agent's credentials, as
 # EMF lines in /var/log/x402/host/metrics.log and as node_exporter's textfiles in
-# /var/lib/x402/textfile (0139). Root: it reads Docker and testnet's socket. It
+# /var/lib/x402/textfile (0139). Root: it reads Docker and each network's socket. It
 # writes its own file, so its stderr stays in the journal.
 [Unit]
 Description=x402 host probe
@@ -11,5 +11,6 @@ After=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/libexec/x402/x402-host-probe
-# Its checks take 30 s at most; a run never overlaps the next minute's.
-TimeoutStartSec=50
+# Its checks take 70 s at most, when Docker and OpenBao hang: 30 s per network and 10 s for the
+# certificates. systemd never starts a second run beside one still running.
+TimeoutStartSec=80

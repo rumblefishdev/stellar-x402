@@ -29,7 +29,7 @@
   own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
   run as uid 5432, since 999 is the server's `pcp`) and 2026-12-08 (task 0117: the RPC URL list
   moves into the repo as a plain list per network, and only an RPC provider's API key stays a
-  credential)
+  credential) and 2026-12-15 (task 0171: each alarm judges one network alone)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -45,7 +45,10 @@
   2026-10-28: one facilitator for both networks in one `production` environment, with a database
   per network (task 0077); the per-network layout before it is in git history. 2026-12-04: a
   facilitator and a database server per network behind a router on the one hostname,
-  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126).
+  [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
+  worst-case table has no fee-stats rows (task 0010); and mainnet takes only an image a testnet
+  payment settled through, with no staging environment, `production`'s reviewers for mainnet's
+  environment, and Cloudflare's Free plan (task 0171).
 
 ## Context
 
@@ -95,9 +98,8 @@ a whole zone, to Cloudflare on the Free plan.
 ### Platform and containers
 
 - **Docker Compose on the company Hetzner server, in one environment, `production`,** which
-  serves testnet now and mainnet later. A staging environment may come later (0038); nothing
-  below needs renaming for it. [ADR 0016](0016-a-facilitator-per-network.md) makes a network the
-  unit on the server.
+  serves testnet now and mainnet later. [ADR 0016](0016-a-facilitator-per-network.md) makes a
+  network the unit on the server.
   - Our files live in `/srv/x402`, outside the ClickHouse project's directory, which that
     project's deploy overwrites, and are owned by our own Linux user, `x402`.
   - Each network has its own directory, `/srv/x402/<network>/` (`/srv/x402/testnet/`,
@@ -245,15 +247,13 @@ One request or one stop must never outlast the layer in front of it:
 - **The checks run inside the budget.** They are upstream verify plus the AD-22 ledger read,
   which `FallbackRpc` bounds at 10 s per RPC URL. Their worst case:
 
-  | `RPC_URLS`, bid                   | Upstream verify  | Ledger read  | Worst check            |
-  | --------------------------------- | ---------------- | ------------ | ---------------------- |
-  | before 0045, any                  | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
-  | 0045, 2 URLs, fixed bid           | 21 s             | 20 s         | 41 s                   |
-  | 0045, 2 URLs, fee-stats bid       | 41 s             | 20 s         | 61 s                   |
-  | 0045, 3 URLs (its cap), fee-stats | 61 s             | 30 s         | 91 s                   |
+  | `RPC_URLS`             | Upstream verify  | Ledger read  | Worst check            |
+  | ---------------------- | ---------------- | ------------ | ---------------------- |
+  | before 0045            | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
+  | 0045, 2 URLs           | 21 s             | 20 s         | 41 s                   |
+  | 0045, 3 URLs (its cap) | 31 s             | 30 s         | 61 s                   |
 
-  Upstream verify after 0045 is 10 s per URL, twice that with a fee-stats bid (the read before
-  the URLs), plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
+  Upstream verify after 0045 is 10 s per URL plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
   trustline lookup, at most 3 s, on the shared client (0078). Past the budget the answer is `…_timeout` before the claim, so the same
   payment may be sent again; a valid payment can still get it when the first URLs hang and the
   last one answers late. These worst cases need hung RPC URLs, not slow ones.
@@ -299,13 +299,14 @@ One request or one stop must never outlast the layer in front of it:
   every deploy, only from `deploy/production`, and deploys the digest its own build reports: a
   tag can be overwritten by any workflow that may write packages, so it is never read back. The
   image is public, so the server needs no registry credential.
-- **Production deploys the image built from `deploy/production`, with no promotion step.** A
+- **Production deploys the image built from `deploy/production`.** A
   successful deploy records its digest and SHA as a GitHub Deployment in the `production`
   environment, for rollback and the record. Each network deploys and rolls back on its own
-  ([ADR 0016](0016-a-facilitator-per-network.md)); since every network runs the same image, before
-  mainnet joins 0038 decides between a staging environment ahead of
-  production, whose recorded digest production would take (testnet → mainnet promotion, as this
-  ADR had it until 2026-10-28), and stricter rules on production deploys.
+  ([ADR 0016](0016-a-facilitator-per-network.md)); every network runs the same image.
+  After each testnet deploy of a new image one payment settles through it and marks the digest, and mainnet's
+  workflow takes only a marked digest (decided 2026-12-15, task 0171). The mark covers one `exact`
+  payment in XLM, not USDC, `upto` or mainnet's own settings. A staging environment ahead
+  of production was rejected: a third set of containers and channels to keep.
 - **GitHub Actions deploys over SSH:**
   - GitHub-hosted runners reach the server's SSH port, which the server's setup already opens to
     the internet, with key-only logins and fail2ban. There is no allowlist, since GitHub's address
@@ -387,9 +388,8 @@ One request or one stop must never outlast the layer in front of it:
     other than whoever made it, and no bypass, admins included. The
     workflow runs as it is on that branch, so a change to it is reviewed too.
     - A job outside those rules never gets the key.
-    - Before mainnet joins, 0038 weighs the rules the `mainnet` environment was to have: `v*`
-      tags, required reviewers, and "Prevent self-review", so the person who starts a deploy
-      can't approve it.
+    - Mainnet's environment, `production-pubnet`, gets `production`'s reviewers and rules: one
+      approval, never of one's own deploy, and no bypass for admins (decided 2026-12-15).
     - All four of us are repo admins, and an admin can switch the protection off. It stops
       unreviewed and accidental changes, not a deliberate admin, whose change stays in the
       repo's audit log.
@@ -397,8 +397,7 @@ One request or one stop must never outlast the layer in front of it:
     `cancel-in-progress: false`, so a newer push waits instead of cancelling a deploy in progress.
   - Every action is pinned to a commit SHA, and the workflow sets `permissions: {}` and grants
     only what each job needs.
-  - Before mainnet joins (0038): the deploy rules above or a staging environment, named
-    reviewers, and who may edit the environments.
+  - Who may edit the environments is open (0038).
 - **Rollback** redeploys an earlier digest through the same workflow; a failed deploy rolls back
   by itself (above).
 - **An Ansible playbook in `deploy/ansible/` provisions the server's x402 parts:** the `x402`
@@ -425,16 +424,14 @@ One request or one stop must never outlast the layer in front of it:
   - The client names the network in the request (`network` in the payment requirements:
     `stellar:testnet` or `stellar:pubnet`), and the facilitator settles through that network's
     channel pool, key and RPC endpoints, in that network's own process. The hostname is the
-    `production` environment's; a staging environment would get
-    `x402-facilitator-staging.sorobanscan.com`.
-  - Only testnet is served for now; mainnet's facilitator is made ready and switched off in 0126,
-    and switched on in 0171.
-  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844,
-    UDP for QUIC and TCP) and forwards the hostname to `http://facilitator:4021`, testnet's
-    Compose service, until the switch to the router (`http://router:4021`, ADR 0016; a line in
-    `cloudflare/x402.tf`); anything else gets 404. The server opens no
-    port for it. The compose file keeps
-    `PORT` at 4021; changing it means changing `cloudflare/x402.tf` too.
+    `production` environment's.
+  - Only testnet is served for now; mainnet's facilitator starts in 0171, and the router sends it
+    payments after that.
+  - One tunnel, `x402`. Its `cloudflared` opens outbound connections to Cloudflare (port 7844, UDP
+    for QUIC and TCP) and forwards the hostname to the router (`http://router:4021`, ADR 0016; a
+    line in `cloudflare/x402.tf`), switched from testnet's facilitator on 2026-12-14; anything else
+    gets 404. The server opens no port for it. The compose file keeps `PORT` at 4021; changing it
+    means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
     They carry signed payments, never a signing key; a pubnet request also carries its seller's
     API key (0105), and the portal's backend, behind the same tunnel, answers the hub's `reveal`
@@ -768,11 +765,13 @@ One request or one stop must never outlast the layer in front of it:
     (soroban-infrastructure `monitoring/`, "Dashboards" and "Grafana through Cloudflare Access").
   - The rules are generated from the catalog, as `infra/src/lib/alarms/factory.ts` builds the
     alarms today: one per check, with `network` as a label, so pubnet adds alert instances, not
-    rules.
+    rules. A rule judges each network alone, so a restart or a healthy network never fires or hides
+    an alert of the other's, and the expected networks come from infra's `networks`: a facilitator
+    that never started is missed by name (amended 2026-12-15, task 0171).
 - **Alerts:** Prometheus evaluates the rules and Alertmanager posts them to the team's Slack
   channel through an incoming webhook, whose URL is a secret file.
-  - Alertmanager groups by alert and cause, so a new cause posts while the alert already fires,
-    and it posts again when the alert resolves.
+  - Alertmanager groups by alert, cause and network, so a new cause posts while the alert already
+    fires, and it posts again when the alert resolves.
   - What stays in CloudWatch runs off the server, so it works when the server doesn't:
     `x402-watch` (balance, protocol, upstream; theft and reads of the backup secret, ADR 0013),
     the uptime probe, the Roles Anywhere certificate and log-delivery alarms, OpenBao's audit log
@@ -923,9 +922,9 @@ One request or one stop must never outlast the layer in front of it:
   the network in the request (tasks 0076, 0077). ADR 0016 brought back the process, directory
   and units per network, and kept the one hostname and tunnel: a router in front reads the
   network the client names.
-- **A staging environment ahead of production now.** Not yet: while production serves only
-  testnet, a deploy that breaks it costs testnet. It costs a second set of containers, a second
-  testnet channel set and its own hostname, and 0038 weighs it before mainnet joins.
+- **A staging environment ahead of production.** Rejected on 2026-12-15 (task 0171): it costs a
+  third set of containers, a second testnet channel set and its own hostname. Testnet runs each
+  image first, and a payment there comes before mainnet takes it.
 - **One database for both networks,** with the network in each record. Rejected: every table,
   key and query would need the network, and a testnet reset or restore would touch mainnet's
   records.
@@ -1051,9 +1050,9 @@ One request or one stop must never outlast the layer in front of it:
   - two facilitator containers with separate channel sets on this server, which give deploys
     without downtime but no protection from hardware faults;
   - a second machine or a standby;
-  - edge rate limiting, and whether mainnet needs a paid Cloudflare plan for its uptime SLA;
-  - once every production deploy reaches mainnet: a staging environment ahead of it or
-    stricter deploy rules (above), and each facilitator's memory limit;
+  - whether mainnet needs a paid Cloudflare plan for its uptime SLA or a rate rule of its own; it
+    opens on the Free plan (decided 2026-12-15);
+  - each facilitator's memory limit;
   - one uptime check, the 99% figure, the zone's rate limit and its analytics then cover both
     networks at once;
   - what one process would cost once both networks ran in it: answered by a process per network

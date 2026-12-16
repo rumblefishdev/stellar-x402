@@ -64,6 +64,7 @@ function fakeAssets(
     tier: (asset) => (asset === USDC ? "known" : "other"),
     kind: async (asset) => kinds[asset] ?? "sac",
     confirmed: (asset) => !un.has(asset),
+    missing: () => false,
   };
 }
 
@@ -708,6 +709,37 @@ describe("createSpendPolicy beforeSubmit for an account (0107)", () => {
     expect(events("account_plan_unknown")).toEqual([
       expect.objectContaining({ level: "error", owner: OWNER, plan: "gold" }),
     ]);
+  });
+
+  it("logs an unknown plan once per account and name in 15 minutes", async () => {
+    let name = "gold";
+    const { policy, events } = recorded({
+      keyed: true,
+      plans: { planOf: async () => name },
+    });
+    const settle = (now: number, owner = OWNER) =>
+      policy.beforeSubmit(keyed({ caller: { owner }, now, deadline: now + 5_000 }));
+
+    for (let i = 0; i < 3; i++) expect(await settle(NOW)).toEqual({ allow: true });
+    expect(await settle(NOW + 899_999)).toEqual({ allow: true });
+    expect(events("account_plan_unknown")).toHaveLength(1);
+
+    // Another account on the same unknown plan isn't held back by the first one's cooldown.
+    const other = "discord:512345678901234567";
+    expect(await settle(NOW + 1, other)).toEqual({ allow: true });
+    expect(events("account_plan_unknown").at(-1)).toMatchObject({ owner: other, plan: "gold" });
+
+    // Nor is another unknown name on the same account.
+    name = "silver";
+    expect(await settle(NOW + 2)).toEqual({ allow: true });
+    expect(events("account_plan_unknown").at(-1)).toMatchObject({ owner: OWNER, plan: "silver" });
+    expect(events("account_plan_unknown")).toHaveLength(3);
+
+    // Past the cooldown the first pair logs again.
+    name = "gold";
+    expect(await settle(NOW + 900_000)).toEqual({ allow: true });
+    expect(events("account_plan_unknown")).toHaveLength(4);
+    expect(events("account_plan_unknown").at(-1)).toMatchObject({ owner: OWNER, plan: "gold" });
   });
 
   it("a plan read that fails refuses, as a store failure does", async () => {

@@ -214,16 +214,26 @@ describe("the workflows", () => {
   );
 
   test.skipIf(STUBS)("the portal's has an environment, a key and a queue of its own", () => {
-    // The deploy job is the shared unit's, deploy-app.yml, called with the portal's environment.
+    // The deploy job is deploy-app.yml's for both, each called with an environment of its own.
     const deployJob = readFileSync(join(REPO, ".github/workflows/deploy-app.yml"), "utf8");
     expect(WORKFLOW).toContain("uses: ./.github/workflows/deploy-app.yml\n");
     expect(WORKFLOW).toContain("environment: production-portal\n");
     expect(deployJob).toContain("name: ${{ inputs.environment }}\n");
-    expect(facilitators).toContain("name: production\n");
+    expect(facilitators).toContain("uses: ./.github/workflows/deploy-app.yml\n");
+    expect(facilitators).toContain("environment: production\n");
     expect(WORKFLOW).toContain("group: deploy-portal-production\n");
     expect(facilitators).toContain("group: deploy-production\n");
-    const hostKey = (text: string) => text.match(/HOST_KEY: "(.*)"/)?.[1];
-    expect(hostKey(deployJob)).toBe(hostKey(facilitators));
+    // The server's host key is pinned once, in the shared job.
+    expect(deployJob).toMatch(/HOST_KEY: "ssh-ed25519 \S+"\n/);
+    expect(WORKFLOW + facilitators).not.toContain("HOST_KEY");
+  });
+
+  test.skipIf(STUBS)("the facilitator's outlasts a long migration and has its secrets", () => {
+    // The workflow gives its token nothing, and a called job can't have more than its caller.
+    expect(facilitators).toContain("permissions:\n      deployments: write\n    uses: ");
+    expect(facilitators).toContain("digest: ${{ inputs.digest || needs.image.outputs.digest }}\n");
+    expect(facilitators).toContain("timeout: 75\n");
+    expect(facilitators).toContain("secrets: inherit\n");
   });
 
   test("both images start from the same pinned base", () => {

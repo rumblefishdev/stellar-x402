@@ -1,7 +1,7 @@
 // G-alarm-list, "Cost, silence and delivery". The delivery test is `make fire-test`, not an alarm.
 import type { MetricName } from "@stellar-x402/metrics-catalog";
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances, names } from "../names.js";
+import { names, networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 /** The six facilitator gauges `gauges-silent` watches, by id in its expression (decision 28). */
@@ -106,8 +106,8 @@ export function addCostSilenceAlarms(f: Alarms, c: EnvironmentConfig): void {
       network,
       signal: listed,
       description: {
-        what: `No sweep line from the facilitator on ${network} for 15 minutes, though it writes one every minute: the process is down, or its lines don't reach CloudWatch. It fires beside uptime when the process is down.`,
-        next: `Check uptime first; then x402@${facilitatorInstances(c.networks)} on the server and telemetry-silent for the agent.`,
+        what: `No sweep line from the facilitator on ${network} for 15 minutes, though it writes one every minute: the process is down, or its lines don't reach CloudWatch. uptime fires beside it only for the router's default network.`,
+        next: `Check x402@${networkSuffix(network)} on the server first, then telemetry-silent for the agent.`,
         noData: "Breaching: silence is what this alarm is for.",
       },
     });

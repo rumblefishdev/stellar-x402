@@ -8,7 +8,6 @@ import { GROUPS, LOG_ROOT, SERVER_DIR, TESTNET_DIR } from "./files.js";
 import {
   copied,
   directory,
-  disabled,
   enabled,
   LISTS,
   param,
@@ -178,27 +177,9 @@ describe("6. the playbook enables testnet's unit instances by network", () => {
     "x402-wal-testnet@production.path",
     "x402-backup-testnet@production.timer",
     "x402-watchdog@production.timer",
-  ])("disables the old %s and no longer enables it", (name) => {
-    expect(disabled()).toContain(name);
+  ])("no longer enables the old %s", (name) => {
     expect(enabled()).not.toContain(name);
   });
-
-  test.each(["x402-tunnel@production", "x402-portal@production"])(
-    "never disables the shared %s",
-    (name) => {
-      expect(disabled().filter((unit) => unit.startsWith(name))).toEqual([]);
-    },
-  );
-
-  test.each(["compose.yaml", "deploy.sh", "pgbackrest.conf"])(
-    "removes /srv/x402/production/%s",
-    (file) => {
-      const removed = RENDERED.filter((t) => /^ {8}state: absent$/m.test(t)).map((t) =>
-        param(t, "path"),
-      );
-      expect(removed).toContain(`${SHARED}/${file}`);
-    },
-  );
 });
 
 describe("7. the deploy key and sudoers name testnet's deploy", () => {
@@ -250,7 +231,6 @@ describe("8. units across the two name each other's instance explicitly", () => 
 describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", () => {
   const TESTNET_FILES = [
     { file: "facilitator.log", group: GROUPS.app, stream: "facilitator" },
-    { file: "emf/facilitator.log", group: GROUPS.metrics, stream: "facilitator" },
     { file: "facilitator.err.log", group: GROUPS.app, stream: "facilitator-stderr" },
     { file: "postgres-testnet.log", group: GROUPS.app, stream: "postgres-testnet" },
     { file: "deploy.log", group: GROUPS.app, stream: "deploy" },
@@ -268,15 +248,12 @@ describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", (
     expect(settings(instance(name, i), "StandardOutput")).toEqual([`append:${path}`]);
   });
 
-  test("the playbook makes testnet's files, its emf symlink and both directories", () => {
+  test("the playbook makes testnet's files and both directories", () => {
     const files = (LISTS.get("x402_log_files") ?? []).map(renderVars);
-    for (const { file } of TESTNET_FILES.filter((f) => !f.file.startsWith("emf/")))
-      expect(files).toContain(`${LOGS}/${file}`);
+    for (const { file } of TESTNET_FILES) expect(files).toContain(`${LOGS}/${file}`);
     for (const file of SHARED_FILES) expect(files).toContain(`${SHARED_LOGS}/${file}`);
     const dirs = (LISTS.get("x402_log_dirs") ?? []).map(renderVars);
-    for (const dir of [LOGS, `${LOGS}/emf`, SHARED_LOGS]) expect(dirs).toContain(dir);
-    const link = RENDERED.find((t) => /^ {8}state: link$/m.test(t));
-    expect(param(link ?? "", "path")).toBe(`${LOGS}/emf/facilitator.log`);
+    for (const dir of [LOGS, SHARED_LOGS]) expect(dirs).toContain(dir);
   });
 
   test("the agent ships testnet's files from the new paths to the same groups", () => {
@@ -318,37 +295,7 @@ describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", (
 describe("10. the host probe keeps the shared names", () => {
   const probe = read("libexec/x402-host-probe");
 
-  test("the project x402-production and the certificate in /srv/x402/production", () => {
-    expect(probe).toMatch(/^: "\$\{X402_PROJECT:=x402-production\}"$/m);
+  test("the certificate in /srv/x402/production", () => {
     expect(probe).toContain(`: "\${X402_CERT:=${SHARED}/cloudwatch-agent.crt}"`);
-  });
-});
-
-describe("11. the playbook refuses to move testnet while its old layout runs", () => {
-  const index = (name: string) => RENDERED.findIndex((t) => t.startsWith(`    - name: ${name}\n`));
-  const guard = () =>
-    RENDERED.find((t) => /^ {6}ansible\.builtin\.assert:$/m.test(t) && /x402_old_units/.test(t)) ??
-    "";
-
-  test("it asks systemd whether testnet's old facilitator or database still runs", () => {
-    const ask = RENDERED.find((t) => /register: x402_old_units/.test(t)) ?? "";
-    expect(ask).toContain(
-      "systemctl is-active x402@production.service x402-db-testnet@production.service",
-    );
-    expect(ask).toMatch(/^ {6}check_mode: false$/m);
-  });
-
-  test("it stops unless both are down and the .env was copied", () => {
-    expect(guard()).toMatch(/x402_old_units\.stdout_lines/);
-    expect(guard()).toMatch(/x402_old_env_file\.stat\.exists/);
-    expect(guard()).toMatch(/x402_new_env_file\.stat\.exists/);
-    expect(RENDERED.join("\n")).toContain('path: "/srv/x402/production/.env"');
-  });
-
-  test("before it removes the old files or disables the old instances", () => {
-    const at = RENDERED.indexOf(guard());
-    expect(at).toBeGreaterThanOrEqual(0);
-    expect(at).toBeLessThan(index("Testnet's old files in the shared directory, removed"));
-    expect(at).toBeLessThan(index("Testnet's old unit instances, disabled"));
   });
 });

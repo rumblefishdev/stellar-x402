@@ -48,6 +48,12 @@ history:
       are named as they are; the balance refusal by its full code, already on develop; the
       refusal reader by name (0164); what is known so far about a self-payment.
   - date: "2026-12-14"
+    status: backlog
+    who: akot
+    note: >
+      0140 wrote the Rust seller's page, `docs/guides/rust-seller.md`: a first paid request on
+      testnet, with getting listed named only as a next step. Noted under "Open before starting".
+  - date: "2026-12-14"
     status: active
     who: bstruzyk
     note: "Started again."
@@ -143,6 +149,9 @@ check it did, so that a new service can be found without waiting for a buyer who
   `too_large` and the seller-fetch codes) is kept in the attempt's record only: no header or route
   shows it to the seller (0102's README: "Whether the route was then cataloged isn't sent back
   today"). The seller sees only whether `GET /discovery/resources?payTo=` lists the route.
+- A Rust page exists (0140, 2026-12-14): `docs/guides/rust-seller.md`, a seller's first paid
+  request on testnet with the Rust crate, which leaves the listing to this guide. The guide links it
+  for a seller in Rust, and the Rust page stays where it is (merged from develop, 2026-12-16).
 
 ## Implementation
 

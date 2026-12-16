@@ -3,9 +3,9 @@ id: "0044"
 title: "Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage"
 type: FEATURE
 status: backlog
-milestone: 2
+milestone: 3
 related_adr: []
-related_tasks: ["0037", "0042", "0043", "0068", "0092", "0102", "0126"]
+related_tasks: ["0037", "0042", "0043", "0068", "0092", "0102", "0126", "0171", "0179", "0183"]
 tags: [mcp, dev-tools, mainnet, security, priority-medium, effort-large]
 links: []
 history:
@@ -39,6 +39,14 @@ history:
       Starts after 0126: the mainnet catalog exists only once the facilitator serves mainnet, and
       the paid call on mainnet, from Claude Desktop as 0042 ran it on testnet, finds its seller
       there. Two claims below corrected against develop.
+  - date: "2026-12-14"
+    status: backlog
+    who: karolkow
+    note: >
+      Starts after 0171, not 0126: 0126 ends with mainnet switched off, and 0171 switches it on, so
+      the mainnet catalog exists only then. Moved to milestone 3 with it. What 0043,
+      0179 and upstream cover or changed is marked below. The SDK buyer's check of what it signs
+      is its own task, 0183, and starts now.
 ---
 
 # Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage
@@ -55,9 +63,11 @@ is decided with the owner (options and a recommendation) before it is built.
   USDC has another contract, and sellers accept others (EURC, XLM).
 - **Networks.** Only `stellar:testnet` is registered and the signer is bound to it; mainnet needs a
   configured network and passphrase. `list_resources` lists the network it pays on unless the agent names
-  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too.
+  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too. `search_resources`
+  does the same since 0179's part 4 (#361).
 - **RPC URL.** `@x402/stellar` 2.31 requires an RPC URL for mainnet (`getRpcUrl` throws without
-  one; testnet has a default). The CLI has no setting for it.
+  one; testnet has a default), and the SDK's buyer refuses a mainnet config without an `rpc`
+  (0043). The CLI has no setting for it.
 - **Choosing how to pay (W349 A).** Today the library pays the first offer our filter leaves. Add
   an optional `call_paid_http(…, pay_with: {network, asset})` the agent picks from `get_resource`;
   without it, pay the cheapest allowed offer. Limits apply either way.
@@ -93,14 +103,17 @@ is decided with the owner (options and a recommendation) before it is built.
 ## From the comparison with other servers (lore/3-wiki/mcp/x402-mcp-server-comparison.md)
 
 - **Idempotency and "do not resubmit":** agentpay-mcp keeps a settlement history and an
-  idempotency key, so a retried call cannot pay twice.
+  idempotency key, so a retried call cannot pay twice. **Covered by 0043:** `check_payment` asks
+  the chain what became of a payment, and one stays valid for at most 66 ledgers; 0043 decided
+  against a payment journal.
 - **A daily limit enforced on chain** by a smart wallet, which a compromised server process cannot
   exceed (agentpay-mcp; its contract enforcement not yet confirmed).
   Measured 2026-11-09 on testnet: our facilitator refuses a payment from an OpenZeppelin smart account
   with the spending-limit policy, also one under the limit. Its verify runs upstream `@x402/stellar`,
   which rejects any simulation event that is not a `transfer`, while the spec forbids only other
   balance changes (x402-foundation/x402#3352, #3764; fix in PR #3399, open). The upstream client
-  cannot sign for a contract-account payer either (#3158; fix in PR #3860, open). Such a payment
+  we use cannot sign for a contract-account payer either; from 2.34.0 it can (#3158, PR #3860
+  merged 2026-12-07). Such a payment
   simulated at 467,344 stroops of fee, above our `MAX_FEE_STROOPS` default of 250,000. A plain contract
   account without a policy settled. On pubnet no spending-limit policy ran in the 7 days to 2026-11-09.
 - **A cap on `STELLAR_X402_TIMEOUT_MS`:** today any value is accepted, also one past the MCP

@@ -1,48 +1,27 @@
-// Mainnet's own unit on the server (0126, ADR 0016), against testnet's: its compose file and its
-// database unit are testnet's under mainnet's names, nothing of it names testnet's, and the
-// playbook makes what it needs and enables none of it before task 0171.
+// Mainnet's own unit on the server (0126, ADR 0016): nothing of it names testnet's, and the playbook
+// makes what it needs and enables what must come back after a reboot. parity.test.ts compares its
+// files with testnet's.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { renamed } from "./mainnets-names.js";
 import { copied, directory, enabled, param, PLAYBOOK, RENDERED } from "./rendered-playbook.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(join(DEPLOY, path), "utf8");
 /** Without comments and blank lines: only settings count. */
 const code = (text: string) => text.replace(/^\s*#.*\n/gm, "").replace(/^\s*\n/gm, "");
-/** Testnet's text under mainnet's names. */
-const renamed = (text: string) =>
-  text
-    .replaceAll("x402-production", "x402-pubnet")
-    .replaceAll("testnet", "pubnet")
-    .replaceAll("TESTNET", "PUBNET");
 const SRV = "/srv/x402/pubnet";
 
 describe("mainnet's compose file", () => {
   const PUBNET = code(read("pubnet/compose.yaml"));
   const TESTNET = code(read("testnet/compose.yaml"));
 
-  test("is testnet's under mainnet's names, but its subnets and no pgBackRest yet", () => {
-    const expected = renamed(TESTNET)
-      .replace(
-        /^ {2}(pgbackrest-pubnet|pgbackrest-lock-pubnet|storage-box-ssh-key|pgbackrest-cipher\.conf):\n( {4}.*\n)+/gm,
-        "",
-      )
-      .replace("172.31.200.0/28", "172.31.200.80/28")
-      .replace("172.31.200.16/28", "172.31.200.96/28")
-      .replace("172.31.200.48/28", "172.31.200.112/28");
-    expect(PUBNET).toBe(expected);
-  });
-
   test("names nothing of testnet's, and testnet's nothing of mainnet's", () => {
     expect(PUBNET).not.toMatch(/testnet|x402-production|x402-entry/i);
     expect(TESTNET).not.toMatch(/pubnet/i);
   });
-});
-
-test("its forced command is testnet's under its own path", () => {
-  expect(read("pubnet/deploy.sh")).toBe(renamed(read("testnet/deploy.sh")));
 });
 
 test("every subnet on the server is a /28 of 172.31.200.0/24, and no two are the same", () => {
@@ -64,21 +43,10 @@ test("every subnet on the server is a /28 of 172.31.200.0/24, and no two are the
 describe("mainnet's units", () => {
   const db = read("systemd/x402-db-pubnet@.service");
 
-  test("the database's is testnet's under mainnet's names", () => {
-    const settings = (text: string) => code(text).replace(/^Description=.*\n/gm, "");
-    expect(settings(db)).toBe(settings(renamed(read("systemd/x402-db-testnet@.service"))));
-  });
-
   test("the database's sets every variable the compose file requires to `unused`", () => {
     const required = [...read("pubnet/compose.yaml").matchAll(/\$\{([A-Z0-9_]+):\?/g)];
     expect(required.length).toBeGreaterThan(0);
     for (const [, name] of required) expect(code(db)).toMatch(new RegExp(`[= ]${name}=unused\\b`));
-  });
-
-  test("the database's is mainnet's only unit file: no WAL push or backup until task 0171", () => {
-    expect(readdirSync(join(DEPLOY, "systemd")).filter((f) => f.includes("pubnet"))).toEqual([
-      "x402-db-pubnet@.service",
-    ]);
   });
 
   test.each(["x402@.service", "x402-deploy@.service"])("%s, shared, names no testnet", (name) => {
@@ -106,25 +74,48 @@ test("OpenBao's socket for mainnet is testnet's under mainnet's name, in a volum
     expect(compose).toContain(`      - ${n}-socket:/run/openbao/${n}\n`);
 });
 
-test("the metrics agent scrapes no mainnet target until task 0171", () => {
-  expect(code(read("metrics/prometheus.yml"))).not.toContain("pubnet");
+test("its RPC URL list is https URLs, one a line, each ending with a comma", () => {
+  // At most three: the facilitator refuses a longer list.
+  expect(read("pubnet/rpc-urls.pubnet")).toMatch(/^(https:\/\/[^\s,@]+,\n){2,3}$/);
 });
 
 describe("the playbook, for mainnet", () => {
-  test("makes its directory, its creds and its WAL folder, Postgres's own", () => {
+  test("makes its directory, its creds, its stamps' and its WAL folder, Postgres's own", () => {
     expect(directory(SRV)).toBeDefined();
     expect(param(directory(`${SRV}/creds`) ?? "", "mode")).toBe("0700");
+    expect(directory("/var/lib/x402/last-ok/pubnet")).toBeDefined();
     expect(param(directory("/var/lib/x402/wal/pubnet") ?? "", "owner")).toBe("x402-pg");
   });
 
-  test("copies its compose file and forced command, makes its volume and digest.next", () => {
-    for (const file of ["compose.yaml", "deploy.sh"])
+  test("copies its compose file, RPC URL list and configs, makes its volume and digest.next", () => {
+    for (const file of ["compose.yaml", "deploy.sh", "rpc-urls.pubnet", "pgbackrest.conf"])
       expect(copied(`pubnet/${file}`, `${SRV}/${file}`), file).toBe(true);
     const script = RENDERED.find((t) => param(t, "dest") === `${SRV}/deploy.sh`) ?? "";
     expect(param(script, "mode")).toBe("0755");
     expect(PLAYBOOK).toContain("docker volume create x402-pubnet-postgres-pubnet");
     const touched = RENDERED.filter((t) => /^ {8}state: touch$/m.test(t));
     expect(touched.map((t) => param(t, "path"))).toContain(`${SRV}/digest.next`);
+  });
+
+  // Task by task what testnet's .env check and RPC URL list guard do, under mainnet's names;
+  // playbook.test.ts checks testnet's.
+  test("checks its .env and guards its RPC URL list as testnet's", () => {
+    const tasks = (network: string) =>
+      RENDERED.map((t) =>
+        t
+          .replace(/^ {4}- name: .*\n/, "")
+          .replace(/^\s*#.*\n?/gm, "")
+          .trimEnd(),
+      ).filter((t) => /\.env\b|rpc-urls/.test(t) && t.includes(`/${network}/`));
+    const mainnets = tasks("pubnet").map((t) =>
+      t
+        .replaceAll("x402_pubnet_", "x402_")
+        .replaceAll("pubnet", "testnet")
+        .replaceAll("_PUBNET", "_TESTNET")
+        .replaceAll("Opening mainnet", "Before the first deploy"),
+    );
+    expect(mainnets.length).toBeGreaterThan(8);
+    expect(mainnets).toEqual(tasks("testnet"));
   });
 
   test("makes its two networks, which the router and the metrics agent join, before any compose file", () => {
@@ -156,8 +147,18 @@ describe("the playbook, for mainnet", () => {
     expect(read("ansible/playbook.yaml")).toContain("/files/deploy-pubnet.pub");
   });
 
-  test("enables and starts none of its units", () => {
-    expect(enabled().filter((u) => u.includes("pubnet"))).toEqual([]);
+  test("enables its units at boot, and starts none by command", () => {
+    expect(
+      enabled()
+        .filter((u) => u.includes("pubnet"))
+        .sort(),
+    ).toEqual([
+      "x402-backup-pubnet@pubnet.timer",
+      "x402-db-pubnet@pubnet.service",
+      "x402-wal-pubnet@pubnet.path",
+      "x402-watchdog@pubnet.timer",
+      "x402@pubnet.service",
+    ]);
     expect(PLAYBOOK).not.toMatch(/systemctl (enable|start|restart)\b[^\n]*(?<!deploy)@pubnet/);
   });
 });
@@ -172,13 +173,13 @@ test("a push that changes only mainnet's files doesn't deploy testnet's facilita
 describe("mainnet's deploy workflow", () => {
   const workflow = readFileSync(join(DEPLOY, "../.github/workflows/deploy-pubnet.yml"), "utf8");
 
-  test("runs only by hand, and refuses in a first job until task 0171", () => {
+  test("runs only by hand, and refuses in a first job until its environment has reviewers", () => {
     expect(workflow).toMatch(
       /^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}digest:\n {8}.*\n {8}required: true\n/m,
     );
     expect(workflow).not.toMatch(/^ {2}push:/m);
     expect(workflow).toMatch(/^ {2}refuse:\n(?: {4}.*\n)* {10}exit 1\n/m);
-    expect(workflow).toMatch(/^ {2}deploy:\n {4}needs: refuse\n/m);
+    expect(workflow).toMatch(/^ {2}deploy:\n {4}needs: \[refuse, paid\]\n/m);
   });
 
   test("deploys through the shared job, in an environment and a queue of its own", () => {

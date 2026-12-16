@@ -109,7 +109,7 @@ export function quotedOffers(listing: Listing, url: string, method: string): Quo
   if (listedMethod.toUpperCase() !== method) {
     throw new ToolError("invalid_input", "The listing is for another HTTP method.");
   }
-  // search_resources gives both networks' listings of a URL; one for another network says nothing
+  // An agent can ask the catalog for another network's listings; such a listing says nothing
   // about this one's terms, and refusing the seller for it would blame the seller for the choice.
   if (!listing.accepts.some((offer) => offer.network === PAY_NETWORK)) {
     throw new ToolError(

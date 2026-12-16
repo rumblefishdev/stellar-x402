@@ -1,6 +1,6 @@
 // G-alarm-list, "Availability".
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances, names } from "../names.js";
+import { names, networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const FACILITATOR_SILENT = "Keeps its state; facilitator-silent covers a stopped process.";
@@ -9,6 +9,7 @@ const PROBE_STOPPED =
 
 export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
   const t = c.thresholds;
+  const facilitators = c.networks.map((n) => `x402@${networkSuffix(n)}`).join(" and ");
   f.level("uptime", {
     group: "uptime",
     signal: { catalog: "ready" },
@@ -21,7 +22,7 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     missing: "breaching",
     description: {
       what: `The facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
-      next: `Open the URL: its body names each network's state. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${facilitatorInstances(c.networks)} (/var/log/x402/${facilitatorInstances(c.networks)}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
+      next: `Open the URL: its body names each network's state. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then ${facilitators} (/var/log/x402/<network>/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",
     },

@@ -2,7 +2,9 @@
 
 How to charge for an API with x402 on Stellar through this project's facilitator, and get it
 listed in its Bazaar catalog: [seller.md](seller.md). It covers checking that you can be paid,
-declaring the route, the first payment, and what to fix when the route is not listed.
+declaring the route, the first payment, and what to fix when the route is not listed. A seller in
+Rust starts with [the Rust seller's page](../guides/rust-seller.md), then follows `seller.md` from
+step 3.
 
 Paying for a route is already covered in Stellar's docs, with the standard `@x402` packages. They
 pay any seller that uses this facilitator as they are, since the seller, not the payer, picks the

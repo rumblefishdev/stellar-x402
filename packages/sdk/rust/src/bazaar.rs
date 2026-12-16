@@ -1,7 +1,7 @@
 //! The `bazaar` extension: a route's request to be listed in a facilitator's catalog.
 //!
 //! The block is built as upstream's `declareDiscoveryExtension` and
-//! `bazaarResourceServerExtension` build it (`@x402/extensions` 2.31.0), so a catalog that reads
+//! `bazaarResourceServerExtension` build it (`@x402/extensions` 2.34.0), so a catalog that reads
 //! theirs reads ours.
 
 use serde_json::{json, Map, Value};
@@ -213,6 +213,11 @@ mod tests {
             ("/a b/{id}", "/a b/1"),
             ("/../{id}", "/../1"),
             ("/a/{id}/", "/a/1/"),
+            // actix-web's patterns that axum does not write: a parameter with its own
+            // expression, and a tail.
+            ("/a/{id:\\d+}", "/a/1"),
+            ("/files/{tail:.*}", "/files/a"),
+            ("/files/{tail}*", "/files/a"),
         ] {
             assert_eq!(named(pattern, path), None, "{pattern}");
         }

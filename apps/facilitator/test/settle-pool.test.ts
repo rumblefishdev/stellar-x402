@@ -1,4 +1,12 @@
-import { Keypair, StrKey, Transaction, nativeToScVal, xdr, type rpc } from "@stellar/stellar-sdk";
+import {
+  FeeBumpTransaction,
+  Keypair,
+  StrKey,
+  Transaction,
+  nativeToScVal,
+  xdr,
+  type rpc,
+} from "@stellar/stellar-sdk";
 import type { SorobanRpc, SubmitterEvent } from "@stellar-x402/signer-pool";
 import { FakeRpc } from "@stellar-x402/signer-pool/testing";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
@@ -194,9 +202,6 @@ function setup(
     ...env,
   });
   const fake = rpc.fake ?? new PaymentRpc({ [channel]: 1_000n });
-  fake.feeStats = {
-    sorobanInclusionFee: { p90: String(BID) },
-  } as unknown as NonNullable<FakeRpc["feeStats"]>;
   const upstreamLogger = { warn: vi.fn(), info: vi.fn() };
   // The shared client, as `main()` builds it (AD-3).
   const shared = buildRpc(
@@ -205,7 +210,7 @@ function setup(
     (url) => rpc.endpoint?.(url) ?? fake,
     rpc.timeoutMs,
   );
-  const fees = feeSettings(config.fees, shared);
+  const fees = feeSettings(config.fees);
   const checks = buildChecks(
     config,
     shared,
@@ -270,7 +275,7 @@ describe("main()'s /settle wiring, with a hung RPC_URLS[0]", () => {
   });
 
   it("answers the retryable timeout and sends nothing when the budget ends before the failover", async () => {
-    // RPC_URLS[0]'s 2 s outlasts the 1 s budget, as 41 s of fee-stats failover outlasts 30 s.
+    // RPC_URLS[0]'s 2 s outlasts the 1 s budget, as 31 s of failover over three URLs outlasts 30 s.
     const { settle, fake } = setup({ RPC_URLS, SETTLE_BUDGET_MS: "1000" }, hungFirst(2_000));
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
@@ -338,9 +343,9 @@ describe("main()'s /settle wiring, with RPC_URLS[0] hung for every client (AD-3)
   const BUDGET_MS = 2_000;
   /** Every call to RPC_URLS[0], upstream's and the shared client's, never answers. */
   const hung = new Proxy({} as SorobanRpc, { get: () => () => new Promise(() => {}) });
-  const run = (env: Partial<Env>) =>
+  const run = () =>
     setup(
-      { RPC_URLS, SETTLE_BUDGET_MS: String(BUDGET_MS), ...env },
+      { RPC_URLS, SETTLE_BUDGET_MS: String(BUDGET_MS) },
       {
         makeScheme: (_signer, options) => ({
           verify: () =>
@@ -357,11 +362,8 @@ describe("main()'s /settle wiring, with RPC_URLS[0] hung for every client (AD-3)
     );
 
   // Two waits for the hung URL (upstream's, then the AD-22 read's) would outlast the budget.
-  it.each([
-    ["a fixed bid", {}],
-    ["the fee-stats bid", { INCLUSION_FEE_STROOPS: undefined }],
-  ])("waits for it once, so the first /settle fits the budget, with %s", async (_, env) => {
-    const { settle, fake, upstreamLogger } = run(env);
+  it("waits for it once, so the first /settle fits the budget", async () => {
+    const { settle, fake, upstreamLogger } = run();
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
@@ -526,8 +528,8 @@ describe("main()'s /settle wiring, with the real pool", () => {
 describe("main()'s composition (compose)", () => {
   /**
    * The graph `main()` serves; it takes the lease as `start()` does, unless `lease: false`. With
-   * `network`, the config is parsed as testnet's and given that network after, past
-   * `parseConfig`'s refusal of pubnet (0048), as `api-key-route.test.ts` does.
+   * `network`, the config is parsed as testnet's and given that network after: `parseConfig` takes
+   * only https RPC URLs on pubnet.
    */
   async function composed(
     env: Record<string, string> = {},
@@ -553,9 +555,6 @@ describe("main()'s composition (compose)", () => {
     // The fee account holds the float (ADR 0013), well above the floor.
     const fake = new PaymentRpc({ [channel]: 1_000n, [facilitator.publicKey()]: 1n });
     fake.balances.set(facilitator.publicKey(), FLOAT);
-    fake.feeStats = {
-      sorobanInclusionFee: { p90: String(BID) },
-    } as unknown as NonNullable<FakeRpc["feeStats"]>;
     const { deps, cataloger, metrics } = compose(config, {
       logger: jsonLogger("error", () => {}),
       stores: db.stores(),
@@ -1038,13 +1037,14 @@ describe("main()'s composition (compose)", () => {
     expect(fake.sent).toHaveLength(0);
   });
 
-  it("reads the fee-stats bid once for /verify, /settle and the pool (AD-10)", async () => {
+  it("bids the default 1,000 stroops when INCLUSION_FEE_STROOPS is unset (AD-10)", async () => {
     const { deps, fake } = await composed();
     const p = payload(fake.ledger + 30);
     expect(await deps.verify(p, requirements)).toMatchObject({ isValid: true });
     expect((await deps.settle(p, requirements)).response).toMatchObject({ success: true });
-    // One provider, read again only after 30 s: a second fee configuration would read it again.
-    expect(fake.calls.getFeeStats).toBe(1);
+    // The fee bump pays the bid once more than the inner transaction (CAP-15).
+    const bump = fake.sent[0] as FeeBumpTransaction;
+    expect(Number(bump.fee) - Number(bump.innerTransaction.fee)).toBe(1_000);
   });
 });
 

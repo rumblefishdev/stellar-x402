@@ -4,7 +4,6 @@
 // Env: FACILITATOR_SECRET, TOKEN_ID, PROXY_ID, CLIENTS_FILE (0006 bench secrets/accounts.json),
 //      [RPC_URLS] comma-separated, tried in order through FallbackRpc,
 //      [PIPELINE=0] to turn pipelining off, [POLL_MS] ledger clock interval (default 1000),
-//      [FEE_MAX] turns fee escalation on with this ceiling in stroops,
 //      [SELLERS] how many sellers to pay (default all; 1 = the one-seller scenario),
 //      [CHANNELS_FILE] JSON list of channel addresses reused across runs; missing channels are
 //      created and appended; one run per file, since each run rewrites it whole
@@ -29,7 +28,6 @@ import {
   SettlementSubmitter,
   buildCreateChannelsTx,
   checkChannel,
-  feeStatsInclusionFee,
   readAccountEntry,
 } from "../../src/index.js";
 import { keypairSigner } from "../testing.js";
@@ -188,11 +186,10 @@ const submitter = new SettlementSubmitter({
   networkPassphrase: passphrase,
   signer: keypairSigner(facilitator),
   channels,
-  inclusionFee: feeStatsInclusionFee(server),
+  inclusionFee: 100,
   timeoutSeconds: 60,
   pipeline: process.env.PIPELINE !== "0",
   pollIntervalMs: Number(process.env.POLL_MS ?? 1000),
-  feeEscalation: process.env.FEE_MAX ? { max: Number(process.env.FEE_MAX) } : undefined,
 });
 const expLedger = (await server.getLatestLedger()).sequence + 200;
 // Every hash is "stored" (a short async write) before its send, as the facilitator's settlement
@@ -344,7 +341,6 @@ console.log(
       sellers: sellers.length,
       pipeline: process.env.PIPELINE !== "0",
       pollMs: Number(process.env.POLL_MS ?? 1000),
-      feeMax: process.env.FEE_MAX ? Number(process.env.FEE_MAX) : null,
       payments: nPayments,
       wallSeconds: wall,
       byStatus,

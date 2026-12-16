@@ -86,8 +86,8 @@ describe("every alarm reads a series the catalog declares (AD-1)", () => {
 });
 
 describe("the Alarms template", () => {
-  test("has every alarm of the list once per network, 96 with two networks", () => {
-    expect(alarms).toHaveLength(96);
+  test("has every alarm of the list once per network, 108 with two networks", () => {
+    expect(alarms).toHaveLength(108);
     expect(new Set(byName.keys()).size).toBe(alarms.length);
   });
 
@@ -366,7 +366,9 @@ test("production as committed makes only the groups that are on, and of them wha
   // Every other row of a group that is on is a Prometheus rule (rules.test.ts).
   expect(prod.x.alarms.alarms.records.map((r) => r.alarmName).sort()).toEqual([
     "x402-production-audit-disk",
+    "x402-production-balance-critical-pubnet",
     "x402-production-balance-critical-testnet",
+    "x402-production-balance-low-pubnet",
     "x402-production-balance-low-testnet",
     "x402-production-certificate",
     "x402-production-credentials-stale",

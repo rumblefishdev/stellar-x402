@@ -15,14 +15,17 @@ testnet.
 ## What you need
 
 - Node 22 and pnpm, for the TypeScript examples. Other languages work too: the steps that need code
-  name what the code must do.
+  name what the code must do. In Rust, [the Rust seller's page](../guides/rust-seller.md) takes
+  you to a first paid request with this project's crate; come back here from step 3 to get the
+  route listed.
 - A server reachable at a public `https` address. The Bazaar lists public names only, so
   `localhost`, a private address or a bare IP is paid but not listed. For a server on your machine,
   a tunnel gives you one, such as `cloudflared tunnel --url http://localhost:4021`.
 - Behind a tunnel or any proxy that ends TLS, a server that tells your route's URL from the request
   must trust the proxy's `X-Forwarded-Proto`, or its `402` names an `http://` URL, which is paid but
   never listed. In Express: `app.set("trust proxy", 1)`, as `examples/http-api` sets it; upstream's
-  middleware builds the URL from `req.protocol`.
+  middleware builds the URL from `req.protocol`. In the Rust crate: `PaymentGate::base_url` with
+  your public address.
 - One testnet account, the one you are paid at (`payTo`), holding a little testnet USDC: in step 4
   it pays for its own route once, and the amount comes back to it.
 - For the commands in step 1, the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli)

@@ -105,6 +105,8 @@ struct Replies {
     settle: Reply,
     /// Answers to the next `/settle` calls, one each, before `settle` answers again.
     settle_once: VecDeque<Reply>,
+    /// Whether `/settle` answers with the amount it was asked to settle.
+    settles_the_amount: bool,
 }
 
 #[derive(Clone)]
@@ -130,6 +132,7 @@ impl FakeFacilitator {
                 }),
             ),
             settle_once: VecDeque::new(),
+            settles_the_amount: false,
         };
         let fake = Self {
             url: String::new(),
@@ -159,6 +162,12 @@ impl FakeFacilitator {
         self.replies.lock().unwrap().settle = reply;
     }
 
+    /// Makes `/settle` answer as the `upto` spec's `SettlementResponse`: the amount of the terms
+    /// it was sent, and no transaction for an amount of zero.
+    pub fn settles_the_amount(&self) {
+        self.replies.lock().unwrap().settles_the_amount = true;
+    }
+
     /// Answers the next `/settle` with `reply`, and the ones after it as before.
     pub fn settle_replies_once(&self, reply: Reply) {
         self.replies.lock().unwrap().settle_once.push_back(reply);
@@ -182,18 +191,33 @@ async fn answer(
     body: Bytes,
 ) -> Response {
     let path = uri.path().to_owned();
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     fake.seen.lock().unwrap().push(Seen {
         path: path.clone(),
         authorization: headers
             .get("authorization")
             .map(|value| value.to_str().unwrap().to_owned()),
-        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        body: body.clone(),
     });
     let reply = {
         let mut replies = fake.replies.lock().unwrap();
         match path.as_str() {
             "/supported" => replies.supported.clone(),
             "/verify" => replies.verify.clone(),
+            _ if replies.settles_the_amount => {
+                let amount = &body["paymentRequirements"]["amount"];
+                let transaction = if amount == "0" { "" } else { HASH };
+                Reply::json(
+                    200,
+                    json!({
+                        "success": true,
+                        "payer": PAYER,
+                        "transaction": transaction,
+                        "network": "stellar:testnet",
+                        "amount": amount
+                    }),
+                )
+            }
             _ => match replies.settle_once.pop_front() {
                 Some(once) => once,
                 None => replies.settle.clone(),

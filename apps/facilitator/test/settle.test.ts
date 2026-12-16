@@ -63,6 +63,7 @@ import {
   LeaseLostError,
   PayerNotAuthorizedError,
   REFUSAL_HORIZON_LEDGERS,
+  UPTO_NOT_SETTLED_REASON,
   createSettler,
   expectTransfer,
   fingerprintOf,
@@ -1164,6 +1165,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -1212,12 +1214,13 @@ describe("createSettler", () => {
 
   it("refuses a stellar:testnet payment on mainnet's settler with invalid_network, with nothing claimed or sent (0126)", async () => {
     // Mainnet's own process behind the router, with its real checks: a testnet payment sent to it
-    // by mistake is refused there, whatever the router did. The program won't start on pubnet yet.
+    // by mistake is refused there, whatever the router did.
     const pubnet = STELLAR_NETWORKS.pubnet;
     const upstream = { verify: vi.fn(async () => ({ isValid: true, payer })) };
     const check = createChecker({
       network: pubnet,
       metrics: memoryMetrics().for({ network: pubnet }),
+      logger: { warn: () => {} },
       upstream,
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
@@ -1245,6 +1248,32 @@ describe("createSettler", () => {
     expect(answer.record).toBeUndefined();
     expect(await store.get(key)).toBeUndefined();
     expect(await store.get(`${pubnet}:${payer}:${nonce}`)).toBeUndefined();
+  });
+
+  it("refuses an upto payment before any check or record, until it settles upto (0015)", async () => {
+    const check = vi.fn(passing);
+    const { settle, store, submit, hooks, metrics } = setup(landing(), { check });
+    const answer = await settle(payload(), { ...requirements, scheme: "upto" });
+    expect(answer.response).toEqual({
+      success: false,
+      errorReason: UPTO_NOT_SETTLED_REASON,
+      errorMessage: "this facilitator doesn't settle upto payments yet",
+      transaction: "",
+      network,
+    });
+    expect(check).not.toHaveBeenCalled();
+    expect(hooks.beforeSubmit).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    // Nothing recorded, so the same payment can settle once upto does.
+    expect(answer.record).toBeUndefined();
+    expect(await store.get(key)).toBeUndefined();
+    expect(
+      metrics.value("settlement_outcomes_total", {
+        result: "error",
+        reason: UPTO_NOT_SETTLED_REASON,
+        replay: "false",
+      }),
+    ).toBe(1);
   });
 
   it("warns and counts a fee or ledger refusal, which means the pool disagreed with /verify", async () => {
@@ -1285,6 +1314,7 @@ describe("createSettler", () => {
     const check = createChecker({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
           isValid: false,
@@ -2716,7 +2746,8 @@ describe("createSettler", () => {
           return get(k);
         }
         const record = await get(k);
-        await delay(lookupAt + BUDGET_MS - Date.now());
+        // 10 ms more: a Node timer can fire 1 ms early, and the budget would not have ended yet.
+        await delay(lookupAt + BUDGET_MS + 10 - Date.now());
         return record;
       });
       const started = Date.now();
@@ -3506,7 +3537,12 @@ describe("an account's quota and fee budget (0107)", () => {
     const plans = new PostgresAccountPlanStore(db.pool);
     const policy = createSpendPolicy({
       store: stores.spend,
-      assets: { tier: () => "known", kind: async () => "sac", confirmed: () => true },
+      assets: {
+        tier: () => "known",
+        kind: async () => "sac",
+        confirmed: () => true,
+        missing: () => false,
+      },
       floor: { below: () => false },
       budgets: {
         windowMs: DAY,

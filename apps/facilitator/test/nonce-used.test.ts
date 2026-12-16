@@ -75,4 +75,33 @@ describe("createNonceLookup", () => {
       expect.objectContaining({ network: "stellar:testnet" }),
     );
   });
+
+  it("throws, and logs, a failed read when strict (upto's lookup)", async () => {
+    const warn = vi.fn();
+    const down = new Error("rpc down");
+    const getLedgerEntries = vi.fn(async () => {
+      throw down;
+    });
+    const used = createNonceLookup(
+      { getLedgerEntries } as never,
+      "stellar:testnet",
+      { warn },
+      {
+        strict: true,
+      },
+    );
+    await expect(used(payer, "7")).rejects.toBe(down);
+    expect(warn).toHaveBeenCalledWith(
+      "nonce_lookup_failed",
+      expect.objectContaining({ network: "stellar:testnet" }),
+    );
+  });
+
+  it("still reads the entry when strict", async () => {
+    const getLedgerEntries = vi.fn(async () => ({ entries: [{}], latestLedger: 1 }));
+    const used = createNonceLookup({ getLedgerEntries } as never, "stellar:testnet", logger, {
+      strict: true,
+    });
+    await expect(used(payer, "7")).resolves.toBe(true);
+  });
 });
