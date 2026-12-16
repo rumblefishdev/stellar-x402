@@ -65,15 +65,17 @@ the check out.
    expiry come from what the RPC answered. Any other kind of authorization is refused.
 5. **With two entries the first may be signed before the second is refused.** The library asks for
    signatures one at a time. The signed entry stays in the process: nothing is sent to the RPC or
-   the seller.
+   the seller. A second entry the library asks no signature for (the source account's, or one that
+   came already signed) is refused after the library has simulated the signed payment, as it
+   simulates every payment, and before anything is sent to the seller.
 6. **An entry for another account is `payment_failed`.** The library refuses it before it asks the
    signer.
 
 ## Acceptance Criteria
 
 - [x] A simulation that returns another recipient, amount, asset, function or payer, a call under
-      the transfer, or a second entry is refused, and nothing signed leaves the process. Except
-      for a second entry, the signer is never called
+      the transfer, or a second entry is refused, and nothing is sent to the seller. Except for a
+      second entry, the signer is never called
 - [x] The refusal's `paid` is `none`, and the day's budget is as before the call
 - [x] No option of `createPayingFetch` leaves the check out
 - [x] A real payment on testnet through the MCP server still settles

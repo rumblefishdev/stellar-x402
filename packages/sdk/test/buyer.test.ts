@@ -566,8 +566,7 @@ describe("the payment a PaymentError carries (0043)", () => {
       },
     };
     const error = await failure(createPayingFetch(config(shop, {}, unreadable))(PAID_URL));
-    expect([error.code, error.paid]).toEqual(["unsupported_payment", "none"]);
-    expect(error.message).toMatch(/no nonce and expiry/);
+    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
     expect(shop.paid).toBe(0);
   });
 

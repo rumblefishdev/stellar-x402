@@ -263,7 +263,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
         refusal = new PaymentError(
           "unexpected_authorization",
           "The RPC asked for another signature than the one for this payment's transfer. Nothing " +
-            "was sent. Do not pay through this RPC again.",
+            "was sent. Use another RPC.",
         );
         throw refusal;
       }
@@ -361,7 +361,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
     let countedIn: BudgetEntry | undefined;
     if (daily !== undefined && config.budget) {
       // The day's spending is read and the amount counted in one step, so callers paying at the
-      // same moment never pass the day together. Once signed the amount is never given back, so a
+      // same moment never pass the day together. Once sent the amount is never given back, so a
       // seller cannot return it to the budget by claiming the payment failed.
       countedIn = { day: utcDay(now()), payer: config.signer.address, asset: offer.asset };
       let counted = false;

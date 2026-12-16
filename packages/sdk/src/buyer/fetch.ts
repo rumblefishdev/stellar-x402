@@ -115,18 +115,24 @@ export function createPayingFetch(
     // The nonce and expiry the chain will know the payment by, and a check on how long it stays
     // valid: upstream counts the seller's seconds in ledgers from its own estimate (0043).
     const signed = readAuthorization(payload.payload, paid.network);
-    if (!signed || signed.expirationLedger - paid.signedLedger > MAX_AUTHORIZATION_LEDGERS) {
+    if (!signed) {
+      // The RPC added an entry the signer is never asked about: one of the transaction's source
+      // account, or one that came already signed.
+      await call.giveBack();
+      throw new PaymentError(
+        "unexpected_authorization",
+        "The RPC's answer holds more than the authorization of this payment's transfer. Nothing " +
+          "was sent to the seller. Use another RPC.",
+      );
+    }
+    if (signed.expirationLedger - paid.signedLedger > MAX_AUTHORIZATION_LEDGERS) {
       await call.giveBack();
       throw new PaymentError(
         "unsupported_payment",
-        signed
-          ? `The payment was signed valid for more than ${MAX_AUTHORIZATION_LEDGERS} ledgers; ` +
-              "nothing was sent."
-          : "The signed payment has no nonce and expiry this library can read; nothing was sent.",
+        `The payment was signed valid for more than ${MAX_AUTHORIZATION_LEDGERS} ledgers; ` +
+          "nothing was sent.",
         {
-          cause: signed
-            ? `expires in ledger ${signed.expirationLedger}, signed after ${paid.signedLedger}`
-            : undefined,
+          cause: `expires in ledger ${signed.expirationLedger}, signed after ${paid.signedLedger}`,
         },
       );
     }

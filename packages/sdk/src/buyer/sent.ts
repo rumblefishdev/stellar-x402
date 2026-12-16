@@ -1,4 +1,4 @@
-import { Address, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { Network } from "@x402/core/types";
 import { getNetworkPassphrase } from "@x402/stellar";
 
@@ -33,7 +33,7 @@ export const MAX_AUTHORIZATION_LEDGERS = 66;
 
 /**
  * The payer's signed auth entry in an `exact` Stellar payment, or `undefined` when the payment is
- * not one transaction invoking a contract with exactly one entry signed by an address.
+ * not one transaction invoking a contract with exactly one entry, signed by an address.
  */
 export function readAuthorization(
   payload: Record<string, unknown>,
@@ -48,12 +48,10 @@ export function readAuthorization(
     if (!("operations" in tx) || tx.operations.length !== 1) return undefined;
     const [op] = tx.operations;
     if (op?.type !== "invokeHostFunction") return undefined;
-    const signed = (op.auth ?? []).filter(
-      (entry) =>
-        entry.credentials().switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddress(),
-    );
-    if (signed.length !== 1) return undefined;
-    const credentials = signed[0]!.credentials().address();
+    const [entry, ...others] = op.auth ?? [];
+    if (!entry || others.length > 0) return undefined;
+    // Throws for any other kind of credentials.
+    const credentials = entry.credentials().address();
     return {
       payer: Address.fromScAddress(credentials.address()).toString(),
       nonce: credentials.nonce().toString(),

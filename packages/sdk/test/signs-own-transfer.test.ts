@@ -344,6 +344,35 @@ describe("a buyer whose RPC answers with another entry", () => {
     expectNothingLeft(network, shop);
   });
 
+  // The signer is never asked about these, so the signed payment is checked again before it is sent.
+  it.each<[string, (call: xdr.InvokeContractArgs) => xdr.SorobanAuthorizationEntry]>([
+    [
+      "of the transaction's source account",
+      (call) =>
+        new xdr.SorobanAuthorizationEntry({
+          credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+          rootInvocation: invocationOf(call),
+        }),
+    ],
+    [
+      "that came already signed",
+      (call) => {
+        const entry = unsignedEntry(STRANGER, 100n, invocationOf(call));
+        entry
+          .credentials()
+          .address()
+          .signature(xdr.ScVal.scvVec([xdr.ScVal.scvVoid()]));
+        return entry;
+      },
+    ],
+  ])("does not pay with a second entry %s", async (_, extra) => {
+    connect({ authEntries: (call, nonce) => [...honestEntries(call, nonce), extra(call)] });
+    const shop = seller();
+    const error = await failure(createPayingFetch(config(shop, buyerSigner()))(SHOP));
+    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
+    expect(shop.payments).toHaveLength(0);
+  });
+
   it.each<[string, FakeNetwork["authEntries"]]>([
     [
       "the right one, then one for another recipient",
