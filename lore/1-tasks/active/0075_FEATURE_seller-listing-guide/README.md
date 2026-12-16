@@ -101,6 +101,13 @@ history:
       tables, curation). Criteria 1, 4 and 6 reopened: the run paid with the script, not the
       guide's pay.ts, the guide changed after it, and the contract commands were not run. The task
       became a directory, its testnet runs in notes/.
+  - date: "2026-12-16"
+    status: active
+    who: bstruzyk
+    note: >
+      Criterion 4 asks for a developer, as the RFP does, not one new to the project: approved by
+      karolkow, who wrote it (Design Decisions, 4). It stays open until a timed run of the guide
+      as it stands.
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -138,7 +145,7 @@ can be refused. The details it is written from, with their sources, are in `note
   sees them.
 - Measure on testnet whether a self-payment settles and is cataloged; write the result into the
   guide.
-- Time a developer new to the project following the seller part on testnet, and record it.
+- Time a developer following the seller part on testnet, and record it (Design Decisions, 4).
 - `docs/developer-guide/README.md` sends a client and an agent to what already covers them: the
   two `stellar-docs` pages above, and `apps/mcp-local`'s README for our MCP server.
 
@@ -160,10 +167,10 @@ can be refused. The details it is written from, with their sources, are in `note
       `processing` with no listing, each condition of the seller's 402 the later check refuses,
       with a way to check it
 - [x] Whether a self-payment is cataloged is measured on testnet and stated in the guide
-- [ ] Given a developer new to the project, when they follow the seller part on testnet, then
-      their service is listed within an hour, timed and recorded (20:03 by the task's owner, who
-      knows the project: open until a run by someone new, or a waiver approved beyond the task's
-      owner; Design Decisions, 3)
+- [ ] Given a developer, when they follow the seller part on testnet, then their service is
+      listed within an hour, timed and recorded (until 2026-12-16 "a developer new to the
+      project": Design Decisions, 4. Open until a timed run of the guide as it stands: the 20:03
+      run paid with the script, and the guide changed after it)
 - [x] The guide's README sends a client and an agent to the pages that cover them
 - [ ] The seller part starts with checking that `payTo` exists and can receive each asset it
       offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it (written
@@ -200,4 +207,14 @@ In `notes/R-testnet-runs.md`: the self-payment (criterion 3) and the timed run (
    won't meet.
    Rejected: a second run by a teammate new to the Bazaar (left possible, not required).
    Reopened in the review of PR #392: a waiver of "new to the project" needs approval beyond the
-   task's owner, so criterion 4 stays open until that or a run by someone new.
+   task's owner. Superseded by Design Decision 4, which drops that condition.
+
+4. **The hour criterion asks for a developer, as the RFP does** (approved by karolkow, who wrote
+   the criterion, as reported by bstruzyk, 2026-12-16): criterion 4 no longer says "new to the
+   project". The RFP has the goal once, as a non-functional requirement: "UX enabling developers
+   to deploy discoverable endpoints in under an hour" (`docs/rfp/07-x402-facilitator-bazaar.md`,
+   lines 97–98). It names no one to run a test, and no test at all; "new to the project" was
+   karolkow's own way of making the goal checkable (48bfa78f, 2026-11-06). A run by the guide's
+   author meets the criterion; the run's record says who ran it and how well they know the
+   project. Rejected: keeping the condition and finding a teammate new to the Bazaar (not asked by
+   the RFP, and left possible).

@@ -33,18 +33,18 @@ needed. The guide now has the seller pay itself.
 ## Timed run (criteria 1 and 4)
 
 The seller part followed from the start, on testnet, with the clock running. Who runs it and how
-well they know the project is written down with the result, since the criterion asks for a
-developer new to the project.
+well they know the project is written down with the result. Until 2026-12-16 the criterion asked
+for a developer new to the project; it now asks for a developer (README, Design Decisions, 4).
 
 Rules: start from a clean folder and no testnet account; read only `seller.md` and what it
 links; note each step's time and every place it stopped or misled. The clock stops when
 `GET /discovery/resources?payTo=` lists the route.
 
-Run 2026-12-16 by bstruzyk, who knows the project, so the criterion's "new to the project" is
-not met to the letter; the owner took this run for it (Design Decisions, 3). Wall time from
+Run 2026-12-16 by bstruzyk, who knows the project and wrote the guide. The criterion then asked for
+someone new to the project, and the owner took this run for it (Design Decisions, 3). Wall time from
 "start" to the runner reporting the route listed, the guide's fixes and the runner's questions
-included (the clock was marked paused 25 s in, but the work went on). Each step ends when the
-runner reported it in the session; the catalog listed the route at 09:54:45 CET, 18:13 in.
+included (the clock was marked paused 25 s in, but the work went on). Each step ends when the runner
+reported it in the session; the catalog listed the route at 09:54:45 CET, 18:13 in.
 
 | Step                                                     | Minutes | Stopped or misled by                                                                                                |
 | -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
