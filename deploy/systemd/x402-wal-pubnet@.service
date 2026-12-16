@@ -1,7 +1,7 @@
 # Pushes the WAL segments waiting in mainnet's WAL folder to the Storage Box (ADR 0011), as
 # testnet's. Started by x402-wal-pubnet@pubnet.path. Its output stays in the journal: `journalctl
-# -u x402-wal-pubnet@pubnet`. A successful push touches /var/lib/x402/last-ok/pubnet/wal-push;
-# no alarm reads it yet (task 0171).
+# -u x402-wal-pubnet@pubnet`. A successful push touches /var/lib/x402/last-ok/pubnet/wal-push,
+# whose age the host probe sends.
 [Unit]
 Description=x402 pubnet WAL push to the Storage Box (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md

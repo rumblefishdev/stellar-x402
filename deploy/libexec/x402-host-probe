@@ -14,7 +14,7 @@
 # Paths default to the server's; the test and a fire drill override them.
 set -u
 : "${X402_HOST_EMF:=/var/log/x402/host/metrics.log}"
-: "${X402_NETWORKS:=testnet}" # whose socket, WAL folder and stamps a run reads; pubnet joins in 0171
+: "${X402_NETWORKS:=testnet pubnet}" # whose socket, WAL folder and stamps a run reads
 : "${X402_OPENBAO_SOCKET:=}" # default: the network's socket under Docker's data root
 : "${X402_STAMPS:=/var/lib/x402/last-ok}"
 : "${X402_WAL:=/var/lib/x402/wal}" # a folder per network

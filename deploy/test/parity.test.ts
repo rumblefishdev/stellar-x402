@@ -48,7 +48,6 @@ const DIFFERENCES = [
 ];
 
 const PLAYBOOK_FILE = "ansible/playbook.yaml";
-const RULES = "metrics/rules/x402-production.yml";
 const INFRA = "../infra/envs/production.json";
 
 /** Where a shared file names testnet alone. Each text is part of one such line. */
@@ -86,21 +85,6 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
   },
   // Missing on mainnet's side until task 0171 adds it.
   {
-    file: "libexec/x402-host-probe",
-    texts: ["X402_NETWORKS:=testnet"],
-    why: "missing, task 0171: the probe reads testnet's socket, WAL folder and stamps alone",
-  },
-  {
-    file: "metrics/prometheus.yml",
-    texts: ["facilitator-testnet:9464", 'network: "stellar:testnet"'],
-    why: "missing, task 0171: mainnet's facilitator is no scrape target",
-  },
-  {
-    file: INFRA,
-    texts: ['"networks": ["stellar:testnet"]'],
-    why: "missing, task 0171: no alarm is made for mainnet",
-  },
-  {
     file: INFRA,
     texts: [
       '"network": "stellar:testnet"',
@@ -108,14 +92,6 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
       '"url": "https://api-testnet.sorobanscan.com/',
     ],
     why: "missing, task 0171: the sellers' check reads testnet's sellers alone",
-  },
-  {
-    file: RULES,
-    texts: [
-      "absent(facilitator_started_timestamp_seconds",
-      "absent(settlement_oldest_open_seconds_last_read_timestamp_seconds",
-    ],
-    why: "missing, task 0171: facilitator-silent and gauge-stale expect infra's `networks` alone",
   },
   {
     file: "systemd/x402-portal@.service",

@@ -2569,10 +2569,10 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), a total for each network, and for the router a watchdog total
 with no network. An event appends a line to `events.log` beside them, and every run writes the
-totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes the
-facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
-facilitator alone (`deploy/metrics/prometheus.yml`):
-`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
+totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes each
+network's facilitator too, by its name on `x402-metrics-testnet` or `x402-metrics-pubnet`, the
+agent's network to that facilitator alone (`deploy/metrics/prometheus.yml`):
+`METRICS_PORT` in each network's `compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
 included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
@@ -3194,13 +3194,12 @@ refuses mainnet.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
-Still to come with task 0171: its signals and alarms, the metrics agent's target and a deploy from
-GitHub:
-**Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
-reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
-account's balance by hand. Mainnet's failed starts and watchdog restarts already send
-`facilitator-failed` and `watchdog-restart` under its own name; the event behind one is the line
-with that `network` in `/var/log/x402/host/metrics.log`.
+Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
+([monitoring](monitoring.md)). Two read testnet alone: the sellers probe, since mainnet has no
+sellers yet, and `uptime`, which follows the router's default network. So a mainnet facilitator
+that runs but isn't ready, without its lease for example, raises no alarm. Still to come with task
+0171: a readiness signal for each network, and a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+`production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
@@ -3215,8 +3214,8 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 to 9 open it to sellers, and wait for everything task 0171 lists before
-payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
+route to them. Step 7 funds it. Steps 8 and 9 open it to sellers, and wait for everything task 0171
+lists before payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
 the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
 between them starts the database with no push of its WAL.
 
@@ -3312,10 +3311,26 @@ between them starts the database with no push of its WAL.
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
-7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
-   account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less
-   than 5 XLM is left to spend. Then step 5's command again for 19 more channels, 20 with the first
-   (ADR 0013's ~30 XLM of reserves). Add them to
+7. **Its fee account, its alarms and the rest of its channels,** in this order. XLM to the fee
+   account (Topping up the fee account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle`
+   refuses every payment once less than 5 XLM is left to spend.
+
+   **Its alarms** only then: without the account `x402-balance-stale` fires, and so do
+   `watch-errors` and mainnet's `watch-silent`, until it exists.
+
+   1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
+   2. The new rule file on the monitoring VM, by its pin in `soroban-infrastructure`
+      ([infra/README.md](../infra/README.md#alarm-groups)). The rules before it read both networks
+      as one: once mainnet's series arrive, a healthy mainnet would hide testnet's stopped
+      facilitator, its WAL and its backups.
+   3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
+      counts it as missing, and then fires.
+   4. Infra's Watch stack. Once `make check-series GROUP=watch` finds mainnet's series, 5 minutes
+      later at most, its Alarms stack and its delivery test
+      ([infra/README.md](../infra/README.md#commands)).
+
+   **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
+   ~30 XLM of reserves). Add them to
    `CHANNELS_PUBNET` in `/srv/x402/pubnet/.env`, beside the first, and restart, a drain:
 
    ```sh

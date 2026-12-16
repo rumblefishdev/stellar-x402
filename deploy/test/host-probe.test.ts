@@ -153,6 +153,7 @@ async function probe(
     env: {
       PATH: `${fakes}:${process.env["PATH"]}`,
       X402_HOST_EMF: out,
+      X402_NETWORKS: "testnet", // one network's values; the test of both names both
       X402_OPENBAO_SOCKET: socket,
       X402_STAMPS: stamps,
       X402_WAL: walRoot,

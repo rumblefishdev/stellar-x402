@@ -35,6 +35,7 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
+| `watch-silent`            | `watch`     | Not deployed yet     | Not fired: a drill has to stop the check itself, as the 2026-11-09 one did. One per network (lore 0171)                                                                                                                   |
 | `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                                                          |
 | `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                                                            |
 | `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                                                          |
@@ -335,8 +336,8 @@ the server is down (ADR 0013). It has three sections, run at once:
   Stellar `exact` scheme, the suite's Stellar routes and the discovery spec, task 0029),
   published as `upstream_files_changed`, the count that differ.
 
-A network a section can't read publishes nothing, so its alarms keep their state and
-`watch-errors` fires instead; the other sections still publish. The upstream section fails at most
+A network a section can't read publishes nothing, so its alarms keep their state, and
+`watch-errors` and that network's `watch-silent` fire instead; the other sections still publish. The upstream section fails at most
 once a day, which `watch-errors` can't count on its own: `upstream-silent` covers it.
 
 Its log, and a run by hand:
@@ -382,16 +383,38 @@ meanwhile; the other section still published.
 1. Read the log for `watch_section_failed`: it names the section, the network and the error.
    Endpoint URLs are left out and shown as `rpc(<network>)` or `horizon(<network>)`.
 2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
-   `infra/envs/production.json`) is down or slow. Testnet's is SDF's public one.
+   `infra/envs/production.json`) is down or slow. Each is the
+   first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
+   facilitator is probably failing over too ([rpc-on-fallback](#rpc-on-fallback)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
-   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6).
+   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
+   funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
 4. `AccessDenied` on `PutMetricData`: the function's role changed; redeploy the Watch stack.
 5. The protocol section: `status 5xx`, a timeout or `no protocol versions` means that network's
    Horizon (`watch.protocol` in the infra config) is down or answering something else; mainnet's
-   counts too, though we don't serve it yet. Check it in a browser; it usually passes by itself.
+   counts too. Check it in a browser; it usually passes by itself.
 
 While this alarm stays in ALARM, a failure of the other section sends no new message: both share
-it. Read the log for every `watch_section_failed` until it is back to OK, not only the first one.
+it, and so do both networks. [watch-silent](#watch-silent) fires for each network on its own, but
+only after 15 minutes without a single good read. Read the log for every `watch_section_failed`
+until this alarm is back to OK, not only the first one.
+
+`Account not found` for over 15 minutes with that network's `watch-silent` quiet: root on the server
+may be writing the balance itself to hide a theft of the facilitator key
+([threat model](threat-model.md), Root on the server forges metric points).
+
+### watch-silent
+
+One network's balance (read through the RPC) or protocol (read from Horizon) was not published for
+15 minutes. That section's alarms on that network keep their last state meanwhile. Each network has
+its own alarm, so a failure on testnet doesn't hide one on mainnet. The balance and the protocol
+share it: while one of them is missing, the other's failure on that network sends nothing new.
+
+1. [watch-no-invocations](#watch-no-invocations) fires too: the check doesn't run at all. Start
+   there.
+2. Otherwise follow [watch-errors](#watch-errors), which usually fires beside it, and read the log
+   for both sections. A read that fails in only some of the runs doesn't fire this alarm, only
+   `watch-errors`.
 
 ### watch-no-invocations
 
@@ -432,8 +455,9 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 ## The facilitator
 
 Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
-own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics-testnet` network only, and the agent on
-the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
+own port (`METRICS_PORT`, 9464 in production) on its network to the agent only
+(`x402-metrics-testnet`, `x402-metrics-pubnet`), and the agent on the server scrapes it every 15 s
+and sends it to the monitoring VM. Its alarms are rules there
 ([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
@@ -453,12 +477,14 @@ The rule `x402-facilitator-silent`: the liveness series of one network's facilit
 expects one for each of `networks` in `infra/envs/production.json`, whatever the others do. The
 process writes it once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
 included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
-fires beside [uptime](#uptime) when the process is down.
+names its network. [uptime](#uptime) reads the router, which follows its default network alone, so
+it stays quiet when the other network's process is down.
 
-1. If `uptime` fires too, follow it: the process is down.
-2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
-   names a scrape that fails (on the server, `systemctl status x402@testnet`, and the
-   facilitator on the `x402-metrics-testnet` network); `server-silent` or `agent-behind`, the agent.
+1. On the server, `systemctl status x402@testnet`, or `x402@pubnet` for mainnet. If the process is
+   down, follow [uptime](#uptime)'s steps for that unit.
+2. If it runs, its series don't arrive: `target-down` for `job="facilitator"` names a scrape that
+   fails (the facilitator on its `x402-metrics-testnet` or `x402-metrics-pubnet` network);
+   `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
@@ -1027,8 +1053,8 @@ on 2026-11-23, `protocol-changed-pubnet` fired at 17:11 UTC, and since #242 both
 
 The network now runs a protocol above the version we run against: it upgraded.
 
-1. On a network we serve (testnet today), check that the facilitator still works: `/health`, and
-   a payment through `/verify` and `/settle`. On one we don't serve yet (mainnet), skip this step.
+1. On a network we serve, check that the facilitator still works: `/health`, and
+   a payment through `/verify` and `/settle`.
 2. Check that `@stellar/stellar-sdk` and the RPC support the new version (their release notes);
    upgrade the SDK if they don't.
 3. Raise `expected` for that network to the new version in a PR, and `supported` with it if it is
@@ -1083,8 +1109,9 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 21 alarms in production: the off-server check's (`balance-low`,
-  `balance-critical`, `watch-errors`, `watch-no-invocations`, `upstream-changed`,
+- What stays in CloudWatch, 25 alarms in production: the off-server check's (`balance-low` and
+  `balance-critical` and `watch-silent`, one of each per network, `watch-errors`, `watch-no-invocations`,
+  `upstream-changed`,
   `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
   and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`), the sellers probe's (`sellers`),
   the log path's
@@ -1221,8 +1248,8 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
 | `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
-| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
-| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
+| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low), [watch-silent](#watch-silent)             |
+| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed), [watch-silent](#watch-silent)                                          |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
 | `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent)                                    |
 | `account_state_mismatches`                  | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
@@ -1244,8 +1271,8 @@ How an alarm was fired on purpose, so it can be done again. Times are UTC. The d
 
 - **Before:** say in `#stellar-x402-bot` that a drill is starting, so no one tops up or reads
   `balance-critical` as a theft. Check that the latest real `spendable_stroops` is above 25 XLM
-  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`
-  and `watch-no-invocations` are OK: without the check's next point both alarms stay in ALARM.
+  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`,
+  testnet's `watch-silent` and `watch-no-invocations` are OK: without the check's next point both balance alarms stay in ALARM.
   Write the fake point for `stellar:testnet` only, never for a pubnet network.
 - **How:** one fake `spendable_stroops` point of 50,000,000 stroops (5 XLM), below both
   thresholds (25 and 10 XLM), written by hand at 11:19:01 with the `stellar` SSO profile:

@@ -1,7 +1,7 @@
 # Mainnet Postgres's daily full backup to the Storage Box (ADR 0011, task 0026), started by
 # x402-backup-pubnet@pubnet.timer. Its output stays in the journal: `journalctl -u
-# x402-backup-pubnet@pubnet`. Success shows as its stamp; no
-# alarm reads it yet (task 0171).
+# x402-backup-pubnet@pubnet`. Success shows as its stamp, whose age
+# the host probe sends.
 [Unit]
 Description=x402 pubnet full backup to the Storage Box (%i)
 Documentation=https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/runbook.md
