@@ -309,6 +309,33 @@ proxy).
    storage is refused with `unexpected_balance_change` for now; 0146 decides whether the write
    check loosens, with a real wallet to test (code review, 2026-12-14).
 
+## Decisions (slice 3, `/settle` for self-managed `upto`)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+1. **One settler, with per-scheme parts.** `createSettler` keeps the one path for lookup, replay,
+   claim, budget, lease, records and hooks; each scheme gives its identity (`upto`: payer and nonce
+   from the client's auth entry), its checks and its contract call. Rejected: a separate `upto`
+   settler, which would copy the record rules (AD-6, 0073, 0086).
+2. **The owner check comes first,** before the record lookup, then the lookup and replay, the
+   checks and the enforcing simulation, the claim, `beforeSubmit`, the fee account's signature and
+   the submit. A stranger gets no stored answer and can't reopen a payment closed with nothing
+   sent.
+3. **Slice 3 settles self-managed mode only.** Facilitator-delegated mode is refused before any
+   record, where the owner check will be, until slice 4 builds ADR 0018's owner link. ADR 0017's
+   signing by the fee account comes with it, since only delegated mode needs it.
+4. **A zero amount is recorded as settled,** sends nothing and answers `transaction: ""` and
+   `amount: "0"` (the contract README's "Facilitator guide › Settle", step 2), so the same payment
+   can't settle again here at a higher amount.
+5. **What a self-managed settlement checks,** from the README's Settle steps 1, 3 and 4:
+   re-verify against the signed `max_amount`; `payload.receiverAuthorization`, required even for
+   0, is one address entry for `extra.receiverAuthorizer`, whose root is exactly this
+   `settle_upto` call with no sub-invocations and whose expiry is no later than the client's; an
+   enforcing simulation with both entries moves only `from` −actual and `to` +actual, leaves both
+   trees unchanged, and costs at most `UPTO_MAX_FEE_STROOPS`. A reopen repeats that simulation.
+   `beforeSubmit` gets `upto`'s ceiling as the most the facilitator can pay (ADR 0007).
+   `/supported` doesn't list `upto` yet.
+
 ## Acceptance Criteria
 
 - [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
