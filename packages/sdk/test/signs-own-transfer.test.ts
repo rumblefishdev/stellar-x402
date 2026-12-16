@@ -387,6 +387,36 @@ describe("a buyer whose RPC answers with another entry", () => {
     expectNothingLeft(network, shop);
   });
 
+  it("signs a payment valid 66 ledgers past the latest one, and not one valid 67", async () => {
+    // The ledger is read twice: before signing, and by upstream's client to count the 12 ledgers
+    // of the offer's 60 seconds from. This RPC names a later one the second time.
+    const jumpTo = (latestLedger: number) => {
+      const network = connect({ latestLedger: 1000 });
+      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+        const answer = await network.fetch(...args);
+        network.latestLedger = latestLedger;
+        return answer;
+      });
+      return network;
+    };
+    const shop = seller();
+    const signer = buyerSigner();
+    // The day holds exactly one payment, so the refused one must be given back.
+    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
+    const pay = createPayingFetch(config(shop, signer, { assets, budget: memoryBudget() }));
+
+    const network = jumpTo(1055);
+    const error = await failure(pay(SHOP));
+    expect([error.code, error.paid]).toEqual(["unsupported_payment", "none"]);
+    expect(error.cause).toBe("expires in ledger 1067, signed after 1000");
+    expect(signer.signAuthEntry).not.toHaveBeenCalled();
+    expectNothingLeft(network, shop);
+
+    jumpTo(1054);
+    expect((await pay(SHOP)).payment).toBeDefined();
+    expect(shop.payments).toHaveLength(1);
+  });
+
   it("gives the refused amount back to the day's budget", async () => {
     const network = connect({
       authEntries: (call, nonce) => [

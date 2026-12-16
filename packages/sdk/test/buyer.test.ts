@@ -117,14 +117,14 @@ function signedPayload(nonce = "7", expirationLedger = LATEST + 12): Record<stri
  * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
  * nonce and `ledgers` of validity past the latest ledger, or throws `error`.
  */
-function scheme(error?: Error, ledgers = 12): SchemeNetworkClient & { signed: number } {
+function scheme(error?: Error): SchemeNetworkClient & { signed: number } {
   const fake = {
     scheme: "exact",
     signed: 0,
     async createPaymentPayload(x402Version: number) {
       if (error) throw error;
       fake.signed += 1;
-      return { x402Version, payload: signedPayload(String(fake.signed), LATEST + ledgers) };
+      return { x402Version, payload: signedPayload(String(fake.signed)) };
     },
   };
   return fake;
@@ -534,27 +534,6 @@ describe("the payment a PaymentError carries (0043)", () => {
       createPayingFetch(config(seller(), {}, scheme(tooLittle)))(PAID_URL),
     );
     expect([failed.code, failed.payment]).toEqual(["insufficient_funds", undefined]);
-  });
-
-  it("sends a payment valid 66 ledgers past the latest one, and not one valid 67", async () => {
-    const shop = seller();
-    const assets = { [USDC]: { maxPerCall: 20_000n, daily: 20_000n } };
-    const budget = memoryBudget();
-    const tooLong = await failure(
-      createPayingFetch(config(shop, { assets, budget }, scheme(undefined, 67)))(PAID_URL),
-    );
-    expect([tooLong.code, tooLong.paid, tooLong.payment]).toEqual([
-      "unsupported_payment",
-      "none",
-      undefined,
-    ]);
-    expect(tooLong.message).toMatch(/more than 66 ledgers; nothing was sent/);
-    expect(tooLong.cause).toBe(`expires in ledger ${LATEST + 67}, signed after ${LATEST}`);
-    expect(shop.paid).toBe(0);
-    // Given back: the whole day's budget still pays one call of 10000 and a second one.
-    const pay = createPayingFetch(config(shop, { assets, budget }, scheme(undefined, 66)));
-    expect((await pay(PAID_URL)).payment?.transaction).toBe(HASH);
-    expect((await pay(PAID_URL)).payment?.transaction).toBe(HASH);
   });
 
   it("does not send a payment whose nonce and expiry it cannot read", async () => {

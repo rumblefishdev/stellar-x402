@@ -12,7 +12,8 @@ import {
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { utcDay, type BudgetEntry, type BudgetStore } from "./budget.js";
 import { PaymentError } from "./errors.js";
-import { asksForTransfer } from "./guard.js";
+import { askedExpiry, asksForTransfer } from "./guard.js";
+import { MAX_AUTHORIZATION_LEDGERS } from "./sent.js";
 
 /** The networks a buyer can pay on, by their CAIP-2 ids. */
 export type StellarNetwork = "stellar:testnet" | "stellar:pubnet";
@@ -256,7 +257,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
     address: config.signer.address,
     signAuthEntry: async (preimage, options) => {
       // The offer chosen, set by the hook below before anything is signed.
-      const { asset, payTo, amount } = paid!;
+      const { asset, payTo, amount, signedLedger } = paid!;
       const payer = config.signer.address;
       const transfer = { network: config.network, asset, payer, payTo, amount };
       if (signed || !asksForTransfer(preimage, transfer)) {
@@ -264,6 +265,18 @@ export function startCall(config: BuyerConfig): PaymentCall {
           "unexpected_authorization",
           "The RPC asked for another signature than the one for this payment's transfer. Nothing " +
             "was sent. Use another RPC.",
+        );
+        throw refusal;
+      }
+      // Upstream counts the seller's seconds in ledgers from its own estimate and from the ledger
+      // the RPC names, so the expiry is checked too (0043).
+      const expirationLedger = askedExpiry(preimage);
+      if (expirationLedger - signedLedger > MAX_AUTHORIZATION_LEDGERS) {
+        refusal = new PaymentError(
+          "unsupported_payment",
+          `The payment would be valid for more than ${MAX_AUTHORIZATION_LEDGERS} ledgers; ` +
+            "nothing was signed.",
+          { cause: `expires in ledger ${expirationLedger}, signed after ${signedLedger}` },
         );
         throw refusal;
       }

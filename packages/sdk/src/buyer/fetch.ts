@@ -2,7 +2,7 @@ import { x402HTTPClient } from "@x402/core/client";
 import { MAX_CONTROL_PLANE_RESPONSE_BYTES, readLimitedText } from "@x402/core/http";
 import { checkConfig, startCall, type BuyerConfig } from "./call.js";
 import { PaymentError } from "./errors.js";
-import { MAX_AUTHORIZATION_LEDGERS, readAuthorization, type SentPayment } from "./sent.js";
+import { readAuthorization, type SentPayment } from "./sent.js";
 
 export interface PayingFetchConfig extends BuyerConfig {
   /**
@@ -112,8 +112,7 @@ export function createPayingFetch(
     }
     // Set by the hook before signing, which ran: the payload was created.
     const paid = call.paid()!;
-    // The nonce and expiry the chain will know the payment by, and a check on how long it stays
-    // valid: upstream counts the seller's seconds in ledgers from its own estimate (0043).
+    // The nonce and expiry the chain will know the payment by.
     const signed = readAuthorization(payload.payload, paid.network);
     if (!signed) {
       // The RPC added an entry the signer is never asked about: one of the transaction's source
@@ -123,17 +122,6 @@ export function createPayingFetch(
         "unexpected_authorization",
         "The RPC's answer holds more than the authorization of this payment's transfer. Nothing " +
           "was sent to the seller. Use another RPC.",
-      );
-    }
-    if (signed.expirationLedger - paid.signedLedger > MAX_AUTHORIZATION_LEDGERS) {
-      await call.giveBack();
-      throw new PaymentError(
-        "unsupported_payment",
-        `The payment was signed valid for more than ${MAX_AUTHORIZATION_LEDGERS} ledgers; ` +
-          "nothing was sent.",
-        {
-          cause: `expires in ledger ${signed.expirationLedger}, signed after ${paid.signedLedger}`,
-        },
       );
     }
     const sent: SentPayment = {

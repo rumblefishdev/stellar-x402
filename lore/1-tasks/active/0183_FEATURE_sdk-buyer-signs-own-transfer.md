@@ -70,6 +70,8 @@ the check out.
    simulates every payment, and before anything is sent to the seller.
 6. **An answer that asks the payer for no signature, or another account for one, is
    `payment_failed`.** The library refuses it before it asks the signer.
+7. **The 66-ledger limit is checked before signing.** It ran on the signed payment, after the RPC
+   had seen it. An RPC that names a false latest ledger from the start still passes.
 
 ## Acceptance Criteria
 

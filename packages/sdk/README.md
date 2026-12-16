@@ -102,7 +102,7 @@ library's own text, and what a seller or another library wrote is in `cause` onl
 | `price_raised`             | with `quoted`: an offer asks more than its quote, no offer passed, and none had `payto_changed`                                                                                                           | `none`        |
 | `terms_changed`            | with `quoted`: no offer has a quoted scheme, network, asset and `payTo`, and none had one of the two codes above                                                                                          | `none`        |
 | `asset_not_allowed`        | no offer is in one of `assets`                                                                                                                                                                            | `none`        |
-| `unsupported_payment`      | no offer with a price above zero and valid for at most 300 s, or none is `exact` on the buyer's `network`; or the payment was signed valid for more than 66 ledgers past the latest one, and was not sent | `none`        |
+| `unsupported_payment`      | no offer with a price above zero and valid for at most 300 s, or none is `exact` on the buyer's `network`; or the payment would be valid for more than 66 ledgers past the latest one, and was not signed | `none`        |
 | `over_price_limit`         | every offer left costs more than `maxPerCall`                                                                                                                                                             | `none`        |
 | `over_budget`              | the offer would pass what is left of the day                                                                                                                                                              | `none`        |
 | `insufficient_funds`       | signing fails: the payer holds the trustline and too little of the asset                                                                                                                                  | `none`        |
@@ -121,14 +121,14 @@ stays valid until it expires; do not pay again for the same thing without checki
 two trustline codes also carry the `account` without the trustline and the `asset`.
 
 `payment_rejected` and `payment_unknown` carry the `payment` that was sent (`SentPayment`):
-`network`, `payer`, `payTo`, `asset`, `amount`, the auth entry's `nonce`, `signedLedger` (the
-latest ledger read before signing: the payment cannot land in it or before it) and
-`expirationLedger` (the last ledger it can land in). The chain knows the payment by the payer's
-nonce. Before sending, the SDK reads these from the signed payment and refuses one valid for more
-than 66 ledgers past `signedLedger` (`MAX_AUTHORIZATION_LEDGERS`, our facilitator's limit): upstream
-counts the seller's seconds in ledgers from its own estimate of a ledger's time. A signed payment
-these can't be read from (not one `invokeHostFunction` with exactly one address-signed auth entry,
-as the exact Stellar scheme signs) is not sent either: `unexpected_authorization`, the amount back.
+`network`, `payer`, `payTo`, `asset`, `amount`, the auth entry's `nonce`, `signedLedger` (the latest
+ledger read before signing: the payment cannot land in it or before it) and `expirationLedger` (the
+last ledger it can land in). The chain knows the payment by the payer's nonce. The SDK signs no
+payment valid for more than 66 ledgers past `signedLedger` (`MAX_AUTHORIZATION_LEDGERS`, our
+facilitator's limit): upstream counts the seller's seconds in ledgers from its own estimate of a
+ledger's time. Before sending, the SDK reads these from the signed payment. One these can't be read
+from (not one `invokeHostFunction` with exactly one address-signed auth entry, as the exact Stellar
+scheme signs) is not sent either: `unexpected_authorization`, the amount back.
 
 A missing trustline is found before anything is signed: `@x402/stellar` simulates the payment
 first. The SDK reports it and does not add the trustline: that takes XLM for the reserve and the

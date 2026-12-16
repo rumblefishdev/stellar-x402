@@ -44,3 +44,10 @@ export function asksForTransfer(preimage: string, transfer: OwnTransfer): boolea
   );
   return expected.toXDR("base64") === preimage;
 }
+
+/** The last ledger the signature asked for would be valid in. */
+export function askedExpiry(preimage: string): number {
+  return xdr.HashIdPreimage.fromXDR(preimage, "base64")
+    .sorobanAuthorization()
+    .signatureExpirationLedger();
+}
