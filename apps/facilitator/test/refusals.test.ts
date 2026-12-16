@@ -344,4 +344,98 @@ describe("verifyWithRefusals (0086)", () => {
     const { verify } = setup(Object.assign(Object.create(real) as typeof real, broken));
     await expect(verify(payload(), requirements)).rejects.toBeInstanceOf(StoreUnavailableError);
   });
+
+  describe("upto (0015, review of #391)", () => {
+    const uptoRequirements: PaymentRequirements = {
+      ...requirements,
+      scheme: "upto",
+      extra: { areFeesSponsored: true, receiverAuthorizer: payTo },
+    };
+    /** The client's entry alone, as `/verify` gets it; the checks are faked. */
+    const uptoPayload = (): PaymentPayload => ({
+      x402Version: 2,
+      accepted: uptoRequirements,
+      payload: {
+        authorization: new xdr.SorobanAuthorizationEntry({
+          credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+            new xdr.SorobanAddressCredentials({
+              address: new Address(payer).toScAddress(),
+              nonce: xdr.Int64.fromString(nonce),
+              signatureExpirationLedger: EXPIRATION,
+              signature: xdr.ScVal.scvVoid(),
+            }),
+          ),
+          rootInvocation: new xdr.SorobanAuthorizedInvocation({
+            function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+              new xdr.InvokeContractArgs({
+                contractAddress: new Address(asset).toScAddress(),
+                functionName: "settle_upto",
+                args: [],
+              }),
+            ),
+            subInvocations: [],
+          }),
+        }).toXDR("base64"),
+      },
+    });
+    const claimFor = (store: ReturnType<typeof setup>["store"], p: PaymentPayload) =>
+      store.claim({
+        key,
+        network,
+        payer,
+        nonce,
+        fingerprint: "settled-at-zero",
+        paymentPayload: p,
+        paymentRequirements: { ...uptoRequirements, amount: "0" },
+        createdAt: 1_000,
+      });
+
+    it("refuses a payment settled at zero as nonce_used, without the checks or a row", async () => {
+      // A zero amount sends nothing, so the nonce stays unused on chain: only the record says
+      // the payment was spent, and the same payload must not be served again.
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      await claimFor(store, p);
+      await store.transition(key, "claimed", { state: "success", updatedAt: 2_000 });
+      expect(await verify(p, uptoRequirements)).toEqual({
+        isValid: false,
+        invalidReason: "invalid_upto_stellar_payload_nonce_used",
+        invalidMessage:
+          "this payment was already sent to /settle here (record success): it pays for one " +
+          "request only",
+        payer,
+      });
+      expect(inner).not.toHaveBeenCalled();
+      expect(await store.get(key)).toMatchObject({ state: "success" });
+    });
+
+    it("refuses a payment whose settlement is under way", async () => {
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      await claimFor(store, p);
+      expect(await verify(p, uptoRequirements)).toMatchObject({
+        isValid: false,
+        invalidReason: "invalid_upto_stellar_payload_nonce_used",
+      });
+      expect(inner).not.toHaveBeenCalled();
+    });
+
+    it("runs the checks for a payment with no record, and records none of their refusals", async () => {
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      expect(await verify(p, uptoRequirements)).toEqual(feeRefusal);
+      expect(inner).toHaveBeenCalledOnce();
+      expect(await store.get(key)).toBeUndefined();
+    });
+
+    it("answers no verdict when the store doesn't answer", async () => {
+      const real = db.stores().settlements;
+      const broken = { get: async () => Promise.reject(new Error("down")) };
+      const { inner, verify } = setup(Object.assign(Object.create(real) as typeof real, broken));
+      await expect(verify(uptoPayload(), uptoRequirements)).rejects.toBeInstanceOf(
+        StoreUnavailableError,
+      );
+      expect(inner).not.toHaveBeenCalled();
+    });
+  });
 });
