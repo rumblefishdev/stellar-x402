@@ -123,6 +123,12 @@ history:
       doesn't exist is refused with simulation_failed, not a 503) and, after #344's rebase-merge,
       two adaptations to develop: 0010's fixed inclusion bid and #348's required RPC_URLS. Full
       facilitator suite 1701 passed. Next: slice 3, /settle for upto.
+  - date: "2026-12-16"
+    status: active
+    who: okarcz
+    note: >
+      Adam requested changes on #391 (slice 3): three paths left a seller who served unpaid.
+      Decisions on each point recorded under "Decisions (review of #391)".
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -370,6 +376,40 @@ Decided by okarcz on 2026-12-16, before any code.
     `invalid_upto_stellar_payload_receiver_authorization`. The reasons about the facilitator itself
     (timeouts, channels, signing, the lease, the spend lane, the transaction's result) stay
     `exact`'s, shared by both schemes.
+
+## Decisions (review of #391)
+
+Decided by okarcz on 2026-12-16, on Adam's review of #391 (slice 3). Each point of the review was
+checked against the code first.
+
+1. **A simulation that fails at the bound is the bound.** The pool's `prepare()` simulates before
+   it checks the bound, so a seller entry that expires while the call waits for a channel ended
+   `simulation_failed`, final: served, never paid. When the simulation fails and its
+   `latestLedger` already leaves too few ledgers before `maxLedger`, the pool throws
+   `LedgerBoundError`, and the payment reopens as `…_expiration_too_soon`. The simulation's
+   answer carries the ledger it saw, so this needs no extra read. Rejected: a fresh ledger read
+   before every simulation, and the mapping in `settle.ts`.
+2. **`/verify` for `upto` reads the settlement record.** A zero amount sends nothing, so the
+   client's nonce stays unused on chain and the same payload passed `/verify` again until its
+   allowance expired. `/verify` reads the record under `uptoIdentityOf`'s key; a final record
+   that doesn't reopen answers `invalid_upto_stellar_payload_nonce_used`.
+3. **Self-managed mode caps the transaction's bound** at `min(seller's expiry, latest +
+   MAX_VALIDITY_LEDGERS)`, as ADR 0017 decision 2 asks; the seller's entry doesn't change. Without
+   it an envelope could hold its channel, and the shutdown drain, for up to a day. The reopen of a
+   sent envelope that missed its bound (ADR 0017 decision 5) comes with slice 4 (#393), in both
+   modes.
+4. **The proxy's deadline bounds the envelope.** `/settle` refuses a payment with fewer than
+   `SETTLE_MIN_VALIDITY_LEDGERS` ledgers' worth of seconds before its deadline, and the pool takes
+   `maxTime` next to `maxLedger`, set to the deadline, so an envelope that would land late is
+   dropped without a fee. This keeps 0073 decision 1: past the deadline the payload can't land
+   anywhere.
+5. **Wiring tests:** `createChecker` with the `"settle"` phase, and `buildSettlement` with
+   `UPTO_VERIFY` on, giving the pool `UPTO_MAX_FEE_STROOPS`.
+6. **Docs:** the stale comments, the README's `upto` rows in `/settle`'s answers, the retry advice
+   for a zero amount whose record wasn't written (the same payment reopens) and for
+   `…_expiration_too_soon` (the seller signs its entry again), and the live case that expected
+   `/settle` to refuse `upto`.
+7. **The review's follow-ups go to one backlog task**, not this PR.
 
 ## Acceptance Criteria
 
