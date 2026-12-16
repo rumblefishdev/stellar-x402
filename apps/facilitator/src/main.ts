@@ -58,7 +58,12 @@ import {
 import { createLeaseKeeper } from "./settlement/lease.js";
 import { createChannelHolder, type ChannelHolder } from "./settlement/open-channels.js";
 import { createRecords } from "./settlement/records.js";
-import { SETTLE_MIN_VALIDITY_LEDGERS, createSettler, type Settle } from "./settlement/settle.js";
+import {
+  SETTLE_MIN_VALIDITY_LEDGERS,
+  createSettler,
+  type Settle,
+  type SettlerDeps,
+} from "./settlement/settle.js";
 import { createNonceLookup } from "./settlement/nonce-used.js";
 import { simulateUpto, type UptoSimulateDeps } from "./settlement/simulate-upto.js";
 import { createTrustlineLookup } from "./settlement/trustline.js";
@@ -267,6 +272,25 @@ export function settleCheck(checks: VerifierDeps): Check {
  * The pool's events go to the metrics; its `resolved` event finishes the record of a settlement
  * answered `pending`. Reconciliation (0019) shares the settler's record writes.
  */
+/**
+ * `/settle`'s `upto` part (task 0015, slice 3): the checks' proxy and receiver authorizers, and
+ * `UPTO_MAX_FEE_STROOPS`, never `MAX_FEE_STROOPS`, as the pool's ceiling. Nothing where the checks
+ * don't judge `upto` (`UPTO_VERIFY` off), so `/settle` refuses it there.
+ */
+export function uptoSettlement(
+  config: Pick<Config, "upto">,
+  checks: Pick<VerifierDeps, "upto">,
+): Pick<SettlerDeps, "upto"> {
+  if (!checks.upto) return {};
+  return {
+    upto: {
+      proxy: checks.upto.proxy,
+      receiverAuthorizers: checks.upto.receiverAuthorizers,
+      maxFeeStroops: BigInt(config.upto.maxFeeStroops),
+    },
+  };
+}
+
 export function buildSettlement(
   config: Config,
   deps: {
@@ -348,14 +372,7 @@ export function buildSettlement(
     logger,
     metrics,
     maxFeeStroops: config.fees.maxFeeStroops,
-    // `upto` settles with the checks' proxy and receiver authorizers (task 0015, slice 3).
-    ...(deps.checks.upto && {
-      upto: {
-        proxy: deps.checks.upto.proxy,
-        receiverAuthorizers: deps.checks.upto.receiverAuthorizers,
-        maxFeeStroops: BigInt(config.upto.maxFeeStroops),
-      },
-    }),
+    ...uptoSettlement(config, deps.checks),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
     latestLedger: deps.checks.latestLedger,

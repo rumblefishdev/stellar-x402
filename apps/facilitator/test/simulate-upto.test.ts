@@ -30,6 +30,7 @@ import {
   created,
   dataEntry,
   nonceKey,
+  settlementChanges,
   trustlineEntry as anyTrustline,
   updated,
   xlmChanges as xlmChangesFor,
@@ -142,7 +143,7 @@ describe("simulateUpto, facilitator-delegated", () => {
     const t = terms();
     const entry = await signed(t);
     const { deps, simulate } = setup();
-    await expect(simulateUpto(deps, { entry, terms: t, delegated: true })).resolves.toEqual({
+    await expect(simulateUpto(deps, { entry, terms: t })).resolves.toEqual({
       ok: true,
       minResourceFee: 22_895n,
     });
@@ -167,21 +168,19 @@ describe("simulateUpto, facilitator-delegated", () => {
     const entry = await signed(t);
     // 0035's stacked worst case, over MAX_FEE_STROOPS's 250,000 default.
     const mid = setup(success({ minResourceFee: "330032" }));
-    await expect(simulateUpto(mid.deps, { entry, terms: t, delegated: true })).resolves.toEqual({
+    await expect(simulateUpto(mid.deps, { entry, terms: t })).resolves.toEqual({
       ok: true,
       minResourceFee: 330_032n,
     });
     // The resource fee plus the inclusion fee the pool would bid on the same 100-stroop reading.
     const ceiling = 500_000 - settlementInclusionFee(100);
     const at = setup(success({ minResourceFee: String(ceiling) }));
-    await expect(simulateUpto(at.deps, { entry, terms: t, delegated: true })).resolves.toEqual({
+    await expect(simulateUpto(at.deps, { entry, terms: t })).resolves.toEqual({
       ok: true,
       minResourceFee: BigInt(ceiling),
     });
     const over = setup(success({ minResourceFee: String(ceiling + 1) }));
-    await expect(
-      simulateUpto(over.deps, { entry, terms: t, delegated: true }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(over.deps, { entry, terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.feeExceedsMaximum,
     });
@@ -194,9 +193,10 @@ describe("simulateUpto, facilitator-delegated", () => {
   ])("answers the RPC's %s as its code", async (error, reason) => {
     const t = terms();
     const { deps } = setup({ id: "1", latestLedger: 1, error, events: [], _parsed: true });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toMatchObject({ ok: false, invalidReason: reason });
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
+      ok: false,
+      invalidReason: reason,
+    });
   });
 
   it("refuses a simulation that needs a restore", async () => {
@@ -205,9 +205,7 @@ describe("simulateUpto, facilitator-delegated", () => {
       ...success(),
       restorePreamble: { minResourceFee: "1", transactionData: {} as never },
     } as rpc.Api.SimulateTransactionRestoreResponse);
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
     });
@@ -220,9 +218,7 @@ describe("simulateUpto, facilitator-delegated", () => {
       updated(accountEntry(stranger, 10_000n), accountEntry(stranger, 9_000n)),
     ];
     const { deps } = setup(success({ stateChanges: changes }));
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
     });
@@ -231,15 +227,15 @@ describe("simulateUpto, facilitator-delegated", () => {
   it("throws, giving no verdict, when the draft's source doesn't exist", async () => {
     const t = terms();
     const { deps } = setup(success(), { sequence: async () => undefined });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).rejects.toThrow("doesn't exist");
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).rejects.toThrow(
+      "doesn't exist",
+    );
   });
 
   it("throws a plain error (a 500) when the facilitator's own account is missing", async () => {
     const t = terms();
     const { deps } = setup(success(), { sequence: async () => undefined });
-    const result = simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true });
+    const result = simulateUpto(deps, { entry: await signed(t), terms: t });
     await expect(result).rejects.not.toBeInstanceOf(RpcUnavailableError);
   });
 });
@@ -249,7 +245,7 @@ describe("simulateUpto, self-managed with a G seller", () => {
     const t = terms({ receiverAuthorizer: seller });
     const entry = await signed(t);
     const { deps, simulate } = setup();
-    await expect(simulateUpto(deps, { entry, terms: t, delegated: false })).resolves.toEqual({
+    await expect(simulateUpto(deps, { entry, terms: t })).resolves.toEqual({
       ok: true,
       minResourceFee: 22_895n,
     });
@@ -268,7 +264,7 @@ describe("simulateUpto, self-managed with a G seller", () => {
     const t = terms({ receiverAuthorizer: seller });
     const over = setup(success({ minResourceFee: "499801" }));
     await expect(
-      simulateUpto(over.deps, { entry: await signed(t), terms: t, delegated: false }),
+      simulateUpto(over.deps, { entry: await signed(t), terms: t }),
     ).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.feeExceedsMaximum,
@@ -278,9 +274,7 @@ describe("simulateUpto, self-managed with a G seller", () => {
   it("refuses, rather than throws, when the seller's account doesn't exist", async () => {
     const t = terms({ receiverAuthorizer: seller });
     const { deps, simulate } = setup(success(), { sequence: async () => undefined });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
       invalidMessage: expect.stringContaining("doesn't exist"),
@@ -328,9 +322,10 @@ describe("simulateUpto, self-managed with a C seller", () => {
     const { deps, simulate } = setup(
       success({ minResourceFee: "624875", result: { auth, retval: xdr.ScVal.scvVoid() } }),
     );
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
-    ).resolves.toEqual({ ok: true, minResourceFee: 624_875n });
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toEqual({
+      ok: true,
+      minResourceFee: 624_875n,
+    });
     expect(simulate.mock.calls[0]![1]).toBe("record");
     const draft = draftOf(simulate);
     expect(draft.source).toBe(facilitator);
@@ -341,9 +336,10 @@ describe("simulateUpto, self-managed with a C seller", () => {
     const t = terms({ receiverAuthorizer: sellerContract });
     const auth = await recorded(t, settleArgs(t, 1n));
     const { deps } = setup(success({ result: { auth, retval: xdr.ScVal.scvVoid() } }));
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
-    ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.authMismatch,
+    });
   });
 
   it("refuses when the recorded client tree differs from the signed entry", async () => {
@@ -355,9 +351,10 @@ describe("simulateUpto, self-managed with a C seller", () => {
       clientInvocation(proxy, { ...t, maxAmount: MAX + 1n }),
     );
     const { deps } = setup(success({ result: { auth, retval: xdr.ScVal.scvVoid() } }));
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
-    ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.authMismatch,
+    });
   });
 
   it("refuses a third recorded authorization", async () => {
@@ -366,9 +363,10 @@ describe("simulateUpto, self-managed with a C seller", () => {
     const { deps } = setup(
       success({ result: { auth: [...auth, auth[0]!], retval: xdr.ScVal.scvVoid() } }),
     );
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: false }),
-    ).resolves.toMatchObject({ ok: false, invalidReason: UPTO_SIMULATION_REASONS.authMismatch });
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.authMismatch,
+    });
   });
 
   it("refuses a C client without simulating: recording never runs its __check_auth", async () => {
@@ -376,7 +374,7 @@ describe("simulateUpto, self-managed with a C seller", () => {
     // Refused before the entry is used, so any entry does.
     const entry = await signed(terms({ receiverAuthorizer: sellerContract }));
     const { deps, simulate } = setup();
-    await expect(simulateUpto(deps, { entry, terms: t, delegated: false })).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry, terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
     });
@@ -387,38 +385,7 @@ describe("simulateUpto, self-managed with a C seller", () => {
 describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
   const ACTUAL = 300n;
   /** The writes of a settlement at `actual`: the allowance keeps the maximum less it. */
-  /** A holder's XLM: an account entry for a `G…` one, the SAC's `Balance` entry for a `C…` one. */
-  const holding = (t: UptoTerms, holder: string, balance: bigint) =>
-    StrKey.isValidContract(holder)
-      ? dataEntry(t.token, balanceKey(holder), balanceVal(balance))
-      : accountEntry(holder, balance);
-  const changesAt = (t: UptoTerms, actual: bigint) => [
-    ...(actual === 0n
-      ? []
-      : [
-          updated(holding(t, t.to, 10_000n), holding(t, t.to, 10_000n + actual)),
-          updated(holding(t, t.from, 10_000n), holding(t, t.from, 10_000n - actual)),
-        ]),
-    created(
-      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
-    ),
-    created(
-      dataEntry(
-        t.receiverAuthorizer,
-        nonceKey(),
-        xdr.ScVal.scvVoid(),
-        xdr.ContractDataDurability.temporary(),
-      ),
-    ),
-    created(
-      dataEntry(
-        t.token,
-        allowanceKey(t.from, proxy),
-        allowanceVal(t.maxAmount - actual),
-        xdr.ContractDataDurability.temporary(),
-      ),
-    ),
-  ];
+  const changesAt = (t: UptoTerms, actual: bigint) => settlementChanges(t, proxy, actual);
   /** The seller's entry for exactly the call at `actual` (unsigned: the simulation is faked). */
   const receiverEntry = (t: UptoTerms, actual: bigint) =>
     new xdr.SorobanAuthorizationEntry({
@@ -456,7 +423,6 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
         simulateUpto(deps, {
           entry,
           terms: t,
-          delegated: false,
           settle: { actual: ACTUAL, receiver },
         }),
       ).resolves.toEqual({ ok: true, minResourceFee: 22_895n });
@@ -484,7 +450,6 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
       simulateUpto(deps, {
         entry: await signed(t),
         terms: t,
-        delegated: false,
         settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
       }),
     ).resolves.toMatchObject({ ok: true });
@@ -498,7 +463,6 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
       simulateUpto(deps, {
         entry: await signed(t),
         terms: t,
-        delegated: false,
         settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
       }),
     ).resolves.toMatchObject({
@@ -514,10 +478,61 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
       simulateUpto(deps, {
         entry: await signed(t),
         terms: t,
-        delegated: false,
         settle: { actual: 0n, receiver: receiverEntry(t, 0n) },
       }),
     ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("accepts a fee between 250,000 and 500,000 stroops (0035's stacked worst case)", async () => {
+    const t = terms({ receiverAuthorizer: sellerContract });
+    const { deps } = setup(
+      success({ minResourceFee: "330032", stateChanges: changesAt(t, ACTUAL) }),
+    );
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).resolves.toEqual({ ok: true, minResourceFee: 330_032n });
+  });
+
+  it.each([
+    ["HostError: Error(Auth, ExistingValue)", "nonce is already used"],
+    ["HostError: Error(Auth, InvalidAction)", "refuses the receiver authorization"],
+  ])(
+    "answers %s as the seller's receiver_authorization with a G client, checked before",
+    async (error, message) => {
+      const t = terms({ receiverAuthorizer: seller });
+      const { deps } = setup({ id: "1", latestLedger: 1, error, events: [], _parsed: true });
+      await expect(
+        simulateUpto(deps, {
+          entry: await signed(t),
+          terms: t,
+          settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+        }),
+      ).resolves.toMatchObject({
+        ok: false,
+        invalidReason: UPTO_SIMULATION_REASONS.receiverAuthorization,
+        invalidMessage: expect.stringContaining(message),
+      });
+    },
+  );
+
+  it("keeps a C client's auth error the client's: its __check_auth runs only here", async () => {
+    const t = terms({ from: wallet, receiverAuthorizer: seller });
+    const error = "HostError: Error(Auth, InvalidAction)";
+    const { deps } = setup({ id: "1", latestLedger: 1, error, events: [], _parsed: true });
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.missingSignature,
+    });
   });
 
   it("refuses a fee above the upto ceiling", async () => {
@@ -529,7 +544,6 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
       simulateUpto(deps, {
         entry: await signed(t),
         terms: t,
-        delegated: false,
         settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
       }),
     ).resolves.toMatchObject({
@@ -545,7 +559,6 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
       simulateUpto(deps, {
         entry: await signed(t),
         terms: t,
-        delegated: false,
         settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
       }),
     ).rejects.toThrow("doesn't exist");
@@ -568,9 +581,7 @@ describe("simulateUpto, the token", () => {
     const { deps, simulate } = setup(success(), {
       assets: { kind: async () => "wasm", confirmed: () => true, missing: () => false },
     });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
     });
@@ -582,7 +593,7 @@ describe("simulateUpto, the token", () => {
     const { deps } = setup(success(), {
       assets: { kind: async () => "wasm", confirmed: () => false, missing: () => false },
     });
-    const result = simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true });
+    const result = simulateUpto(deps, { entry: await signed(t), terms: t });
     await expect(result).rejects.toBeInstanceOf(RpcUnavailableError);
     await expect(result).rejects.toThrow("couldn't be read");
   });
@@ -592,9 +603,7 @@ describe("simulateUpto, the token", () => {
     const { deps, simulate } = setup(success(), {
       assets: { kind: async () => "wasm", confirmed: () => false, missing: () => true },
     });
-    await expect(
-      simulateUpto(deps, { entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toMatchObject({
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
       ok: false,
       invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
       invalidMessage: expect.stringContaining("doesn't exist"),

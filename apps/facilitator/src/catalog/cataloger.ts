@@ -126,14 +126,6 @@ const contentHash = (resource: Omit<DiscoveryResource, "lastUpdated">) =>
     .digest("hex");
 
 /**
- * Cataloging after a successful settlement (AD-8, AD-19, 0063), plugged in through
- * `SettlementHooks`. The header comes from the payment's copy alone, synchronously, before the
- * settle response. After it, a listing is written only from the seller's own unpaid 402: the copy
- * just decides whether to ask, when it differs from the stored listing and a budget allows.
- * Every attempt to change a listing is a row in `attempts`. Nothing here ever throws into
- * `/settle` or compiles a seller schema.
- */
-/**
  * `upto` settlements stay out of the catalog, its listing and its header until 0178 adds the
  * catalog's schemes column (task 0015, slice 3 decision 9). Remove this with 0178.
  */
@@ -141,6 +133,14 @@ function notCataloged(requirements: Pick<PaymentRequirements, "scheme">): boolea
   return requirements.scheme === "upto";
 }
 
+/**
+ * Cataloging after a successful settlement (AD-8, AD-19, 0063), plugged in through
+ * `SettlementHooks`. The header comes from the payment's copy alone, synchronously, before the
+ * settle response. After it, a listing is written only from the seller's own unpaid 402: the copy
+ * just decides whether to ask, when it differs from the stored listing and a budget allows.
+ * Every attempt to change a listing is a row in `attempts`. Nothing here ever throws into
+ * `/settle` or compiles a seller schema.
+ */
 export function createCataloger({
   store,
   attempts,

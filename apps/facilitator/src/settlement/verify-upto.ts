@@ -13,6 +13,7 @@ import { getNetworkPassphrase } from "@x402/stellar";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import type { IsNonceUsed } from "./nonce-used.js";
 import { settleArgs, type UptoSimulated, type UptoSimulation } from "./simulate-upto.js";
+import { SETTLE_MIN_VALIDITY_LEDGERS } from "./validity.js";
 
 /**
  * `/verify` for `upto` (task 0015), the rules in the spec's "Facilitator Verification Rules": the
@@ -413,6 +414,18 @@ export async function checkUpto(
           `allowance (${allowance})`,
       );
     }
+    // AD-22's minimum on the bound the transaction shares with both entries, before the claim: the
+    // pool would refuse it after the claim, closing the record. Refused here, it writes no row
+    // (decision 7), so the seller signs its entry again with a later expiry and settles.
+    if (receiverExpiry - latest.sequence < SETTLE_MIN_VALIDITY_LEDGERS) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        `the receiver authorization expires with ledger ${receiverExpiry}, fewer than ` +
+          `${SETTLE_MIN_VALIDITY_LEDGERS} ledgers after the latest (${latest.sequence}): sign it ` +
+          `again with a later expiry`,
+      );
+    }
     maxLedger = receiverExpiry;
   }
 
@@ -421,7 +434,6 @@ export async function checkUpto(
   const simulated = await upto.simulate({
     entry,
     terms,
-    delegated,
     ...(actual !== undefined && receiver && { settle: { actual, receiver } }),
   });
   if (!simulated.ok) return refuse(simulated.invalidReason, payer, simulated.invalidMessage);
@@ -522,8 +534,9 @@ function addressCredentials(
 
 /**
  * The client's own choices from its entry: the maximum, the payment ID, `valid_after` and
- * `deadline` from the root, the allowance expiry from `approve`. The rest comes from the requirements, and the byte
- * comparison then checks the whole tree. `undefined` when the shape isn't `settle_upto`'s.
+ * `deadline` from the root, the allowance expiry from `approve`. The rest comes from the
+ * requirements, and the byte comparison then checks the whole tree. `undefined` when the shape
+ * isn't `settle_upto`'s.
  */
 function readTerms(
   entry: xdr.SorobanAuthorizationEntry,

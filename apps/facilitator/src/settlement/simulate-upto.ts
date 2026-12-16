@@ -21,6 +21,9 @@ import type { UptoTerms } from "./verify-upto.js";
  * maximum against the current ledger, straight on the RPC, never signed or sent, no channel account
  * and no lease.
  *
+ * At `/verify` the receiver authorizer's kind picks the draft, so delegated and self-managed
+ * payments need no flag of their own here:
+ *
  * - A `G…` receiver authorizer, the fee account (facilitator-delegated) or the seller's own account
  *   (self-managed): enforcing, with the client's entry and the receiver authorizer's auth as a
  *   source-account entry, the draft sourced from the receiver authorizer itself. The simulation
@@ -58,6 +61,8 @@ export const UPTO_SIMULATION_REASONS = {
   nonceUsed: "invalid_upto_stellar_payload_nonce_used",
   missingSignature: "invalid_upto_stellar_payload_missing_payer_signature",
   authMismatch: "invalid_upto_stellar_payload_auth_mismatch",
+  /** At `/settle`, a host auth error only the seller's entry can cause (see `simulationError`). */
+  receiverAuthorization: "invalid_upto_stellar_payload_receiver_authorization",
 } as const;
 
 export interface UptoSimulateDeps {
@@ -82,8 +87,6 @@ export interface UptoSimulateDeps {
 export interface UptoSimulation {
   entry: xdr.SorobanAuthorizationEntry;
   terms: UptoTerms;
-  /** Facilitator-delegated: the receiver authorizer is the facilitator's own account. */
-  delegated: boolean;
   /** At `/settle`: the actual amount and the seller's signed entry for exactly that call. */
   settle?: { actual: bigint; receiver: xdr.SorobanAuthorizationEntry };
 }
@@ -168,7 +171,13 @@ export async function simulateUpto(
     .build();
 
   const sim = await deps.simulate(draft, enforcing ? "enforce" : "record");
-  if (rpc.Api.isSimulationError(sim)) return simulationError(sim.error);
+  // At `/settle` a `G…` client's signature and nonce were checked just before (`checkUpto`), so a
+  // host auth error there is the seller's entry: its signature, its nonce or its expiry.
+  if (rpc.Api.isSimulationError(sim))
+    return simulationError(
+      sim.error,
+      settle !== undefined && StrKey.isValidEd25519PublicKey(terms.from),
+    );
   if (rpc.Api.isSimulationRestore(sim)) {
     return refuse(
       UPTO_SIMULATION_REASONS.simulationFailed,
@@ -464,12 +473,23 @@ function trustlineContract(asset: xdr.TrustLineAsset, passphrase: string): strin
 /**
  * The host's auth errors as the spec's codes: a used nonce, and an authorization the host refuses
  * (a `G…` client's signature is `checkUpto`'s first, so this is mostly a `C…` client's
- * `__check_auth`; the error doesn't say whose, so the message doesn't either). The error string
+ * `__check_auth`; the error doesn't say whose, so the message doesn't either). With
+ * `sellerAtFault` (at `/settle`, a `G…` client, checked just before) the only other entry is the
+ * seller's, so every auth error is its `receiver_authorization`, as the spec's table puts it; a
+ * client's nonce used since the check is a race this answer can misname. The error string
  * doesn't say which contract raised a contract error, so every other failure is
  * `simulation_failed` with the RPC's first line.
  */
-function simulationError(error: string): UptoSimulated {
+function simulationError(error: string, sellerAtFault: boolean): UptoSimulated {
   const first = error.split("\n")[0] ?? error;
+  if (sellerAtFault && /Error\(Auth, /.test(error)) {
+    return refuse(
+      UPTO_SIMULATION_REASONS.receiverAuthorization,
+      error.includes("Error(Auth, ExistingValue)")
+        ? "the receiver authorization's nonce is already used on chain"
+        : `the host refuses the receiver authorization: ${first}`,
+    );
+  }
   if (error.includes("Error(Auth, ExistingValue)")) {
     return refuse(UPTO_SIMULATION_REASONS.nonceUsed, "the entry's nonce is already used on chain");
   }

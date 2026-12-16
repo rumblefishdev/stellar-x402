@@ -107,9 +107,7 @@ describe("buildUptoChecks", () => {
   it("simulates a delegated payment enforcing, from the account's sequence, under the upto ceiling", async () => {
     const t = terms(config.signer.address);
     const { deps, simulateTransaction } = setup(t);
-    await expect(
-      deps.simulate({ entry: await signed(t), terms: t, delegated: true }),
-    ).resolves.toEqual({
+    await expect(deps.simulate({ entry: await signed(t), terms: t })).resolves.toEqual({
       ok: true,
       minResourceFee: 400_000n,
     });
@@ -124,7 +122,7 @@ describe("buildUptoChecks", () => {
     const t = terms(StrKey.encodeContract(Buffer.alloc(32, 4)));
     const { deps, simulateTransaction } = setup(t);
     // The verdict is the recorded trees' (simulate-upto.test.ts); here only the call is checked.
-    await deps.simulate({ entry: await signed(t), terms: t, delegated: false });
+    await deps.simulate({ entry: await signed(t), terms: t });
     const [draft, , authMode] = simulateTransaction.mock.calls[0]!;
     expect(authMode).toBe("record");
     expect(draft.source).toBe(config.signer.address);
