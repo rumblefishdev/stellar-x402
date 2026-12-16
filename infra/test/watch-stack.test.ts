@@ -24,6 +24,11 @@ describe("the Watch stack", () => {
         feeAccount: "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP",
         rpcUrl: "https://soroban-testnet.stellar.org",
       },
+      {
+        network: "stellar:pubnet",
+        feeAccount: "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK",
+        rpcUrl: "https://mainnet.sorobanrpc.com",
+      },
     ]);
   });
 

@@ -389,8 +389,8 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     "facilitator",
     silent.join(" or "),
     {
-      what: "The liveness series of the facilitator on {{ $labels.network }} has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. It fires beside uptime when the process is down.",
-      next: `Check uptime first; then x402@${UNIT} on the server, and server-silent and target-down for the agent.`,
+      what: "The liveness series of the facilitator on {{ $labels.network }} has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime fires beside it only for the router's default network.",
+      next: `Check x402@${UNIT} on the server first, then server-silent and target-down for the agent.`,
       noData: "Absence is what this rule is for.",
     },
     10,

@@ -366,7 +366,9 @@ test("production as committed makes only the groups that are on, and of them wha
   // Every other row of a group that is on is a Prometheus rule (rules.test.ts).
   expect(prod.x.alarms.alarms.records.map((r) => r.alarmName).sort()).toEqual([
     "x402-production-audit-disk",
+    "x402-production-balance-critical-pubnet",
     "x402-production-balance-critical-testnet",
+    "x402-production-balance-low-pubnet",
     "x402-production-balance-low-testnet",
     "x402-production-certificate",
     "x402-production-credentials-stale",
