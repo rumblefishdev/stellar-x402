@@ -335,6 +335,23 @@ Decided by okarcz on 2026-12-16, before any code.
    trees unchanged, and costs at most `UPTO_MAX_FEE_STROOPS`. A reopen repeats that simulation.
    `beforeSubmit` gets `upto`'s ceiling as the most the facilitator can pay (ADR 0007).
    `/supported` doesn't list `upto` yet.
+6. **Before the claim, `/settle` simulates at the actual amount, not the maximum.** One enforcing
+   simulation with both signed entries checks both signatures, both nonces, the balances and the
+   fee. The `/verify` simulation at the maximum isn't run again: a client whose balance still
+   covers the actual charge, but no longer the maximum, would be refused after the seller served.
+   The pool simulates again after the claim, as for `exact`.
+7. **An `upto` refusal at `/settle` writes no `refused` row** (0086's record). The seller adds the
+   amount and `receiverAuthorization` to the payload, so a row under the client's `payer:nonce`
+   would answer the seller's corrected call `nonce_used`: served, never paid. Without a row the
+   seller gets the reason in the response, and can retry the same entry until its allowance
+   expires, after fixing its own mistake or once a client's moved-out balance is back. The claim,
+   the host's nonce and the allowance's expiry still stop a second settlement. `/verify` before
+   serving stays the seller's protection; a client that breaks its authorization after `/verify`
+   (moves its funds, changes its signers) is the same risk as in `exact`, bounded by short windows.
+8. **A zero amount skips `beforeSubmit`:** nothing is sent and no fee is paid, so there is nothing
+   to reserve, and a free quota isn't spent on a charge of 0.
+9. **`upto` settlements aren't cataloged** until 0178 adds the catalog's schemes column:
+   `listingOf` and `onSuccess` pass them over.
 
 ## Acceptance Criteria
 
