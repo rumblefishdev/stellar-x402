@@ -6,6 +6,7 @@ import {
   nativeToScVal,
   Networks,
   scValToNative,
+  SorobanDataBuilder,
   Transaction,
   TransactionBuilder,
   xdr,
@@ -342,6 +343,43 @@ describe("what a buyer signs", () => {
     expect(String(error.cause)).toContain("declined");
     expect(shop.payments).toEqual([]);
     expect((await createPayingFetch(config(shop, real, limits))(SHOP)).payment).toBeDefined();
+  });
+
+  const address = (account: string) => nativeToScVal(account, { type: "address" });
+  const amount = (value: bigint) => nativeToScVal(value, { type: "i128" });
+  const noTrustline = nativeToScVal("trustline entry is missing for account");
+  const outOfRange = nativeToScVal("resulting balance is not within the allowed range");
+  it.each([
+    ["payer_trustline_missing", [noTrustline, address(BUYER.publicKey())]],
+    ["payto_trustline_missing", [noTrustline, address(SELLER)]],
+    ["insufficient_funds", [outOfRange, amount(0n), amount(-1n), amount(10n ** 18n)]],
+    ["payment_failed", [nativeToScVal("something else")]],
+  ])("is nothing when the simulation is refused: %s", async (code, refusal) => {
+    const network = connect({ refusal });
+    const shop = seller();
+    const signer = buyerSigner();
+    // The day holds exactly one payment, so the refused one must be given back.
+    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
+    const pay = createPayingFetch(config(shop, signer, { assets, budget: memoryBudget() }));
+    const error = await failure(pay(SHOP));
+    expect([error.code, error.paid]).toEqual([code, "none"]);
+    expect(signer.signAuthEntry).not.toHaveBeenCalled();
+    expect(shop.payments).toEqual([]);
+    network.refusal = undefined;
+    expect((await pay(SHOP)).payment).toBeDefined();
+  });
+
+  it("goes with the simulation's Soroban data, which names the archived entries", async () => {
+    // Task 0066: the facilitator's fee refusal names the archived entries the transaction lists.
+    const sorobanData = new SorobanDataBuilder().setResourceFee(5n).build();
+    connect({ sorobanData });
+    const shop = seller();
+    await createPayingFetch(config(shop, buyerSigner()))(SHOP);
+    const transaction = shop.payments[0]!.payload.transaction as string;
+    const envelope = TransactionBuilder.fromXDR(transaction, Networks.TESTNET).toEnvelope();
+    expect(envelope.v1().tx().ext().sorobanData().toXDR("base64")).toBe(
+      sorobanData.toXDR("base64"),
+    );
   });
 
   it("is nothing for an offer whose fees the payer would have to pay", async () => {

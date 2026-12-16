@@ -73,6 +73,10 @@ with no way to leave this out. The RPC never gets the signed payment.
 6. **A token whose transfer needs a second contract's authorization can't be paid.** The facilitator
    refuses the payment. No such token is known here.
 
+7. **The payment carries the Soroban data of the unsigned simulation**, as `@x402/stellar`'s does:
+   our facilitator names the archived entries to restore from it (0066). The signature doesn't cover
+   it, and a facilitator settles with its own.
+
 ## Acceptance Criteria
 
 - [x] Whatever the simulation returns (another recipient, amount, asset, function or payer, a call

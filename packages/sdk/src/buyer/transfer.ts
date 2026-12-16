@@ -34,7 +34,7 @@ export interface Transfer {
  * The entry the payer signs is made here, from the transfer alone. The RPC is asked only whether
  * the transfer would succeed, before anything is signed: it can't change what is signed, and it
  * never gets a signed payment it could submit itself. The facilitator simulates the signed one, and
- * takes the fee and the resources from that, not from this transaction.
+ * takes the fee and the resources from that.
  */
 export async function signTransfer(
   server: rpc.Server,
@@ -54,10 +54,14 @@ export async function signTransfer(
     ],
   });
   // No account of the payer's is the source: the facilitator sends the transaction from its own.
-  const transactionWith = (auth: xdr.SorobanAuthorizationEntry[]) =>
+  const transactionWith = (
+    auth: xdr.SorobanAuthorizationEntry[],
+    sorobanData?: xdr.SorobanTransactionData,
+  ) =>
     new TransactionBuilder(new Account(contract.NULL_ACCOUNT, "0"), {
       fee: BASE_FEE,
       networkPassphrase,
+      sorobanData,
     })
       .addOperation(
         Operation.invokeHostFunction({
@@ -68,9 +72,11 @@ export async function signTransfer(
       .setTimeout(0)
       .build();
 
-  // Throws what the asset contract refuses: a missing trustline or a balance too low.
+  // Throws for any answer but a success, and names what the asset contract refuses: a missing
+  // trustline or a balance too low.
   const simulation = await server.simulateTransaction(transactionWith([]));
   handleSimulationResult(simulation, { payer, payee: payTo, asset });
+  const { transactionData } = simulation as rpc.Api.SimulateTransactionSuccessResponse;
 
   const entry = await authorizeInvocation({
     signer: async (preimage) => {
@@ -90,7 +96,9 @@ export async function signTransfer(
     networkPassphrase,
   });
   return {
-    transaction: transactionWith([entry]).toXDR(),
+    // With the simulation's Soroban data: when the fee is too high, our facilitator reads from it
+    // which archived entries to restore (0066).
+    transaction: transactionWith([entry], transactionData.build()).toXDR(),
     nonce: entry.credentials().address().nonce().toString(),
   };
 }

@@ -13,6 +13,7 @@ import {
   Keypair,
   Networks,
   Operation,
+  SorobanDataBuilder,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -347,7 +348,7 @@ export function fakeSimulation(failures = 0, error: Error = tooLittle()): () => 
   return async () => {
     calls += 1;
     if (calls <= failures) throw error;
-    return {};
+    return { transactionData: new SorobanDataBuilder() };
   };
 }
 
@@ -357,6 +358,6 @@ export function slowSimulation(delayMs: number): () => Promise<unknown> {
   return async () => {
     calls += 1;
     if (calls === 1) await new Promise((done) => setTimeout(done, delayMs));
-    return {};
+    return { transactionData: new SorobanDataBuilder() };
   };
 }

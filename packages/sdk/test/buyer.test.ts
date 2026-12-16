@@ -1,4 +1,4 @@
-import { Asset, Keypair, Networks } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Networks, SorobanDataBuilder } from "@stellar/stellar-sdk";
 import {
   encodePaymentRequiredHeader,
   encodePaymentResponseHeader,
@@ -78,7 +78,7 @@ function buyer(error?: Error, whileSigning = () => {}) {
       getLatestLedger: async (): Promise<unknown> => ({ sequence: LATEST }),
       simulateTransaction: async (): Promise<unknown> => {
         if (error) throw error;
-        return {};
+        return { transactionData: new SorobanDataBuilder() };
       },
     },
   };
