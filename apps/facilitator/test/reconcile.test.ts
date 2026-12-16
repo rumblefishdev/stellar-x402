@@ -209,6 +209,34 @@ describe("createReconciler", () => {
       expect(await reconciler.sweep()).toMatchObject({ rejected: 1 });
     });
 
+    it("leaves an upto claim reopened after its envelope expired, its old attempt dead, inside the budget (0015 slice 4)", async () => {
+      const { store, reconciler, advance, getTransaction } = setup();
+      const key = await signed(store, [A]);
+      const s = (await store.get(key))!;
+      await store.transition(key, "signed", {
+        state: "expired",
+        errorReason: SETTLE_REASONS.expired,
+        updatedAt: NOW,
+        attempts: [{ hash: A, state: "dead" }],
+      });
+      expect(await store.reopen(key, s.fingerprint, [], NOW, true)).toMatchObject({
+        state: "claimed",
+        hashes: [A],
+      });
+      // While the reopening call may still sign, its old hash isn't read, and the claim stays.
+      expect(await reconciler.sweep()).toMatchObject({ open: 1, expired: 0, rejected: 0 });
+      expect(getTransaction).not.toHaveBeenCalled();
+      expect((await store.get(key))?.state).toBe("claimed");
+      // Past the budget it closes as one with no hash does, a reason that reopens again.
+      advance(BUDGET_MS + 5_001);
+      expect(await reconciler.sweep()).toMatchObject({ rejected: 1 });
+      expect(await store.get(key)).toMatchObject({
+        state: "rejected",
+        errorReason: SETTLE_REASONS.interrupted,
+        hashes: [A],
+      });
+    });
+
     it("never closes a claim that got its hash meanwhile: addHash wins", async () => {
       const { store, reconciler, advance } = setup();
       const key = await claimed(store);

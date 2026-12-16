@@ -234,7 +234,11 @@ export function createReconciler(deps: ReconcilerDeps) {
     });
 
   const resolveRecord = async (record: SettlementRecord): Promise<Outcome> => {
-    if (record.hashes.length === 0) {
+    // `addHash` moves `claimed` to `signed`, so a `claimed` record has no hash of its own claim:
+    // its hashes, if any, are an expired `upto` envelope's from before a reopen (ADR 0017 decision
+    // 5), whose attempts are dead. It is judged as one with no hashes, so a sweep never ends it
+    // while the reopening call still signs.
+    if (record.hashes.length === 0 || record.state === "claimed") {
       if (record.state !== "claimed") return "open";
       // A call may still sign it, also another process's during a deploy (decisions 13, 27).
       if (now() <= record.createdAt + deps.budgetMs + MARGIN_MS) return "open";

@@ -433,10 +433,14 @@ export function createSettler(deps: SettlerDeps): Settle & {
     settled: Settled,
     validOnce: () => Promise<Validity | undefined>,
     scheme: string,
+    /** The payload carries the seller's own entry: self-managed `upto`. */
+    sellerSigns = false,
   ): Promise<Settled> => {
     const { response } = settled;
     if (response.success || settled.claimedBefore0073) return settled;
-    const advice = ADVICE.get(response.errorReason ?? "");
+    // An `upto` envelope that expired unlanded reopens like one never sent (`reopensSent`).
+    const expiredUnlanded = reopensSent(scheme, response.errorReason);
+    const advice = expiredUnlanded ? "repeat" : ADVICE.get(response.errorReason ?? "");
     if (advice === "none") return settled;
     // `upto` reopens after any ending that sent nothing (second review of #391, decision 5).
     const reopens =
@@ -444,9 +448,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
       (scheme === "upto" &&
         settled.key !== undefined &&
         UPTO_REOPEN.has(response.errorReason ?? ""));
-    // A hash means an envelope was sent, so the record doesn't reopen.
+    // A hash means an envelope was sent, so an `exact` record doesn't reopen. An `upto` one does
+    // once every attempt is dead: its hashes are a missed bound's from before a reopen.
     const unsent =
-      (reopens || settled.reopenRefused || settled.repeatable) && !response.transaction;
+      (reopens || settled.reopenRefused || settled.repeatable) &&
+      (!response.transaction || scheme === "upto");
+    const what = expiredUnlanded ? "the transaction expired without landing" : "nothing was sent";
     // Without a record (`key`), only an unsent answer advises anything.
     if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
@@ -473,7 +480,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
         );
       if (unsent && deadline - nowSeconds < minSeconds)
         return withExtra(
-          `nothing was sent, and the payment's deadline ${deadline} is too close to settle by ` +
+          `${what}, and the payment's deadline ${deadline} is too close to settle by ` +
             `here, but it may still land until then: once it has passed, sign a new payment`,
           false,
         );
@@ -489,21 +496,22 @@ export function createSettler(deps: SettlerDeps): Settle & {
     }
     const retryable = left === undefined || left >= SETTLE_MIN_VALIDITY_LEDGERS;
     const then = `once the network is past ledger ${expiration}, sign a new payment instead`;
-    // `upto`'s bound is the seller's entry: the same one would be refused again (review of #391).
+    // A self-managed `upto` bound is the seller's entry: the same one would be refused again
+    // (review of #391). Delegated, the fee account signs a new one itself.
     const repeat =
-      response.errorReason === UPTO_SETTLE_REASONS.ledgerBound
+      response.errorReason === UPTO_SETTLE_REASONS.ledgerBound && sellerSigns
         ? "sign the receiver authorization again with a later expiry and repeat the payment"
         : "repeat the same payment";
     return withExtra(
       left === undefined
-        ? `nothing was sent: ${repeat}; ${then}`
+        ? `${what}: ${repeat}; ${then}`
         : retryable
-          ? `nothing was sent: ${repeat} while the latest ledger is at most ` +
+          ? `${what}: ${repeat} while the latest ledger is at most ` +
             `${expiration - SETTLE_MIN_VALIDITY_LEDGERS}; ${then}`
           : left > 0
-            ? `nothing was sent, and it is too late to settle here, but the auth entry may still ` +
+            ? `${what}, and it is too late to settle here, but the auth entry may still ` +
               `land in ledger ${expiration}: once that ledger has closed, sign a new payment`
-            : `nothing was sent, and the auth entry expired with ledger ${expiration}: sign a new ` +
+            : `${what}, and the auth entry expired with ledger ${expiration}: sign a new ` +
               `payment`,
       retryable,
     );
@@ -1285,7 +1293,13 @@ export function createSettler(deps: SettlerDeps): Settle & {
       const reopened =
         reopening &&
         (await bounded(
-          store.reopen(key, fingerprint, reopenReasonsFor(requirements.scheme), startedAt),
+          store.reopen(
+            key,
+            fingerprint,
+            reopenReasonsFor(requirements.scheme),
+            startedAt,
+            requirements.scheme === "upto",
+          ),
           Math.max(left(), storeGraceMs),
         ));
       if (reopened && "busy" in reopened) return { claimed: false, busy: reopened.busy };
@@ -1477,6 +1491,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
       await settle(payload, requirements, signal, caller, validOnce),
       validOnce,
       requirements.scheme,
+      requirements.scheme === "upto" &&
+        typeof (payload.payload as Record<string, unknown> | undefined)?.receiverAuthorization ===
+          "string",
     );
     const { response } = settled;
     // `result` is the only dimension; `reason` and `replay` are log fields of the line.
@@ -1561,16 +1578,32 @@ export const reopenedLabels = (
 
 /** A record claimed before 0073 (`reopened` -1) never reopens (0073 decision 25). */
 function reopenable(record: SettlementRecord, fingerprint: string): boolean {
+  if (record.reopened < 0 || record.fingerprint !== fingerprint) return false;
+  if (record.paymentRequirements.scheme === "upto") {
+    // Hashes too: the store reopens only if every attempt is dead (`reopen`'s `sent`). Any
+    // ending with nothing sent reopens (second review of #391, decision 5).
+    return (
+      (record.state === "rejected" && UPTO_REOPEN.has(record.errorReason ?? "")) ||
+      record.state === "expired"
+    );
+  }
   return (
-    record.reopened >= 0 &&
     record.state === "rejected" &&
-    record.fingerprint === fingerprint &&
     record.hashes.length === 0 &&
-    (record.paymentRequirements.scheme === "upto" ? UPTO_REOPEN : UNSENT).has(
-      record.errorReason ?? "",
-    )
+    UNSENT.has(record.errorReason ?? "")
   );
 }
+
+/**
+ * Whether a failed answer of `scheme` with `errorReason` is an `upto` envelope that expired
+ * without landing, past the bound the fee account's or the seller's entry shared with it, while
+ * the client's entry may still be valid: it reopens like one never sent (ADR 0017 decision 5,
+ * 0015 slice 4). The checks' strict read of the client's nonce runs before the reopen and refuses
+ * it if the nonce was used. `exact`'s bound is the payer's own expiry, so its expired envelope
+ * never has validity left.
+ */
+const reopensSent = (scheme: string, errorReason: string | undefined): boolean =>
+  scheme === "upto" && errorReason === SETTLE_REASONS.expired;
 
 export class OutOfTimeError extends Error {
   override readonly name = "OutOfTimeError";

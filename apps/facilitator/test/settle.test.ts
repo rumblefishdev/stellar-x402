@@ -672,6 +672,66 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("reopens a payment whose envelope expired unlanded, signing a new entry, keeping the old hash (step 4)", async () => {
+    const signAuthEntry = signing();
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "ab".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store, submit } = setup(behaviour, {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const missed = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(missed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.expired,
+      transaction: "ab".repeat(32),
+      extra: { retryable: true, expirationLedger: EXPIRATION },
+    });
+    expect(missed.response.errorMessage).toMatch(
+      /^the transaction expired without landing: repeat the same payment/,
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "expired" });
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(signAuthEntry).toHaveBeenCalledTimes(2);
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "success",
+      hashes: ["ab".repeat(32), HASH],
+      reopened: 1,
+    });
+  });
+
+  it("doesn't reopen an expired payment once the checks read its nonce as used", async () => {
+    let used = false;
+    const check: Check = async (p, r, trace, phase) =>
+      used
+        ? {
+            response: {
+              isValid: false,
+              invalidReason: UPTO_REASONS.nonceUsed,
+              payer: uptoClient,
+            },
+          }
+        : delegatedPassing(p, r, trace, phase);
+    const { settle, store, submit } = setup(landing("expired", "ab".repeat(32)), {
+      check,
+      ...delegatedDeps(),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    used = true;
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: false, errorReason: UPTO_REASONS.nonceUsed });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(await store.get(uptoKey)).toMatchObject({ state: "expired", reopened: 0 });
+  });
+
   it("records the owner's zero as settled, signing and sending nothing", async () => {
     const signAuthEntry = signing();
     const { settle, submit } = setup(landing(), {
@@ -751,6 +811,22 @@ describe("createSettler, upto (0015 slice 3)", () => {
       maxTime: Number(uptoTerms().deadline),
       deadline: deadlineMs,
     });
+  });
+
+  it("reopens a self-managed payment whose envelope expired unlanded (step 4)", async () => {
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "cd".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    const again = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(again.response).toMatchObject({ success: true, transaction: HASH });
+    expect(await store.get(uptoKey)).toMatchObject({ hashes: ["cd".repeat(32), HASH] });
   });
 
   it("answers a repeat with another amount upto's nonce_used, once one has settled", async () => {
