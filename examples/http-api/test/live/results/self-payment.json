@@ -1,0 +1,25 @@
+{
+  "task": "0075",
+  "ran_at": "2026-12-16T08:54:46.573Z",
+  "facilitator": "https://x402-facilitator.sorobanscan.com",
+  "resource": "https://played-dam-its-distributor.trycloudflare.com/weather",
+  "pay_to": "GBRV7T3JQKRPYXW43VXZE636YNSBWKADJ2UBX7VMBZDPCMT5QEPXRMN5",
+  "price": {
+    "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "amount": "10000"
+  },
+  "self_payment": {
+    "payer": "GBRV7T3JQKRPYXW43VXZE636YNSBWKADJ2UBX7VMBZDPCMT5QEPXRMN5",
+    "at": "2026-12-16T08:54:37.503Z",
+    "status": 200,
+    "transaction": "f4e49b3fdd910379a8cdc8ba99a66572330d986b1953366d604551f5f153bd98",
+    "successful": true,
+    "ledger": 6277526,
+    "explorer": "https://stellar.expert/explorer/testnet/tx/f4e49b3fdd910379a8cdc8ba99a66572330d986b1953366d604551f5f153bd98",
+    "settled": true,
+    "listed": true,
+    "listed_after_ms": 188,
+    "pay_to_usdc_before": "200000000",
+    "pay_to_usdc_after": "200000000"
+  }
+}

@@ -23,11 +23,16 @@ testnet.
   must trust the proxy's `X-Forwarded-Proto`, or its `402` names an `http://` URL, which is paid but
   never listed. In Express: `app.set("trust proxy", 1)`, as `examples/http-api` sets it; upstream's
   middleware builds the URL from `req.protocol`.
-- Two testnet accounts: the one you are paid at (`payTo`), and a second one to pay from in step 4.
+- One testnet account, the one you are paid at (`payTo`), holding a little testnet USDC: in step 4
+  it pays for its own route once, and the amount comes back to it.
+- For the commands in step 1, the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli)
+  (`brew install stellar-cli` on macOS), or [Stellar Lab](https://lab.stellar.org) in a browser
+  instead.
 
 `@stellar-x402/sdk` is not on npm yet (task 0163 publishes it). Until then its helpers are used from
-this repository's workspace, as `examples/http-api` does; a seller outside the repository uses the
-upstream `@x402/*` packages alone and does what each helper does by hand, as each step says.
+this repository's workspace, as `examples/http-api` does (step 2 shows how to run it); a seller
+outside the repository uses the upstream `@x402/*` packages alone and does what each helper does by
+hand, as each step says.
 
 ## 1. Make sure `payTo` can be paid
 
@@ -44,7 +49,9 @@ USDC that is `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
    (`S…`, kept to yourself). [Stellar Lab](https://lab.stellar.org/account/create?$=network$id=testnet)
    generates them, as does `stellar keys generate seller --network testnet` with the
    [`stellar` CLI](https://developers.stellar.org/docs/tools/cli), or `Keypair.random()` in
-   `@stellar/stellar-sdk`.
+   `@stellar/stellar-sdk`. The CLI commands below name the account `seller`: for keys made
+   elsewhere, give the CLI the secret under that name first, with
+   `stellar keys add seller --secret-key` (it asks for the secret).
 2. Fund the account with Friendbot, which puts it on testnet with 10,000 test XLM:
 
    ```bash
@@ -54,8 +61,10 @@ USDC that is `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
    The answer is JSON: `"successful": true` with the transaction's hash, or an error, such as an
    account that already exists.
 
-3. Add the trustline: a `changeTrust` operation, which [Stellar Lab](https://lab.stellar.org)
-   builds, signs and submits, or with the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli):
+3. Add the trustline, a `changeTrust` operation. In [Stellar Lab](https://lab.stellar.org), on
+   Testnet: build a transaction with your `G…` as its source, add a Change Trust operation for
+   `USDC` issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, sign it with your
+   secret and submit it. Or with the CLI:
 
    ```bash
    stellar tx new change-trust --source-account seller --network testnet \
@@ -112,8 +121,23 @@ stellar contract invoke --id CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMX
 ## 2. Charge for the route and describe it
 
 A route is listed from its own `402` answer, so the description goes on the route: the
-`bazaar` extension, written with upstream's `declareDiscoveryExtension`. The example in
-`examples/http-api` (`src/app.ts`) does it this way:
+`bazaar` extension, written with upstream's `declareDiscoveryExtension`.
+
+To try the steps without writing a server, run `examples/http-api`: a paid `GET /weather` that does
+everything this step describes, and checks `payTo`'s trustline when it starts (step 1). From a clone
+of this repository:
+
+```bash
+git clone https://github.com/rumblefishdev/stellar-x402 && cd stellar-x402
+pnpm install
+pnpm turbo run build --filter=@stellar-x402/example-http-api...
+cd examples/http-api && SELLER_ADDRESS=G... pnpm dev
+```
+
+`curl -i "http://localhost:4021/weather?city=Warsaw"` then answers `402`. Put the tunnel from "What
+you need" in front of it and go on with step 3.
+
+In your own Express server, the example's `src/app.ts` does it this way:
 
 ```ts
 import {
@@ -205,18 +229,21 @@ curl -s -D - -o /dev/null "https://your-host.example/weather?city=Warsaw" \
 
 ## 4. Pay once for your own route
 
-Pay the route once with any x402 client, from your second account. That account needs testnet USDC:
-create its keys and fund it with Friendbot, add the USDC trustline as in step 1, and ask
-[Circle's faucet](https://faucet.circle.com) (Stellar Testnet) for USDC.
+Pay the route once with any x402 client, from `payTo` itself. It needs the price in testnet USDC:
+ask [Circle's faucet](https://faucet.circle.com) (Stellar Testnet) for some, sent to `payTo`. The
+amount goes from `payTo` back to `payTo`, and the facilitator pays the network fee, so the
+listing costs you nothing.
 
-With `createPayingFetch` from `@stellar-x402/sdk/buyer`:
+With `createPayingFetch` from `@stellar-x402/sdk/buyer`, in a file in `examples/http-api` run with
+`npx tsx`:
 
 ```ts
 import { createPayingFetch, memoryBudget } from "@stellar-x402/sdk/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 
-const signer = createEd25519Signer(process.env.BUYER_SECRET!, "stellar:testnet");
+// payTo's secret: the seller pays itself.
+const signer = createEd25519Signer(process.env.SELLER_SECRET!, "stellar:testnet");
 const pay = createPayingFetch({
   schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
   payer: signer.address,
@@ -229,14 +256,10 @@ console.log(response.status, response.payment?.transaction);
 
 An agent can do the same with `call_paid_http` from the MCP server in `apps/mcp-local`.
 
-The amount goes to your `payTo`; the facilitator pays the network fee.
-
-<!-- TODO(0075): measure on testnet whether a payment from payTo to itself settles and is listed,
-     and replace this paragraph with the result. -->
-
-Pay from a second account rather than from `payTo` itself. Whether a payment from `payTo` to itself
-settles and is listed has not been measured yet. Even where it is, the Bazaar's search doesn't count
-a seller paying itself among a listing's buyers, so it adds nothing to the route's rank.
+A payment from `payTo` to itself settles and gets the route listed: measured on testnet on
+2026-12-16 (`examples/http-api/test/live/self-payment.ts`, its result in `results/` beside it). It
+lists the route only: the Bazaar's search doesn't count a seller paying itself among a listing's
+buyers, so it adds nothing to the route's rank. A payment from any other account lists it as well.
 
 Your server's log now shows the catalog's answer (step 2). `processing` means the listing passed
 the facilitator's first check and your route is being asked for its terms.

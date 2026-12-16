@@ -72,6 +72,14 @@ history:
       and a seller and agent guide (PR #3117) and refuses pages centred on a contributor's own
       product, so the client and agent parts are dropped and the guide stays in this repo; upstream
       gets a Community Facilitators entry that links to it (0190, rescoped the same day).
+  - date: "2026-12-16"
+    status: active
+    who: bstruzyk
+    note: >
+      Trial run of the seller part on testnet, untimed: the route was listed, and a payment from
+      payTo to itself settles and lists it, so the guide needs one account, not two. Three gaps
+      it found are fixed: no key generation before Friendbot, the CLI's install and key name, and
+      how to run the example in step 2.
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -115,11 +123,11 @@ check it did, so that a new service can be found without waiting for a buyer who
   develop; added under 0107, still active for its other parts).
 - 0164 gave the seller a reader for `/verify`'s refusals: `readVerifyRefusal` in
   `@stellar-x402/sdk/seller` (`packages/sdk/src/seller/refusal.ts`).
-- Not measured yet: whether an `exact` settle whose payer is its own `payTo` passes on Stellar and
-  is cataloged. If not, the guide says to pay from a second account. Known so far: `upto` refuses
-  `from == to` (ADR 0010, D7), and search's ranking does not count a seller paying its own `payTo`
-  among a listing's distinct wallets (`port-contracts.ts`, "never counts a seller paying its own
-  payTo"), so a self-payment adds no rank even where it settles.
+- Measured 2026-12-16 (Testnet runs): an `exact` settle whose payer is its own `payTo` passes on
+  Stellar and is cataloged. `upto` refuses `from == to` (ADR 0010, D7), and search's ranking does
+  not count a seller paying its own `payTo` among a listing's distinct wallets
+  (`port-contracts.ts`, "never counts a seller paying its own payTo"), so a self-payment lists a
+  route and adds no rank.
 - A seller learns a refusal at two depths (checked 2026-12-11). At settlement, the
   `EXTENSION-RESPONSES` header (what `readCatalogAnswer` reads) says `processing` or `rejected` with
   one of the reasons in `REJECT_REASONS` (`packages/bazaar/src/limits.ts`): `invalid_extension`,
@@ -162,17 +170,18 @@ check it did, so that a new service can be found without waiting for a buyer who
 
 ## Acceptance Criteria
 
-- [ ] Given the guide and a seller URL with a valid 402, when a seller follows it on testnet, then
-      the listing appears
-- [ ] The guide names every reason `EXTENSION-RESPONSES` can carry, with the fix, and for a
+- [x] Given the guide and a seller URL with a valid 402, when a seller follows it on testnet, then
+      the listing appears (trial run, 2026-12-16)
+- [x] The guide names every reason `EXTENSION-RESPONSES` can carry, with the fix, and for a
       `processing` with no listing, each condition of the seller's 402 the later check refuses,
       with a way to check it
-- [ ] Whether a self-payment is cataloged is measured on testnet and stated in the guide
+- [x] Whether a self-payment is cataloged is measured on testnet and stated in the guide
 - [ ] Given a developer new to the project, when they follow the seller part on testnet, then
       their service is listed within an hour, timed and recorded
-- [ ] The guide's README sends a client and an agent to the pages that cover them
-- [ ] The seller part starts with checking that `payTo` exists and can receive each asset it
-      offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it
+- [x] The guide's README sends a client and an agent to the pages that cover them
+- [x] The seller part starts with checking that `payTo` exists and can receive each asset it
+      offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it (the
+      G-account path run in the trial; the contract `payTo` commands not run)
 
 ## Testnet runs
 
@@ -180,8 +189,14 @@ check it did, so that a new service can be found without waiting for a buyer who
 
 `examples/http-api/test/live/self-payment.ts`: pays a route not yet listed once from its own
 `payTo`, reads the catalog for 90 s, and, when it wasn't listed, pays once more from a second
-account after the route's minute. Writes `results/self-payment.json` beside it. Result: not run
-yet.
+account after the route's minute. Writes `results/self-payment.json` beside it.
+
+Run 2026-12-16 08:54 UTC, on `https://played-dam-its-distributor.trycloudflare.com/weather`, `payTo`
+`GBRV7T3JQKRPYXW43VXZE636YNSBWKADJ2UBX7VMBZDPCMT5QEPXRMN5`, 0.001 USDC: settled in
+`f4e49b3fdd910379a8cdc8ba99a66572330d986b1953366d604551f5f153bd98` (ledger 6277526, sent and paid
+for by the facilitator's channel account `GBIR3BDR…`); Horizon's effects debit and credit `payTo`
+the same 0.001 USDC, so its balance didn't move; listed at 08:54:45, a second after the
+transaction. The second account wasn't needed. The guide now has the seller pay itself.
 
 ### Timed run (criteria 1 and 4)
 
@@ -189,7 +204,7 @@ The seller part followed from the start, on testnet, with the clock running. Who
 well they know the project is written down with the result, since the criterion asks for a
 developer new to the project.
 
-Rules: start from a clean folder and two empty testnet accounts; read only `seller.md` and what it
+Rules: start from a clean folder and no testnet account; read only `seller.md` and what it
 links; note each step's time and every place it stopped or misled. The clock stops when
 `GET /discovery/resources?payTo=` lists the route.
 
@@ -199,11 +214,21 @@ links; note each step's time and every place it stopped or misled. The clock sto
 | 1. `payTo` can be paid (account, trustline) |         |                      |
 | 2. Route with the `bazaar` extension        |         |                      |
 | 3. Unpaid `402` checked                     |         |                      |
-| 4. One payment from the second account      |         |                      |
+| 4. One payment from `payTo` to itself        |         |                      |
 | 5. Route found in the Bazaar                |         |                      |
 | **Total**                                   |         |                      |
 
 Run by: not run yet.
+
+**Trial run, 2026-12-16** (bstruzyk, who knows the project; untimed, the clock was stopped 25 s in
+to fix the guide as it went). Fresh clone of the branch, the example behind `cloudflared`, the
+self-payment script in step 4. Listed at 09:54:45 CET. Where the guide stopped it, each fixed:
+
+1. Step 1, Friendbot: no word on making the keys first, and `curl -sf` hid Friendbot's 400.
+2. Step 1, trustline: the `stellar` CLI wasn't installed, the guide didn't say how, and
+   `--source-account seller` needs a key the CLI knows by that name.
+3. Step 2: code shown, with no word on whether to write a server or run the example, nor how to
+   install, build and start it.
 
 ## Design Decisions
 
