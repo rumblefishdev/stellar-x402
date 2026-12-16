@@ -131,6 +131,26 @@ Decided by okarcz on 2026-12-15, before any code.
     may own. The amount is the float's refill (100 XLM, ADR 0013), so the facilitator can restart
     without a second top-up.
 
+## Decisions (Implementation checkpoint)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+23. **Order: the builder, then the refactor, then the CLI.** The pure builder rests on the spike and
+    fixes what the CLI must load; `transitSignature` comes out of `openBaoSigner` next, checked by
+    the signer's existing tests; the CLI joins both last.
+24. **One builder for both modes.** `buildMoveKeyTx` takes the mode, the source, the old and new
+    keys, the channels to move and whether the old fee account still exists, and returns the
+    transaction with the keys that must sign it (the old one, or both in fallback mode), so the
+    CLI signs exactly what the builder says.
+25. **Unit tests cover the builder, the refactor and the CLI's plan.** The builder: operation
+    order, signers per mode, no merge when the old fee account is gone, more than 49 channels
+    refused. `transitSignature`: the address check and its errors. The CLI: the mode it picks,
+    lost channels and the checks before and after, against a fake RPC and a fake Transit. The
+    chain itself is the rehearsal's.
+26. **Two PRs.** The first holds the code with its unit tests, a commit per piece. The second holds
+    the testnet rehearsal of both modes, its timings, the runbook's steps, ADR 0013's wording and
+    0036 decision 15's exception.
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
