@@ -459,7 +459,7 @@ describe("createVerifier", () => {
       });
     });
 
-    it("logs a hung kind read twice: the balance read's 3 s, then the kind's own 5 s once in 15 minutes (0189)", async () => {
+    it("logs a hung kind read twice: at the 3 s both reads share, then the kind's own 5 s once in 15 minutes (0189)", async () => {
       vi.useFakeTimers();
       const { verify, rpc, logger } = setup(feeRefusal);
       rpc.token(asset, "sac");
@@ -471,8 +471,7 @@ describe("createVerifier", () => {
       expect(events()).toEqual(["pay_to_balance_read_failed"]);
       await vi.advanceTimersByTimeAsync(2_000);
       expect(events()).toEqual(["pay_to_balance_read_failed", "asset_kind_read_failed"]);
-      // Within the kind's cooldown a hang gives the balance read's line only: it names the payTo
-      // balance read, which never ran, since the kind read before it is what hung.
+      // Within the kind's cooldown a hang gives the first line only, so its error names both reads.
       const again = verify(toContractPayload(), toContract);
       await vi.advanceTimersByTimeAsync(5_000);
       await expect(again).resolves.toEqual(feeRefusal);
@@ -483,7 +482,7 @@ describe("createVerifier", () => {
       ]);
       expect(logger.warn.mock.calls[2]?.[1]).toMatchObject({
         error: expect.objectContaining({
-          message: "payTo balance read gave no answer within 3000 ms",
+          message: "token kind or payTo balance read gave no answer within 3000 ms",
         }),
       });
     });

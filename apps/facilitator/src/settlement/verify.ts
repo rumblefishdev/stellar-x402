@@ -639,8 +639,8 @@ const PAY_TO_BALANCE_READ_MS = 3_000;
  * is logged as `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can
  * be found. A kind read that fails is not: `AssetKinds` answers it as an unconfirmed `wasm` and
  * logs it itself, as `asset_kind_read_failed`, at most once per token in 15 minutes. A kind read
- * that hangs is logged here at `PAY_TO_BALANCE_READ_MS`, as the balance read's though that never
- * ran, and by `AssetKinds` at its own timeout, which its cooldown may keep quiet.
+ * that hangs is logged here at `PAY_TO_BALANCE_READ_MS`, whose error names both reads, and by
+ * `AssetKinds` at its own timeout, which its cooldown may keep quiet.
  */
 async function payToBalanceMissing(
   { asset, payTo }: PaymentRequirements,
@@ -653,7 +653,7 @@ async function payToBalanceMissing(
     return entries.length === 0;
   };
   try {
-    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "payTo balance read");
+    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "token kind or payTo balance read");
   } catch (error) {
     deps.logger.warn("pay_to_balance_read_failed", { network: deps.network, asset, payTo, error });
     return false;
