@@ -71,10 +71,10 @@ the check out.
 
 ## Acceptance Criteria
 
-- [ ] A simulation that returns another recipient, amount, asset, function or payer, a call under
+- [x] A simulation that returns another recipient, amount, asset, function or payer, a call under
       the transfer, or a second entry is refused, and nothing signed leaves the process. Except
       for a second entry, the signer is never called
-- [ ] The refusal's `paid` is `none`, and the day's budget is as before the call
-- [ ] No option of `createPayingFetch` leaves the check out
-- [ ] A real payment on testnet through the MCP server still settles
-- [ ] The threat model names this check
+- [x] The refusal's `paid` is `none`, and the day's budget is as before the call
+- [x] No option of `createPayingFetch` leaves the check out
+- [x] A real payment on testnet through the MCP server still settles
+- [x] The threat model names this check
