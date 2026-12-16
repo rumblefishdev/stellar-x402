@@ -3313,12 +3313,13 @@ between them starts the database with no push of its WAL.
    account `x402-balance-stale` fires, and so does `watch-errors`, which then stays in ALARM and
    hides a failed read of testnet's. Then, in this order:
 
-   1. The new rule file on the monitoring VM. The rules before it read both networks as one: once
+   1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
+   2. The new rule file on the monitoring VM. The rules before it read both networks as one: once
       mainnet's series arrive, a healthy mainnet would hide testnet's stopped facilitator, its WAL
       and its backups.
-   2. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
+   3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
       counts it as missing, and then fires.
-   3. Infra's Watch stack, then its Alarms stack.
+   4. Infra's Watch stack, then its Alarms stack.
 
 7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
    account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less
