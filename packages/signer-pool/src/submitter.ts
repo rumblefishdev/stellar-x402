@@ -702,7 +702,16 @@ export class SettlementSubmitter {
 
     // Enforce auth, so a call missing a signed entry fails here, not on chain with the fee paid.
     const sim = await this.rpc.simulateTransaction(draft, undefined, "enforce");
-    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+    if (rpc.Api.isSimulationError(sim)) {
+      // Past the bound an entry signed to it has expired, and the host refuses it: that is the
+      // bound, not the call. Checked on the ledger the simulation saw, so no read is added
+      // (0015, review of #391).
+      if (this.tooCloseToBound(maxLedger, sim.latestLedger))
+        throw new LedgerBoundError(
+          `ledger ${sim.latestLedger + 1} leaves too few ledgers before the call's maxLedger ${maxLedger}; the simulation failed: ${sim.error}`,
+        );
+      throw new SimulationError(sim.error);
+    }
     if (rpc.Api.isSimulationRestore(sim))
       throw new SimulationError("archived entries need a restore before this call");
     if (!rpc.Api.isSimulationSuccess(sim))
