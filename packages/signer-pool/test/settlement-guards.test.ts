@@ -478,6 +478,49 @@ describe("maxLedger", () => {
     expect(res.status).toBe("success");
   });
 
+  it("carries a caller's maxTime next to its maxLedger, and gives onSigned both (0015)", async () => {
+    // upto's deadline: past it the payload can't land anywhere, so the envelope may end there.
+    const { fake, submitter } = setup();
+    const maxLedger = fake.ledger + 10;
+    const maxTime = fake.closeTime + 20;
+    const given: unknown[] = [];
+    const res = await submitter.submit(call(), {
+      maxLedger,
+      maxTime,
+      onSigned: (_, bounds) => void given.push(bounds),
+    });
+    expect(res.status).toBe("success");
+    expect(inner(fake).ledgerBounds).toEqual({ minLedger: 0, maxLedger: maxLedger + 1 });
+    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(maxTime);
+    expect(given).toEqual([{ maxTime, maxLedger, channel: inner(fake).source }]);
+  });
+
+  it("reports expired, sending nothing more, once a caller's maxTime passes before its maxLedger", async () => {
+    const { fake, submitter } = setup();
+    const maxTime = fake.closeTime + 5;
+    const res = await submitter.submit(call(), {
+      maxLedger: fake.ledger + 30,
+      maxTime,
+      // The store write takes past the time bound: the envelope could only get txTooLate.
+      onSigned: () => void (fake.closeTime += 10),
+    });
+    expect(res.status).toBe("expired");
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("keeps the earlier of a caller's maxTime and its own timeout without a ledger bound", async () => {
+    const { fake, submitter } = setup({ timeoutSeconds: 60 });
+    await submitter.submit(call(), { maxTime: fake.closeTime + 20 });
+    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(fake.closeTime + 20);
+    await submitter.submit(call(), { maxTime: fake.closeTime + 600 });
+    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(fake.closeTime + 60);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])("throws a RangeError for maxTime %s", async (maxTime) => {
+    const { submitter } = setup();
+    await expect(submitter.submit(call(), { maxTime })).rejects.toBeInstanceOf(RangeError);
+  });
+
   it("keeps the time bound for a call without a ledger bound", async () => {
     const { fake, submitter } = setup();
     await submitter.submit(call());

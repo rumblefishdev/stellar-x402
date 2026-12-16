@@ -207,6 +207,11 @@ interface Prepared {
   expirationLedger: number;
   /** The ledger the checks read. */
   currentLedger: number;
+  /**
+   * The latest time it may land, in Unix seconds, when the payload has one of its own: `upto`'s
+   * deadline, past which the proxy refuses it on chain with the fee paid (review of #391).
+   */
+  maxTime?: number;
   call: ContractCall;
   /** The pool's check of its own simulation, before it signs. */
   checkSimulation: (sim: rpc.Api.SimulateTransactionSuccessResponse) => void;
@@ -574,9 +579,13 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // a repeat reopened it, a late result of this call is the earlier claim's (0073 decision 24).
     const own = { claim: claimed.reopened };
     const contractCall = prepared.call;
-    // Stop waiting for a channel at the budget, or once the auth has (about) expired.
+    // Stop waiting for a channel at the budget, once the auth has (about) expired, or at the
+    // payload's own time bound.
     const ledgersLeft = prepared.expirationLedger - prepared.currentLedger;
-    const deadline = startedAt + Math.min(deps.budgetMs, ledgersLeft * ledgerMs);
+    const deadline = Math.min(
+      startedAt + Math.min(deps.budgetMs, ledgersLeft * ledgerMs),
+      prepared.maxTime === undefined ? Infinity : prepared.maxTime * 1000,
+    );
     let result: SubmitResult | undefined;
     let uncertain: string | undefined;
     try {
@@ -645,6 +654,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
             ),
           deadline,
           maxLedger: prepared.expirationLedger,
+          ...(prepared.maxTime !== undefined && { maxTime: prepared.maxTime }),
         });
       } catch (error) {
         // A send that threw may have reached the network: keep the record open (0019 resolves it).
@@ -837,6 +847,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
       nonce: verified.nonce,
       expirationLedger: verified.maxLedger,
       currentLedger: verified.currentLedger,
+      // The proxy refuses it past the deadline (`Expired`), so the envelope ends there too.
+      maxTime: Number(verified.terms.deadline),
       call: settleCall(upto.proxy, terms, actual, [verified.entry, receiver]),
       checkSimulation: expectUptoSettlement(
         { proxy: upto.proxy, passphrase: getNetworkPassphrase(network) },
