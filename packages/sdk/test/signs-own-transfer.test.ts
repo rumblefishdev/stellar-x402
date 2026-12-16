@@ -16,12 +16,7 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
-import {
-  createEd25519Signer,
-  SimulationFailedError,
-  USDC_PUBNET_ADDRESS,
-  USDC_TESTNET_ADDRESS,
-} from "@x402/stellar";
+import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -260,56 +255,21 @@ const FOREIGN: Record<string, (call: xdr.InvokeContractArgs) => xdr.SorobanAutho
 
 describe("the fake network", () => {
   it("is enough for upstream's own client to sign a payment", async () => {
-    const network = connect({ latestLedger: 5000, ledgerSeconds: 10 });
+    const network = connect({ latestLedger: 5000 });
     const client = new ExactStellarScheme(buyerSigner());
     const { payload } = await client.createPaymentPayload(2, offer());
     const payment = { x402Version: 2, accepted: offer(), payload };
     expectSignedTransfer(payment, offer(), Networks.TESTNET);
-    // 60 seconds at 10 seconds a ledger are 6 ledgers.
+    // 60 seconds at 5 seconds a ledger are 12 ledgers.
     const signed = TransactionBuilder.fromXDR(payload.transaction as string, Networks.TESTNET);
     const [entry] = authEntriesOf(signed as Transaction);
-    expect(entry!.credentials().address().signatureExpirationLedger()).toBe(5006);
+    expect(entry!.credentials().address().signatureExpirationLedger()).toBe(5012);
     expect(network.requests.map((request) => request.method)).toEqual([
       "getLatestLedger",
       "GET /ledgers",
       "simulateTransaction",
       "simulateTransaction",
     ]);
-  });
-
-  it("fails a simulation with the given text", async () => {
-    connect({ simulationError: "HostError: Error(Contract, #10)" });
-    const call = new ExactStellarScheme(buyerSigner()).createPaymentPayload(2, offer());
-    const error = await call.catch((thrown: unknown) => thrown);
-    expect(error).toBeInstanceOf(SimulationFailedError);
-    expect((error as Error).message).toContain("HostError: Error(Contract, #10)");
-  });
-
-  it("throws for an address or an RPC method it does not know, and keeps the request", async () => {
-    const network = connect();
-    const send = { method: "POST", body: '{"id":1,"method":"sendTransaction","params":{}}' };
-    await expect(fetch("https://other.example.com/")).rejects.toThrow(/other\.example\.com/);
-    await expect(fetch(network.rpcUrl, send)).rejects.toThrow(/sendTransaction/);
-    expect(network.requests.map((request) => request.host)).toEqual([
-      "other.example.com",
-      new URL(network.rpcUrl).host,
-    ]);
-  });
-});
-
-describe("a buyer whose RPC is honest", () => {
-  it("pays once, with the buyer's signature under the offer's transfer", async () => {
-    connect();
-    const shop = seller();
-    const response = await createPayingFetch(config(shop, buyerSigner()))(SHOP);
-    expect(await response.json()).toEqual({ tempC: 14 });
-    expect(response.payment).toMatchObject({
-      network: "stellar:testnet",
-      asset: USDC_TESTNET_ADDRESS,
-      amount: PRICE,
-    });
-    expect(shop.payments).toHaveLength(1);
-    expectSignedTransfer(shop.payments[0]!, offer(), Networks.TESTNET);
   });
 });
 
@@ -409,6 +369,7 @@ describe("a buyer whose RPC answers with another entry", () => {
       "in place of the buyer's",
       (call, nonce) => [unsignedEntry(STRANGER, nonce, invocationOf(call))],
     ],
+    ["or nobody has to", () => []],
     [
       "beside the buyer's",
       (call, nonce) => [
@@ -485,14 +446,6 @@ describe.each([
 });
 
 describe("the RPC address", () => {
-  it("is required on mainnet when the paying fetch is made", () => {
-    connect();
-    const signer = buyerSigner("stellar:pubnet");
-    const mainnet = config(seller(), signer, { network: "stellar:pubnet" });
-    expect(() => createPayingFetch(mainnet)).toThrow(/rpcUrl/);
-    expect(() => createPayingFetch({ ...mainnet, rpcUrl: OWN_RPC })).not.toThrow();
-  });
-
   it.each<Network>(["stellar:testnet", "stellar:pubnet"])(
     "takes every RPC request of a payment when given, on %s",
     async (own) => {

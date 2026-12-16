@@ -3,7 +3,6 @@ import {
   createPayingFetch,
   PaymentError,
   type BudgetStore,
-  type CheckRpc,
   type StellarNetwork,
 } from "@stellar-x402/sdk/buyer";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
@@ -63,8 +62,6 @@ export interface PaymentConfig {
   dailyDir: string;
   /** The clock that decides the day; tests set it, the server uses the system's. */
   now?: () => Date;
-  /** The RPC `check_payment` reads. Tests set it; by default the SDK's. */
-  rpc?: (network: string) => CheckRpc;
 }
 
 export interface PaidResponse {

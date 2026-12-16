@@ -1,6 +1,7 @@
+// First: it replaces modules the imports below load.
+import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CheckRpc } from "@stellar-x402/sdk/buyer";
 import type { SchemeNetworkClient } from "@x402/core/types";
 import { SimulationFailedError } from "@x402/stellar";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -24,28 +25,6 @@ import {
   USDC,
   type FakeSeller,
 } from "./fake-seller.js";
-
-/**
- * The SDK builds upstream's scheme client and RPC client itself, so these tests put theirs in their
- * place: the scheme that "signs" and the RPC the latest ledger is read from.
- */
-const fakes = vi.hoisted(() => ({}) as { scheme: SchemeNetworkClient; rpc: CheckRpc });
-vi.mock("@x402/stellar/exact/client", () => ({
-  ExactStellarScheme: class {
-    scheme = "exact";
-    createPaymentPayload: SchemeNetworkClient["createPaymentPayload"] = (...args) =>
-      fakes.scheme.createPaymentPayload(...args);
-  },
-}));
-vi.mock("@x402/stellar", async (importOriginal) => {
-  const upstream = await importOriginal<typeof import("@x402/stellar")>();
-  const getRpcClient: typeof upstream.getRpcClient = (...args) => {
-    // Upstream still refuses a network it has no RPC for.
-    upstream.getRpcClient(...args);
-    return fakes.rpc as ReturnType<typeof upstream.getRpcClient>;
-  };
-  return { ...upstream, getRpcClient };
-});
 
 /** What a tool answered: its JSON text, which holds the result or `{error}` alike. */
 function payload<T = Paid>(result: Awaited<ReturnType<Client["callTool"]>>): T {
@@ -86,7 +65,6 @@ async function connect(
     network: "stellar:testnet",
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
-    rpc: chain.rpc,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
     now: () => new Date("2026-10-13T12:00:00Z"),
     ...overrides,

@@ -208,7 +208,7 @@ export function createServer(config: ServerConfig): McpServer {
       async ({ payment: sent }) => {
         try {
           return toolResult({
-            ...(await checkSentPayment(sent, payment.network, payment.rpc, config.timeoutMs)),
+            ...(await checkSentPayment(sent, payment.network, config.timeoutMs)),
           });
         } catch (error) {
           const failure = asToolError(error);
