@@ -133,6 +133,15 @@ describe("GET /weather", () => {
     });
   });
 
+  it("names its https address behind a proxy that ends TLS", async () => {
+    const terms = async (headers: Record<string, string>) => {
+      const response = await fetch(`${sellerUrl}/weather?city=Warsaw`, { headers });
+      return decodePaymentRequiredHeader(response.headers.get("payment-required")!).resource.url;
+    };
+    expect(await terms({ "x-forwarded-proto": "https" })).toMatch(/^https:\/\//);
+    expect(await terms({})).toMatch(/^http:\/\//);
+  });
+
   it("answers a paid request and settles it", async () => {
     const response = await fetch(`${sellerUrl}/weather?city=Warsaw`, {
       headers: { "payment-signature": await paymentFor("/weather?city=Warsaw") },
