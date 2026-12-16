@@ -1,6 +1,7 @@
 /**
- * Testnet run of 0015's first slice: `/verify` judges `upto` payments with `UPTO_VERIFY=true`, and
- * `/settle` still refuses them. A facilitator built by `main()`, real `upto` entries signed by fresh
+ * Testnet run of 0015's first slice: `/verify` judges `upto` payments with `UPTO_VERIFY=true`.
+ * `/settle` refuses the facilitator-delegated payment here, as it does until slice 4; self-managed
+ * settlement has its own run, `upto-settle.ts`. A facilitator built by `main()`, real `upto` entries signed by fresh
  * friendbot accounts for the canonical UptoProxy and testnet's XLM SAC, and a multisig account set
  * up on chain. Each verdict on a signature or a tree is checked against the chain too: an enforcing
  * simulation of the `settle_upto` call the entry authorizes, with the facilitator's own entry as the
@@ -342,7 +343,7 @@ try {
   const settlePass = !settled.success && settled.errorReason === "unsupported_scheme";
   log(`${settlePass ? "PASS" : "FAIL"} settle refused: ${settled.errorReason}`);
   cases.push({
-    name: "settle refuses upto",
+    name: "settle refuses delegated upto (until slice 4)",
     expected: "unsupported_scheme",
     settle: settled,
     pass: settlePass,
