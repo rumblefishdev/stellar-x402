@@ -1,6 +1,6 @@
 /**
- * Testnet run of 0015's third slice: `/settle` settles a self-managed `upto` payment through the
- * pool. A facilitator built by `main()` with `UPTO_VERIFY=true`, real entries signed by fresh
+ * Testnet run of 0015's third and fourth slices: `/settle` settles a self-managed `upto` payment
+ * through the pool, and a facilitator-delegated one for the payTo's owner. A facilitator built by `main()` with `UPTO_VERIFY=true`, real entries signed by fresh
  * friendbot accounts for the canonical UptoProxy and testnet's XLM SAC: the client signs its
  * `settle_upto` entry for a maximum, the seller signs its own entry for the actual amount, and the
  * balances on chain show what moved.
@@ -15,7 +15,12 @@
  * 5. The seller's entry signed by another key: the host refuses it, answered as the seller's
  *    `…_receiver_authorization` (decision 11); the properly signed entry then settles.
  * 6. A seller entry expiring next ledger: `…_receiver_authorization` before the claim (AD-22).
- * 7. A facilitator-delegated payment: `unsupported_scheme`, nothing recorded (decision 3).
+ * 7. Facilitator-delegated (slice 4): the seller's key is issued and linked to its payTo by the
+ *    operator's `keys link`. With no key, `/settle` answers 401; the client's own key at 0 and a
+ *    stranger's key at the ceiling are refused `settle_upto_stellar_caller_not_payto_owner`, and
+ *    the seller's key then settles the same entry at 300: the facilitator signs the fee account's
+ *    entry, the client's balance falls by 300 and the seller's rises by 300. A repeat is
+ *    `…_already_settled`.
  *
  * Env: DATABASE_URL, a migrated PostgreSQL (`pnpm migrate`), required. The search model is built
  * first (`pnpm --filter @stellar-x402/search-model build`). Every account is a fresh
@@ -39,7 +44,7 @@ import {
 import { buildCreateChannelsTx, readAccountEntry } from "@stellar-x402/signer-pool";
 import type { PaymentRequirements, SettleResponse, VerifyResponse } from "@x402/core/types";
 import { Agent, fetch } from "undici";
-import { main } from "../../src/main.js";
+import { keysMain, main } from "../../src/main.js";
 import { settleArgs } from "../../src/settlement/simulate-upto.js";
 import {
   UPTO_PROXY,
@@ -199,6 +204,48 @@ const sellerEntry = (
     Networks.TESTNET,
   );
 
+/** The answer to a POST, whatever its status: the delegated cases read a 401. */
+const postRaw = (
+  route: "verify" | "settle",
+  payload: Record<string, string>,
+  requirements: PaymentRequirements,
+  { max = MAX, key }: { max?: bigint; key?: string } = {},
+) =>
+  fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
+    dispatcher: http,
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(key !== undefined && { authorization: `Bearer ${key}` }),
+    },
+    body: JSON.stringify({
+      x402Version: 2,
+      paymentPayload: {
+        x402Version: 2,
+        accepted: { ...requirements, amount: max.toString() },
+        payload,
+      },
+      paymentRequirements: requirements,
+    }),
+  });
+
+/** Runs the operator's key script on this database and network; resolves what it printed. */
+async function keys(...argv: string[]): Promise<string[]> {
+  const lines: string[] = [];
+  await keysMain(
+    argv,
+    { DATABASE_URL: process.env.DATABASE_URL, NETWORK: network },
+    (line) => void lines.push(line),
+  );
+  return lines;
+}
+/** A new key for `operator:<name>`, as `keys issue` prints it. */
+const issue = async (name: string) => {
+  const key = (await keys("issue", name)).find((line) => line.startsWith("key: "));
+  if (!key) throw new Error(`no key issued for ${name}`);
+  return key.slice("key: ".length);
+};
+
 const post = async <T>(
   route: "verify" | "settle",
   payload: Record<string, string>,
@@ -336,16 +383,59 @@ try {
     { settle: short },
   );
 
-  log("7: a facilitator-delegated payment");
+  log("7: facilitator-delegated, only the payTo's owner sets the amount");
+  // Names new each run: the database outlives it, and an owner has one active key.
+  const run = randomBytes(4).toString("hex");
+  const sellerKey = await issue(`seller-${run}`);
+  const clientKey = await issue(`client-${run}`);
+  const strangerKey = await issue(`stranger-${run}`);
+  await keys("link", `seller-${run}`, seller.publicKey());
   const t7 = await termsNow({ receiverAuthorizer: facilitator.publicKey() });
-  const delegated = await settle(
-    await clientEntry(t7),
-    await sellerEntry(t7, 300n, facilitator),
-    300n,
-    facilitator.publicKey(),
+  const e7 = await clientEntry(t7);
+  const only = { authorization: e7.toXDR("base64") };
+  const delegatedFor = (amount: bigint) => requirementsFor(amount, facilitator.publicKey());
+  const verified7 = await post<VerifyResponse>("verify", only, delegatedFor(MAX));
+  record("delegated verify at the maximum, keyless", verified7.isValid, { verify: verified7 });
+  const keyless = await postRaw("settle", only, delegatedFor(300n));
+  record("delegated settle without a key", keyless.status === 401, {
+    status: keyless.status,
+    body: await keyless.json(),
+  });
+  const answer = async (amount: bigint, key: string) =>
+    (await (await postRaw("settle", only, delegatedFor(amount), { key })).json()) as SettleResponse;
+  const clientZero = await answer(0n, clientKey);
+  record(
+    "client's own zero",
+    refusedWith(clientZero, "settle_upto_stellar_caller_not_payto_owner"),
+    { settle: clientZero },
   );
-  record("delegated refused", refusedWith(delegated, "unsupported_scheme"), {
-    settle: delegated,
+  const strangerMax = await answer(MAX, strangerKey);
+  record(
+    "stranger at the ceiling",
+    refusedWith(strangerMax, "settle_upto_stellar_caller_not_payto_owner"),
+    { settle: strangerMax },
+  );
+  const before7 = {
+    client: await balanceOf(client.publicKey()),
+    seller: await balanceOf(seller.publicKey()),
+  };
+  const owned = await answer(300n, sellerKey);
+  const moved7 = {
+    client: (await balanceOf(client.publicKey())) - before7.client,
+    seller: (await balanceOf(seller.publicKey())) - before7.seller,
+  };
+  record(
+    "the payTo's owner settles 300, the facilitator signing its entry",
+    owned.success &&
+      owned.amount === "300" &&
+      !!owned.transaction &&
+      moved7.client === -300n &&
+      moved7.seller === 300n,
+    { settle: owned, moved: moved7 },
+  );
+  const repeat7 = await answer(300n, sellerKey);
+  record("delegated repeat", refusedWith(repeat7, "settle_exact_stellar_already_settled"), {
+    settle: repeat7,
   });
 
   const passed = cases.filter((c) => c.pass).length;
