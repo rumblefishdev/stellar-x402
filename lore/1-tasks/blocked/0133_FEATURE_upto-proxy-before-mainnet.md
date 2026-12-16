@@ -6,7 +6,7 @@ status: blocked
 owner: okarcz
 milestone: 3
 related_adr: ["0010"]
-related_tasks: ["0003", "0034", "0035", "0015", "0109", "0121", "0173"]
+related_tasks: ["0003", "0034", "0035", "0015", "0109", "0121", "0173", "0185"]
 tags: [upto, contracts, mainnet, audit, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/adr/0010-upto-proxy-design.md
@@ -50,6 +50,12 @@ history:
       Blocked on an outside dependency: the SCF Audit Bank sends the audit's details, its format
       included, only after M2 is closed and approved. The audit scope (the last criterion) waits for
       them; everything else is merged in #317.
+  - date: "2026-12-16"
+    status: blocked
+    who: okarcz
+    note: >
+      okarcz folds 0188 (run Almanax on UptoProxy) into this task as an optional step before the
+      hand-over, and deletes 0188: it waits on the same Audit Bank details.
 ---
 
 # Settle what ADR 0010 leaves open for UptoProxy before mainnet, and describe the contract for the audit
@@ -83,6 +89,12 @@ the contract we will deploy.
 - Check the protocol version on mainnet against what the contract needs.
 - Write the audit scope for the contract: entry points, storage, trust assumptions, the threat
   model's `upto` section, the testnet report, known limits.
+- Optional, before the hand-over (from 0188): run Almanax, the AI scanner on Stellar's security
+  tools list that 0185 left out, once on `contracts/upto-proxy` at a commit on `develop`. It is a
+  hosted service that needs okarcz's account; the repository is public, so it sees nothing new.
+  Its results vary between runs, so it stays out of CI. Triage each finding as 0185 did (fix it,
+  or explain why it doesn't apply), and add an Almanax section with the run's date, the commit
+  and the raw report to `docs/security/upto-proxy-tool-scan.md`.
 
 ## Findings
 

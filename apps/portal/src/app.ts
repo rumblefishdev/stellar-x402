@@ -13,7 +13,7 @@ import {
 } from "@stellar-x402/api-keys";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { ipKeyGenerator } from "express-rate-limit";
-import { capOf, rfc3339 } from "./cap.js";
+import { capOf } from "./cap.js";
 import type { Config } from "./config.js";
 import { accountAge } from "./eligibility.js";
 import { verifyHubToken, type Act, type HubCaller } from "./hub-token.js";
@@ -269,7 +269,7 @@ export function createApp(deps: AppDeps): Express {
           key: {
             state: "active",
             key_id: keyIdOf(held.active.hash),
-            created_at: rfc3339(held.active.createdAt),
+            created_at: utcInstant(held.active.createdAt),
             can_issue: false,
           },
           details: { showable, usage: await usageOf(caller, owner) },
@@ -280,7 +280,7 @@ export function createApp(deps: AppDeps): Express {
         res.json({
           key: {
             state: "revoked",
-            revoked_at: rfc3339(held.lastRevokedAt),
+            revoked_at: utcInstant(held.lastRevokedAt),
             ...(cap.capped && { next_eligible_at: cap.nextEligibleAt }),
             can_issue: !cap.capped,
           },
@@ -310,7 +310,7 @@ export function createApp(deps: AppDeps): Express {
           logger.info("hub_reveal_refused", { ...base, outcome: "key_revoked" });
           return reply(res, 404, "key_revoked", "The key was revoked.", {
             next_eligible_at: cap.nextEligibleAt,
-            revoked_at: rfc3339(held.lastRevokedAt),
+            revoked_at: utcInstant(held.lastRevokedAt),
           });
         }
         logger.info("hub_reveal_refused", { ...base, outcome: "no_key" });
@@ -332,7 +332,7 @@ export function createApp(deps: AppDeps): Express {
         );
       }
       logger.info("hub_key_revealed", { ...base, key_id: keyId });
-      res.json({ key_id: keyId, value, created_at: rfc3339(held.active.createdAt) });
+      res.json({ key_id: keyId, value, created_at: utcInstant(held.active.createdAt) });
     }),
   );
 
@@ -355,7 +355,7 @@ export function createApp(deps: AppDeps): Express {
         const cap = capOf(at, at);
         res.json({
           revoked: true,
-          revoked_at: rfc3339(at),
+          revoked_at: utcInstant(at),
           next_eligible_at: cap.capped ? cap.nextEligibleAt : undefined,
         });
       } catch (error) {

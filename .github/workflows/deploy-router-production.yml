@@ -105,3 +105,31 @@ jobs:
     # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
     # repository's DEPLOY_HOST.
     secrets: inherit
+
+  # One real payment on testnet through the deployed router: the deploy waits only for an answer on
+  # `/health`, which a router that breaks `/settle` still gives. It marks no digest: the mark is the
+  # facilitator's image's, and Deploy pubnet reads it. If testnet or friendbot was down, or the
+  # facilitator was restarting, re-run this job.
+  payment:
+    needs: deploy
+    # After a rollback too: nothing else shows that the older image settles with what runs now. Its
+    # skipped image job would skip this one without a condition of its own.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+
+      - name: Pay on testnet
+        env:
+          E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
+        run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"

@@ -90,6 +90,31 @@ const NEARING_PERCENT = 80n;
 const NEARING_COOLDOWN_MS = 15 * 60_000;
 /** Scopes whose last report is remembered; past it the oldest is forgotten. */
 const NEARING_SCOPES_MAX = 10_000;
+/** How long an account whose row names a plan the config lacks stays quiet, for that plan. */
+const PLAN_UNKNOWN_COOLDOWN_MS = 15 * 60_000;
+/** Accounts and plan names whose last report is remembered; past it the oldest is forgotten. */
+const PLAN_UNKNOWN_MAX = 10_000;
+
+/**
+ * Whether a report for `key` may go out at `at`, and if so records it: at most one per key in
+ * `cooldownMs`, with the last report of at most `max` keys remembered, the oldest forgotten first.
+ */
+function cooldown(cooldownMs: number, max: number): (key: string, at: number) => boolean {
+  /** When each key last reported, oldest first (a `Map` keeps insertion order). */
+  const reportedAt = new Map<string, number>();
+  return (key, at) => {
+    const last = reportedAt.get(key);
+    if (last !== undefined && at - last < cooldownMs) return false;
+    // Delete first, so the key moves to the end: the first key is the oldest report.
+    reportedAt.delete(key);
+    reportedAt.set(key, at);
+    if (reportedAt.size > max) {
+      const oldest = reportedAt.keys().next().value;
+      if (oldest !== undefined) reportedAt.delete(oldest);
+    }
+    return true;
+  };
+}
 
 /**
  * Checks the balance floor and the breakers before a settlement is submitted, then reserves its
@@ -118,8 +143,8 @@ export function createSpendPolicy(deps: {
   const now = deps.now ?? Date.now;
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  /** When each scope last reported nearing, oldest first (a `Map` keeps insertion order). */
-  const nearingAt = new Map<SpendScope, number>();
+  const nearingDue = cooldown(NEARING_COOLDOWN_MS, NEARING_SCOPES_MAX);
+  const planUnknownDue = cooldown(PLAN_UNKNOWN_COOLDOWN_MS, PLAN_UNKNOWN_MAX);
   const free = accountPlans.get(FREE_PLAN);
   if (free === undefined) throw new RangeError(`the account plans have no ${FREE_PLAN} plan`);
 
@@ -132,13 +157,16 @@ export function createSpendPolicy(deps: {
 
   /**
    * The plan an account's row names, or `free` without one. A name the config no longer has
-   * counts as `free` too, and is logged: the operator removed a plan someone is still on.
+   * counts as `free` too, and is logged: the operator removed a plan someone is still on. At most
+   * once per account and name in the cooldown, not on each of its settlements.
    */
-  const planNamed = (owner: string, name: string | undefined): AccountPlan => {
+  const planNamed = (owner: string, name: string | undefined, at: number): AccountPlan => {
     if (name === undefined) return free;
     const plan = accountPlans.get(name);
     if (plan !== undefined) return plan;
-    logger.error("account_plan_unknown", { owner, plan: name });
+    // JSON, so no owner and name can join into another pair's key.
+    if (planUnknownDue(JSON.stringify([owner, name]), at))
+      logger.error("account_plan_unknown", { owner, plan: name });
     return free;
   };
 
@@ -169,15 +197,7 @@ export function createSpendPolicy(deps: {
     for (const { scope, usedStroops, maxStroops, windowMs } of usage) {
       if (budgetKind(scope) === "account") continue;
       if (usedStroops * 100n < maxStroops * NEARING_PERCENT) continue;
-      const last = nearingAt.get(scope);
-      if (last !== undefined && at - last < NEARING_COOLDOWN_MS) continue;
-      // Delete first, so the scope moves to the end: the first key is the oldest report.
-      nearingAt.delete(scope);
-      nearingAt.set(scope, at);
-      if (nearingAt.size > NEARING_SCOPES_MAX) {
-        const oldest = nearingAt.keys().next().value;
-        if (oldest !== undefined) nearingAt.delete(oldest);
-      }
+      if (!nearingDue(scope, at)) continue;
       // The address is in the line only: a label holds the budget's kind, a closed set.
       logger.warn("spend_budget_nearing", {
         scope,
@@ -257,7 +277,7 @@ export function createSpendPolicy(deps: {
         }
         account = {
           owner: caller.owner,
-          plan: planNamed(caller.owner, name),
+          plan: planNamed(caller.owner, name, ctx.now),
           monthStart: monthStart(ctx.now),
         };
       }
