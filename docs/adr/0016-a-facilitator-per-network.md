@@ -60,12 +60,12 @@ path only.
     down, a seller's server that starts answers its paid routes with an error, whichever
     network it sells on, until both answer.
   - `/discovery/*` with a `network` goes to that network's facilitator; without one, or with a
-    network the router doesn't serve, to the default network: mainnet once it is on, testnet
-    until then.
+    network the router doesn't serve, to the default network: testnet. Making it mainnet is a
+    later change of its own (task 0171).
   - `GET /health` asks every network's facilitator and answers one body: the default network's
-    own fields on top, as one facilitator answers them (the uptime probe reads `ready` there),
-    and each network's state under `networks`; it is 200 when the default network is ready and
-    503 otherwise.
+    own fields on top, as one facilitator answers them, and each network's state under `networks`,
+    where the uptime probe reads each network's `ready` (changed 2026-12-16, lore 0171); it is
+    200 when the default network is ready and 503 otherwise.
   - A `/verify` or `/settle` body it can't read a network from (not JSON, compressed, naming
     none) goes unchanged to the default network's facilitator, which answers it as it answers
     any malformed request: the router has no answer of its own for it and decompresses nothing.

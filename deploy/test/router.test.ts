@@ -244,6 +244,17 @@ describe("testnet's facilitator on the router network", () => {
     expect(url.hostname).toBe(ALIAS);
     expect(url.port).toBe(port);
   });
+
+  test("the router's mainnet entry is mainnet's alias on its router network, on its facilitator's port", () => {
+    const main = readFileSync(join(REPO, "apps/router/src/main.ts"), "utf8");
+    const url = new URL(main.match(/"stellar:pubnet":\s*"([^"]+)"/)![1]!);
+    const compose = readFileSync(join(DEPLOY, "pubnet/compose.yaml"), "utf8");
+    const facilitator = child(block(compose, "services"), "facilitator", 2);
+    expect(child(facilitator, "networks", 4)).toContain(
+      `      router:\n        aliases: [${url.hostname}]\n`,
+    );
+    expect(facilitator).toMatch(new RegExp(`^ {6}PORT: "${url.port}"$`, "m"));
+  });
 });
 
 describe("the router network", () => {

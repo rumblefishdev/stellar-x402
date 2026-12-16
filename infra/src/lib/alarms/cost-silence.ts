@@ -106,7 +106,7 @@ export function addCostSilenceAlarms(f: Alarms, c: EnvironmentConfig): void {
       network,
       signal: listed,
       description: {
-        what: `No sweep line from the facilitator on ${network} for 15 minutes, though it writes one every minute: the process is down, or its lines don't reach CloudWatch. uptime fires beside it only for the router's default network.`,
+        what: `No sweep line from the facilitator on ${network} for 15 minutes, though it writes one every minute: the process is down, or its lines don't reach CloudWatch. uptime reads the same process from outside.`,
         next: `Check x402@${networkSuffix(network)} on the server first, then telemetry-silent for the agent.`,
         noData: "Breaching: silence is what this alarm is for.",
       },
