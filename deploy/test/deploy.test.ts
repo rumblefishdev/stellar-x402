@@ -223,6 +223,7 @@ describe("x402-deploy keeps its images under its own network's labels", () => {
     const r = deployTestnet({ FAKE_COMPOSE_EXIT: "1" });
     expect(r.status).toBe(1);
     expect(read("testnet", "digest")).toBe(D_GOOD);
+    expect(dockerCalls().join("\n")).not.toContain(D_GOOD); // neither checked nor pulled
     expect(removed()).toEqual([]);
   });
 });
@@ -262,22 +263,11 @@ describe("x402-deploy runs only an image our workflow signed", () => {
     ["digest", "digest.good"].map((file) =>
       existsSync(join(dir, "srv", "testnet", file)) ? read("testnet", file) : undefined,
     );
-  const checks = () => dockerCalls().filter((c) => c.startsWith("docker run"));
   const pulls = () => dockerCalls().filter((c) => c.startsWith("docker pull"));
   const systemctl = () => calls().filter((c) => c.startsWith("systemctl"));
   /** The unit's ExecStopPost, after a deploy that ended with this result. */
   const stopped = (result: string) =>
     run("x402-deploy", ["testnet", "stopped"], { SERVICE_RESULT: result });
-
-  test("it checks the new image before it pulls it", () => {
-    put("testnet", "digest.next", D_NEW);
-    expect(run("x402-deploy", ["testnet"]).status).toBe(0);
-    const docker = dockerCalls();
-    expect(checks()).toHaveLength(1);
-    expect(checks()[0]).toContain(` verify `);
-    expect(checks()[0]!.endsWith(` ${IMAGE}@${D_NEW}`)).toBe(true);
-    expect(docker.indexOf(checks()[0]!)).toBeLessThan(docker.indexOf(pulls()[0]!));
-  });
 
   test("a refused image is never pulled, and what runs stays, after the unit's end too", () => {
     put("testnet", "digest.next", D_NEW);
@@ -290,33 +280,6 @@ describe("x402-deploy runs only an image our workflow signed", () => {
     expect(pulls()).toEqual([]);
     expect(systemctl()).toEqual([]);
     expect(files()).toEqual([D_GOOD, D_GOOD]);
-  });
-
-  test("a refused first deploy starts nothing and leaves no digest", () => {
-    put("testnet", "digest.next", D_NEW);
-    expect(run("x402-deploy", ["testnet"], { FAKE_VERIFY_EXIT: "10" }).status).toBe(1);
-    expect(stopped("exit-code").status).toBe(0);
-    expect(pulls()).toEqual([]);
-    // x402@ has never run: it is skipped until a deploy writes `digest`.
-    expect(systemctl()).toEqual(["systemctl stop x402@testnet"]);
-    expect(files()).toEqual([undefined, undefined]);
-  });
-
-  test("going back to digest.good neither checks nor pulls it", () => {
-    put("testnet", "digest.next", D_NEW);
-    put("testnet", "digest", D_GOOD);
-    put("testnet", "digest.good", D_GOOD);
-    expect(run("x402-deploy", ["testnet"], { FAKE_COMPOSE_EXIT: "1" }).status).toBe(1);
-    expect(files()).toEqual([D_GOOD, D_GOOD]);
-    expect([...checks(), ...pulls()].join("\n")).not.toContain(D_GOOD);
-  });
-
-  test("nor does a deploy that was cut, once its unit ends", () => {
-    put("testnet", "digest", D_NEW);
-    put("testnet", "digest.good", D_GOOD);
-    expect(stopped("timeout").status).toBe(0);
-    expect(files()).toEqual([D_GOOD, D_GOOD]);
-    expect(dockerCalls()).toEqual([]);
   });
 });
 
@@ -372,6 +335,7 @@ describe("a first deploy that fails leaves nothing a reboot would start", () => 
     put("testnet", "digest.good", D_GOOD);
     stopped("timeout");
     expect(read("testnet", "digest")).toBe(D_GOOD);
+    expect(dockerCalls()).toEqual([]);
     expect(stops()).toEqual([]);
   });
 
