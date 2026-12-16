@@ -316,8 +316,17 @@ describe("main()", () => {
     }
   });
 
-  it("starts while its first RPC is down, and names it in the log, never its host", async () => {
-    const down = createServer((_req, res) => res.writeHead(503).end()).listen(0, "127.0.0.1");
+  it("starts while its first RPC fails, and names it in the log, never its host or key", async () => {
+    // A provider's error can repeat the key in the URL.
+    const answer = {
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32001, message: "bad key apikey-S3CR3T" },
+    };
+    const down = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(answer));
+    }).listen(0, "127.0.0.1");
     await once(down, "listening");
     const url = `http://127.0.0.1:${(down.address() as AddressInfo).port}/apikey-S3CR3T`;
     const lines: string[] = [];

@@ -1,5 +1,5 @@
 import { rpc } from "@stellar/stellar-sdk";
-import { redactUrls, rpcEndpointName } from "../logger.js";
+import { rpcEndpointName } from "../logger.js";
 
 /**
  * The startup check that no `RPC_URLS` entry that answers serves another network. An RPC of another
@@ -12,26 +12,27 @@ import { redactUrls, rpcEndpointName } from "../logger.js";
 export async function checkRpcNetworks(
   urls: readonly string[],
   passphrase: string,
-): Promise<{ rpc: string; reason: string }[]> {
+): Promise<{ rpc: string; error: unknown }[]> {
   const results = await Promise.allSettled(urls.map(servedPassphrase));
-  const unanswered: { rpc: string; reason: string }[] = [];
-  const foreign: string[] = [];
+  const unanswered: { rpc: string; error: unknown }[] = [];
+  const failures: string[] = [];
+  let foreign = false;
   results.forEach((result, i) => {
     const name = rpcEndpointName(urls[i]!, i);
     if (result.status === "rejected") {
+      const error: unknown = result.reason;
+      unanswered.push({ rpc: name, error });
       // `rpc.Server` throws a JSON-RPC error answer as the plain `{ code, message }` object.
-      const reason =
-        result.reason instanceof Error ? result.reason.message : JSON.stringify(result.reason);
-      // The provider's own words, which can repeat the URL with its key.
-      unanswered.push({ rpc: name, reason: redactUrls(reason, urls) });
+      failures.push(`${name}: ${error instanceof Error ? error.message : JSON.stringify(error)}`);
     } else if (result.value !== passphrase) {
-      foreign.push(`${name}: serves "${result.value}"`);
+      foreign = true;
+      failures.push(`${name}: serves "${result.value}"`);
     }
   });
-  if (foreign.length > 0 || unanswered.length === urls.length) {
-    const silent = unanswered.map(({ rpc, reason }) => `${rpc}: ${reason}`);
-    const failures = [...foreign, ...silent].join("; ");
-    throw new Error(`RPC_URLS failed the network check, expected "${passphrase}": ${failures}`);
+  if (foreign || unanswered.length === urls.length) {
+    throw new Error(
+      `RPC_URLS failed the network check, expected "${passphrase}": ${failures.join("; ")}`,
+    );
   }
   return unanswered;
 }

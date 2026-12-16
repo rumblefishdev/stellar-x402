@@ -30,7 +30,7 @@ describe("checkRpcNetworks", () => {
     await dead.close();
     const unanswered = await checkRpcNetworks([dead.url, testnet.url], Networks.TESTNET);
     expect(unanswered).toEqual([
-      { rpc: rpcEndpointName(dead.url, 0), reason: expect.any(String) as string },
+      { rpc: rpcEndpointName(dead.url, 0), error: expect.any(Error) as Error },
     ]);
   });
 
@@ -46,21 +46,6 @@ describe("checkRpcNetworks", () => {
       }
     },
   );
-
-  it("names a silent entry's URL by its index where its answer repeats it", async () => {
-    const broken = await answering((url) =>
-      JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: `no ${url}` } }),
-    );
-    try {
-      const url = `${broken.url}/apikey-S3CR3T`;
-      const [silent] = await checkRpcNetworks([url, testnet.url], Networks.TESTNET);
-      expect(silent?.reason).toContain(rpcEndpointName(url, 0));
-      expect(silent?.reason).not.toContain("S3CR3T");
-      expect(silent?.reason).not.toContain("127.0.0.1");
-    } finally {
-      broken.close();
-    }
-  });
 
   it("fails when no entry answers, and names each", async () => {
     const dead = await rpcStub({});
@@ -91,34 +76,23 @@ describe("checkRpcNetworks", () => {
   });
 
   it("names a JSON-RPC error answer by its code and message", async () => {
-    const server = createServer((_req, res) => {
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          error: { code: -32601, message: "method not found" },
-        }),
-      );
-    }).listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const error = { code: -32601, message: "method not found" };
+    const broken = await answering(JSON.stringify({ jsonrpc: "2.0", id: 1, error }));
     try {
-      const error = await checkRpcNetworks([url], Networks.TESTNET).catch((e: unknown) => e);
-      expect((error as Error).message).toContain(
-        `${rpcEndpointName(url, 0)}: {"code":-32601,"message":"method not found"}`,
+      await expect(checkRpcNetworks([broken.url], Networks.TESTNET)).rejects.toThrow(
+        `${rpcEndpointName(broken.url, 0)}: {"code":-32601,"message":"method not found"}`,
       );
     } finally {
-      server.close();
+      broken.close();
     }
   });
 });
 
-/** A server that answers every request with `body`, or with what it makes of the URL asked. */
-async function answering(body: string | ((url: string) => string)) {
-  const server = createServer((req, res) => {
+/** A server that answers every request with `body`. */
+async function answering(body: string) {
+  const server = createServer((_req, res) => {
     res.setHeader("content-type", "application/json");
-    res.end(typeof body === "string" ? body : body(`http://${req.headers.host}${req.url}`));
+    res.end(body);
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -278,8 +278,8 @@ too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. 
 refuses all three at its start, and `Restart=on-failure` would keep restarting it. One URL that
 answers is enough to start: each silent one is a `rpc_unanswered_at_start` line in the log, and its
 network goes unchecked until the next start, so check a new URL's network before it enters the list:
-through one of another network the facilitator would find no channel and stop using them. It refuses to start when no URL answers or one serves
-another network. Mainnet's list is the same with `pubnet` for `testnet`.
+through one of another network the facilitator would find no channel and stop using them. It refuses
+to start when no URL answers or one serves another network. Mainnet's list is the same with `pubnet` for `testnet`.
 
 Then open the pull request with the same file, and merge it before the next playbook run. The
 playbook stops when the server's copy is neither what it copied last (its stamp,

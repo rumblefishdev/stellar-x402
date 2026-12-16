@@ -633,11 +633,12 @@ export async function main(
     // An RPC of another network reads every channel as missing. Checked first, so a wrong URL is
     // named instead of every channel. One that doesn't answer may recover, so it stays in the list.
     const passphrase = getNetworkPassphrase(config.network);
-    for (const silent of await checkRpcNetworks(config.rpcUrls, passphrase)) {
+    for (const { rpc, error } of await checkRpcNetworks(config.rpcUrls, passphrase)) {
       logger.warn("rpc_unanswered_at_start", {
         component: "rpc",
         network: config.network,
-        ...silent,
+        rpc,
+        reason: failureReason({ error }),
       });
     }
     const stores = postgresStores(pools.main, pools, SEARCH_MODEL_ID);
@@ -663,8 +664,8 @@ export async function main(
     // rising `rpc_stalled_seconds`.
     rpcStall = composed.rpcStall;
     rpcStall.start();
-    // AD-12: the service starts only when no other key can move a channel. An RPC that doesn't
-    // answer fails the check with its error. `compose()` only wires parts, so nothing has called
+    // AD-12: the service starts only when no other key can move a channel. While no
+    // RPC answers, the check fails with the RPC's error. `compose()` only wires parts, so nothing has called
     // the RPC yet.
     await checkChannels(rpc, config.channels, config.signer.address);
     // For the life of the process: an upstream call cut off by the deadline keeps running after
