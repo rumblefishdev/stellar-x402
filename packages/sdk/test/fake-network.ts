@@ -25,6 +25,8 @@ export interface FakeNetworkSettings {
   rpcUrl: string;
   /** The latest closed ledger; default 1000. */
   latestLedger: number;
+  /** The seconds between two of Horizon's ledgers; default 5. */
+  ledgerSeconds: number;
   /**
    * The auth entries the recording simulation answers with, made from the simulated call and a
    * nonce not used before; default `honestEntries`.
@@ -60,6 +62,7 @@ export function fakeNetwork(settings: Partial<FakeNetworkSettings> = {}): FakeNe
     network: "stellar:testnet",
     rpcUrl: DEFAULT_TESTNET_RPC_URL,
     latestLedger: 1000,
+    ledgerSeconds: 5,
     authEntries: honestEntries,
     ...settings,
     requests: [],
@@ -185,12 +188,12 @@ function latestLedger(state: FakeNetwork) {
   };
 }
 
-/** Horizon's newest ledgers, newest first, 5 seconds apart. */
+/** Horizon's newest ledgers, newest first. */
 function ledgersPage(state: FakeNetwork, limit: number) {
   const newest = Date.parse("2026-01-01T00:00:00Z");
   const records = Array.from({ length: limit }, (_, age) => ({
     sequence: state.latestLedger - age,
-    closed_at: new Date(newest - age * 5000).toISOString(),
+    closed_at: new Date(newest - age * state.ledgerSeconds * 1000).toISOString(),
     _links: {},
   }));
   return { _links: {}, _embedded: { records } };

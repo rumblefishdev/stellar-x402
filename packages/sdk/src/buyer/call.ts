@@ -1,5 +1,7 @@
 import { x402Client } from "@x402/core/client";
+import type { Network, SchemeNetworkClient } from "@x402/core/types";
 import {
+  getEstimatedLedgerCloseTimeSeconds,
   getRpcClient,
   InsufficientBalanceError,
   STELLAR_ASSET_ADDRESS_REGEX,
@@ -9,11 +11,10 @@ import {
   USDC_TESTNET_ADDRESS,
   type ClientStellarSigner,
 } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { utcDay, type BudgetEntry, type BudgetStore } from "./budget.js";
 import { PaymentError } from "./errors.js";
-import { askedExpiry, asksForTransfer } from "./guard.js";
-import { MAX_AUTHORIZATION_LEDGERS } from "./sent.js";
+import { MAX_AUTHORIZATION_LEDGERS, type SentPayment } from "./sent.js";
+import { signTransfer } from "./transfer.js";
 
 /** The networks a buyer can pay on, by their CAIP-2 ids. */
 export type StellarNetwork = "stellar:testnet" | "stellar:pubnet";
@@ -130,9 +131,9 @@ const UNQUOTED_REFUSALS = {
  */
 export const MAX_AUTHORIZATION_SECONDS = 300;
 
-/** The offer the client was asked to sign; `countedIn` is where its amount was counted, if it was. */
-export interface PaidOffer {
-  network: string;
+/** The offer chosen to pay; `countedIn` is where its amount was counted, if it was. */
+interface PaidOffer {
+  network: Network;
   asset: string;
   payTo: string;
   amount: bigint;
@@ -144,8 +145,8 @@ export interface PaidOffer {
 /** One call's client and what happened on it. */
 export interface PaymentCall {
   client: x402Client;
-  /** The offer chosen, once the client was asked to sign it. */
-  paid(): PaidOffer | undefined;
+  /** The payment to send, once it is signed. */
+  sent(): SentPayment | undefined;
   /** Why there is no payment to send: the client refused every offer, or signing failed. */
   failure(): PaymentError | undefined;
   /** Returns the counted amount to the budget: for a payment never sent to the seller. */
@@ -197,7 +198,7 @@ function assetName(asset: string): string {
 }
 
 /**
- * The error for a payment that could not be signed. `@x402/stellar` simulates before it signs and
+ * The error for a payment that could not be signed. It is simulated before that, and `@x402/stellar`
  * names what the asset contract refused: a missing trustline, the payer's or the seller's, or a
  * balance too low. Any other failure, and a simulation it could not name, is `payment_failed`.
  */
@@ -248,43 +249,29 @@ export function startCall(config: BuyerConfig): PaymentCall {
   const now = config.now ?? (() => new Date());
   let refusal: PaymentError | undefined;
   let paid: PaidOffer | undefined;
+  let sent: SentPayment | undefined;
   let signingError: Error | undefined;
 
-  // The RPC's simulation says what to sign, so nothing is signed but one transfer of the offer
-  // chosen. A second entry is refused too, the same transfer included: it could pay twice.
-  let signed = false;
-  const signer: ClientStellarSigner = {
-    address: config.signer.address,
-    signAuthEntry: async (preimage, options) => {
-      // The offer chosen, set by the hook below before anything is signed.
-      const { asset, payTo, amount, signedLedger } = paid!;
+  const scheme: SchemeNetworkClient = {
+    scheme: "exact",
+    createPaymentPayload: async (x402Version, offer) => {
+      // The payer signs no transaction, so it can pay no network fee: the facilitator has to.
+      if (!offer.extra?.areFeesSponsored) {
+        throw new Error("The seller's offer does not say that its facilitator pays the fees.");
+      }
+      // Set by the hook below, which runs before this.
+      const { network, asset, payTo, amount, signedLedger } = paid!;
+      const ledgerSeconds = await getEstimatedLedgerCloseTimeSeconds(network);
+      const ledgers = Math.ceil(offer.maxTimeoutSeconds / ledgerSeconds);
+      const expirationLedger = signedLedger + Math.min(ledgers, MAX_AUTHORIZATION_LEDGERS);
+      const transfer = { network, asset, payTo, amount, expirationLedger };
+      const rpc = getRpcClient(network, { url: config.rpcUrl });
+      const { transaction, nonce } = await signTransfer(rpc, config.signer, transfer);
       const payer = config.signer.address;
-      const transfer = { network: config.network, asset, payer, payTo, amount };
-      if (signed || !asksForTransfer(preimage, transfer)) {
-        refusal = new PaymentError(
-          "unexpected_authorization",
-          "The RPC asked for another signature than the one for this payment's transfer. Nothing " +
-            "was sent. Use another RPC.",
-        );
-        throw refusal;
-      }
-      // Upstream counts the seller's seconds in ledgers from its own estimate and from the ledger
-      // the RPC names, so the expiry is checked too (0043).
-      const expirationLedger = askedExpiry(preimage);
-      if (expirationLedger - signedLedger > MAX_AUTHORIZATION_LEDGERS) {
-        refusal = new PaymentError(
-          "unsupported_payment",
-          `The payment would be valid for more than ${MAX_AUTHORIZATION_LEDGERS} ledgers; ` +
-            "nothing was signed.",
-          { cause: `expires in ledger ${expirationLedger}, signed after ${signedLedger}` },
-        );
-        throw refusal;
-      }
-      signed = true;
-      return config.signer.signAuthEntry(preimage, options);
+      sent = { ...transfer, payer, amount: amount.toString(), nonce, signedLedger };
+      return { x402Version, payload: { transaction } };
     },
   };
-  const scheme = new ExactStellarScheme(signer, { url: config.rpcUrl });
   // Upstream's own spend controls are off: these limits are in atomic units per asset and name
   // why they refused.
   const client = x402Client.fromConfig({
@@ -411,7 +398,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
 
   return {
     client,
-    paid: () => paid,
+    sent: () => sent,
     failure: () =>
       refusal ?? (signingError && signingFailure(signingError, config.signer.address, paid?.payTo)),
     giveBack,

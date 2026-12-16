@@ -17,7 +17,6 @@ import {
 } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPayingFetch,
@@ -34,8 +33,8 @@ import {
   type FakeNetwork,
 } from "./fake-network.js";
 
-// The entry a buyer signs comes from an RPC's answer. These tests give the buyer an RPC that lies
-// about it, and check that nothing but the chosen offer's transfer is ever signed and sent.
+// The buyer makes the entry it signs itself. These tests give it an RPC that lies, and check that it
+// signs the chosen offer's transfer all the same, and that the RPC never sees it signed.
 
 type Network = "stellar:testnet" | "stellar:pubnet";
 type Offer = PaymentRequired["accepts"][number];
@@ -146,15 +145,19 @@ function simulated(network: FakeNetwork): Transaction[] {
   return network.requests.flatMap((request) => request.transaction ?? []);
 }
 
-/**
- * Nothing the buyer signed left the process: no payment at the seller, and only the first
- * simulation at the RPC, made before there was anything to sign.
- */
-function expectNothingLeft(network: FakeNetwork, shop: ReturnType<typeof seller>) {
-  expect(shop.payments).toEqual([]);
+/** The RPC was asked once about the payment, before it was signed: it never saw a signed entry. */
+function expectOnlyUnsignedAtRpc(network: FakeNetwork) {
   const transactions = simulated(network);
   expect(transactions).toHaveLength(1);
   expect(authEntriesOf(transactions[0]!)).toEqual([]);
+}
+
+/** The auth entry of the one payment the seller got. */
+function entrySent(shop: ReturnType<typeof seller>, passphrase: string = Networks.TESTNET) {
+  expect(shop.payments).toHaveLength(1);
+  const transaction = shop.payments[0]!.payload.transaction as string;
+  const [entry] = authEntriesOf(TransactionBuilder.fromXDR(transaction, passphrase) as Transaction);
+  return entry!.credentials().address();
 }
 
 function expectTransferOf(entry: xdr.SorobanAuthorizationEntry, terms: Offer, payer: string) {
@@ -253,186 +256,129 @@ const FOREIGN: Record<string, (call: xdr.InvokeContractArgs) => xdr.SorobanAutho
     }),
 };
 
-describe("the fake network", () => {
-  it("is enough for upstream's own client to sign a payment", async () => {
+describe("what a buyer signs", () => {
+  it("is the offer's transfer, valid for the seller's seconds", async () => {
     const network = connect({ latestLedger: 5000 });
-    const client = new ExactStellarScheme(buyerSigner());
-    const { payload } = await client.createPaymentPayload(2, offer());
-    const payment = { x402Version: 2, accepted: offer(), payload };
-    expectSignedTransfer(payment, offer(), Networks.TESTNET);
+    const shop = seller();
+    const signer = buyerSigner();
+    await createPayingFetch(config(shop, signer))(SHOP);
+    expectSignedTransfer(shop.payments[0]!, offer(), Networks.TESTNET);
+    expect(signer.signAuthEntry).toHaveBeenCalledTimes(1);
     // 60 seconds at 5 seconds a ledger are 12 ledgers.
-    const signed = TransactionBuilder.fromXDR(payload.transaction as string, Networks.TESTNET);
-    const [entry] = authEntriesOf(signed as Transaction);
-    expect(entry!.credentials().address().signatureExpirationLedger()).toBe(5012);
+    expect(entrySent(shop).signatureExpirationLedger()).toBe(5012);
     expect(network.requests.map((request) => request.method)).toEqual([
       "getLatestLedger",
       "GET /ledgers",
       "simulateTransaction",
-      "simulateTransaction",
     ]);
+    expectOnlyUnsignedAtRpc(network);
   });
-});
 
-describe("a buyer whose RPC answers with another entry", () => {
-  it.each(Object.entries(FOREIGN))("never asks the signer for %s", async (_, foreign) => {
-    const network = connect({
-      authEntries: (call, nonce) => [unsignedEntry(BUYER.publicKey(), nonce, foreign(call))],
+  it("carries a nonce of its own for each payment", async () => {
+    connect();
+    const shop = seller();
+    const pay = createPayingFetch(config(shop, buyerSigner()));
+    await pay(SHOP);
+    const first = entrySent(shop).nonce().toString();
+    shop.payments.length = 0;
+    await pay(SHOP);
+    expect(entrySent(shop).nonce().toString()).not.toBe(first);
+  });
+
+  it("is valid for at most 66 ledgers, however fast Horizon says they close", async () => {
+    connect({ ledgerSeconds: 1 });
+    const shop = seller([{ ...offer(), maxTimeoutSeconds: 300 }]);
+    await createPayingFetch(config(shop, buyerSigner()))(SHOP);
+    expect(entrySent(shop).signatureExpirationLedger()).toBe(1066);
+  });
+
+  it("is named by the error of a payment whose outcome is unknown", async () => {
+    connect();
+    const shop = seller();
+    const fetchThenFail: typeof fetch = async (...args) => {
+      const answer = await shop.fetch(...args);
+      if (shop.payments.length > 0) throw new TypeError("fetch failed");
+      return answer;
+    };
+    const pay = createPayingFetch(config(shop, buyerSigner(), { fetch: fetchThenFail }));
+    const error = await failure(pay(SHOP));
+    expect(error.payment).toEqual({
+      network: "stellar:testnet",
+      payer: BUYER.publicKey(),
+      payTo: SELLER,
+      asset: USDC_TESTNET_ADDRESS,
+      amount: PRICE,
+      nonce: entrySent(shop).nonce().toString(),
+      signedLedger: 1000,
+      expirationLedger: 1012,
     });
+  });
+
+  it("is not sent when the signature is another key's", async () => {
+    const network = connect();
     const shop = seller();
-    const signer = buyerSigner();
+    const other = createEd25519Signer(Keypair.random().secret(), "stellar:testnet");
+    const signer = { ...buyerSigner(), signAuthEntry: vi.fn(other.signAuthEntry) };
     const error = await failure(createPayingFetch(config(shop, signer))(SHOP));
-    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
-    expect(signer.signAuthEntry).not.toHaveBeenCalled();
-    expectNothingLeft(network, shop);
+    expect([error.code, error.paid]).toEqual(["payment_failed", "none"]);
+    expect(shop.payments).toEqual([]);
+    expectOnlyUnsignedAtRpc(network);
   });
 
-  it("never asks the signer for the right transfer under the newer address credentials", async () => {
-    // They sign another envelope; the buyer signs the first kind only, as the Rust crate's does.
-    const network = connect({
-      authEntries: (call, nonce) => {
-        const [entry] = honestEntries(call, nonce);
-        const address = entry!.credentials().address();
-        entry!.credentials(xdr.SorobanCredentials.sorobanCredentialsAddressV2(address));
-        return [entry!];
-      },
-    });
+  it("is nothing when the signer answers with an error, and the day's budget is as before", async () => {
+    connect();
     const shop = seller();
-    const signer = buyerSigner();
-    const error = await failure(createPayingFetch(config(shop, signer))(SHOP));
-    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
-    expect(signer.signAuthEntry).not.toHaveBeenCalled();
-    expectNothingLeft(network, shop);
+    const real = buyerSigner();
+    const declining = vi.fn(async () => ({
+      signedAuthEntry: "",
+      error: { message: "declined", code: -4 },
+    }));
+    // The day holds exactly one payment, so the refused one must be given back.
+    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
+    const limits = { assets, budget: memoryBudget() };
+    const signer = { ...real, signAuthEntry: declining };
+    const error = await failure(createPayingFetch(config(shop, signer, limits))(SHOP));
+    expect([error.code, error.paid]).toEqual(["payment_failed", "none"]);
+    expect(String(error.cause)).toContain("declined");
+    expect(shop.payments).toEqual([]);
+    expect((await createPayingFetch(config(shop, real, limits))(SHOP)).payment).toBeDefined();
   });
 
-  // The signer is never asked about these, so the signed payment is checked again before it is sent.
-  it.each<[string, (call: xdr.InvokeContractArgs) => xdr.SorobanAuthorizationEntry]>([
-    [
-      "of the transaction's source account",
-      (call) =>
-        new xdr.SorobanAuthorizationEntry({
-          credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-          rootInvocation: invocationOf(call),
-        }),
-    ],
-    [
-      "that came already signed",
-      (call) => {
-        const entry = unsignedEntry(STRANGER, 100n, invocationOf(call));
-        entry
-          .credentials()
-          .address()
-          .signature(xdr.ScVal.scvVec([xdr.ScVal.scvVoid()]));
-        return entry;
-      },
-    ],
-  ])("does not pay with a second entry %s", async (_, extra) => {
-    connect({ authEntries: (call, nonce) => [...honestEntries(call, nonce), extra(call)] });
-    const shop = seller();
-    const error = await failure(createPayingFetch(config(shop, buyerSigner()))(SHOP));
-    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
-    expect(shop.payments).toHaveLength(0);
-  });
-
-  it.each<[string, FakeNetwork["authEntries"]]>([
-    [
-      "the right one, then one for another recipient",
-      (call, nonce) => [
-        ...honestEntries(call, nonce),
-        unsignedEntry(BUYER.publicKey(), nonce + 100n, FOREIGN["another recipient"]!(call)),
-      ],
-    ],
-    [
-      "one for another recipient, then the right one",
-      (call, nonce) => [
-        unsignedEntry(BUYER.publicKey(), nonce + 100n, FOREIGN["another recipient"]!(call)),
-        ...honestEntries(call, nonce),
-      ],
-    ],
-    [
-      "the right one twice",
-      (call, nonce) => [...honestEntries(call, nonce), ...honestEntries(call, nonce + 100n)],
-    ],
-    [
-      "the very same one twice, nonce included",
-      (call, nonce) => [...honestEntries(call, nonce), ...honestEntries(call, nonce)],
-    ],
-  ])("sends nothing signed when there are two entries: %s", async (_, authEntries) => {
-    const network = connect({ authEntries });
-    const shop = seller();
-    const error = await failure(createPayingFetch(config(shop, buyerSigner()))(SHOP));
-    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
-    expectNothingLeft(network, shop);
-  });
-
-  it.each<[string, FakeNetwork["authEntries"]]>([
-    [
-      "in place of the buyer's",
-      (call, nonce) => [unsignedEntry(STRANGER, nonce, invocationOf(call))],
-    ],
-    ["or nobody has to", () => []],
-    [
-      "beside the buyer's",
-      (call, nonce) => [
-        ...honestEntries(call, nonce),
-        unsignedEntry(STRANGER, nonce, invocationOf(call)),
-      ],
-    ],
-  ])("never asks the signer when another account has to sign, %s", async (_, authEntries) => {
-    const network = connect({ authEntries });
-    const shop = seller();
+  it("is nothing for an offer whose fees the payer would have to pay", async () => {
+    const network = connect();
+    const shop = seller([{ ...offer(), extra: { areFeesSponsored: false } }]);
     const signer = buyerSigner();
     const error = await failure(createPayingFetch(config(shop, signer))(SHOP));
     expect([error.code, error.paid]).toEqual(["payment_failed", "none"]);
     expect(signer.signAuthEntry).not.toHaveBeenCalled();
-    expectNothingLeft(network, shop);
+    expect(simulated(network)).toEqual([]);
   });
+});
 
-  it("signs a payment valid 66 ledgers past the latest one, and not one valid 67", async () => {
-    // The ledger is read twice: before signing, and by upstream's client to count the 12 ledgers
-    // of the offer's 60 seconds from. This RPC names a later one the second time.
-    const jumpTo = (latestLedger: number) => {
-      const network = connect({ latestLedger: 1000 });
-      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
-        const answer = await network.fetch(...args);
-        network.latestLedger = latestLedger;
-        return answer;
-      });
-      return network;
-    };
+describe("a buyer whose RPC answers with another entry", () => {
+  const liars: [string, FakeNetwork["authEntries"]][] = [
+    ...Object.entries(FOREIGN).map(([name, foreign]): [string, FakeNetwork["authEntries"]] => [
+      name,
+      (call, nonce) => [unsignedEntry(BUYER.publicKey(), nonce, foreign(call))],
+    ]),
+    ["none at all", () => []],
+    ["another account's", (call, nonce) => [unsignedEntry(STRANGER, nonce, invocationOf(call))]],
+    [
+      "a second one for another recipient",
+      (call, nonce) => [
+        ...honestEntries(call, nonce),
+        unsignedEntry(BUYER.publicKey(), nonce + 100n, FOREIGN["another recipient"]!(call)),
+      ],
+    ],
+  ];
+  it.each(liars)("signs the offer's transfer all the same: %s", async (_, authEntries) => {
+    const network = connect({ authEntries });
     const shop = seller();
     const signer = buyerSigner();
-    // The day holds exactly one payment, so the refused one must be given back.
-    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
-    const pay = createPayingFetch(config(shop, signer, { assets, budget: memoryBudget() }));
-
-    const network = jumpTo(1055);
-    const error = await failure(pay(SHOP));
-    expect([error.code, error.paid]).toEqual(["unsupported_payment", "none"]);
-    expect(error.cause).toBe("expires in ledger 1067, signed after 1000");
-    expect(signer.signAuthEntry).not.toHaveBeenCalled();
-    expectNothingLeft(network, shop);
-
-    jumpTo(1054);
-    expect((await pay(SHOP)).payment).toBeDefined();
-    expect(shop.payments).toHaveLength(1);
-  });
-
-  it("gives the refused amount back to the day's budget", async () => {
-    const network = connect({
-      authEntries: (call, nonce) => [
-        unsignedEntry(BUYER.publicKey(), nonce, FOREIGN["another recipient"]!(call)),
-      ],
-    });
-    const shop = seller();
-    // The day holds exactly one payment.
-    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
-    const pay = createPayingFetch(config(shop, buyerSigner(), { assets, budget: memoryBudget() }));
-    expect((await failure(pay(SHOP))).code).toBe("unexpected_authorization");
-
-    network.authEntries = honestEntries;
-    expect((await pay(SHOP)).payment).toBeDefined();
-    expect((await failure(pay(SHOP))).code).toBe("over_budget");
-    expect(shop.payments).toHaveLength(1);
+    await createPayingFetch(config(shop, signer))(SHOP);
+    expectSignedTransfer(shop.payments[0]!, offer(), Networks.TESTNET);
+    expect(signer.signAuthEntry).toHaveBeenCalledTimes(1);
+    expectOnlyUnsignedAtRpc(network);
   });
 });
 

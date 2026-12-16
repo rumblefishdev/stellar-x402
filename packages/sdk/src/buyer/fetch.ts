@@ -2,7 +2,7 @@ import { x402HTTPClient } from "@x402/core/client";
 import { MAX_CONTROL_PLANE_RESPONSE_BYTES, readLimitedText } from "@x402/core/http";
 import { checkConfig, startCall, type BuyerConfig } from "./call.js";
 import { PaymentError } from "./errors.js";
-import { readAuthorization, type SentPayment } from "./sent.js";
+import type { SentPayment } from "./sent.js";
 
 export interface PayingFetchConfig extends BuyerConfig {
   /**
@@ -110,30 +110,8 @@ export function createPayingFetch(
       // otherwise no registered scheme can pay any offer: a network, scheme or version not ours.
       throw call.failure() ?? cannotPay(error);
     }
-    // Set by the hook before signing, which ran: the payload was created.
-    const paid = call.paid()!;
-    // The nonce and expiry the chain will know the payment by.
-    const signed = readAuthorization(payload.payload, paid.network);
-    if (!signed) {
-      // The RPC added an entry the signer is never asked about: one of the transaction's source
-      // account, or one that came already signed.
-      await call.giveBack();
-      throw new PaymentError(
-        "unexpected_authorization",
-        "The RPC's answer holds more than the authorization of this payment's transfer. Nothing " +
-          "was sent to the seller. Use another RPC.",
-      );
-    }
-    const sent: SentPayment = {
-      network: paid.network,
-      payer: signed.payer,
-      payTo: paid.payTo,
-      asset: paid.asset,
-      amount: paid.amount.toString(),
-      nonce: signed.nonce,
-      signedLedger: paid.signedLedger,
-      expirationLedger: signed.expirationLedger,
-    };
+    // Set when the payload was signed, which it was.
+    const sent = call.sent()!;
     let paymentHeaders;
     try {
       paymentHeaders = http.encodePaymentSignatureHeader(payload);
@@ -203,9 +181,9 @@ export function createPayingFetch(
     }
     const payment: Payment = {
       transaction,
-      network: paid.network,
-      asset: paid.asset,
-      amount: paid.amount.toString(),
+      network: sent.network,
+      asset: sent.asset,
+      amount: sent.amount,
     };
     return Object.assign(response, { payment });
   };

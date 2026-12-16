@@ -2,8 +2,7 @@
 import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { SchemeNetworkClient } from "@x402/core/types";
-import { SimulationFailedError } from "@x402/stellar";
+import { createEd25519Signer, SimulationFailedError } from "@x402/stellar";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,14 +11,13 @@ import type { PaymentConfig } from "../src/pay.js";
 import { createServer } from "../src/server.js";
 import {
   BUYER,
+  BUYER_KEY,
   fakeChain,
-  fakeScheme,
-  fakeSigner,
+  fakeSimulation,
   LATEST,
   noTrustline,
   PAY_TO,
-  signedPayload,
-  slowScheme,
+  slowSimulation,
   startFakeSeller,
   tooLittle,
   USDC,
@@ -51,16 +49,16 @@ let stateDir: string;
 async function connect(
   overrides: Partial<PaymentConfig> = {},
   {
-    scheme = fakeScheme(),
+    simulate = fakeSimulation(),
     timeoutMs = 5_000,
     allowInsecureLocal = true,
-  }: { scheme?: SchemeNetworkClient; timeoutMs?: number; allowInsecureLocal?: boolean } = {},
+  }: { simulate?: () => Promise<unknown>; timeoutMs?: number; allowInsecureLocal?: boolean } = {},
 ) {
   logs = [];
-  fakes.scheme = scheme;
+  fakes.simulate = simulate;
   fakes.rpc = chain.rpc("stellar:testnet");
   const payment: PaymentConfig = {
-    signer: fakeSigner(BUYER),
+    signer: createEd25519Signer(BUYER_KEY.secret(), "stellar:testnet"),
     // Testnet, as the CLI sets it.
     network: "stellar:testnet",
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
@@ -326,7 +324,7 @@ describe("call_paid_http", () => {
   });
 
   it("does not send a payment whose signing outlasted the deadline, and gives the amount back", async () => {
-    await reconnect({}, { scheme: slowScheme(1_000), timeoutMs: 300 });
+    await reconnect({}, { simulate: slowSimulation(1_000), timeoutMs: 300 });
     expect((await pay()).error.code).toBe("upstream_error");
     expect(seller.payments).toHaveLength(0);
     // 10,000 of a 15,000 budget fits again: the late signature was never sent. The check reconnects to
@@ -339,24 +337,19 @@ describe("call_paid_http", () => {
   it("does not send a payment signed after the deadline passed, and gives the amount back", async () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-    await reconnect(
-      {},
-      {
-        scheme: {
-          scheme: "exact",
-          // The signature is ready just as the deadline passes: signing wins the race, and the paid
-          // request is the first to see the deadline gone.
-          createPaymentPayload(x402Version) {
-            const signed = Promise.resolve({
-              x402Version,
-              payload: signedPayload(),
-            });
-            deadline.abort();
-            return signed;
-          },
+    const key = createEd25519Signer(BUYER_KEY.secret(), "stellar:testnet");
+    await reconnect({
+      signer: {
+        address: BUYER,
+        // The signature is ready just as the deadline passes: signing wins the race, and the paid
+        // request is the first to see the deadline gone.
+        signAuthEntry(...args) {
+          const signed = key.signAuthEntry(...args);
+          deadline.abort();
+          return signed;
         },
       },
-    );
+    });
     try {
       expect((await pay()).error.code).toBe("upstream_error");
     } finally {
@@ -421,7 +414,7 @@ describe("call_paid_http", () => {
   ])(
     "returns a code, with the cause only in the log, when signing fails for %s",
     async (_, error, code, says, saysNot) => {
-      await reconnect({}, { scheme: fakeScheme(1, error) });
+      await reconnect({}, { simulate: fakeSimulation(1, error) });
       const result = await pay();
       expect(result.error.code).toBe(code);
       // The account and the asset are named; the library's and the RPC's text stays in the log.
@@ -489,7 +482,7 @@ describe("call_paid_http", () => {
 });
 
 describe("check_payment (0043)", () => {
-  /** The payment the first call sends: nonce 1, signed at `LATEST`, valid 12 ledgers. */
+  /** A payment as the first call sends it: signed at `LATEST`, valid 12 ledgers. */
   const sent = {
     network: "stellar:testnet",
     payer: BUYER,
@@ -524,7 +517,7 @@ describe("check_payment (0043)", () => {
     seller.settle = settle;
     const { error } = await pay();
     expect(error.code).toBe(code);
-    expect(error.payment).toEqual(sent);
+    expect(error.payment).toEqual({ ...sent, nonce: expect.stringMatching(/^-?\d+$/) });
     expect(error.message).toContain("check_payment");
 
     expect(await check(error.payment)).toEqual({
@@ -534,7 +527,7 @@ describe("check_payment (0043)", () => {
       expirationLedger: LATEST + 12,
       seconds: 72,
     });
-    chain.used.set("1", { ledger: LATEST + 2, hash: "b".repeat(64) });
+    chain.used.set(error.payment!.nonce as string, { ledger: LATEST + 2, hash: "b".repeat(64) });
     chain.latest = LATEST + 3;
     expect(await check(error.payment)).toMatchObject({
       status: "settled",

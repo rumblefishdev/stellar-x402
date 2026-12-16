@@ -1,7 +1,3 @@
-import { Address, TransactionBuilder } from "@stellar/stellar-sdk";
-import type { Network } from "@x402/core/types";
-import { getNetworkPassphrase } from "@x402/stellar";
-
 /**
  * A payment that left this process, with what the chain needs to find it: the payer's nonce, the
  * ledger read before it was signed and the ledger its signature expires in. A payment of unknown
@@ -30,34 +26,3 @@ export interface SentPayment {
  * could be settled long after the caller was told its outcome.
  */
 export const MAX_AUTHORIZATION_LEDGERS = 66;
-
-/**
- * The payer's signed auth entry in an `exact` Stellar payment, or `undefined` when the payment is
- * not one transaction invoking a contract with exactly one entry, signed by an address.
- */
-export function readAuthorization(
-  payload: Record<string, unknown>,
-  network: string,
-): { payer: string; nonce: string; expirationLedger: number } | undefined {
-  try {
-    if (typeof payload.transaction !== "string") return undefined;
-    const tx = TransactionBuilder.fromXDR(
-      payload.transaction,
-      getNetworkPassphrase(network as Network),
-    );
-    if (!("operations" in tx) || tx.operations.length !== 1) return undefined;
-    const [op] = tx.operations;
-    if (op?.type !== "invokeHostFunction") return undefined;
-    const [entry, ...others] = op.auth ?? [];
-    if (!entry || others.length > 0) return undefined;
-    // Throws for any other kind of credentials.
-    const credentials = entry.credentials().address();
-    return {
-      payer: Address.fromScAddress(credentials.address()).toString(),
-      nonce: credentials.nonce().toString(),
-      expirationLedger: credentials.signatureExpirationLedger(),
-    };
-  } catch {
-    return undefined;
-  }
-}

@@ -12,7 +12,6 @@ export type PaymentErrorCode =
   | "insufficient_funds"
   | "payer_trustline_missing"
   | "payto_trustline_missing"
-  | "unexpected_authorization"
   | "payment_failed"
   | "payment_rejected"
   | "payment_unknown";
