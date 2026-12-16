@@ -8,6 +8,7 @@ import {
   accountPlanStoreContract,
   accountUsageReaderContract,
   apiKeyStoreContract,
+  payToOwnerStoreContract,
   sealedKeyStoreContract,
 } from "@stellar-x402/api-keys/testing";
 import { CATALOG_KEY_VERSION, searchFields } from "@stellar-x402/bazaar";
@@ -240,6 +241,7 @@ describe("PostgreSQL stores", () => {
     return { catalog: all.catalog, cards: all.searchCards };
   });
   apiKeyStoreContract(async () => (await stores()).apiKeys);
+  payToOwnerStoreContract(async () => (await stores()).payToOwners);
   sealedKeyStoreContract(async () => ({
     registry: (await stores()).apiKeys,
     sealed: new PostgresSealedKeyStore(pool),
@@ -1628,6 +1630,7 @@ describe("PostgreSQL stores", () => {
           "0020_catalog_search_vector",
           "0021_catalog_search_host",
           "0022_catalog_curation",
+          "0023_payto_owners",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1669,6 +1672,7 @@ describe("PostgreSQL stores", () => {
         "0020_catalog_search_vector",
         "0021_catalog_search_host",
         "0022_catalog_curation",
+        "0023_payto_owners",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",

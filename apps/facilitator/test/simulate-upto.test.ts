@@ -163,6 +163,40 @@ describe("simulateUpto, facilitator-delegated", () => {
     );
   });
 
+  it("at /settle, simulates the actual amount the same way: from the fee account, never signed (slice 4)", async () => {
+    const t = terms();
+    const entry = await signed(t);
+    const { deps, simulate } = setup(success({ stateChanges: settlementChanges(t, proxy, 300n) }));
+    await expect(
+      simulateUpto(deps, { entry, terms: t, settle: { actual: 300n } }),
+    ).resolves.toEqual({ ok: true, minResourceFee: 22_895n });
+    expect(simulate.mock.calls[0]![1]).toBe("enforce");
+    const draft = draftOf(simulate);
+    expect(draft.source).toBe(facilitator);
+    expect(draft.signatures).toHaveLength(0);
+    const [clientAuth, receiverAuth] = authOf(draft);
+    expect(clientAuth!.toXDR("base64")).toBe(entry.toXDR("base64"));
+    expect(receiverAuth!.credentials().switch()).toBe(
+      xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
+    );
+    expect(
+      receiverAuth!
+        .rootInvocation()
+        .function()
+        .contractFn()
+        .args()
+        .map((a) => a.toXDR("base64")),
+    ).toEqual(settleArgs(t, 300n).map((a) => a.toXDR("base64")));
+    // Writes at the maximum aren't the settlement's at 300.
+    const atMax = setup(success());
+    await expect(
+      simulateUpto(atMax.deps, { entry, terms: t, settle: { actual: 300n } }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
+    });
+  });
+
   it("accepts a fee between 250,000 and 500,000 stroops, and refuses one above", async () => {
     const t = terms();
     const entry = await signed(t);

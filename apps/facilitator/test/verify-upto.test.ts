@@ -658,7 +658,7 @@ const receiver = (
     }),
   });
 
-describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
+describe("checkUpto at /settle (0015 slices 3 and 4)", () => {
   const sellerTerms = (overrides: Partial<UptoTerms> = {}) =>
     terms({ receiverAuthorizer: seller, ...overrides });
   /** The settlement's requirements: `amount` is now the actual charge. */
@@ -695,7 +695,7 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
     expect(upto?.receiver?.toXDR("base64")).toBe(seller300.toXDR("base64"));
     const [payment] = simulate.mock.calls[0]!;
     expect(payment.settle?.actual).toBe(300n);
-    expect(payment.settle?.receiver.toXDR("base64")).toBe(seller300.toXDR("base64"));
+    expect(payment.settle?.receiver?.toXDR("base64")).toBe(seller300.toXDR("base64"));
     expect(payment.terms.maxAmount).toBe(1000n);
   });
 
@@ -841,13 +841,39 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
     });
   });
 
-  it("never settles a facilitator-delegated payment here: /settle refuses it first", async () => {
-    const { deps } = setup();
+  it("checks a facilitator-delegated payment with no seller entry, simulating at the actual amount (slice 4)", async () => {
+    const { deps, simulate } = setup();
     const t = terms();
-    const p = payload(await entry(t));
-    await expect(checkUpto(deps, p, requirements({ amount: "300" }), "settle")).rejects.toThrow(
-      "facilitator-delegated",
+    const { response, upto } = await checkUpto(
+      deps,
+      payload(await entry(t)),
+      requirements({ amount: "300" }),
+      "settle",
     );
+    expect(response).toEqual({ isValid: true, payer: client.publicKey() });
+    // The bound is the client's: the settler signs the fee account's entry after the claim.
+    expect(upto).toMatchObject({
+      actual: 300n,
+      delegated: true,
+      maxLedger: t.allowanceExpirationLedger,
+    });
+    expect(upto?.receiver).toBeUndefined();
+    const [payment] = simulate.mock.calls[0]!;
+    expect(payment.settle).toEqual({ actual: 300n });
+  });
+
+  it("refuses a facilitator-delegated payment that brings a receiver entry: the facilitator signs its own", async () => {
+    const { deps, simulate } = setup();
+    const t = terms();
+    const p = payload(await entry(t), {
+      receiverAuthorization: receiver(t, 300n, { who: t.receiverAuthorizer }).toXDR("base64"),
+    });
+    await expect(
+      checkUpto(deps, p, requirements({ amount: "300" }), "settle"),
+    ).resolves.toMatchObject({
+      response: refused("invalid_upto_stellar_payload_receiver_authorization"),
+    });
+    expect(simulate).not.toHaveBeenCalled();
   });
 });
 

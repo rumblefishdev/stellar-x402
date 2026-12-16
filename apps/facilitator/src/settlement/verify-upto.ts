@@ -28,8 +28,10 @@ import { SETTLE_MIN_VALIDITY_LEDGERS } from "./validity.js";
  * holds the actual charge, which must be from 0 to that maximum; the seller's
  * `payload.receiverAuthorization` must authorize exactly the call with that amount; and the
  * simulation runs once, enforcing, at the actual amount with both signed entries (0015 slice 3
- * decision 6). Self-managed mode only: `/settle` refuses a facilitator-delegated payment before it
- * gets here, until it can sign the receiver authorization itself (decision 3).
+ * decision 6). A facilitator-delegated payment reaches here only from the payTo's owner (ADR 0018,
+ * checked first) and carries no `receiverAuthorization`: the facilitator signs its own after the
+ * claim (ADR 0017). Its simulation is `/verify`'s, enforcing from the fee account with a
+ * source-account entry, at the actual amount (slice 4).
  */
 
 /** `/verify`, or `/settle`'s re-check of an `upto` payment. */
@@ -143,7 +145,10 @@ export interface VerifiedUpto {
   maxLedger: number;
   /** At `/settle`: the actual amount, `requirements.amount`. */
   actual?: bigint;
-  /** At `/settle`, self-managed: the seller's signed entry, `payload.receiverAuthorization`. */
+  /**
+   * At `/settle`, self-managed: the seller's signed entry, `payload.receiverAuthorization`.
+   * Facilitator-delegated has none: the settler signs the fee account's after the claim.
+   */
   receiver?: xdr.SorobanAuthorizationEntry;
 }
 
@@ -408,9 +413,18 @@ export async function checkUpto(
   const delegated = upto.receiverAuthorizers.includes(receiverAuthorizer);
   let receiver: xdr.SorobanAuthorizationEntry | undefined;
   let maxLedger = allowance;
-  if (actual !== undefined) {
-    // `/settle` refuses a delegated payment before its checks (0015 slice 3, decision 3).
-    if (delegated) throw new Error("facilitator-delegated upto payments aren't settled here yet");
+  if (actual !== undefined && delegated) {
+    // The facilitator consents itself, after the claim (ADR 0017): an entry in the payload is
+    // someone else's guess at its signature, never used.
+    if (body.receiverAuthorization !== undefined) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        "payload.receiverAuthorization must be absent for a facilitator-delegated payment: the " +
+          "facilitator signs its own",
+      );
+    }
+  } else if (actual !== undefined) {
     // The spec's Settlement step 3: the seller's entry authorizes exactly the call we submit.
     receiver = decodeEntry(body.receiverAuthorization);
     const receiverCredentials = receiver && addressCredentials(receiver);
@@ -456,11 +470,12 @@ export async function checkUpto(
   }
 
   // §6 Simulation: at the maximum at `/verify`; at `/settle`, enforcing at the actual amount with
-  // both signed entries, the seller's signature included (0015 slice 3, decision 6).
+  // both signed entries, the seller's signature included (0015 slice 3, decision 6), or with the
+  // fee account's source-account entry when facilitator-delegated (slice 4).
   const simulated = await upto.simulate({
     entry,
     terms,
-    ...(actual !== undefined && receiver && { settle: { actual, receiver } }),
+    ...(actual !== undefined && { settle: { actual, ...(receiver && { receiver }) } }),
   });
   if (!simulated.ok) return refuse(simulated.invalidReason, payer, simulated.invalidMessage);
   return {

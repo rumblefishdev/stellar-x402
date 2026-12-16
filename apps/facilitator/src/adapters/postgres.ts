@@ -1,4 +1,8 @@
-import { PostgresAccountPlanStore, PostgresApiKeyStore } from "@stellar-x402/api-keys";
+import {
+  PostgresAccountPlanStore,
+  PostgresApiKeyStore,
+  PostgresPayToOwnerStore,
+} from "@stellar-x402/api-keys";
 import { SEARCH_MODEL_ID, type StellarNetwork } from "@stellar-x402/config";
 import pg from "pg";
 import {
@@ -90,6 +94,9 @@ export function postgresStores(
     spend: new PostgresSpendStore(pool, pools.reserve ?? pool),
     apiKeys: new PostgresApiKeyStore(pools.apiKeys ?? pool, pool),
     accountPlans: new PostgresAccountPlanStore(pools.apiKeys ?? pool),
+    // Read once per facilitator-delegated `upto` settlement, after `admit`'s registry read, so on
+    // the same pool (ADR 0018).
+    payToOwners: new PostgresPayToOwnerStore(pools.apiKeys ?? pool, pool),
   };
 }
 

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Keypair, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -10,6 +10,7 @@ import {
   newApiKey,
   type AccountPlan,
   type AccountPlanRecord,
+  type PayToOwnerStore,
 } from "@stellar-x402/api-keys";
 import { SEARCH_MODEL_ID } from "@stellar-x402/config";
 import {
@@ -50,6 +51,7 @@ import { checkChannels } from "./settlement/channel-check.js";
 import { checkRpcNetworks } from "./settlement/network-check.js";
 import { feeSettings, type FeeSettings } from "./settlement/fees.js";
 import type { SettlementHooks } from "./settlement/hooks.js";
+import type { AuthEntrySigner } from "./settlement/receiver-entry.js";
 import {
   createReconciler,
   scheduleReconciliation,
@@ -272,8 +274,9 @@ export function settleCheck(checks: VerifierDeps): Check {
  * don't judge `upto` (`UPTO_VERIFY` off), so `/settle` refuses it there.
  */
 export function uptoSettlement(
-  config: Pick<Config, "upto">,
+  config: Pick<Config, "upto" | "settlement">,
   checks: Pick<VerifierDeps, "upto">,
+  deps: { payToOwners: Pick<PayToOwnerStore, "ownerOf">; signer: AuthEntrySigner },
 ): Pick<SettlerDeps, "upto"> {
   if (!checks.upto) return {};
   return {
@@ -281,6 +284,9 @@ export function uptoSettlement(
       proxy: checks.upto.proxy,
       receiverAuthorizers: checks.upto.receiverAuthorizers,
       maxFeeStroops: BigInt(config.upto.maxFeeStroops),
+      payToOwners: deps.payToOwners,
+      signer: deps.signer,
+      maxValidityLedgers: config.settlement.maxValidityLedgers,
     },
   };
 }
@@ -298,11 +304,13 @@ export function buildSettlement(
     fees: FeeSettings;
     checks: VerifierDeps;
     store: SettlementStore;
+    /** Who may settle a facilitator-delegated `upto` payment to each payTo (ADR 0018). */
+    payToOwners: Pick<PayToOwnerStore, "ownerOf">;
     hooks: Pick<SettlementHooks, "beforeSubmit" | "onFinal" | "listingOf" | "onSuccess">;
     logger: Logger;
     metrics: NetworkMetrics;
-    /** The facilitator key's signer. */
-    signer: TransactionSigner;
+    /** The facilitator key's signer: transactions, and the fee account's `upto` entries. */
+    signer: TransactionSigner & AuthEntrySigner;
     /** Tests pass the pool's `sleep`. */
     sleep?: (ms: number) => Promise<void>;
     /** The channel lease this process holds, with its token, checked before each send (0025, 0071). */
@@ -372,7 +380,7 @@ export function buildSettlement(
     logger,
     metrics,
     maxFeeStroops: config.fees.maxFeeStroops,
-    ...uptoSettlement(config, deps.checks),
+    ...uptoSettlement(config, deps.checks, deps),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
     latestLedger: deps.checks.latestLedger,
@@ -562,6 +570,7 @@ export function compose(
     fees,
     checks,
     store: stores.settlements,
+    payToOwners: stores.payToOwners,
     hooks: {
       beforeSubmit: policy.beforeSubmit,
       onFinal: policy.onFinal,
@@ -602,6 +611,7 @@ export function compose(
       drain,
       signerState: signer.state,
       embedder,
+      ...(checks.upto && { uptoReceiverAuthorizers: checks.upto.receiverAuthorizers }),
     },
     cataloger,
     metrics: root,
@@ -819,13 +829,18 @@ export class KeysError extends Error {
 
 /** The key script's usage, naming the plans `plan` takes. */
 const keysUsage = (plans: ReadonlyMap<string, AccountPlan>) =>
-  `usage: keys issue <name> | keys revoke <name | owner> | keys list | keys plan <owner> <plan> [note…] | keys plans
+  `usage: keys issue <name> | keys revoke <name | owner> | keys list | keys plan <owner> <plan> [note…] | keys plans | keys link <owner> <payTo> | keys unlink <payTo> | keys links
   issue <name>     a new key for operator:<name>, printed once; <name> is a-z, 0-9, "_" and "-"
   revoke <owner>   revokes the owner's active key at once; a bare <name> means operator:<name>
   list             every key: owner, state, times and the start of its hash
   plan <owner> <plan> [note…]
                    sets the owner's plan, one of ${[...plans.keys()].join(", ")}; the rest of the line is why
-  plans            every plan set: owner, plan, when, by whom and why`;
+  plans            every plan set: owner, plan, when, by whom and why
+  link <owner> <payTo>
+                   lets the owner's key settle facilitator-delegated upto payments to payTo; testnet
+                   only (NETWORK), the owner needs an active key, a bare <name> means operator:<name>
+  unlink <payTo>   removes payTo's link; testnet only
+  links            every payTo link: payTo, owner, how it was proved and when`;
 
 /** A name the operator gives a key's holder: what follows `operator:` in the owner. */
 const OPERATOR_NAME = /^[a-z0-9][a-z0-9_-]*$/;
@@ -835,7 +850,14 @@ type KeysCommand =
   | { command: "revoke"; owner: string }
   | { command: "list" }
   | { command: "plan"; owner: string; plan: string; note?: string }
-  | { command: "plans" };
+  | { command: "plans" }
+  | { command: "link"; owner: string; payTo: string }
+  | { command: "unlink"; payTo: string }
+  | { command: "links" };
+
+/** A payTo the link table takes: a `G…` account or a `C…` contract, checksum included. */
+const isPayTo = (payTo: string) =>
+  StrKey.isValidEd25519PublicKey(payTo) || StrKey.isValidContract(payTo);
 
 /** The command line of the key script; anything it doesn't take is a {@link KeysError}. */
 function parseKeysCommand(
@@ -844,7 +866,20 @@ function parseKeysCommand(
 ): KeysCommand {
   const [command, target, ...rest] = argv;
   const usage = () => new KeysError(keysUsage(plans));
-  if ((command === "list" || command === "plans") && target === undefined) return { command };
+  if ((command === "list" || command === "plans" || command === "links") && target === undefined)
+    return { command };
+  if (command === "link") {
+    const [payTo, ...extra] = rest;
+    if (target === undefined || payTo === undefined || extra.length > 0 || !isPayTo(payTo))
+      throw usage();
+    const owner = OPERATOR_NAME.test(target) ? `operator:${target}` : target;
+    if (!isApiKeyOwner(owner)) throw usage();
+    return { command, owner, payTo };
+  }
+  if (command === "unlink") {
+    if (target === undefined || rest.length > 0 || !isPayTo(target)) throw usage();
+    return { command, payTo: target };
+  }
   if (command === "plan") {
     // The whole owner: an account the portal made has no bare name.
     const [plan, ...words] = rest;
@@ -892,8 +927,9 @@ function planSetter(env: Record<string, string | undefined>): string {
  * `issue` prints the new key once, through `write` (stdout) and never through the logger: only
  * its SHA-256 is stored, so a lost key is replaced, not read back. `revoke` holds from the
  * caller's next request, on every instance. `plan` takes only a plan the config names, and warns
- * after the row it prints when the owner never had a key. A mistake rejects with a
- * {@link KeysError}.
+ * after the row it prints when the owner never had a key. `link` and `unlink` set who may settle
+ * a facilitator-delegated `upto` payment to a payTo (ADR 0018), on testnet only, so they read
+ * `NETWORK` as well. A mistake rejects with a {@link KeysError}.
  */
 export async function keysMain(
   argv: readonly string[],
@@ -911,7 +947,45 @@ export async function keysMain(
     const pending = await pendingMigrations(pool);
     if (pending.length > 0)
       throw new KeysError(`the schema lacks migrations: ${pending.join(", ")}`);
-    const { apiKeys } = postgresStores(pool);
+    const { apiKeys, payToOwners } = postgresStores(pool);
+    if (parsed.command === "links") {
+      const links = await payToOwners.list();
+      if (links.length === 0) write("no links");
+      for (const link of links)
+        write(
+          [
+            link.payTo,
+            link.owner,
+            `proof ${link.proof}`,
+            `linked ${new Date(link.linkedAt).toISOString()}`,
+          ].join("\t"),
+        );
+      return;
+    }
+    if (parsed.command === "link" || parsed.command === "unlink") {
+      // A link nobody proved lets its owner set the amount the facilitator signs for: only on
+      // testnet, until the seller's proofs exist (ADR 0018, 0015 slice 4 decision 2).
+      const { network } = parseSeedConfig(env);
+      if (network !== "stellar:testnet")
+        throw new KeysError(
+          `${parsed.command} is for testnet only: on ${network} a seller proves its payTo`,
+        );
+      if (parsed.command === "unlink") {
+        const owner = await payToOwners.unlink(parsed.payTo);
+        if (owner === undefined) throw new KeysError(`${parsed.payTo} has no link`);
+        write(`unlinked: ${parsed.payTo} from ${owner}`);
+        return;
+      }
+      const { owner, payTo } = parsed;
+      // A typo would make a link no key can use.
+      if (!(await apiKeys.list()).some((key) => key.owner === owner && key.state === "active"))
+        throw new KeysError(`${owner} has no active key: issue one first`);
+      const linked = await payToOwners.link({ payTo, owner, proof: "operator", now: Date.now() });
+      if (!linked.linked)
+        throw new KeysError(`${payTo} is linked to ${linked.owner}: unlink it first`);
+      write(`linked: ${payTo} to ${owner}`);
+      return;
+    }
     if (parsed.command === "list") {
       const keys = await apiKeys.list();
       if (keys.length === 0) write("no keys");

@@ -82,6 +82,7 @@ import {
   payerNonce,
   type Check,
 } from "../src/settlement/verify.js";
+import { receiverEntry, type AuthEntrySigner } from "../src/settlement/receiver-entry.js";
 import { settleArgs } from "../src/settlement/simulate-upto.js";
 import {
   UPTO_REASONS,
@@ -469,10 +470,220 @@ const uptoSim = (amount: bigint) =>
  * deadline against it (second review of #391).
  */
 const UPTO_CLOCK_SHIFT = Date.now() - (Number(uptoTerms().deadline) - 600) * 1000;
+/** The seller that owns `payTo` (ADR 0018), and its link. */
+const SELLER_OWNER = "operator:seller";
+const payToOwners = { ownerOf: async (p: string) => (p === payTo ? SELLER_OWNER : undefined) };
+/** A self-managed settlement never signs: a call to this fails the test. */
+const neverSigns = {
+  signAuthEntry: vi.fn(async () => {
+    throw new Error("a self-managed settlement must not sign");
+  }),
+};
 const uptoDeps = {
-  upto: { proxy: uptoProxy, receiverAuthorizers: [feeAccount], maxFeeStroops: 500_000n },
+  upto: {
+    proxy: uptoProxy,
+    receiverAuthorizers: [feeAccount],
+    maxFeeStroops: 500_000n,
+    payToOwners,
+    signer: neverSigns,
+    maxValidityLedgers: 66,
+  },
   now: () => Date.now() - UPTO_CLOCK_SHIFT,
 };
+
+describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
+  let uptoKey: SettlementKey;
+  beforeEach(() => {
+    uptoKey = `${network}:upto:${uptoClient}:${nonce}`;
+  });
+  const delegatedTerms = () => uptoTerms(feeAccount);
+  const delegatedPayload = (ofNonce: string): PaymentPayload => ({
+    x402Version: 2,
+    accepted: uptoRequirements(UPTO_MAX, feeAccount),
+    payload: { authorization: uptoEntry(ofNonce, delegatedTerms()).toXDR("base64") },
+  });
+  const delegated = (amount: bigint) => uptoRequirements(amount, feeAccount);
+  /** `checkUpto`'s settle phase passing a delegated payment: no seller entry (slice 4). */
+  const delegatedPassing: Check = async (p, r, _trace, phase) => {
+    const body = p.payload as { authorization: string };
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(body.authorization, "base64");
+    const upto: VerifiedUpto = {
+      entry,
+      terms: delegatedTerms(),
+      payer: uptoClient,
+      nonce: entry.credentials().address().nonce().toString(),
+      delegated: true,
+      currentLedger: CURRENT,
+      maxLedger: EXPIRATION,
+      ...(phase === "settle" && { actual: BigInt(r.amount) }),
+    };
+    return { response: { isValid: true, payer: uptoClient }, upto };
+  };
+  /** A signer that signs as the adapter does, as far as these tests look: the expiry is set. */
+  const signing = () =>
+    vi.fn<AuthEntrySigner["signAuthEntry"]>(async (entry, { expirationLedger }) => {
+      const signed = xdr.SorobanAuthorizationEntry.fromXDR(entry.toXDR());
+      signed.credentials().address().signatureExpirationLedger(expirationLedger);
+      signed.credentials().address().signature(xdr.ScVal.scvVec([]));
+      return signed;
+    });
+  const delegatedDeps = (
+    signAuthEntry: AuthEntrySigner["signAuthEntry"] = signing(),
+    maxValidityLedgers = 66,
+  ) => ({ upto: { ...uptoDeps.upto, signer: { signAuthEntry }, maxValidityLedgers } });
+  const owner = { owner: SELLER_OWNER };
+
+  it.each([
+    ["no caller", undefined, 300n],
+    ["the client's own zero, with its own key", { owner: "discord:412345678901234567" }, 0n],
+    ["a stranger at the ceiling", { owner: "operator:stranger" }, UPTO_MAX],
+  ])(
+    "refuses %s before any check or record, so the seller's own call settles after it",
+    async (_name, caller, amount) => {
+      const check = vi.fn(delegatedPassing);
+      const signAuthEntry = signing();
+      const { settle, store, submit } = setup(landing(), {
+        check,
+        ...delegatedDeps(signAuthEntry),
+      });
+      const answer = await settle(delegatedPayload(nonce), delegated(amount), undefined, caller);
+      expect(answer.response).toMatchObject({
+        success: false,
+        errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+        transaction: "",
+      });
+      expect(check).not.toHaveBeenCalled();
+      expect(signAuthEntry).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(await store.get(uptoKey)).toBeUndefined();
+      // The payTo's owner settles the same entry at its own amount.
+      const own = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(own.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    },
+  );
+
+  it("refuses a payTo nobody linked, even for a registered key", async () => {
+    const { settle, submit } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
+    const elsewhere = { ...delegated(300n), payTo: Keypair.random().publicKey() };
+    const answer = await settle(delegatedPayload(nonce), elsewhere, undefined, owner);
+    expect(answer.response).toMatchObject({ errorReason: UPTO_SETTLE_REASONS.notPayToOwner });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("settles the owner's call: signs the fee account's entry after the claim and beforeSubmit", async () => {
+    const signAuthEntry = signing();
+    const { settle, store, submit, hooks } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(answer.response).toEqual({
+      success: true,
+      transaction: HASH,
+      network,
+      payer: uptoClient,
+      amount: "300",
+    });
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(hooks.beforeSubmit.mock.invocationCallOrder[0]).toBeLessThan(
+      signAuthEntry.mock.invocationCallOrder[0]!,
+    );
+    expect(signAuthEntry.mock.invocationCallOrder[0]).toBeLessThan(
+      submit.mock.invocationCallOrder[0]!,
+    );
+    // The fee account's unsigned entry for exactly this call, bounded by the client's expiry.
+    const [unsigned, opts] = signAuthEntry.mock.calls[0]!;
+    expect(Address.fromScAddress(unsigned.credentials().address().address()).toString()).toBe(
+      feeAccount,
+    );
+    expect(unsigned.rootInvocation().toXDR("base64")).toBe(
+      receiverEntry(uptoProxy, delegatedTerms(), 300n, 1n).rootInvocation().toXDR("base64"),
+    );
+    expect(opts).toMatchObject({
+      expirationLedger: EXPIRATION,
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(opts.clientEntry.toXDR("base64")).toBe(
+      uptoEntry(nonce, delegatedTerms()).toXDR("base64"),
+    );
+    // The pool gets the client's entry and the signed one, and the same bound.
+    const [call, submitted] = submit.mock.calls[0]!;
+    expect(call.auth).toHaveLength(2);
+    expect(call.auth[0]!.toXDR("base64")).toBe(uptoEntry(nonce, delegatedTerms()).toXDR("base64"));
+    expect(call.auth[1]!.credentials().address().signatureExpirationLedger()).toBe(EXPIRATION);
+    expect(submitted).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
+    expect(hooks.beforeSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ key: uptoKey, amount: 300n, caller: owner }),
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", hashes: [HASH] });
+  });
+
+  it("bounds the entry and the transaction by latest + MAX_VALIDITY_LEDGERS when that comes first", async () => {
+    const signAuthEntry = signing();
+    const latestLedger = vi.fn(async () => CURRENT);
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger,
+      ...delegatedDeps(signAuthEntry, 5),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(signAuthEntry.mock.calls[0]![1].expirationLedger).toBe(CURRENT + 5);
+    expect(submit.mock.calls[0]![1]).toMatchObject({ maxLedger: CURRENT + 5 });
+    expect(latestLedger).toHaveBeenCalled();
+  });
+
+  it("sends nothing when the fee account can't sign, and the same payment reopens", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValueOnce(new Error("OpenBao sealed"));
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const first = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(first.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.transactionSigning,
+      transaction: "",
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.transactionSigning,
+      hashes: [],
+    });
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH });
+    expect(signAuthEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends nothing when fewer than 2 ledgers are left of the bound", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger: async () => EXPIRATION - 1,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(answer.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.ledgerBound,
+    });
+    expect(signAuthEntry).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("records the owner's zero as settled, signing and sending nothing", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(0n), undefined, owner);
+    expect(answer.response).toMatchObject({ success: true, transaction: "", amount: "0" });
+    expect(signAuthEntry).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
 
 describe("createSettler, upto (0015 slice 3)", () => {
   let uptoKey: SettlementKey;
@@ -596,22 +807,6 @@ describe("createSettler, upto (0015 slice 3)", () => {
       errorReason: SETTLE_REASONS.alreadySettled,
     });
     expect(submit).not.toHaveBeenCalled();
-  });
-
-  it("refuses a facilitator-delegated payment before any check or record (decision 3)", async () => {
-    const check = vi.fn(uptoPassing);
-    const { settle, store, submit } = setup(landing(), { check, ...uptoDeps });
-    const answer = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n, feeAccount));
-    expect(answer.response).toEqual({
-      success: false,
-      errorReason: UPTO_NOT_SETTLED_REASON,
-      errorMessage: "this facilitator doesn't settle facilitator-delegated upto payments yet",
-      transaction: "",
-      network,
-    });
-    expect(check).not.toHaveBeenCalled();
-    expect(submit).not.toHaveBeenCalled();
-    expect(await store.get(uptoKey)).toBeUndefined();
   });
 
   it("writes no row for a refusal, so the seller's corrected call settles (decision 7)", async () => {

@@ -24,7 +24,7 @@ import {
   type VerifyTrace,
 } from "../settlement/verify.js";
 import type { BalanceReader } from "../spend/balance-floor.js";
-import { admit, callerOf } from "./admit.js";
+import { admit, callerOf, delegatedUpto } from "./admit.js";
 import { discoveryResources } from "./discovery.js";
 import { EXTENSION_RESPONSES_HEADER, encodeExtensionResponses } from "./extension-responses.js";
 import { rateLimit, rateLimiter, type RateLimit } from "./rate-limit.js";
@@ -65,6 +65,12 @@ export interface AppDeps {
   signerState?: () => SignerState;
   /** The search model (ADR 0014); `/discovery/search` ranks by words alone while it fails. */
   embedder: Embedder;
+  /**
+   * The receiver authorizers that make an `upto` payment facilitator-delegated, the fee account,
+   * when `/settle` settles `upto`: `/settle` then reads such a payment's API key on every network
+   * (ADR 0018 decision 6). Unset, no network-less key is read.
+   */
+  uptoReceiverAuthorizers?: readonly string[];
 }
 
 /** Seconds a client waits before it tries `/settle` again on a process that can't settle now. */
@@ -213,6 +219,7 @@ export function createApp({
   closing,
   signerState,
   embedder,
+  uptoReceiverAuthorizers,
 }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -233,6 +240,10 @@ export function createApp({
       json,
       limiter: rateLimiter(budget(route, config.http.rateLimit[route])),
       apiKeys: stores.apiKeys,
+      // Only the payTo's owner may set a facilitator-delegated `upto` amount, so `/settle` reads
+      // its key on testnet too (ADR 0018 decision 6). `/verify` sets nothing and stays keyless.
+      ...(route === "settle" &&
+        uptoReceiverAuthorizers && { keyWanted: delegatedUpto(uptoReceiverAuthorizers) }),
     });
   // First on `/settle`, so a process that is stopping or doesn't hold the lease answers at once,
   // with no store call and without reading the body (0025 decisions 1, 4, 8).

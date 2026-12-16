@@ -212,18 +212,28 @@ describe("uptoSettlement (0015 slice 3)", () => {
     const on = parseConfig({ ...env, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
     const checks = checksOf(on);
     expect(checks.upto).toBeDefined();
-    expect(uptoSettlement(on, checks)).toEqual({
+    const payToOwners = { ownerOf: vi.fn() };
+    const signer = { signAuthEntry: vi.fn() };
+    expect(uptoSettlement(on, checks, { payToOwners, signer })).toEqual({
       upto: {
         proxy: checks.upto!.proxy,
         receiverAuthorizers: checks.upto!.receiverAuthorizers,
         maxFeeStroops: 480_000n,
+        payToOwners,
+        signer,
+        maxValidityLedgers: on.settlement.maxValidityLedgers,
       },
     });
     expect(on.fees.maxFeeStroops).toBe(300_000n);
   });
 
   it("gives /settle no upto while UPTO_VERIFY is off, so it refuses upto payments", () => {
-    expect(uptoSettlement(config, checksOf(config))).toEqual({});
+    expect(
+      uptoSettlement(config, checksOf(config), {
+        payToOwners: { ownerOf: vi.fn() },
+        signer: { signAuthEntry: vi.fn() },
+      }),
+    ).toEqual({});
   });
 });
 

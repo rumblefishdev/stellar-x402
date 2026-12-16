@@ -87,8 +87,12 @@ export interface UptoSimulateDeps {
 export interface UptoSimulation {
   entry: xdr.SorobanAuthorizationEntry;
   terms: UptoTerms;
-  /** At `/settle`: the actual amount and the seller's signed entry for exactly that call. */
-  settle?: { actual: bigint; receiver: xdr.SorobanAuthorizationEntry };
+  /**
+   * At `/settle`: the actual amount, and in self-managed mode the seller's signed entry for exactly
+   * that call. Without one (facilitator-delegated, 0015 slice 4) the draft is the fee account's and
+   * its consent a source-account entry, as at `/verify`: nothing is signed before the claim.
+   */
+  settle?: { actual: bigint; receiver?: xdr.SorobanAuthorizationEntry };
 }
 
 export type UptoSimulated =
@@ -127,17 +131,20 @@ export async function simulateUpto(
   }
 
   const { settle } = payment;
+  /** The seller's signed entry: self-managed at `/settle`. */
+  const sellerEntry = settle?.receiver;
   // A `G…` receiver authorizer sources the draft and authorizes as its source account. At
-  // `/settle` both entries are signed address entries, so every receiver authorizer enforces.
+  // `/settle` self-managed, both entries are signed address entries, so every receiver
+  // authorizer enforces; facilitator-delegated, the receiver authorizer is the `G…` fee account.
   const enforcing =
-    settle !== undefined || StrKey.isValidEd25519PublicKey(terms.receiverAuthorizer);
+    sellerEntry !== undefined || StrKey.isValidEd25519PublicKey(terms.receiverAuthorizer);
   if (!enforcing && StrKey.isValidContract(terms.from)) {
     return refuse(
       UPTO_SIMULATION_REASONS.simulationFailed,
       "a C… client's signature can't be checked at /verify when the receiver authorizer is a C… account",
     );
   }
-  const source = enforcing && !settle ? terms.receiverAuthorizer : deps.facilitator;
+  const source = enforcing && !sellerEntry ? terms.receiverAuthorizer : deps.facilitator;
   const sequence = await deps.sequence(source);
   if (sequence === undefined) {
     // The facilitator's own account missing is its fault, not the payment's: no verdict, and a
@@ -151,8 +158,8 @@ export async function simulateUpto(
   const amount = settle ? settle.actual : terms.maxAmount;
   const args = settleArgs(terms, amount);
   const receiverTree = invocation(deps.proxy, "settle_upto", args);
-  const auth = settle
-    ? [payment.entry, settle.receiver]
+  const auth = sellerEntry
+    ? [payment.entry, sellerEntry]
     : enforcing
       ? [
           payment.entry,
@@ -176,7 +183,7 @@ export async function simulateUpto(
   if (rpc.Api.isSimulationError(sim))
     return simulationError(
       sim.error,
-      settle !== undefined && StrKey.isValidEd25519PublicKey(terms.from),
+      sellerEntry !== undefined && StrKey.isValidEd25519PublicKey(terms.from),
     );
   if (rpc.Api.isSimulationRestore(sim)) {
     return refuse(

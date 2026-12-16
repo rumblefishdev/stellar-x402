@@ -1,3 +1,4 @@
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS, migrate } from "../src/adapters/postgres-schema.js";
 import { ConfigError } from "../src/config.js";
@@ -267,5 +268,86 @@ describe("the operator's plan commands (0107)", () => {
         new RegExp(`^operator:acme\\tpro\\tset ${ISO}\\tby operator:akot\\tpartner$`),
       ),
     ]);
+  });
+});
+
+describe("the operator's payTo link commands (0015 slice 4, ADR 0018)", () => {
+  const PAY_TO = Keypair.random().publicKey();
+  const CONTRACT = StrKey.encodeContract(Buffer.alloc(32, 7));
+
+  /** {@link keys} with `NETWORK` set, which `link` and `unlink` need. */
+  async function keysOn(network: string, ...argv: string[]): Promise<string[]> {
+    const lines: string[] = [];
+    const env = { DATABASE_URL: db.urlFor(db.schema), NETWORK: network };
+    await keysMain(argv, env, (line) => lines.push(line));
+    return lines;
+  }
+  const onTestnet = (...argv: string[]) => keysOn("stellar:testnet", ...argv);
+
+  it("links a payTo to an owner with an active key, and lists it", async () => {
+    await keys("issue", "acme");
+    expect(await onTestnet("link", "acme", PAY_TO)).toEqual([`linked: ${PAY_TO} to operator:acme`]);
+    expect(await db.stores().payToOwners.ownerOf(PAY_TO)).toBe("operator:acme");
+    // A contract payTo and a whole owner name work too.
+    expect(await onTestnet("link", "operator:acme", CONTRACT)).toEqual([
+      `linked: ${CONTRACT} to operator:acme`,
+    ]);
+    const listed = await keys("links");
+    expect(listed).toHaveLength(2);
+    expect(listed.find((line) => line.startsWith(PAY_TO))).toMatch(
+      new RegExp(`^${PAY_TO}\\toperator:acme\\tproof operator\\tlinked ${ISO}$`),
+    );
+  });
+
+  it("refuses an owner without an active key, a typo's link nobody could use", async () => {
+    await expect(onTestnet("link", "acme", PAY_TO)).rejects.toThrow(
+      new KeysError("operator:acme has no active key: issue one first"),
+    );
+    await keys("issue", "acme");
+    await keys("revoke", "acme");
+    await expect(onTestnet("link", "acme", PAY_TO)).rejects.toThrow(KeysError);
+    expect(await keys("links")).toEqual(["no links"]);
+  });
+
+  it("refuses a payTo another owner holds until it is unlinked", async () => {
+    await keys("issue", "acme");
+    await keys("issue", "evil");
+    await onTestnet("link", "acme", PAY_TO);
+    await expect(onTestnet("link", "evil", PAY_TO)).rejects.toThrow(
+      new KeysError(`${PAY_TO} is linked to operator:acme: unlink it first`),
+    );
+    expect(await onTestnet("unlink", PAY_TO)).toEqual([`unlinked: ${PAY_TO} from operator:acme`]);
+    await expect(onTestnet("unlink", PAY_TO)).rejects.toThrow(
+      new KeysError(`${PAY_TO} has no link`),
+    );
+    await onTestnet("link", "evil", PAY_TO);
+    expect(await db.stores().payToOwners.ownerOf(PAY_TO)).toBe("operator:evil");
+  });
+
+  it("refuses link and unlink on pubnet, where a seller proves its payTo", async () => {
+    await keys("issue", "acme");
+    await expect(keysOn("stellar:pubnet", "link", "acme", PAY_TO)).rejects.toThrow(
+      new KeysError("link is for testnet only: on stellar:pubnet a seller proves its payTo"),
+    );
+    await expect(keysOn("stellar:pubnet", "unlink", PAY_TO)).rejects.toThrow(KeysError);
+    expect(await keys("links")).toEqual(["no links"]);
+  });
+
+  it("refuses link without NETWORK, naming the setting", async () => {
+    await keys("issue", "acme");
+    await expect(keys("link", "acme", PAY_TO)).rejects.toThrow(ConfigError);
+  });
+
+  it.each([
+    [
+      "a payTo with a bad checksum",
+      ["link", "acme", `${PAY_TO.slice(0, -1)}${PAY_TO.endsWith("A") ? "B" : "A"}`],
+    ],
+    ["a muxed payTo", ["link", "acme", StrKey.encodeMed25519PublicKey(Buffer.alloc(40, 1))]],
+    ["a missing payTo", ["link", "acme"]],
+    ["an extra word", ["link", "acme", PAY_TO, "x"]],
+    ["an unlink without a payTo", ["unlink"]],
+  ])("refuses %s with its usage", async (_name, argv) => {
+    await expect(onTestnet(...argv)).rejects.toThrow(/^usage: keys issue/);
   });
 });
