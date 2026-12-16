@@ -146,7 +146,7 @@ describe("CATALOG", () => {
       ALL.filter((m) => m.namespace === "x402-watch").map((m) => [m.name, m.scope]),
     );
     expect(scopes).toEqual({
-      ready: "process",
+      ready: "network",
       portal_ready: "process",
       hub_ready: "process",
       sellers_ready: "process",
@@ -285,7 +285,7 @@ describe("CATALOG", () => {
       facilitator_failures_total: [c, "Count", proc],
       mem_used_percent: [g, "Percent", proc],
       disk_used_percent: [g, "Percent", proc],
-      ready: [g, "None", proc],
+      ready: [g, "None", net],
       portal_ready: [g, "None", proc],
       hub_ready: [g, "None", proc],
       sellers_ready: [g, "None", proc],

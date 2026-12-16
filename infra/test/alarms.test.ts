@@ -86,8 +86,8 @@ describe("every alarm reads a series the catalog declares (AD-1)", () => {
 });
 
 describe("the Alarms template", () => {
-  test("has every alarm of the list once per network, 110 with two networks", () => {
-    expect(alarms).toHaveLength(110);
+  test("has every alarm of the list once per network, 112 with two networks", () => {
+    expect(alarms).toHaveLength(112);
     expect(new Set(byName.keys()).size).toBe(alarms.length);
   });
 
@@ -215,12 +215,24 @@ describe("the Alarms template", () => {
     ]);
   });
 
+  test("reads each network's own readiness in its uptime alarms", () => {
+    const read = records
+      .filter((r) => r.group === "uptime")
+      .map((r) => [r.alarmName, r.series.map((s) => [s.metricName, s.dims])]);
+    const of = (network: string) => [["ready", { network }]];
+    expect(read).toEqual([
+      ["x402-production-uptime-testnet", of("stellar:testnet")],
+      ["x402-production-uptime-flapping-testnet", of("stellar:testnet")],
+      ["x402-production-uptime-pubnet", of("stellar:pubnet")],
+      ["x402-production-uptime-flapping-pubnet", of("stellar:pubnet")],
+    ]);
+  });
+
   test("gives the portal's and the hub's probes a group each, on their own metric (0106 decision 21)", () => {
     const of = (g: string) =>
       records.filter((r) => r.group === g).map((r) => [r.alarmName, r.series[0]?.metricName]);
     expect(of("portalUptime")).toEqual([["x402-production-portal-uptime", "portal_ready"]]);
     expect(of("hubUptime")).toEqual([["x402-production-hub-uptime", "hub_ready"]]);
-    expect(of("uptime").map(([, m]) => m)).toEqual(["ready", "ready"]);
     for (const name of ["x402-production-portal-uptime", "x402-production-hub-uptime"]) {
       const d = byName.get(name)!["AlarmDescription"] as string;
       expect(d, name).toContain(name === "x402-production-hub-uptime" ? "/api/hub/me" : "/health");
@@ -229,14 +241,14 @@ describe("the Alarms template", () => {
 
   // The probe reads the public hostname, which the tunnel sends to the router before any
   // facilitator.
-  test("names the router's unit and log in the facilitator's uptime alarm's next step", () => {
-    const d = byName.get("x402-production-uptime")!["AlarmDescription"] as string;
+  test.each(["testnet", "pubnet"])("names the router's and %s's unit in its uptime alarm", (n) => {
+    const d = byName.get(`x402-production-uptime-${n}`)!["AlarmDescription"] as string;
     const next = d.match(/ Next: (.*?) No data: /)?.[1] ?? "";
     expect(next).not.toBe("");
     expect(next).toContain("x402-router@");
     expect(next).toContain("router.log");
-    // Testnet's own instance and logs since it moved to its own directory (0126).
-    expect(next).toContain("x402@testnet");
+    expect(next).toContain(`x402@${n}`);
+    expect(next).toContain(`/var/log/x402/${n}/facilitator.log`);
     expect(next).not.toContain("x402@production");
   });
 
@@ -399,8 +411,10 @@ test("production as committed makes only the groups that are on, and of them wha
     "x402-production-telemetry-silent",
     "x402-production-upstream-changed",
     "x402-production-upstream-silent",
-    "x402-production-uptime",
-    "x402-production-uptime-flapping",
+    "x402-production-uptime-flapping-pubnet",
+    "x402-production-uptime-flapping-testnet",
+    "x402-production-uptime-pubnet",
+    "x402-production-uptime-testnet",
     "x402-production-watch-errors",
     "x402-production-watch-no-invocations",
     "x402-production-watch-silent-pubnet",
