@@ -413,12 +413,12 @@ hash.
 
 ### A refused image
 
-On the server from task 0191's playbook on. Every deploy, from GitHub or by hand, of a facilitator,
-the router or the portal, first checks on the server that the image carries the signature of the
-workflow that builds it, on `deploy/production` (`x402-verify-image`, which runs cosign from its
-pinned image). Without it the deploy fails before the pull: nothing restarts, and `digest` and
-`digest.good` stay. GitHub's `deploy` job shows only that the unit failed; the reason is in the
-deploy's log, cosign's line first:
+This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
+or by hand, of a facilitator, the router or the portal, first checks on the server that the image
+carries the signature of the workflow that builds it, on `deploy/production` (`x402-verify-image`,
+which runs cosign from its pinned image). Without it the deploy fails before the pull: nothing
+restarts, and `digest` and `digest.good` stay. GitHub's `deploy` job shows only that the unit
+failed; the reason is in the deploy's log, cosign's line first:
 
 ```
 Error: no signatures found
