@@ -749,13 +749,15 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
   });
 
   it("stops the wait for a channel at the shared bound when it comes before the client's expiry", async () => {
+    // The settler's clock before the terms' deadline, which now bounds the wait too.
+    const before = (Number(uptoTerms().deadline) - 300) * 1000;
     const { settle, submit } = setup(landing(), {
       check: delegatedPassing,
       budgetMs: 600_000,
       ledgerMs: 1_000,
+      now: () => before,
       ...delegatedDeps(signing(), 3),
     });
-    const before = Date.now();
     await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
     const { deadline, maxLedger } = submit.mock.calls[0]![1]!;
     expect(maxLedger).toBe(CURRENT + 3);
