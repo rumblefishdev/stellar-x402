@@ -134,6 +134,12 @@ describe.skipIf(STUBS).each(["facilitator", "router", "portal"])("%s's workflow"
 });
 
 describe("the action that builds and signs", () => {
+  test.skipIf(STUBS)("is the only way a deploy workflow pushes an image", () => {
+    const pushers = workflows.filter((w) => /build-push-action|docker push/.test(w.text));
+    // pgBackRest's image, which deploys nothing.
+    expect(pushers.map((w) => w.file)).toEqual(["pgbackrest-image.yml"]);
+  });
+
   const image = "ghcr.io/rumblefishdev/x402-${{ inputs.app }}";
 
   test("builds the app's image from its own Dockerfile", () => {
