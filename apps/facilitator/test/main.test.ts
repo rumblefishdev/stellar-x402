@@ -316,6 +316,34 @@ describe("main()", () => {
     }
   });
 
+  it("starts while its first RPC is down, and names it in the log, never its host", async () => {
+    const down = createServer((_req, res) => res.writeHead(503).end()).listen(0, "127.0.0.1");
+    await once(down, "listening");
+    const url = `http://127.0.0.1:${(down.address() as AddressInfo).port}/apikey-S3CR3T`;
+    const lines: string[] = [];
+    const app = await main(
+      {
+        ...env,
+        RPC_URLS: `${url},${rpc.url}`,
+        PORT: "0",
+        LISTEN_HOST: "127.0.0.1",
+        LOG_LEVEL: "warn",
+      },
+      { write: (line) => lines.push(line) },
+    );
+    try {
+      expect((await fetch(`http://127.0.0.1:${app.port}/supported`)).status).toBe(200);
+      const logged = lines.filter((line) => line.includes("rpc_unanswered_at_start"));
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain(rpcEndpointName(url, 0));
+      expect(lines.join()).not.toContain("S3CR3T");
+      expect(lines.join()).not.toContain("127.0.0.1");
+    } finally {
+      await app.close();
+      down.close();
+    }
+  });
+
   it("starts and serves with OpenBao down, and reports the failed check on /health (0036)", async () => {
     const app = await main({
       ...env,

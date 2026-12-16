@@ -24,7 +24,8 @@ What one process for both networks would cost (task 0126, read on develop):
 
 - Three whole-process start checks stop the start for both networks when one network fails:
   pending migrations, the RPC passphrase, the channels (`apps/facilitator/src/main.ts`). One dead
-  testnet RPC endpoint already refused a start on 2026-11-09 (`network-check.ts` refuses on any).
+  testnet RPC endpoint already refused a start on 2026-11-09 (`network-check.ts` refused on any
+  until 2026-12-16, lore 0171; it now refuses when none answers).
 - A crash, the watchdog's restart of a hung process, every deploy and a key rotation cut both
   networks' submissions in flight (listed in ADR 0011's "Mainnet availability is open" until this
   ADR).

@@ -20,9 +20,34 @@ describe("checkRpcNetworks", () => {
   });
 
   it("passes when every entry serves the network", async () => {
+    await expect(checkRpcNetworks([testnet.url, testnet.url], Networks.TESTNET)).resolves.toEqual(
+      [],
+    );
+  });
+
+  it("passes when one entry answers, and returns the silent ones by name", async () => {
+    const dead = await rpcStub({});
+    await dead.close();
+    const unanswered = await checkRpcNetworks([dead.url, testnet.url], Networks.TESTNET);
+    expect(unanswered).toEqual([expect.stringContaining(`${rpcEndpointName(dead.url, 0)}: `)]);
+  });
+
+  it("fails when no entry answers, and names each", async () => {
+    const dead = await rpcStub({});
+    await dead.close();
+    const error = await checkRpcNetworks([dead.url, dead.url], Networks.TESTNET).catch(
+      (e: unknown) => e,
+    );
+    expect((error as Error).message).toContain(`${rpcEndpointName(dead.url, 0)}: `);
+    expect((error as Error).message).toContain(`${rpcEndpointName(dead.url, 1)}: `);
+  });
+
+  it("fails on another network's entry while a second entry is silent", async () => {
+    const dead = await rpcStub({});
+    await dead.close();
     await expect(
-      checkRpcNetworks([testnet.url, testnet.url], Networks.TESTNET),
-    ).resolves.toBeUndefined();
+      checkRpcNetworks([testnet.url, dead.url, pubnet.url], Networks.TESTNET),
+    ).rejects.toThrow(`${rpcEndpointName(pubnet.url, 2)}: serves "${Networks.PUBLIC}"`);
   });
 
   it("names the entry that serves another network, and only that one", async () => {

@@ -255,9 +255,9 @@ hub sees from that moment.
   - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by
     hand, a run that replaces testnet's on purpose replaces mainnet's too, unnoticed. The loop
     above gives each network its own.
-  - The facilitator refuses to start while one RPC URL doesn't answer, so a restart then leaves
-    mainnet down, and once the router lists it, `/supported` is a 503 for testnet too. Settle
-    before the router's step whether a start needs every URL or one.
+  - Done: one RPC URL that answers is enough for the facilitator to start (decided 2026-12-16).
+    Before, a restart while one was down left mainnet down, and once the router lists it,
+    `/supported` would be a 503 for testnet too.
   - The first real payment comes after the router lists mainnet (the runbook's steps 8 and 9).
     Settle whether one goes straight to mainnet's facilitator first.
   - The fee values need no way in: 0010 recommends today's defaults for mainnet. Read what 0010

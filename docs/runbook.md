@@ -275,9 +275,10 @@ sudo systemctl restart x402@testnet   # only once the check above printed just "
 The check prints any line that isn't one URL with its comma: a dropped comma would glue two URLs
 into one. It also counts the lines, so an empty file or more than 3 URLs (`MAX_RPC_URLS`) stops it
 too; `grep -c ''` counts a last line without its newline, which `wc -l` misses. The facilitator
-refuses all three at its start, and `Restart=on-failure` would keep restarting it. It also refuses to
-start while one URL doesn't answer: remove that line instead of moving it. Mainnet's list is the same
-with `pubnet` for `testnet`.
+refuses all three at its start, and `Restart=on-failure` would keep restarting it. One URL that
+answers is enough to start: each silent one is a `rpc_unanswered_at_start` line in the log, and its
+network goes unchecked until the next start. It refuses to start when no URL answers or one serves
+another network. Mainnet's list is the same with `pubnet` for `testnet`.
 
 Then open the pull request with the same file, and merge it before the next playbook run. The
 playbook stops when the server's copy is neither what it copied last (its stamp,
@@ -3308,8 +3309,7 @@ between them starts the database with no push of its WAL.
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
-   It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
-   start: one that is down fails it.
+   It ends only once the facilitator is ready, listed and signing.
 
 7. **Its fee account, its alarms and the rest of its channels,** in this order. XLM to the fee
    account (Topping up the fee account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle`

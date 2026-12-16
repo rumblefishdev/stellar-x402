@@ -344,7 +344,7 @@ One request or one stop must never outlast the layer in front of it:
   - The first deploy has no `digest.good`, so it fails into the alarms. The script
     then stops the unit and removes `digest`, and with neither file `x402@` is skipped, at a boot
     too (0126). When `ready` fails because of a dependency on a later deploy, the previous image
-    does no better: the deploy fails and the facilitator stays down. With the RPCs down it never even listens: since 0020, `main()`
+    does no better: the deploy fails and the facilitator stays down. With every RPC down it never even listens: since 0020, `main()`
     checks the RPC networks and the channels before it starts the HTTP server and exits with
     `startup_failed`, so the unit crash-loops until its start limit leaves it `failed`.
     `/health` then doesn't answer at all, and the uptime probe counts that as down (0027).
