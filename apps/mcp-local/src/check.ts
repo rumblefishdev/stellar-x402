@@ -78,14 +78,14 @@ export const CHECK_PAYMENT_OUTPUT = {
  */
 export async function checkSentPayment(
   payment: z.infer<typeof CHECK_PAYMENT_INPUT>["payment"],
-  networks: readonly string[],
+  network: string,
   rpc: ((network: string) => CheckRpc) | undefined,
   timeoutMs: number,
 ): Promise<PaymentCheck> {
-  if (!networks.includes(payment.network)) {
+  if (payment.network !== network) {
     throw new ToolError(
       "invalid_input",
-      `This server pays on ${networks.join(", ")} only, not on ${payment.network}.`,
+      `This server pays on ${network} only, not on ${payment.network}.`,
     );
   }
   let timer: NodeJS.Timeout | undefined;

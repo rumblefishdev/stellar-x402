@@ -1,6 +1,5 @@
 import { createPayingFetch, PaymentError, type Paid } from "@stellar-x402/sdk/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 
 /** The two services that sell data per request, by their public address. */
 export const SERVICES = {
@@ -92,8 +91,8 @@ export async function buy(route: RouteName, args: string[], secret: string): Pro
   const { service, price, request } = ROUTES[route] as Route;
   const signer = createEd25519Signer(secret, "stellar:testnet");
   const pay = createPayingFetch({
-    schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
-    payer: signer.address,
+    signer,
+    network: "stellar:testnet",
     assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: price } },
   });
   const { path, init } = request(args);

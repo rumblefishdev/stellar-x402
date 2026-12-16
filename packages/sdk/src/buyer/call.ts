@@ -1,15 +1,21 @@
-import { x402Client, type SchemeRegistration } from "@x402/core/client";
+import { x402Client } from "@x402/core/client";
 import {
+  getRpcClient,
   InsufficientBalanceError,
   STELLAR_ASSET_ADDRESS_REGEX,
   STELLAR_DESTINATION_ADDRESS_REGEX,
   TrustlineMissingError,
   USDC_PUBNET_ADDRESS,
   USDC_TESTNET_ADDRESS,
+  type ClientStellarSigner,
 } from "@x402/stellar";
+import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { utcDay, type BudgetEntry, type BudgetStore } from "./budget.js";
 import { PaymentError } from "./errors.js";
-import { defaultRpc, type BuyerRpc } from "./sent.js";
+import { asksForTransfer } from "./guard.js";
+
+/** The networks a buyer can pay on, by their CAIP-2 ids. */
+export type StellarNetwork = "stellar:testnet" | "stellar:pubnet";
 
 /** What one asset may cost, in its atomic units: 10000 is 0.001 USDC. */
 export interface AssetLimits {
@@ -20,10 +26,18 @@ export interface AssetLimits {
 }
 
 export interface BuyerConfig {
-  /** Scheme clients holding the buyer's key, such as `ExactStellarScheme` for a network. */
-  schemes: SchemeRegistration[];
-  /** The buyer's public address, the one those schemes sign for; it keys the budget. */
-  payer: string;
+  /**
+   * Holds the buyer's key, such as `createEd25519Signer(secret, network)`. Its `address` pays and
+   * keys the budget. It is asked to sign only the transfer of the offer chosen.
+   */
+  signer: ClientStellarSigner;
+  /** The one network this buyer pays on: a seller's offer on another is never paid. */
+  network: StellarNetwork;
+  /**
+   * The network's Soroban RPC. By default the public one on testnet; mainnet has no default, so
+   * name one there.
+   */
+  rpcUrl?: string;
   /** The assets that may be paid in, by contract address; an offer in any other is refused. */
   assets: Record<string, AssetLimits>;
   /** Where the day's spending is kept. Required as soon as an asset has a `daily` budget. */
@@ -37,11 +51,6 @@ export interface BuyerConfig {
    * refuses every offer. Without them, any offer within the limits is paid.
    */
   quoted?: readonly QuotedOffer[];
-  /**
-   * The RPC a network's latest ledger is read from before each payment is signed. By default
-   * upstream's client: the public RPC on testnet; mainnet has no default, so pass one there.
-   */
-  rpc?: (network: string) => BuyerRpc;
 }
 
 /** One offer the caller saw before calling: a catalog listing's `accepts` entry. */
@@ -143,23 +152,18 @@ export interface PaymentCall {
 }
 
 /**
- * A config that could not hold its limits, or that has no RPC to read a network's ledger from, is
- * refused when the helper is made, not at a payment.
+ * A config that could not hold its limits, or that has no RPC to read its network from, is refused
+ * when the helper is made, not at a payment.
  */
 export function checkConfig(config: BuyerConfig): void {
-  if (!config.rpc) {
-    // A wildcard registration names no network yet: its ledger read fails at the payment instead.
-    for (const { network } of config.schemes.filter(({ network }) => !network.includes("*"))) {
-      try {
-        defaultRpc(network);
-      } catch (error) {
-        throw new Error(
-          `${network} has no default RPC to read its latest ledger from before signing: pass ` +
-            `\`rpc\`, such as () => new rpc.Server(url). (${String(error)})`,
-          { cause: error },
-        );
-      }
-    }
+  try {
+    getRpcClient(config.network, { url: config.rpcUrl });
+  } catch (error) {
+    throw new Error(
+      `A buyer on ${config.network} cannot read its network: pass \`rpcUrl\`, the URL of a Soroban ` +
+        `RPC of that network. (${String(error)})`,
+      { cause: error },
+    );
   }
   for (const [asset, { maxPerCall, daily }] of Object.entries(config.assets)) {
     if (maxPerCall < 0n || (daily !== undefined && daily < 0n)) {
@@ -240,13 +244,40 @@ function signingFailure(error: Error, payer: string, payTo: string | undefined):
  * client, and its refusals carry no code.
  */
 export function startCall(config: BuyerConfig): PaymentCall {
-  // Upstream's own spend controls are off: these limits are in atomic units per asset and name
-  // why they refused.
-  const client = x402Client.fromConfig({ schemes: config.schemes, spendControls: false });
   const now = config.now ?? (() => new Date());
   let refusal: PaymentError | undefined;
   let paid: PaidOffer | undefined;
   let signingError: Error | undefined;
+
+  // The RPC's simulation says what to sign, so nothing is signed but one transfer of the offer
+  // chosen. A second entry is refused too, the same transfer included: it could pay twice.
+  let signed = false;
+  const signer: ClientStellarSigner = {
+    address: config.signer.address,
+    signAuthEntry: async (preimage, options) => {
+      // The offer chosen, set by the hook below before anything is signed.
+      const { asset, payTo, amount } = paid!;
+      const payer = config.signer.address;
+      const transfer = { network: config.network, asset, payer, payTo, amount };
+      if (signed || !asksForTransfer(preimage, transfer)) {
+        refusal = new PaymentError(
+          "unexpected_authorization",
+          "The RPC asked for another signature than the one for this payment's transfer. Nothing " +
+            "was sent. Do not pay through this RPC again.",
+        );
+        throw refusal;
+      }
+      signed = true;
+      return config.signer.signAuthEntry(preimage, options);
+    },
+  };
+  const scheme = new ExactStellarScheme(signer, { url: config.rpcUrl });
+  // Upstream's own spend controls are off: these limits are in atomic units per asset and name
+  // why they refused.
+  const client = x402Client.fromConfig({
+    schemes: [{ network: config.network, client: scheme }],
+    spendControls: false,
+  });
 
   const giveBack = async () => {
     if (!paid?.countedIn || !config.budget) return;
@@ -315,7 +346,8 @@ export function startCall(config: BuyerConfig): PaymentCall {
     // bounds how long a missing nonce says it never will (0043).
     let signedLedger: number;
     try {
-      signedLedger = (await (config.rpc ?? defaultRpc)(offer.network).getLatestLedger()).sequence;
+      const rpc = getRpcClient(config.network, { url: config.rpcUrl });
+      signedLedger = (await rpc.getLatestLedger()).sequence;
     } catch (error) {
       refusal = new PaymentError(
         "payment_failed",
@@ -331,7 +363,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
       // The day's spending is read and the amount counted in one step, so callers paying at the
       // same moment never pass the day together. Once signed the amount is never given back, so a
       // seller cannot return it to the budget by claiming the payment failed.
-      countedIn = { day: utcDay(now()), payer: config.payer, asset: offer.asset };
+      countedIn = { day: utcDay(now()), payer: config.signer.address, asset: offer.asset };
       let counted = false;
       try {
         counted = await config.budget.count(countedIn, amount, daily);
@@ -368,7 +400,7 @@ export function startCall(config: BuyerConfig): PaymentCall {
     client,
     paid: () => paid,
     failure: () =>
-      refusal ?? (signingError && signingFailure(signingError, config.payer, paid?.payTo)),
+      refusal ?? (signingError && signingFailure(signingError, config.signer.address, paid?.payTo)),
     giveBack,
   };
 }

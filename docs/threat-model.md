@@ -92,6 +92,9 @@ What each party must trust:
   (README, "Getting the entry from simulation"). The e2e client does this (`signSimulatedEntry`),
   and the "client refuses a simulated tree" scenario checks it; the `@x402/stellar` client classes
   (0034) must do the same.
+- **`exact`:** The same attack. Both our SDKs' buyers sign only the chosen offer's transfer:
+  `packages/sdk/src/buyer/guard.ts`, which the MCP server pays through, and the Rust crate's
+  `Buyer` (`BuyerError::UnexpectedAuthorization`).
 - **Residual risk:** None, for a client that checks.
 
 #### Recipient substitution

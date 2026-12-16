@@ -20,7 +20,7 @@ import {
   SimulationFailedError,
   TrustlineMissingError,
 } from "@x402/stellar";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createPayingFetch,
   memoryBudget,
@@ -28,6 +28,30 @@ import {
   type PayingFetchConfig,
 } from "../src/buyer/index.js";
 import { CLASSIC_ASSETS } from "../src/buyer/call.js";
+
+/**
+ * The SDK builds upstream's scheme client and RPC client itself, so these tests put theirs in their
+ * place: the scheme that "signs" and the RPC the latest ledger is read from.
+ */
+const fakes = vi.hoisted(
+  () => ({}) as { scheme: SchemeNetworkClient; rpc: { getLatestLedger: () => Promise<unknown> } },
+);
+vi.mock("@x402/stellar/exact/client", () => ({
+  ExactStellarScheme: class {
+    scheme = "exact";
+    createPaymentPayload: SchemeNetworkClient["createPaymentPayload"] = (...args) =>
+      fakes.scheme.createPaymentPayload(...args);
+  },
+}));
+vi.mock("@x402/stellar", async (importOriginal) => {
+  const upstream = await importOriginal<typeof import("@x402/stellar")>();
+  const getRpcClient: typeof upstream.getRpcClient = (...args) => {
+    // Upstream still refuses a network it has no RPC for.
+    upstream.getRpcClient(...args);
+    return fakes.rpc as ReturnType<typeof upstream.getRpcClient>;
+  };
+  return { ...upstream, getRpcClient };
+});
 
 // MCP's `pay.test.ts` and `daily.test.ts` run this code against a seller over HTTP, with every
 // refusal and failure. These tests hold what only the SDK's own surface shows.
@@ -41,9 +65,12 @@ const PAID_URL = "https://seller.example.com/weather";
 
 /** The latest ledger every fake RPC answers, read before signing. */
 const LATEST = 1000;
-const rpc = () => ({
-  getLatestLedger: async () => ({ id: "", sequence: LATEST, protocolVersion: 25 }),
-});
+const rpc = { getLatestLedger: async () => ({ sequence: LATEST }) };
+/** The buyer's key is never asked: the fake scheme signs. `signs-own-transfer.test.ts` asks it. */
+const signer = {
+  address: BUYER,
+  signAuthEntry: () => Promise.reject(new Error("no key here")),
+};
 
 /**
  * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
@@ -168,12 +195,13 @@ function config(
   overrides: Partial<PayingFetchConfig> = {},
   client: SchemeNetworkClient = scheme(),
 ): PayingFetchConfig {
+  fakes.scheme = client;
+  fakes.rpc = rpc;
   return {
-    schemes: [{ network: "stellar:testnet", client }],
-    payer: BUYER,
+    signer,
+    network: "stellar:testnet",
     assets: { [USDC]: { maxPerCall: 20_000n } },
     fetch: shop.fetch,
-    rpc,
     ...overrides,
   };
 }
@@ -214,10 +242,10 @@ describe("createPayingFetch", () => {
   it("needs no budget store for a limit per call alone", async () => {
     const shop = seller();
     shop.price = "20001";
-    const signer = scheme();
-    const error = await failure(createPayingFetch(config(shop, {}, signer))(PAID_URL));
+    const signing = scheme();
+    const error = await failure(createPayingFetch(config(shop, {}, signing))(PAID_URL));
     expect([error.code, error.paid, error.cause]).toEqual(["over_price_limit", "none", undefined]);
-    expect([signer.signed, shop.paid]).toEqual([0, 0]);
+    expect([signing.signed, shop.paid]).toEqual([0, 0]);
   });
 
   it("refuses a daily budget with no store to keep it in, when it is made", () => {
@@ -390,12 +418,12 @@ describe("createPayingFetch", () => {
     "refuses a request carrying its own payment header (%s) before anything is counted",
     async (_, args) => {
       const shop = seller();
-      const signer = scheme();
+      const signing = scheme();
       const budget = memoryBudget();
       const assets = { [USDC]: { maxPerCall: 20_000n, daily: 10_000n } };
-      const pay = createPayingFetch(config(shop, { assets, budget }, signer));
+      const pay = createPayingFetch(config(shop, { assets, budget }, signing));
       await expect(pay(...args())).rejects.toThrow(TypeError);
-      expect([signer.signed, shop.paid]).toEqual([0, 0]);
+      expect([signing.signed, shop.paid]).toEqual([0, 0]);
       // Nothing was counted: the whole day's 10,000 is still there.
       expect((await pay(PAID_URL)).payment).toBeDefined();
     },
@@ -545,43 +573,31 @@ describe("the payment a PaymentError carries (0043)", () => {
 
   it("refuses, when it is made, a network with no RPC to read its ledger from", () => {
     const shop = seller();
-    const pubnet = { schemes: [{ network: "stellar:pubnet" as const, client: scheme() }] };
-    expect(() => createPayingFetch(config(shop, { ...pubnet, rpc: undefined }))).toThrow(
-      /stellar:pubnet has no default RPC .* pass `rpc`/,
+    const network = "stellar:pubnet";
+    expect(() => createPayingFetch(config(shop, { network }))).toThrow(
+      /stellar:pubnet cannot read its network: pass `rpcUrl`/,
     );
-    expect(() => createPayingFetch(config(shop, pubnet))).not.toThrow();
+    const rpcUrl = "https://rpc.example.com";
+    expect(() => createPayingFetch(config(shop, { network, rpcUrl }))).not.toThrow();
     // Testnet has upstream's public RPC.
-    expect(() => createPayingFetch(config(shop, { rpc: undefined }))).not.toThrow();
-    // A wildcard names no network yet: its ledger read fails at the payment instead.
-    const wildcard = { schemes: [{ network: "stellar:*" as const, client: scheme() }] };
-    expect(() => createPayingFetch(config(shop, { ...wildcard, rpc: undefined }))).not.toThrow();
+    expect(() => createPayingFetch(config(shop))).not.toThrow();
   });
 
   it("signs nothing and counts nothing when the latest ledger cannot be read", async () => {
     const shop = seller();
-    const signer = scheme();
+    const signing = scheme();
     const assets = { [USDC]: { maxPerCall: 20_000n, daily: 10_000n } };
     const budget = memoryBudget();
     const down = new Error("rpc down");
-    const error = await failure(
-      createPayingFetch(
-        config(
-          shop,
-          {
-            assets,
-            budget,
-            rpc: () => ({
-              getLatestLedger: async () => {
-                throw down;
-              },
-            }),
-          },
-          signer,
-        ),
-      )(PAID_URL),
-    );
+    const pay = createPayingFetch(config(shop, { assets, budget }, signing));
+    fakes.rpc = {
+      getLatestLedger: async () => {
+        throw down;
+      },
+    };
+    const error = await failure(pay(PAID_URL));
     expect([error.code, error.paid, error.cause]).toEqual(["payment_failed", "none", down]);
-    expect(signer.signed).toBe(0);
+    expect(signing.signed).toBe(0);
     // Nothing was counted: the day's whole budget still pays.
     expect(
       (await createPayingFetch(config(shop, { assets, budget }))(PAID_URL)).payment,
@@ -605,11 +621,11 @@ describe("createPayingFetch with quoted terms", () => {
     ["terms_changed", { network: "stellar:pubnet" }],
   ])("refuses with %s before anything is signed", async (code, change) => {
     const shop = seller();
-    const signer = scheme();
-    const pay = createPayingFetch(config(shop, { quoted: [{ ...quote, ...change }] }, signer));
+    const signing = scheme();
+    const pay = createPayingFetch(config(shop, { quoted: [{ ...quote, ...change }] }, signing));
     const error = await failure(pay(PAID_URL));
     expect([error.code, error.paid]).toEqual([code, "none"]);
-    expect([signer.signed, shop.paid]).toEqual([0, 0]);
+    expect([signing.signed, shop.paid]).toEqual([0, 0]);
   });
 
   it("names the asked and the quoted amount of a raised price", async () => {

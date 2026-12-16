@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { CheckRpc } from "@stellar-x402/sdk/buyer";
 import type { SchemeNetworkClient } from "@x402/core/types";
 import { fork } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -13,6 +14,7 @@ import { createServer } from "../src/server.js";
 import {
   fakeRpc,
   fakeScheme,
+  fakeSigner,
   signedPayload,
   tooLittle,
   slowScheme,
@@ -20,6 +22,28 @@ import {
   USDC,
   type FakeSeller,
 } from "./fake-seller.js";
+
+/**
+ * The SDK builds upstream's scheme client and RPC client itself, so these tests put theirs in their
+ * place: the scheme that "signs" and the RPC the latest ledger is read from.
+ */
+const fakes = vi.hoisted(() => ({}) as { scheme: SchemeNetworkClient; rpc: CheckRpc });
+vi.mock("@x402/stellar/exact/client", () => ({
+  ExactStellarScheme: class {
+    scheme = "exact";
+    createPaymentPayload: SchemeNetworkClient["createPaymentPayload"] = (...args) =>
+      fakes.scheme.createPaymentPayload(...args);
+  },
+}));
+vi.mock("@x402/stellar", async (importOriginal) => {
+  const upstream = await importOriginal<typeof import("@x402/stellar")>();
+  const getRpcClient: typeof upstream.getRpcClient = (...args) => {
+    // Upstream still refuses a network it has no RPC for.
+    upstream.getRpcClient(...args);
+    return fakes.rpc as ReturnType<typeof upstream.getRpcClient>;
+  };
+  return { ...upstream, getRpcClient };
+});
 
 /** Two buyers' public addresses; the daily database keys their spending apart. */
 const BUYER = "GBUYERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -43,6 +67,8 @@ async function startProcess({
   payer = BUYER,
   timeoutMs = 5_000,
 }: { scheme?: SchemeNetworkClient; daily?: bigint; payer?: string; timeoutMs?: number } = {}) {
+  fakes.scheme = scheme;
+  fakes.rpc = fakeRpc("stellar:testnet");
   const server = createServer({
     discoveryUrl: "http://unused",
     timeoutMs,
@@ -50,11 +76,10 @@ async function startProcess({
     allowInsecureLocal: true,
     log: (message) => logs.push(message),
     payment: {
-      schemes: [{ network: "stellar:testnet", client: scheme }],
-      payer,
+      signer: fakeSigner(payer),
+      network: "stellar:testnet",
       assets: { [USDC]: { maxPerCall: 20_000n, daily } },
       dailyDir: state,
-      rpc: fakeRpc,
       now: () => clock,
     },
   });

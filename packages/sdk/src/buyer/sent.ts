@@ -1,6 +1,6 @@
 import { Address, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { Network } from "@x402/core/types";
-import { getNetworkPassphrase, getRpcClient } from "@x402/stellar";
+import { getNetworkPassphrase } from "@x402/stellar";
 
 /**
  * A payment that left this process, with what the chain needs to find it: the payer's nonce, the
@@ -30,16 +30,6 @@ export interface SentPayment {
  * could be settled long after the caller was told its outcome.
  */
 export const MAX_AUTHORIZATION_LEDGERS = 66;
-
-/** What the buyer reads from a network's RPC: an `rpc.Server` has it. */
-export interface BuyerRpc {
-  getLatestLedger(): Promise<{ sequence: number }>;
-}
-
-/** Upstream's RPC client for the network: the public one on testnet; mainnet needs a URL. */
-export function defaultRpc(network: string): BuyerRpc {
-  return getRpcClient(network as Network);
-}
 
 /**
  * The payer's signed auth entry in an `exact` Stellar payment, or `undefined` when the payment is
