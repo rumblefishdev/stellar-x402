@@ -320,9 +320,13 @@ hub sees from that moment.
   network its own key: today's SDK client sends its one key whatever the network.
 - The mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
-- The sellers the team runs move their x402 offers from testnet to mainnet: the API hub, the
-  explorer's API and the Prices API (the team lead, 2026-12-08). Their docs are updated with it,
-  and a repo skill holds the steps, so the next seller's move follows them.
+- The sellers the team runs bring their x402 offers to mainnet: the API hub, the explorer's API and
+  the Prices API (the team lead, 2026-12-08). The explorer's API sells on both networks, each with
+  its own data, so testnet keeps a seller to try for free (the owner, 2026-12-16). The Prices API has
+  mainnet's data only, so it moves and leaves testnet. Their docs are updated with it, and a repo
+  skill holds the steps, so the next seller's move follows them. Then the sellers probe reads
+  mainnet's sellers too, and testnet's list loses the Prices API
+  (`uptime.sellers` in `infra/envs/production.json`).
 
 ## Acceptance Criteria
 
