@@ -95,7 +95,11 @@ What each party must trust:
 - **`exact`:** The same attack. Both our SDKs' buyers sign only the chosen offer's transfer:
   `packages/sdk/src/buyer/guard.ts`, which the MCP server pays through, and the Rust crate's
   `Buyer` (`BuyerError::UnexpectedAuthorization`).
-- **Residual risk:** None, for a client that checks.
+- **Residual risk:** None, for a client that checks, beyond the payment it chose. With `exact` the
+  RPC gets the signed transfer before the seller does, to simulate it, and can submit it until it
+  expires: the same amount to the same `payTo`. If it then answers with an error, the TypeScript SDK
+  reports that nothing was paid and gives the amount back to the day's budget. So an RPC that works
+  with the seller can take more than the daily budget, one payment for each call the buyer makes.
 
 #### Recipient substitution
 
