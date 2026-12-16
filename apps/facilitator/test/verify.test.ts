@@ -221,7 +221,7 @@ function setup(
     metrics: metrics.for({ network }),
     logger,
     // No token is known: each one's kind is read from the ledger, as for any token but USDC.
-    assets: createAssetKinds({ rpc, known: [] }),
+    assets: createAssetKinds({ rpc, known: [], network, logger }),
     rpc,
     ...deps,
   });

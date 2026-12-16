@@ -1,5 +1,6 @@
 import { Address, xdr } from "@stellar/stellar-sdk";
 import type { SorobanRpc } from "@stellar-x402/signer-pool";
+import type { Logger } from "../logger.js";
 
 export type AssetKind = "sac" | "wasm";
 export type AssetTier = "known" | "other";
@@ -40,6 +41,8 @@ const READ_TIMEOUT_MS_DEFAULT = 5_000;
 export function createAssetKinds(deps: {
   rpc: Pick<SorobanRpc, "getLedgerEntries">;
   known: readonly string[];
+  network: string;
+  logger: Pick<Logger, "warn">;
   cacheMax?: number;
   readTimeoutMs?: number;
 }): AssetKinds {

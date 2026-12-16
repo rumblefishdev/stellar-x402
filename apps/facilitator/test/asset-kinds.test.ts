@@ -2,6 +2,9 @@ import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
+/** No log is asserted here: a no-op logger. */
+const quiet = { network: "testnet", logger: { warn: () => {} } };
+
 const contract = () => StrKey.encodeContract(Keypair.random().rawPublicKey());
 
 function instanceEntry(asset: string, executable: xdr.ContractExecutable) {
@@ -43,7 +46,7 @@ describe("createAssetKinds", () => {
   it("answers a known asset as sac without asking the RPC", async () => {
     const usdc = contract();
     const rpc = fakeRpc(async () => []);
-    const kinds = createAssetKinds({ rpc, known: [usdc] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [usdc] });
     expect(await kinds.kind(usdc)).toBe("sac");
     expect(rpc.calls).toHaveLength(0);
     expect(kinds.tier(usdc)).toBe("known");
@@ -53,7 +56,7 @@ describe("createAssetKinds", () => {
     const sac = contract();
     const wasm = contract();
     const rpc = fakeRpc(async (a) => [instanceEntry(a, a === sac ? sacExec() : wasmExec())]);
-    const kinds = createAssetKinds({ rpc, known: [] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [] });
     expect(await kinds.kind(sac)).toBe("sac");
     expect(await kinds.kind(wasm)).toBe("wasm");
   });
@@ -61,7 +64,7 @@ describe("createAssetKinds", () => {
   it("serves a second call from the cache", async () => {
     const sac = contract();
     const rpc = fakeRpc(async (a) => [instanceEntry(a, sacExec())]);
-    const kinds = createAssetKinds({ rpc, known: [] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [] });
     await kinds.kind(sac);
     await kinds.kind(sac);
     expect(rpc.calls).toHaveLength(1);
@@ -74,13 +77,13 @@ describe("createAssetKinds", () => {
       if (fail) throw new Error("fetch failed");
       return [instanceEntry(asset, sacExec())];
     });
-    const kinds = createAssetKinds({ rpc, known: [] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [] });
     expect(await kinds.kind(a)).toBe("wasm");
     fail = false;
     expect(await kinds.kind(a)).toBe("sac");
     const missing = contract();
     const empty = fakeRpc(async () => []);
-    const k2 = createAssetKinds({ rpc: empty, known: [] });
+    const k2 = createAssetKinds({ ...quiet, rpc: empty, known: [] });
     expect(await k2.kind(missing)).toBe("wasm");
     await k2.kind(missing);
     expect(empty.calls).toHaveLength(2);
@@ -89,7 +92,7 @@ describe("createAssetKinds", () => {
   it("tells a self-issued SAC: kind sac, tier other", async () => {
     const own = contract();
     const rpc = fakeRpc(async (a) => [instanceEntry(a, sacExec())]);
-    const kinds = createAssetKinds({ rpc, known: [contract()] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [contract()] });
     expect(await kinds.kind(own)).toBe("sac");
     expect(kinds.tier(own)).toBe("other");
   });
@@ -102,7 +105,7 @@ describe("createAssetKinds", () => {
       if (a === err) throw new Error("fetch failed");
       return [instanceEntry(a, sacExec())];
     });
-    const kinds = createAssetKinds({ rpc, known: [usdc] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [usdc] });
     expect(kinds.confirmed(usdc)).toBe(true);
     expect(await kinds.kind(sac)).toBe("sac");
     expect(kinds.confirmed(sac)).toBe(true);
@@ -113,7 +116,7 @@ describe("createAssetKinds", () => {
 
   it("caps the cache, so it can't grow without bound, and re-reads an evicted asset (0024)", async () => {
     const rpc = fakeRpc(async (a) => [instanceEntry(a, sacExec())]);
-    const kinds = createAssetKinds({ rpc, known: [], cacheMax: 2 });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [], cacheMax: 2 });
     const [a, b, c] = [contract(), contract(), contract()];
     await kinds.kind(a);
     await kinds.kind(b);
@@ -130,7 +133,7 @@ describe("createAssetKinds", () => {
       calls: [] as string[],
       getLedgerEntries: () => new Promise<never>(() => {}), // never resolves
     };
-    const kinds = createAssetKinds({ rpc, known: [], readTimeoutMs: 20 });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [], readTimeoutMs: 20 });
     expect(await kinds.kind(a)).toBe("wasm");
     expect(kinds.confirmed(a)).toBe(false);
     expect(kinds.missing(a)).toBe(false);
@@ -143,7 +146,7 @@ describe("createAssetKinds", () => {
       if (a === err) throw new Error("fetch failed");
       return [];
     });
-    const kinds = createAssetKinds({ rpc, known: [] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [] });
     expect(await kinds.kind(gone)).toBe("wasm");
     expect(kinds.missing(gone)).toBe(true);
     // Still unconfirmed, so a breaker can't open on it (0024).
@@ -160,7 +163,7 @@ describe("createAssetKinds", () => {
       if (answer === "error") throw new Error("fetch failed");
       return answer === "sac" ? [instanceEntry(asset, sacExec())] : [];
     });
-    const kinds = createAssetKinds({ rpc, known: [] });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [] });
     await kinds.kind(a);
     expect(kinds.missing(a)).toBe(true);
     answer = "error";
@@ -175,7 +178,7 @@ describe("createAssetKinds", () => {
 
   it("caps the missing set like the cache", async () => {
     const rpc = fakeRpc(async () => []);
-    const kinds = createAssetKinds({ rpc, known: [], cacheMax: 2 });
+    const kinds = createAssetKinds({ ...quiet, rpc, known: [], cacheMax: 2 });
     const [a, b, c] = [contract(), contract(), contract()];
     await kinds.kind(a);
     await kinds.kind(b);
