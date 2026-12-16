@@ -141,11 +141,13 @@ const balanceKey = (token: string, holder: string) =>
 
 /**
  * `FakeRpc` that also answers contract data: the tokens' instances and the balances it holds. A
- * read of a balance throws while `balanceReads` is `down`, and never answers while it is `hung`.
+ * read of a balance throws while `balanceReads` is `down`, and never answers while it is `hung`;
+ * `kindReads` does the same to a read of a token's instance, its kind.
  */
 class LedgerRpc extends FakeRpc {
   private readonly data = new Map<string, xdr.LedgerEntryData>();
   balanceReads: "up" | "down" | "hung" = "up";
+  kindReads: "up" | "down" | "hung" = "up";
 
   constructor() {
     super({});
@@ -188,6 +190,13 @@ class LedgerRpc extends FakeRpc {
     );
     if (balance && this.balanceReads === "down") throw new Error("rpc down");
     if (balance && this.balanceReads === "hung") return new Promise<never>(() => {});
+    const instance = keys.some(
+      (key) =>
+        key.switch().name === "contractData" &&
+        key.contractData().key().switch().name === "scvLedgerKeyContractInstance",
+    );
+    if (instance && this.kindReads === "down") throw new Error("rpc down");
+    if (instance && this.kindReads === "hung") return new Promise<never>(() => {});
     const entries = keys.flatMap((key) => {
       const val = this.data.get(key.toXDR("base64"));
       return val ? [{ key, val, lastModifiedLedgerSeq: 1 }] : [];
@@ -437,6 +446,32 @@ describe("createVerifier", () => {
         });
       },
     );
+
+    it("logs a kind read that failed as the kind's, not as the balance read's (0189)", async () => {
+      const { verify, rpc, logger } = setup(feeRefusal);
+      rpc.token(asset, "sac");
+      rpc.kindReads = "down";
+      await expect(verify(toContractPayload(), toContract)).resolves.toEqual(feeRefusal);
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("asset_kind_read_failed", {
+        network,
+        asset,
+        error: expect.any(Error),
+      });
+    });
+
+    it("logs a hung kind read twice: the balance read's 3 s, then the kind's own 5 s (0189)", async () => {
+      vi.useFakeTimers();
+      const { verify, rpc, logger } = setup(feeRefusal);
+      rpc.token(asset, "sac");
+      rpc.kindReads = "hung";
+      const answer = verify(toContractPayload(), toContract);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(answer).resolves.toEqual(feeRefusal);
+      const events = () => logger.warn.mock.calls.map(([event]) => event);
+      expect(events()).toEqual(["pay_to_balance_read_failed"]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(events()).toEqual(["pay_to_balance_read_failed", "asset_kind_read_failed"]);
+    });
 
     it("reads no entry for a payment it accepts, nor for another refusal", async () => {
       // A normal `/verify` costs no extra RPC call.

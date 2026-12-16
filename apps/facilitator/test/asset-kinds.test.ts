@@ -1,5 +1,6 @@
 import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Logger } from "../src/logger.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
 /** No log is asserted here: a no-op logger. */
@@ -184,5 +185,89 @@ describe("createAssetKinds", () => {
     await kinds.kind(b);
     await kinds.kind(c); // evicts the oldest, a
     expect([kinds.missing(a), kinds.missing(b), kinds.missing(c)]).toEqual([false, true, true]);
+  });
+});
+
+describe("createAssetKinds' log of a failed read (0189)", () => {
+  const network = "testnet";
+  const logged = () => {
+    const logger = { warn: vi.fn<Logger["warn"]>() };
+    let at = 0;
+    return { logger, network, now: () => at, advance: (ms: number) => (at += ms) };
+  };
+
+  it("answers wasm on a read that throws and logs asset_kind_read_failed once", async () => {
+    const a = contract();
+    const log = logged();
+    const rpc = fakeRpc(async () => {
+      throw new Error("fetch failed");
+    });
+    const kinds = createAssetKinds({ ...log, rpc, known: [] });
+    expect(await kinds.kind(a)).toBe("wasm");
+    expect(kinds.confirmed(a)).toBe(false);
+    expect(log.logger.warn).toHaveBeenCalledExactlyOnceWith("asset_kind_read_failed", {
+      network,
+      asset: a,
+      error: expect.objectContaining({ message: "fetch failed" }),
+    });
+  });
+
+  it("logs a read that outruns its timeout the same way", async () => {
+    const a = contract();
+    const log = logged();
+    const rpc = { getLedgerEntries: () => new Promise<never>(() => {}) };
+    const kinds = createAssetKinds({ ...log, rpc, known: [], readTimeoutMs: 20 });
+    expect(await kinds.kind(a)).toBe("wasm");
+    expect(kinds.confirmed(a)).toBe(false);
+    expect(log.logger.warn).toHaveBeenCalledExactlyOnceWith("asset_kind_read_failed", {
+      network,
+      asset: a,
+      error: expect.objectContaining({ message: expect.stringMatching(/no answer within 20 ms/) }),
+    });
+  });
+
+  it("logs each token at most once in 15 minutes, another token at once", async () => {
+    const [a, b] = [contract(), contract()];
+    const log = logged();
+    const rpc = fakeRpc(async () => {
+      throw new Error("fetch failed");
+    });
+    const kinds = createAssetKinds({ ...log, rpc, known: [] });
+    await kinds.kind(a);
+    log.advance(15 * 60_000 - 1);
+    await kinds.kind(a);
+    await kinds.kind(a);
+    // Each call still reads: a failed read is never cached.
+    expect(rpc.calls).toHaveLength(3);
+    expect(log.logger.warn).toHaveBeenCalledTimes(1);
+    await kinds.kind(b);
+    expect(log.logger.warn).toHaveBeenCalledTimes(2);
+    log.advance(1);
+    await kinds.kind(a);
+    expect(log.logger.warn).toHaveBeenCalledTimes(3);
+  });
+
+  it("neither reads nor logs USDC or a cached kind", async () => {
+    const [usdc, sac] = [contract(), contract()];
+    const log = logged();
+    let fail = false;
+    const rpc = fakeRpc(async (asset) => {
+      if (fail) throw new Error("fetch failed");
+      return [instanceEntry(asset, sacExec())];
+    });
+    const kinds = createAssetKinds({ ...log, rpc, known: [usdc] });
+    expect(await kinds.kind(sac)).toBe("sac");
+    fail = true;
+    expect(await kinds.kind(usdc)).toBe("sac");
+    expect(await kinds.kind(sac)).toBe("sac");
+    expect(rpc.calls).toEqual([sac]);
+    expect(log.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("doesn't log a contract that doesn't exist: the read answered", async () => {
+    const log = logged();
+    const kinds = createAssetKinds({ ...log, rpc: fakeRpc(async () => []), known: [] });
+    expect(await kinds.kind(contract())).toBe("wasm");
+    expect(log.logger.warn).not.toHaveBeenCalled();
   });
 });
