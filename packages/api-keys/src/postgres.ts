@@ -1,7 +1,15 @@
 import type pg from "pg";
 import type { AccountPlanRecord, AccountPlanStore, AccountUsageReader } from "./plans.js";
-import { assertApiKey, assertApiKeyOwner, assertSealedKey } from "./rules.js";
-import type { ApiKeyRecord, ApiKeyStore, OwnerKeys, SealedKeyStore } from "./store.js";
+import { assertApiKey, assertApiKeyOwner, assertPayTo, assertSealedKey } from "./rules.js";
+import type {
+  ApiKeyRecord,
+  ApiKeyStore,
+  OwnerKeys,
+  PayToLink,
+  PayToOwnerStore,
+  PayToProof,
+  SealedKeyStore,
+} from "./store.js";
 
 /** What a store runs its statements on: a pool, or one client inside a transaction. */
 export interface Queryable {
@@ -251,5 +259,76 @@ export class PostgresSealedKeyStore implements SealedKeyStore {
     } finally {
       client.release();
     }
+  }
+}
+
+/**
+ * The payTo links on PostgreSQL, in the table the facilitator's migration `0023_payto_owners`
+ * makes. `ownerOf` reads on `readPool`, once per facilitator-delegated `upto` settlement; the
+ * operator's writes go to `pool`.
+ */
+export class PostgresPayToOwnerStore implements PayToOwnerStore {
+  constructor(
+    private readonly readPool: Queryable,
+    private readonly pool: Queryable = readPool,
+  ) {}
+
+  async ownerOf(payTo: string): Promise<string | undefined> {
+    const { rows } = await this.readPool.query<{ owner: string }>(
+      "SELECT owner FROM payto_owners WHERE pay_to = $1",
+      [payTo],
+    );
+    return rows[0]?.owner;
+  }
+
+  /**
+   * One insert that the primary key decides: a payTo someone else holds inserts nothing, and the
+   * read after it names who. A link removed between the two is reported as linked to nobody's
+   * name, the empty string, and the operator runs the command again.
+   */
+  async link({
+    payTo,
+    owner,
+    proof,
+    now,
+  }: {
+    payTo: string;
+    owner: string;
+    proof: PayToProof;
+    now: number;
+  }): Promise<{ linked: true } | { linked: false; owner: string }> {
+    assertPayTo(payTo);
+    assertApiKeyOwner(owner);
+    const { rowCount } = await this.pool.query(
+      `INSERT INTO payto_owners (pay_to, owner, proof, linked_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (pay_to) DO NOTHING`,
+      [payTo, owner, proof, now],
+    );
+    if (rowCount === 1) return { linked: true };
+    const current = await this.ownerOf(payTo);
+    return current === owner ? { linked: true } : { linked: false, owner: current ?? "" };
+  }
+
+  async unlink(payTo: string): Promise<string | undefined> {
+    const { rows } = await this.pool.query<{ owner: string }>(
+      "DELETE FROM payto_owners WHERE pay_to = $1 RETURNING owner",
+      [payTo],
+    );
+    return rows[0]?.owner;
+  }
+
+  async list(): Promise<PayToLink[]> {
+    const { rows } = await this.pool.query<{
+      pay_to: string;
+      owner: string;
+      proof: PayToProof;
+      linked_at: string;
+    }>('SELECT pay_to, owner, proof, linked_at FROM payto_owners ORDER BY pay_to COLLATE "C"');
+    return rows.map((row) => ({
+      payTo: row.pay_to,
+      owner: row.owner,
+      proof: row.proof,
+      linkedAt: Number(row.linked_at),
+    }));
   }
 }
