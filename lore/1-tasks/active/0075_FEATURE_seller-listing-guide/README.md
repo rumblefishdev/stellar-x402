@@ -108,6 +108,13 @@ history:
       Criterion 4 asks for a developer, as the RFP does, not one new to the project: approved by
       karolkow, who wrote it (Design Decisions, 4). It stays open until a timed run of the guide
       as it stands.
+  - date: "2026-12-16"
+    status: active
+    who: bstruzyk
+    note: >
+      The RFP's guide for Stellar Developer Docs is read as this seller guide, linked from
+      `stellar-docs` by 0190's entry, with the pages already there for the other roles (Design
+      Decisions, 2). No sign-off beyond the owner is asked for.
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -198,8 +205,12 @@ In `notes/R-testnet-runs.md`: the self-payment (criterion 3) and the timed run (
    Bazaar and why it may not. The RFP's "role-based developer guide" is answered by this seller
    part, the existing `stellar-docs` pages for the other roles, and the list entry (0190).
    Rejected: writing all three roles here anyway (duplicates upstream, and nowhere to carry it).
-   Dropping the RFP's "role-based guide for Stellar Developer Docs" changes a grant deliverable,
-   so it needs a sign-off beyond the task's owner (asked in the review of PR #392; not given yet).
+   The RFP's "role-based developer guide for Stellar Developer Docs" is read as met by the three
+   together (owner, 2026-12-16): Stellar Developer Docs takes in a page it links to, so this
+   guide is part of it once 0190's entry links to it from `stellar-docs`, and the client and agent
+   roles are the pages already there. On this reading no deliverable is dropped, and the sign-off
+   asked for in the review of PR #392 is not needed. It holds once 0190's entry is merged
+   upstream.
 
 3. **The trial run stands for the timed one** (owner, 2026-12-16): the hour criterion was taken
    as met by bstruzyk's run, 20:03 from start to the route listed, though the runner knows the
