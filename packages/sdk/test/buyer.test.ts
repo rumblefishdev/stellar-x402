@@ -115,7 +115,7 @@ function signedPayload(nonce = "7", expirationLedger = LATEST + 12): Record<stri
 
 /**
  * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
- * nonce and `ledgers` of validity past the latest ledger, or throws `error`.
+ * nonce, or throws `error`.
  */
 function scheme(error?: Error): SchemeNetworkClient & { signed: number } {
   const fake = {
