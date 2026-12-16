@@ -103,6 +103,14 @@ history:
       Postgres started outside the server with no network, with the system identifier of the live
       database. Neither has tables yet: the first deploy makes them, so the drill runs once more
       after it, and then compares the rows. The runbook still has no steps for it.
+  - date: "2026-12-16"
+    status: active
+    who: karolkow
+    note: >
+      Mainnet's first deploy: sha256:879ad5cd…51d4, built from 95b97149, the image a testnet
+      payment settled through the same morning. All 22 migrations applied, and the facilitator
+      came up ready, listed and signing. Payments stay closed: the router doesn't know mainnet,
+      and the fee account doesn't exist yet.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
