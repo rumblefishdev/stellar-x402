@@ -44,7 +44,9 @@ what comes between that payment and the first seller's key, and then the rest of
    playbook: the old rules read both networks as one (runbook, Opening mainnet, step 7).
 3. The playbook, within 10 minutes of the rules. It brings the scrape of mainnet's metrics, the check
    of the images' signature (#381) and the networks of point 1. Then the tunnel and the portal
-   restart once.
+   restart once. Before it, testnet, mainnet, the router and the portal each run a signed image: from
+   the playbook on the server refuses the images from before #381, as a way back too. After it, the
+   threat model's line that the check isn't on the server yet goes.
 4. Infra's Watch and Uptime stacks, then the Alarms stack, and each of mainnet's alarms fired once.
 5. An API key on testnet as on mainnet (#370), once the Prices API and the explorer's API hold one.
 6. A restore drill of mainnet's database now that it has tables, with the rows compared.

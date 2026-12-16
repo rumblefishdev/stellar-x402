@@ -389,9 +389,10 @@ facilitator which commit it runs and refuses any other than its own. A rollback 
 again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
 goes, since a rollback waits for it, and roll back (below).
 
-The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
-facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
-`ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
+The deploy unit decrypts the database URL, checks that our workflow built the image (A refused
+image, below), pulls it, runs `migrate-testnet` while the old facilitator serves, then restarts
+`x402@testnet` on the new image and waits up to 120 s for `ready`, `listed` and `signer` ok. A
+failed migration changes nothing. The deploy labels the image
 it pulls `x402-facilitator-testnet:<the digest's 64 hex>`, the facilitator starts from that label, and a good
 deploy removes this network's labels other than the new and the previous good one's; Docker
 deletes an image once no label is left on it. An image that never got a label keeps only
@@ -410,6 +411,57 @@ at its start plus the budget, each with its own process's budget. Those buyers g
 it. Expect one round of such answers. No money moves for a closed claim: the store refuses its
 hash.
 
+### A refused image
+
+This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
+or by hand, of a facilitator, the router or the portal, first checks on the server that the image
+carries the signature of the workflow that builds it, on `deploy/production` (`x402-verify-image`,
+which runs cosign from its pinned image). Without it the deploy fails before the pull: nothing
+restarts, and `digest` and `digest.good` stay. GitHub's `deploy` job shows only that the unit
+failed; the reason is in the deploy's log, cosign's line first:
+
+```
+Error: no signatures found
+refused ghcr.io/rumblefishdev/x402-facilitator@sha256:…: no valid signature of deploy-production.yml on deploy/production found within 120 s; nothing that runs was changed
+```
+
+- **`no signatures found`:** our workflow didn't sign this digest. It is older than the check, or it
+  isn't ours: if nobody on the team started this deploy, treat the deploy key as stolen.
+- **`no matching CertificateIdentity`:** another workflow or branch signed it. After a deploy
+  workflow is renamed, the name in `x402-deploy` or `x402-app-deploy` must follow.
+- **A network error, or no line of cosign's:** GHCR or Sigstore didn't answer the server in 120 s.
+  Deploy the same digest again later.
+
+**While Sigstore is down** (<https://status.sigstore.dev>) nothing new is deployed: the workflow's
+image job fails at **Sign the image**, or the server refuses. What runs keeps running, and a failed
+start still goes back to `digest.good`, which is neither checked nor pulled. Wait, then re-run the
+failed job. There is no switch to skip the check.
+
+**Going back to an image from before the check** is refused too, by hand and through the workflow.
+Revert the application's change on `deploy/production` instead, never the whole promotion that
+brought the signing: without **Sign the image** its workflow builds an image the server refuses.
+
+**Once, when the check first reaches the server** (task 0191). The promotion that brings the signing
+changes all three workflows, so each builds and signs an image. The server checks nothing until the
+playbook brings `x402-verify-image`; until then it deploys signed and unsigned images alike. In this
+order:
+
+1. **Before that promotion's merge,** approve or reject every deploy run that still waits: a newer
+   run queues behind it.
+2. **Before each approval,** check the new digest from a checkout of `deploy/production`, on any
+   machine with Docker and GNU `timeout`. A signing that went wrong shows here, not once the server
+   refuses every deploy:
+
+   ```sh
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-router@sha256:… deploy-router-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-portal@sha256:… deploy-portal-production.yml
+   ```
+
+3. **The playbook** only once testnet, mainnet, the router and the portal each run a signed image:
+   from then on no unsigned one can be deployed, as a way back neither. Then the same check once on
+   the server, with `sudo /usr/local/libexec/x402/x402-verify-image`.
+
 ## Rollback
 
 - **Automatic:** a new image that isn't `ready`, `listed` and `signer` ok in 120 s is replaced by
@@ -424,8 +476,9 @@ hash.
   gh workflow run deploy-production.yml --ref deploy/production -f digest=sha256:…
   ```
 
-  The older image's migrations are already applied, and every migration is expand/contract, so
-  it runs on the newer schema.
+  The server refuses a digest our workflow didn't sign, so one from before the check too (A refused
+  image, above). The older image's migrations are already applied, and every migration is
+  expand/contract, so it runs on the newer schema.
 
   `gh workflow run` and **Run workflow** need the workflow on the default branch, `main`, so `main`
   holds a stub of `deploy-production.yml` for that alone (#126). The form opens on `main`: choose
@@ -474,10 +527,13 @@ undoing.
 - **Stopping a run:** `sudo systemctl stop x402-deploy@testnet`. The lock on `digest.next` is
   released with it.
 - **Longer than the cap:** run it ahead of the deploy, from the new image, in a unit of its own
-  so a dropped SSH session doesn't stop it; the deploy then finds it applied.
+  so a dropped SSH session doesn't stop it; the deploy then finds it applied. It gets the database's
+  URL, so the image is checked first, as a deploy checks it (A refused image, above).
 
   ```sh
-  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000
+  sudo /usr/local/libexec/x402/x402-verify-image \
+    ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml &&
+  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000 &&
   sudo systemd-run --unit=x402-migrate --collect --working-directory=/srv/x402/testnet \
     -p StandardOutput=append:/var/log/x402/testnet/deploy.log -p StandardError=inherit \
     --setenv=FACILITATOR_IMAGE=ghcr.io/rumblefishdev/x402-facilitator@sha256:… \
@@ -2029,7 +2085,8 @@ sudo tail -F /var/log/x402/production/portal-deploy.log
 
 `deploy-app.sh` refuses anything but a digest; the key's line names the app. Two gates hold it to
 the apps the playbook set up: the deploy user can write only the digest files the playbook made, and
-its sudo rules start only the listed units. The deploy unit pulls the image, restarts
+its sudo rules start only the listed units. The deploy unit refuses an image our workflow didn't
+sign (Deploy, A refused image), pulls it, restarts
 `x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
 healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
 is replaced by `portal.digest.good`, and the deploy fails.
@@ -3190,8 +3247,8 @@ makes an empty one for a name that doesn't exist), and the portal doesn't read t
 it keeps running.
 
 **Its rollback** is not Rollback's, which deploys testnet: it is Opening mainnet's step 6 with an
-earlier digest from `/var/log/x402/pubnet/deploy.log`. An image older than its first deploy's
-refuses mainnet.
+earlier digest from `/var/log/x402/pubnet/deploy.log`, one our workflow signed (Deploy, A refused
+image). An image older than its first deploy's refuses mainnet.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
@@ -3301,7 +3358,8 @@ between them starts the database with no push of its WAL.
      done | grep 'paid on testnet'
    ```
 
-   Then on the server, with that digest:
+   Then on the server, with that digest. Once the server checks signatures, it refuses one **Deploy
+   production** didn't sign (Deploy, A refused image):
 
    ```sh
    sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed

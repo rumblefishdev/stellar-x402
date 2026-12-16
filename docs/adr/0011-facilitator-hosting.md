@@ -48,7 +48,8 @@
   [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
   worst-case table has no fee-stats rows (task 0010); and mainnet takes only an image a testnet
   payment settled through, with no staging environment, `production`'s reviewers for mainnet's
-  environment, and Cloudflare's Free plan (task 0171).
+  environment, and Cloudflare's Free plan; and a deploy of a facilitator, the router or the portal
+  takes only an image our workflow signed (task 0171).
 
 ## Context
 
@@ -299,6 +300,17 @@ One request or one stop must never outlast the layer in front of it:
   every deploy, only from `deploy/production`, and deploys the digest its own build reports: a
   tag can be overwritten by any workflow that may write packages, so it is never read back. The
   image is public, so the server needs no registry credential.
+- **A deploy takes only an image our workflow signed** (decided 2026-12-15, task 0171): each
+  facilitator's, the router's and the portal's. The images our compose files pin by digest, such as
+  `x402-pgbackrest`, aren't checked. The image job signs its digest with cosign and no key:
+  Sigstore certifies the workflow file and branch. Just
+  before the pull the deploy unit compares them with the workflow that builds that image, so a
+  stolen deploy key and a deploy by hand are refused too, which a check in GitHub wouldn't do. No
+  signature, or no answer from GHCR or Sigstore within 120 s, fails the deploy and changes nothing
+  that runs. Two costs are accepted: nothing new is deployed while Sigstore is down, and an image
+  from before the check can't be deployed again. Going back to `digest.good` by itself needs
+  neither the check nor the network. cosign runs from its image, pinned by digest, so the server
+  needs no package, token or secret for it.
 - **Production deploys the image built from `deploy/production`.** A
   successful deploy records its digest and SHA as a GitHub Deployment in the `production`
   environment, for rollback and the record. Each network deploys and rolls back on its own
@@ -331,8 +343,9 @@ One request or one stop must never outlast the layer in front of it:
     hand goes through `deploy.sh` too (runbook).
   - The deploy unit decrypts the environment's credentials with the script `x402@`'s
     `ExecStartPre` uses, since the migrations need the database passwords before `x402@` has ever
-    run (the first deploy). It pulls the new image and runs each network's migration service from
-    it while the old facilitator still serves (ADR 0012). A failed migration fails the deploy and
+    run (the first deploy). It checks the new image's signature (above), pulls the
+    image and runs each network's migration service from it while the old facilitator still serves
+    (ADR 0012). A failed migration fails the deploy and
     leaves the old facilitator serving; nothing needs rolling back. Then it moves the new digest
     into `digest`, restarts `x402@<environment>` and waits up to 120 s for `ready: true` and
     `listed: true`, read with `docker exec` and the healthcheck's Node one-liner, so the check
@@ -398,8 +411,8 @@ One request or one stop must never outlast the layer in front of it:
   - Every action is pinned to a commit SHA, and the workflow sets `permissions: {}` and grants
     only what each job needs.
   - Who may edit the environments is open (0038).
-- **Rollback** redeploys an earlier digest through the same workflow; a failed deploy rolls back
-  by itself (above).
+- **Rollback** redeploys an earlier signed digest through the same workflow; a failed deploy
+  rolls back by itself (above).
 - **An Ansible playbook in `deploy/ansible/` provisions the server's x402 parts:** the `x402`
   user, `/srv/x402/<environment>/`, the systemd units and timers, the compose files,
   `deploy.sh`, the deploy user's `sudo` rules and `authorized_keys`, one line of each per deploy,
