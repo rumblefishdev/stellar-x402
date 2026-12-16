@@ -15,4 +15,4 @@ facilitator:
   and [`apps/mcp-local`](../../apps/mcp-local/README.md) for this project's MCP server
 
 The guide stays in this repo, beside the code it names. Stellar's docs get an entry for the
-facilitator in their Community Facilitators list that links here (task 0186, ADR 0001).
+facilitator in their Community Facilitators list that links here (task 0190, ADR 0001).

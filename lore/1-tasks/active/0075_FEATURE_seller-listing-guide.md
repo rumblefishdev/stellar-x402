@@ -6,7 +6,7 @@ status: active
 owner: bstruzyk
 milestone: 3
 related_adr: ["0001", "0008", "0010"]
-related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107", "0186"]
+related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107", "0190"]
 tags: [docs, bazaar, dev-tools, priority-medium, effort-small]
 links: []
 history:
@@ -56,7 +56,7 @@ history:
     who: bstruzyk
     note: >
       Where the guide lives is settled: `docs/developer-guide/` in this repo, the PR to
-      `stellar/stellar-docs` after it (0186). ADR 0001 and `docs/README.md` amended.
+      `stellar/stellar-docs` after it (0190). ADR 0001 and `docs/README.md` amended.
   - date: "2026-12-14"
     status: active
     who: bstruzyk
@@ -71,7 +71,7 @@ history:
       Scope cut to the seller part. `stellar/stellar-docs` already has a neutral client quickstart
       and a seller and agent guide (PR #3117) and refuses pages centred on a contributor's own
       product, so the client and agent parts are dropped and the guide stays in this repo; upstream
-      gets a Community Facilitators entry that links to it (0186, rescoped the same day).
+      gets a Community Facilitators entry that links to it (0190, rescoped the same day).
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -105,7 +105,7 @@ check it did, so that a new service can be found without waiting for a buyer who
   that discovers and pays), both on the stock `@x402` packages. Its `CONTRIBUTING.md` refuses
   marketing copy for a contributor's own product and sends third-party tools to the list pages
   built for them; for a facilitator that is `### Community Facilitators` in `x402/index.mdx`
-  (0186).
+  (0190).
 - A `payTo` that can't receive the asset (no account, no trustline, one not authorized) makes every
   buyer's client stop before signing, so the seller sees only unpaid requests and the catalog never
   gets a payment (0094, R-what-the-seller-sees). Nothing can tell the seller after the fact; a
@@ -155,7 +155,7 @@ check it did, so that a new service can be found without waiting for a buyer who
 ## Out of scope
 
 - Client and agent parts of the guide: dropped 2026-12-15 (Design Decisions, 2).
-- Anything in `stellar/stellar-docs`: the Community Facilitators entry is 0186.
+- Anything in `stellar/stellar-docs`: the Community Facilitators entry is 0190.
 - A helper command that pays for the seller: dropped 2026-10-28.
 - A `seller check <url>` command that tells, without paying, whether the 402 would be listed:
   possible follow-up if sellers ask.
@@ -181,7 +181,7 @@ check it did, so that a new service can be found without waiting for a buyer who
 1. **The guide lives in `docs/` of this repo** (owner, 2026-12-11; amended 2026-12-15): written
    and reviewed here, in `docs/developer-guide/`, beside the code it describes. It was first meant
    to be carried to `stellar/stellar-docs` after; since 2026-12-15 it stays here, and upstream
-   gets a list entry that links to it (0186; Design Decisions, 2). ADR 0001 and `docs/README.md`
+   gets a list entry that links to it (0190; Design Decisions, 2). ADR 0001 and `docs/README.md`
    say so. Rejected: writing it straight in the `stellar/stellar-docs` fork (review away from the
    code it names), the http-api example's README (too narrow for the seller's steps).
 
@@ -190,5 +190,5 @@ check it did, so that a new service can be found without waiting for a buyer who
    and on the stock packages (Context), and a second, facilitator-centred version would not be
    accepted there. What only this project can tell is the seller's: how a route gets into our
    Bazaar and why it may not. The RFP's "role-based developer guide" is answered by this seller
-   part, the existing `stellar-docs` pages for the other roles, and the list entry (0186).
+   part, the existing `stellar-docs` pages for the other roles, and the list entry (0190).
    Rejected: writing all three roles here anyway (duplicates upstream, and nowhere to carry it).

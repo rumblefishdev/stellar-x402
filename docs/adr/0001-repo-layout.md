@@ -23,7 +23,7 @@ the developer guide in `stellar/stellar-docs`.
 - The service depends on the published `@x402/*` npm packages, not on the fork.
 - The developer guide lives in `docs/developer-guide/` and is not carried upstream:
   `stellar/stellar-docs` already has a neutral client and agent guide and takes no pages centred
-  on a contributor's own product (amended 2026-12-15, task 0075; the list entry is task 0186).
+  on a contributor's own product (amended 2026-12-15, task 0075; the list entry is task 0190).
 
 ## Consequences
 
