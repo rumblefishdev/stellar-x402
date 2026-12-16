@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Address, xdr } from "@stellar/stellar-sdk";
+import { Address, scValToBigInt, xdr } from "@stellar/stellar-sdk";
 import { settleArgs } from "./simulate-upto.js";
 import type { UptoTerms } from "./verify-upto.js";
 
@@ -73,14 +73,18 @@ function addressOf(
 }
 
 /**
- * Why the fee account must not sign `entry`, or `undefined` when it may (ADR 0017 decision 1):
- * the credential is `signer`'s own address, the root is `settle_upto` on the contract the client's
- * entry authorizes (the proxy) with no sub-invocations, and the expiry is no later than the
- * client's. A bug upstream then can't get the fee account's signature on anything else, a SAC
- * `transfer` say. Only the current fee account: a retired one waits (0015 slice 4 decision 9).
+ * Why the fee account must not sign `entry`, or `undefined` when it may (ADR 0017 decision 1,
+ * 0015 slice 4 decision 6): the credential is `signer`'s own address; the root is `settle_upto`
+ * on `proxy`, the network's canonical UptoProxy, with no sub-invocations; its arguments are the
+ * client's signed terms (token, from, to, receiver authorizer, maximum, payment id, window and
+ * allowance expiry) at an actual amount from 0 to the maximum; and the expiry is no later than the
+ * client's. A bug upstream then can't get the fee account's signature on anything else: a SAC
+ * `transfer`, another contract, or another payment's `settle_upto`. Only the current fee account:
+ * a retired one waits (0015 slice 4 decision 9).
  */
 export function receiverEntryProblem(
   signer: string,
+  proxy: string,
   entry: xdr.SorobanAuthorizationEntry,
   clientEntry: xdr.SorobanAuthorizationEntry,
   expirationLedger: number,
@@ -92,15 +96,51 @@ export function receiverEntryProblem(
   const call = rootCall(entry);
   if (!call || call.functionName().toString() !== "settle_upto")
     return "the entry's root isn't settle_upto";
+  if (Address.fromScAddress(call.contractAddress()).toString() !== proxy)
+    return `the entry's contract isn't the UptoProxy ${proxy}`;
   if (entry.rootInvocation().subInvocations().length > 0) return "the entry has sub-invocations";
   const client = addressOf(clientEntry);
   const clientCall = rootCall(clientEntry);
-  if (!client || !clientCall) return "the client's entry isn't an address entry of a contract call";
+  const approve = clientEntry.rootInvocation().subInvocations()[0]?.function();
   if (
-    Address.fromScAddress(call.contractAddress()).toString() !==
-    Address.fromScAddress(clientCall.contractAddress()).toString()
+    !client ||
+    !clientCall ||
+    Address.fromScAddress(clientCall.contractAddress()).toString() !== proxy ||
+    clientCall.functionName().toString() !== "settle_upto" ||
+    clientCall.args().length !== 7 ||
+    approve?.switch() !==
+      xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn() ||
+    approve.contractFn().args().length !== 4
   )
-    return "the entry's contract isn't the one the client's entry authorizes";
+    return "the client's entry isn't an address entry of settle_upto on the UptoProxy";
+  const [token, to, receiverAuthorizer, max, paymentId, validAfter, deadline] = clientCall.args();
+  const allowanceExpiration = approve.contractFn().args()[3]!;
+  if (receiverAuthorizer!.toXDR("base64") !== new Address(signer).toScVal().toXDR("base64"))
+    return `the client's receiver authorizer isn't ${signer}`;
+  const args = call.args();
+  if (args.length !== 10) return "the entry's settle_upto doesn't take 10 arguments";
+  // `settleArgs`' order, each from the client's signed terms but the actual amount.
+  const expected = [
+    token,
+    xdr.ScVal.scvAddress(client.address()),
+    to,
+    receiverAuthorizer,
+    max,
+    undefined,
+    paymentId,
+    validAfter,
+    deadline,
+    allowanceExpiration,
+  ];
+  for (const [index, want] of expected.entries())
+    if (want && args[index]!.toXDR("base64") !== want.toXDR("base64"))
+      return `the entry's settle_upto argument ${index} isn't the client's`;
+  const [actual, maximum] = [args[5]!, max!];
+  if (actual.switch() !== xdr.ScValType.scvI128() || maximum.switch() !== xdr.ScValType.scvI128())
+    return "the entry's amounts aren't i128";
+  const amount = scValToBigInt(actual);
+  if (amount < 0n || amount > scValToBigInt(maximum))
+    return `the entry's actual amount ${amount} isn't from 0 to the client's maximum`;
   if (!Number.isInteger(expirationLedger) || expirationLedger <= 0)
     return `the expiry ${expirationLedger} isn't a ledger`;
   if (expirationLedger > client.signatureExpirationLedger())

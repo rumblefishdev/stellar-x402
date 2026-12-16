@@ -122,7 +122,7 @@ export interface SettlerDeps {
     proxy: string;
     receiverAuthorizers: readonly string[];
     maxFeeStroops: bigint;
-    payToOwners: Pick<PayToOwnerStore, "ownerOf">;
+    payToOwners: Pick<PayToOwnerStore, "linkOf">;
     signer: AuthEntrySigner;
     maxValidityLedgers: number;
   };
@@ -453,7 +453,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const unsent =
       (reopens || settled.reopenRefused || settled.repeatable) &&
       (!response.transaction || scheme === "upto");
-    const what = expiredUnlanded ? "the transaction expired without landing" : "nothing was sent";
+    // An `upto` answer may name an earlier transaction that can no longer land, from before a reopen.
+    const what = expiredUnlanded
+      ? "the transaction expired without landing"
+      : response.transaction
+        ? "the earlier transaction can't land and nothing new was sent"
+        : "nothing was sent";
     // Without a record (`key`), only an unsent answer advises anything.
     if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
@@ -649,19 +654,24 @@ export function createSettler(deps: SettlerDeps): Settle & {
     let maxLedger = prepared.expirationLedger;
     // Stop waiting for a channel at the budget, once the auth has (about) expired, or at the
     // payload's own time bound.
-    const ledgersLeft = prepared.expirationLedger - prepared.currentLedger;
-    const deadline = Math.min(
-      startedAt + Math.min(deps.budgetMs, ledgersLeft * ledgerMs),
-      prepared.maxTime === undefined ? Infinity : prepared.maxTime * 1000,
-    );
+    const deadlineBy = (bound: number) =>
+      Math.min(
+        startedAt + Math.min(deps.budgetMs, (bound - prepared.currentLedger) * ledgerMs),
+        prepared.maxTime === undefined ? Infinity : prepared.maxTime * 1000,
+      );
+    let deadline = deadlineBy(prepared.expirationLedger);
     let result: SubmitResult | undefined;
     let uncertain: string | undefined;
     try {
       try {
         if (prepared.authorize) {
-          // After the budget answer nothing new is signed, the fee account's entry included.
-          if (call.budgetOver) throw new Error("the settle budget ran out");
           ({ call: contractCall, expirationLedger: maxLedger } = await prepared.authorize());
+          // The shared bound may come before the client's expiry: wait for a channel until it.
+          deadline = deadlineBy(maxLedger);
+          // The budget may run out while the fee account signs: then its entry goes nowhere, not
+          // even to the RPC's simulation, and the budget's answer stands (it ended the claim).
+          if (call.budgetOver)
+            return { record: await store.get(key), won: false, origin: call.origin };
         }
         result = await deps.submitter.submit(contractCall, {
           checkSimulation: prepared.checkSimulation,
@@ -933,7 +943,15 @@ export function createSettler(deps: SettlerDeps): Settle & {
       ...(!receiver && {
         authorize: async () => {
           // ADR 0017 decision 2: one bound for the entry and the transaction, from a fresh read.
-          const latest = await deps.latestLedger();
+          // A read that fails or hangs sent nothing: an unsent reason, so the payment reopens.
+          let latest: number;
+          try {
+            latest = await bounded(deps.latestLedger(), LEDGER_READ_MS);
+          } catch (error) {
+            if (error instanceof RpcTimeoutError || error instanceof RpcUnavailableError)
+              throw error;
+            throw new RpcUnavailableError("the latest ledger couldn't be read", { cause: error });
+          }
           const bound = Math.min(verified.maxLedger, latest + upto.maxValidityLedgers);
           if (bound - latest < SETTLE_MIN_VALIDITY_LEDGERS)
             throw new LedgerBoundError(
@@ -1108,13 +1126,18 @@ export function createSettler(deps: SettlerDeps): Settle & {
         typeof receiverAuthorizer === "string" &&
         deps.upto.receiverAuthorizers.includes(receiverAuthorizer)
       ) {
-        const owner = await deps.upto.payToOwners.ownerOf(requirements.payTo);
+        const link = await deps.upto.payToOwners.linkOf(requirements.payTo);
+        // An operator's link nobody proved counts on testnet only, however it got into the
+        // table (slice 4 decision 2: mainnet never gets a link nobody proved).
+        const unproved = link?.proof === "operator" && network !== "stellar:testnet";
+        const owner = unproved ? undefined : link?.owner;
         if (caller === undefined || owner === undefined || owner !== caller.owner) {
           logger.info("settlement_refused_not_payto_owner", {
             network,
             caller: caller?.owner,
             payTo: requirements.payTo,
-            linked: owner !== undefined,
+            linked: link !== undefined,
+            ...(unproved && { unproved }),
           });
           return {
             response: failure(
@@ -1122,7 +1145,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
               undefined,
               caller === undefined
                 ? "a facilitator-delegated upto payment is settled only with its seller's API key"
-                : "this API key's owner isn't linked to the offer's payTo",
+                : unproved
+                  ? `the offer's payTo has only an operator's link, which counts on testnet only`
+                  : "this API key's owner isn't linked to the offer's payTo",
             ),
           };
         }

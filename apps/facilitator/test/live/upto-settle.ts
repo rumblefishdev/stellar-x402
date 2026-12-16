@@ -1,9 +1,9 @@
 /**
  * Testnet run of 0015's third and fourth slices: `/settle` settles a self-managed `upto` payment
- * through the pool, and a facilitator-delegated one for the payTo's owner. A facilitator built by `main()` with `UPTO_VERIFY=true`, real entries signed by fresh
- * friendbot accounts for the canonical UptoProxy and testnet's XLM SAC: the client signs its
- * `settle_upto` entry for a maximum, the seller signs its own entry for the actual amount, and the
- * balances on chain show what moved.
+ * through the pool, and a facilitator-delegated one for the payTo's owner. A facilitator built by
+ * `main()` with `UPTO_VERIFY=true`, real entries signed by fresh friendbot accounts for the
+ * canonical UptoProxy and testnet's XLM SAC: the client signs its `settle_upto` entry for a maximum,
+ * the seller signs its own entry for the actual amount, and the balances on chain show what moved.
  *
  * 1. `/verify` at the maximum, then `/settle` at 300 of 1000: success with `amount` and a hash; the
  *    client's balance falls by 300 and the seller's rises by 300.

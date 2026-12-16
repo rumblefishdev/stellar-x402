@@ -102,8 +102,11 @@ export interface PayToLink {
  * `proof` is `operator`.
  */
 export interface PayToOwnerStore {
-  /** The payTo's owner, or `undefined` for a payTo nobody linked. */
-  ownerOf(payTo: string): Promise<string | undefined>;
+  /**
+   * The payTo's link, or `undefined` for a payTo nobody linked. Its `proof` says where it counts:
+   * an `operator` link only on testnet (slice 4 decision 2).
+   */
+  linkOf(payTo: string): Promise<PayToLink | undefined>;
   /**
    * Links `payTo` to `owner`. Resolves `linked` when it did, or when that owner already had it,
    * and the other owner, storing nothing, when someone else holds it: unlink it first. Throws a

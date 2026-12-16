@@ -287,7 +287,7 @@ describe("the operator's payTo link commands (0015 slice 4, ADR 0018)", () => {
   it("links a payTo to an owner with an active key, and lists it", async () => {
     await keys("issue", "acme");
     expect(await onTestnet("link", "acme", PAY_TO)).toEqual([`linked: ${PAY_TO} to operator:acme`]);
-    expect(await db.stores().payToOwners.ownerOf(PAY_TO)).toBe("operator:acme");
+    expect((await db.stores().payToOwners.linkOf(PAY_TO))?.owner).toBe("operator:acme");
     // A contract payTo and a whole owner name work too.
     expect(await onTestnet("link", "operator:acme", CONTRACT)).toEqual([
       `linked: ${CONTRACT} to operator:acme`,
@@ -321,7 +321,7 @@ describe("the operator's payTo link commands (0015 slice 4, ADR 0018)", () => {
       new KeysError(`${PAY_TO} has no link`),
     );
     await onTestnet("link", "evil", PAY_TO);
-    expect(await db.stores().payToOwners.ownerOf(PAY_TO)).toBe("operator:evil");
+    expect((await db.stores().payToOwners.linkOf(PAY_TO))?.owner).toBe("operator:evil");
   });
 
   it("refuses link and unlink on pubnet, where a seller proves its payTo", async () => {
