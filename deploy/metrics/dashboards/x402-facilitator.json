@@ -37,7 +37,7 @@
         "definition": "label_values(settlement_outcomes_total{project=\"x402\",drill=\"\"}, network)",
         "includeAll": true,
         "multi": true,
-        "allValue": ".+",
+        "allValue": ".*",
         "current": {
           "text": "All",
           "value": "$__all"

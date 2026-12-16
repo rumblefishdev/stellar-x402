@@ -249,7 +249,8 @@ hub sees from that moment.
     mainnet in the probe's, the scrape's and infra's lists, in one change.
   - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
   - Done: every dashboard panel on a network's own series reads the network picked in the menu, and
-    `deploy/test/dashboards.test.ts` keeps it so.
+    `deploy/test/dashboards.test.ts` keeps it so. The server's panels and the list of scrape targets
+    show the whole server.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
   - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by
