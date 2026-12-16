@@ -22,9 +22,10 @@ history:
 
 ## Summary
 
-0171 opened mainnet as far as one small payment with our own key (2026-12-16). Mainnet refuses a payment without
-an API key of its own registry, so no seller can pay through it until we issue one. This task holds
-what comes between that payment and the first seller's key, and then the rest of 0171's list.
+0171 opened mainnet as far as one small payment with our own key (2026-12-16). Mainnet refuses a
+payment without an API key of its own registry, so no seller can pay through it until we issue one.
+This task holds what comes between that payment and the first seller's key, and then the rest of
+0171's list.
 
 ## Context
 
@@ -44,7 +45,8 @@ what comes between that payment and the first seller's key, and then the rest of
 
 1. The tunnel and the portal leave testnet's network (below), in a pull request of its own.
 2. The alert rules on the monitoring VM, by their pin in `soroban-infrastructure`. Before the
-   playbook: the old rules read both networks as one (runbook, Opening mainnet, step 7).
+   playbook: the old rules read both networks as one (runbook, Opening mainnet, step 7). The pin is
+   rumblefishdev/soroban-infrastructure#31, still open.
 3. The playbook, within 10 minutes of the rules. It brings the scrape of mainnet's metrics, the check
    of the images' signature (#381) and the networks of point 1. Then the tunnel and the portal
    restart once. Before it, testnet, mainnet, the router and the portal each run a signed image: from
@@ -56,11 +58,18 @@ what comes between that payment and the first seller's key, and then the rest of
    #370 also makes the e2e suite send `E2E_API_KEY`, which nothing reads yet. The repository secret
    is set before testnet requires a key: without it the `payment` jobs of the facilitator's and the
    router's deploys end in a 401, and no image gets the `paid on testnet` mark mainnet's deploy needs.
-6. A restore drill of mainnet's database now that it has tables, with the rows compared.
+   Neither API's code sends a key yet: both build the Rust crate's `Facilitator` without
+   `with_api_key`, so each needs a change in its own repository first. Sending a key early is
+   harmless, as testnet doesn't read it. #370 conflicts with `develop`.
+6. A restore drill of mainnet's database now that it has tables, with the rows compared. Its steps
+   go into the runbook, which says they aren't written yet (The restore drill).
 7. The fee account's XLM or the daily budget: the account holds 20 XLM, while `global` allows 50 XLM
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
 8. 19 more channels: with one, payments settle one after another.
 9. A deploy shown refused for an image our workflow didn't sign.
+10. rumblefishdev/soroban-infrastructure#30, merged: the tunnel's route to the router was set in
+    Cloudflare's dashboard. Until then a `terraform apply` from that repository's `main` sends the
+    address straight to testnet's facilitator, past the router, and mainnet stops taking payments.
 
 ### The tunnel and the portal leave testnet's network
 
@@ -106,7 +115,12 @@ client IP").
 
 ### After the first sellers, moved from 0171
 
-- Mainnet's first deploy, then one on every promotion, as `deploy-pubnet.yml` and the runbook say.
+- Mainnet's deploy from GitHub: every promotion prepares it, and it waits for its own approval
+  (decided 2026-12-16; today it is run on the server by hand). The last job of
+  `deploy-production.yml`, after `payment`, calls `deploy-app.yml` with `production-pubnet`. The
+  `concurrency` moves from that workflow to its jobs, so a waiting mainnet approval doesn't hold
+  testnet's deploys. Not `gh workflow run` with `GITHUB_TOKEN`: a bot would start the run, and the
+  promotion's author could approve it alone. `deploy-pubnet.yml` stays for a rollback.
 - The rehearsal also stops one network's database and takes its lease, and shows the other still
   settles (0126's criterion, never exercised there).
 - The table and the default network are constants in `apps/router/src/main.ts`, so the switch is
