@@ -12,7 +12,12 @@ import type { NetworkMetrics } from "../metrics.js";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "./nonce-used.js";
 import type { FindMissingTrustline } from "./trustline.js";
-import { checkUpto, type UptoVerifyDeps, type VerifiedUpto } from "./verify-upto.js";
+import {
+  checkUpto,
+  type UptoPhase,
+  type UptoVerifyDeps,
+  type VerifiedUpto,
+} from "./verify-upto.js";
 
 /** Upstream `ExactStellarScheme` as `/verify` uses it: only `verify()`, never `settle()` (AD-3). */
 export interface UpstreamVerifier {
@@ -176,11 +181,13 @@ export type Check = (
   payload: PaymentPayload,
   requirements: PaymentRequirements,
   trace?: VerifyTrace,
+  /** `settle` for `/settle`'s re-check: `upto` then checks the actual amount (task 0015). */
+  phase?: UptoPhase,
 ) => Promise<{
   response: VerifyResponse;
   /** An `exact` payment that passed. */
   verified?: Verified;
-  /** An `upto` payment that passed: `/settle` refuses it until it settles `upto` (task 0015). */
+  /** An `upto` payment that passed. */
   upto?: VerifiedUpto;
 }>;
 
@@ -193,10 +200,10 @@ export function createChecker(deps: VerifierDeps): Check {
   const ceiling = Math.floor(
     (deps.maxValidityLedgers * DEFAULT_ESTIMATED_LEDGER_SECONDS * 10) / 11,
   );
-  return async (payload, requirements, trace) => {
+  return async (payload, requirements, trace, phase) => {
     // One dispatch for `/verify` and `/settle`'s re-check, so the two always run the same rules.
     if (requirements.scheme === "upto" && deps.upto) {
-      return checkUpto({ ...deps, upto: deps.upto }, payload, requirements);
+      return checkUpto({ ...deps, upto: deps.upto }, payload, requirements, phase);
     }
     // Upstream would verify against any Stellar network's default RPC; this process serves one.
     if (requirements.network !== deps.network) {

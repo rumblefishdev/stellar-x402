@@ -24,7 +24,7 @@ import {
   type UptoTerms,
   type UptoVerifyDeps,
 } from "../src/settlement/verify-upto.js";
-import type { UptoSimulated } from "../src/settlement/simulate-upto.js";
+import { settleArgs, type UptoSimulated } from "../src/settlement/simulate-upto.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
 const network = STELLAR_NETWORKS.testnet;
@@ -621,6 +621,181 @@ describe("checkUpto", () => {
     const down = new Error("rpc down");
     nonceUsed.mockRejectedValueOnce(down);
     await expect(check(payload(await entry(terms())))).rejects.toBe(down);
+  });
+});
+
+describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
+  const sellerTerms = (overrides: Partial<UptoTerms> = {}) =>
+    terms({ receiverAuthorizer: seller, ...overrides });
+  /** The settlement's requirements: `amount` is now the actual charge. */
+  const settling = (amount: string) =>
+    requirements({ amount, extra: { areFeesSponsored: true, receiverAuthorizer: seller } });
+  /** The seller's entry for `settle_upto` with `actual` (its signature is the simulation's). */
+  const receiver = (
+    t: UptoTerms,
+    actual: bigint,
+    {
+      who = seller,
+      expiry = t.allowanceExpirationLedger,
+      subInvocations = [] as xdr.SorobanAuthorizedInvocation[],
+    } = {},
+  ) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: new Address(who).toScAddress(),
+          nonce: xdr.Int64.fromString("7"),
+          signatureExpirationLedger: expiry,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: new Address(proxy).toScAddress(),
+            functionName: "settle_upto",
+            args: settleArgs(t, actual),
+          }),
+        ),
+        subInvocations,
+      }),
+    });
+  const settle = async (
+    deps: UptoCheckDeps,
+    t: UptoTerms,
+    amount: string,
+    receiverEntry?: xdr.SorobanAuthorizationEntry,
+  ) =>
+    checkUpto(
+      deps,
+      payload(
+        await entry(t),
+        receiverEntry ? { receiverAuthorization: receiverEntry.toXDR("base64") } : {},
+      ),
+      settling(amount),
+      "settle",
+    );
+
+  it("checks the signed maximum, not the actual amount, and simulates at the actual one", async () => {
+    const { deps, simulate } = setup();
+    const t = sellerTerms();
+    const seller300 = receiver(t, 300n);
+    const { response, upto } = await settle(deps, t, "300", seller300);
+    expect(response).toEqual({ isValid: true, payer: client.publicKey() });
+    expect(upto).toMatchObject({
+      actual: 300n,
+      delegated: false,
+      maxLedger: t.allowanceExpirationLedger,
+      terms: { maxAmount: 1000n },
+    });
+    expect(upto?.receiver?.toXDR("base64")).toBe(seller300.toXDR("base64"));
+    const [payment] = simulate.mock.calls[0]!;
+    expect(payment.settle?.actual).toBe(300n);
+    expect(payment.settle?.receiver.toXDR("base64")).toBe(seller300.toXDR("base64"));
+    expect(payment.terms.maxAmount).toBe(1000n);
+  });
+
+  it("accepts the whole maximum and a zero amount", async () => {
+    const { deps } = setup();
+    const t = sellerTerms();
+    for (const actual of [1000n, 0n]) {
+      const { response, upto } = await settle(deps, t, actual.toString(), receiver(t, actual));
+      expect(response.isValid).toBe(true);
+      expect(upto?.actual).toBe(actual);
+    }
+  });
+
+  it("refuses an actual amount above the signed maximum, before any read", async () => {
+    const { deps, nonceUsed, simulate } = setup();
+    const t = sellerTerms();
+    await expect(settle(deps, t, "1001", receiver(t, 1001n))).resolves.toMatchObject({
+      response: refused(UPTO_REASONS.settlementExceedsAmount),
+    });
+    expect(nonceUsed).not.toHaveBeenCalled();
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
+  it.each(["-1", "1.5", "", "01"])("refuses %j as the actual amount", async (amount) => {
+    const { deps } = setup();
+    const t = sellerTerms();
+    await expect(settle(deps, t, amount, receiver(t, 1n))).resolves.toMatchObject({
+      response: refused(UPTO_REASONS.malformed),
+    });
+  });
+
+  it("still refuses requirements that differ from what the client signed", async () => {
+    const { deps } = setup();
+    const t = sellerTerms();
+    const other = Keypair.random().publicKey();
+    const p = payload(await entry(t), { receiverAuthorization: receiver(t, 1n).toXDR("base64") });
+    await expect(
+      checkUpto(deps, p, { ...settling("1"), payTo: other }, "settle"),
+    ).resolves.toMatchObject({ response: refused(UPTO_REASONS.authMismatch) });
+  });
+
+  it("refuses a missing or wrong receiver authorization, without simulating", async () => {
+    const t = sellerTerms();
+    const nested = clientInvocation(proxy, t);
+    const wrong: [string, xdr.SorobanAuthorizationEntry | undefined][] = [
+      ["missing", undefined],
+      ["another amount", receiver(t, 299n)],
+      ["another address", receiver(t, 300n, { who: Keypair.random().publicKey() })],
+      ["a sub-invocation", receiver(t, 300n, { subInvocations: [nested] })],
+      [
+        "source-account credentials",
+        new xdr.SorobanAuthorizationEntry({
+          credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+          rootInvocation: receiver(t, 300n).rootInvocation(),
+        }),
+      ],
+    ];
+    for (const [, entryOfSeller] of wrong) {
+      const { deps, simulate } = setup();
+      await expect(settle(deps, t, "300", entryOfSeller)).resolves.toMatchObject({
+        response: refused(UPTO_REASONS.receiverAuthorization),
+      });
+      expect(simulate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a receiver authorization that outlives the client's allowance", async () => {
+    const { deps } = setup();
+    const t = sellerTerms();
+    const late = receiver(t, 300n, { expiry: t.allowanceExpirationLedger + 1 });
+    await expect(settle(deps, t, "300", late)).resolves.toMatchObject({
+      response: refused(UPTO_REASONS.receiverAuthorization),
+    });
+  });
+
+  it("bounds the settlement by the seller's entry when it expires first (AD-22)", async () => {
+    const { deps } = setup();
+    const t = sellerTerms();
+    const early = receiver(t, 300n, { expiry: t.allowanceExpirationLedger - 10 });
+    const { upto } = await settle(deps, t, "300", early);
+    expect(upto?.maxLedger).toBe(t.allowanceExpirationLedger - 10);
+  });
+
+  it("answers the settle simulation's refusal", async () => {
+    const { deps } = setup({
+      simulated: {
+        ok: false,
+        invalidReason: "invalid_upto_stellar_payload_missing_payer_signature",
+        invalidMessage: "the host refuses an authorization of the payment",
+      },
+    });
+    const t = sellerTerms();
+    await expect(settle(deps, t, "300", receiver(t, 300n))).resolves.toMatchObject({
+      response: refused("invalid_upto_stellar_payload_missing_payer_signature"),
+    });
+  });
+
+  it("never settles a facilitator-delegated payment here: /settle refuses it first", async () => {
+    const { deps } = setup();
+    const t = terms();
+    const p = payload(await entry(t));
+    await expect(checkUpto(deps, p, requirements({ amount: "300" }), "settle")).rejects.toThrow(
+      "facilitator-delegated",
+    );
   });
 });
 
