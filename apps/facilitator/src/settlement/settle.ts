@@ -50,6 +50,7 @@ import {
   type Records,
 } from "./records.js";
 import { ADVICE, SETTLE_REASONS, UNSENT, UNSENT_REASONS, reasonAfterFailure } from "./reasons.js";
+import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
   PAY_TO_BALANCE_MISSING,
   UpstreamTimeoutError,
@@ -59,6 +60,7 @@ import {
   type Verified,
   type VerifyTrace,
 } from "./verify.js";
+import { uptoIdentityOf, type VerifiedUpto } from "./verify-upto.js";
 
 /**
  * The validity minimum `/settle` rechecks with (AD-22): the pool's own floor. `signer-pool` keeps
@@ -80,6 +82,8 @@ export const REFUSED_AFTER_VERIFY = new Set<string>([
   "invalid_exact_stellar_payload_fee_exceeds_maximum",
   // The same refusal from the re-check, when the payment would create `payTo`'s balance (0107).
   PAY_TO_BALANCE_MISSING,
+  // `upto`'s own fee ceiling, from `/settle`'s simulation before the claim (task 0015).
+  UPTO_SIMULATION_REASONS.feeExceedsMaximum,
 ]);
 
 /** The pool as `/settle` uses it. */
@@ -98,6 +102,13 @@ export interface SettlerDeps {
   metrics: NetworkMetrics;
   /** Passed to `beforeSubmit` as the most the facilitator can pay for this settlement. */
   maxFeeStroops: bigint;
+  /**
+   * `upto` at `/settle` (task 0015, slice 3), while `UPTO_VERIFY` is on: the canonical proxy, the
+   * receiver authorizers that are the facilitator's own (a payment for one is
+   * facilitator-delegated, refused until slice 4) and `UPTO_MAX_FEE_STROOPS`, `upto`'s fee ceiling
+   * at the pool and at `beforeSubmit`. Without it `/settle` refuses every `upto` payment.
+   */
+  upto?: { proxy: string; receiverAuthorizers: readonly string[]; maxFeeStroops: bigint };
   /** How long a repeat call waits for a signed record to turn final (AD-6). */
   settleTimeoutMs: number;
   /** How long one `/settle` call may take, the wait for a channel included (ADR 0011). */
@@ -170,8 +181,38 @@ export type Settle = (
   caller?: Caller,
 ) => Promise<Settled>;
 
-/** `/settle`'s answer to an `upto` payment until it settles them (task 0015). */
+/**
+ * `/settle`'s answer to an `upto` payment it doesn't settle: any, while `UPTO_VERIFY` is off, and a
+ * facilitator-delegated one until slice 4 (task 0015, slice 3 decision 3). Given before any record,
+ * so the same payment can settle once it does.
+ */
 export const UPTO_NOT_SETTLED_REASON = "unsupported_scheme";
+
+/**
+ * What a scheme's checks hand the one settlement path (0015 slice 3, decision 1): the settlement
+ * key's parts, the contract call and its checks. The claim, the record, the budget, the lease and
+ * the hooks are the same for every scheme.
+ */
+interface Prepared {
+  payer: string;
+  /** The int64 nonce of the payer's entry, as a decimal string (AD-6). */
+  nonce: string;
+  /** The last ledger the settlement may land in (AD-22). */
+  expirationLedger: number;
+  /** The ledger the checks read. */
+  currentLedger: number;
+  call: ContractCall;
+  /** The pool's check of its own simulation, before it signs. */
+  checkSimulation: (sim: rpc.Api.SimulateTransactionSuccessResponse) => void;
+  /** `beforeSubmit`'s amount: `exact`'s, or `upto`'s actual charge. */
+  amount: bigint;
+  /** The most the facilitator may pay for it, when not the pool's own ceiling (`upto`). */
+  maxFeeStroops?: bigint;
+  /** `upto` at 0: recorded as settled, nothing sent (decisions 4, 8). */
+  sendsNothing: boolean;
+  /** `upto`'s actual amount, which the success answer carries (spec, "Settlement"). */
+  settledAmount?: string;
+}
 
 /**
  * `/settle` for `exact` (AD-2, AD-3, AD-6): rerun the `/verify` checks, claim
@@ -213,7 +254,15 @@ export function createSettler(deps: SettlerDeps): Settle & {
   const answer = (record: SettlementRecord): SettleResponse => {
     const transaction = record.hashes.at(-1) ?? "";
     if (record.state === "success") {
-      return { success: true, transaction, network, payer: record.payer };
+      // `upto`'s answer carries the amount charged, `"0"` for one that sent nothing.
+      const { scheme, amount } = record.paymentRequirements;
+      return {
+        success: true,
+        transaction,
+        network,
+        payer: record.payer,
+        ...(scheme === "upto" && { amount }),
+      };
     }
     if (isFinal(record)) {
       const response = failure(
@@ -238,9 +287,17 @@ export function createSettler(deps: SettlerDeps): Settle & {
     result: SubmitResult,
     payer: string,
     nonce: string,
+    settledAmount?: string,
   ): Promise<SettleResponse> => {
     const transaction = result.hash ?? "";
-    if (result.status === "success") return { success: true, transaction, network, payer };
+    if (result.status === "success")
+      return {
+        success: true,
+        transaction,
+        network,
+        payer,
+        ...(settledAmount !== undefined && { amount: settledAmount }),
+      };
     return failure(
       await reasonAfterFailure(SETTLE_REASONS[result.status], payer, nonce, deps.nonceUsed),
       payer,
@@ -290,17 +347,25 @@ export function createSettler(deps: SettlerDeps): Settle & {
    * readable payer entry. The payer's, not the earliest: a record stored before 0073 decision 21
    * may carry another address's entry that expires sooner.
    */
-  const validity = async (payload: PaymentPayload): Promise<Validity | undefined> => {
+  const validity = async (
+    payload: PaymentPayload,
+    requirements: PaymentRequirements,
+  ): Promise<Validity | undefined> => {
     let expiration: number | undefined;
-    try {
-      const transaction = new Transaction(
-        (payload.payload as { transaction: string }).transaction,
-        getNetworkPassphrase(network),
-      );
-      const payer = transferFrom(transaction);
-      expiration = payer === undefined ? undefined : payerExpiration(transaction, payer);
-    } catch {
-      return undefined;
+    if (requirements.scheme === "upto") {
+      // The client's entry: its expiry is the allowance's (`/verify`'s rule).
+      expiration = uptoIdentityOf(payload)?.expiration;
+    } else {
+      try {
+        const transaction = new Transaction(
+          (payload.payload as { transaction: string }).transaction,
+          getNetworkPassphrase(network),
+        );
+        const payer = transferFrom(transaction);
+        expiration = payer === undefined ? undefined : payerExpiration(transaction, payer);
+      } catch {
+        return undefined;
+      }
     }
     if (expiration === undefined) return undefined;
     try {
@@ -489,8 +554,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
    */
   const submit = async (
     claimed: SettlementRecord,
-    verified: Verified,
-    requirements: PaymentRequirements,
+    prepared: Prepared,
     startedAt: number,
     call: Call,
   ): Promise<{
@@ -503,22 +567,18 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // Every write of this call lands only on its own claim: once the budget closed the record and
     // a repeat reopened it, a late result of this call is the earlier claim's (0073 decision 24).
     const own = { claim: claimed.reopened };
-    const operation = verified.transaction.operations[0] as Operation.InvokeHostFunction;
-    const contractCall = { func: operation.func, auth: operation.auth ?? [] };
+    const contractCall = prepared.call;
     // Stop waiting for a channel at the budget, or once the auth has (about) expired.
-    const ledgersLeft = verified.expirationLedger - verified.currentLedger;
+    const ledgersLeft = prepared.expirationLedger - prepared.currentLedger;
     const deadline = startedAt + Math.min(deps.budgetMs, ledgersLeft * ledgerMs);
     let result: SubmitResult | undefined;
     let uncertain: string | undefined;
     try {
       try {
         result = await deps.submitter.submit(contractCall, {
-          checkSimulation: expectTransfer({
-            asset: requirements.asset,
-            from: verified.payer,
-            to: requirements.payTo,
-            amount: BigInt(requirements.amount),
-            nonce: verified.nonce,
+          checkSimulation: prepared.checkSimulation,
+          ...(prepared.maxFeeStroops !== undefined && {
+            maxFeeStroops: Number(prepared.maxFeeStroops),
           }),
           onSigned: async (hash, bounds, innerHash) => {
             // After the budget answer nothing new is signed: the answer named the last hash, and
@@ -578,7 +638,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
               }),
             ),
           deadline,
-          maxLedger: verified.expirationLedger,
+          maxLedger: prepared.expirationLedger,
         });
       } catch (error) {
         // A send that threw may have reached the network: keep the record open (0019 resolves it).
@@ -586,8 +646,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
         // still land too; a classified error says the pool knows it won't.
         const errorReason = await reasonAfterFailure(
           reasonFor(error),
-          verified.payer,
-          verified.nonce,
+          prepared.payer,
+          prepared.nonce,
           deps.nonceUsed,
         );
         const attempts = attemptUpdates(attemptsOf(error), { error });
@@ -657,8 +717,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
                 state: result.status,
                 errorReason: await reasonAfterFailure(
                   SETTLE_REASONS[result.status],
-                  verified.payer,
-                  verified.nonce,
+                  prepared.payer,
+                  prepared.nonce,
                   deps.nonceUsed,
                 ),
                 ...(result.failure && { failure: result.failure }),
@@ -684,7 +744,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       let fallback: Omit<Settled, "key"> | undefined;
       if (result?.status === "success" && answeredHere.has(key)) {
         // A repeat in this process is answering it from the store already.
-        fallback = { response: alreadySettled(verified.payer, result.hash ?? "") };
+        fallback = { response: alreadySettled(prepared.payer, result.hash ?? "") };
       } else if (result) {
         // A success still carries the header (0031): the record as it would have been stored.
         // Without a stored record there is no `markSuccessAnswered` and no `onSuccess`. The
@@ -701,14 +761,85 @@ export function createSettler(deps: SettlerDeps): Settle & {
                 updatedAt: now(),
               }
             : undefined;
-        fallback = { response: await answerResult(result, verified.payer, verified.nonce), record };
+        fallback = {
+          response: await answerResult(
+            result,
+            prepared.payer,
+            prepared.nonce,
+            prepared.settledAmount,
+          ),
+          record,
+        };
       } else if (uncertain) {
         fallback = {
-          response: failure(SETTLE_REASONS.pending, verified.payer, undefined, uncertain),
+          response: failure(SETTLE_REASONS.pending, prepared.payer, undefined, uncertain),
         };
       }
       return { record: stored, won: false, origin: call.origin, fallback };
     }
+  };
+
+  /** The settlement key's parts the payload claims, read from it alone, by scheme. */
+  const identityFor = (
+    payload: PaymentPayload,
+    requirements: PaymentRequirements,
+  ): PayloadIdentity | undefined => {
+    if (requirements.network !== network) return undefined;
+    if (requirements.scheme !== "upto") return identityOf(payload, network);
+    const parts = uptoIdentityOf(payload);
+    return parts && { key: `${network}:${parts.payer}:${parts.nonce}`, ...parts };
+  };
+
+  /** `exact`'s part: the client's own `{func, auth}` and the one expected transfer (AD-3). */
+  const prepareExact = (verified: Verified, requirements: PaymentRequirements): Prepared => {
+    const operation = verified.transaction.operations[0] as Operation.InvokeHostFunction;
+    const amount = BigInt(requirements.amount);
+    return {
+      payer: verified.payer,
+      nonce: verified.nonce,
+      expirationLedger: verified.expirationLedger,
+      currentLedger: verified.currentLedger,
+      call: { func: operation.func, auth: operation.auth ?? [] },
+      checkSimulation: expectTransfer({
+        asset: requirements.asset,
+        from: verified.payer,
+        to: requirements.payTo,
+        amount,
+        nonce: verified.nonce,
+      }),
+      amount,
+      sendsNothing: false,
+    };
+  };
+
+  /**
+   * `upto`'s part, self-managed (slice 3): `settle_upto` with the actual amount, the client's entry
+   * and the seller's, unchanged; the same writes as the checks' simulation; `upto`'s fee ceiling;
+   * the earlier of the two entries' expiries as the bound.
+   */
+  const prepareUpto = (
+    verified: VerifiedUpto,
+    upto: NonNullable<SettlerDeps["upto"]>,
+  ): Prepared => {
+    const { actual, receiver, terms } = verified;
+    if (actual === undefined || !receiver)
+      throw new Error("the upto checks passed without an actual amount or a receiver entry");
+    return {
+      payer: verified.payer,
+      nonce: verified.nonce,
+      expirationLedger: verified.maxLedger,
+      currentLedger: verified.currentLedger,
+      call: settleCall(upto.proxy, terms, actual, [verified.entry, receiver]),
+      checkSimulation: expectUptoSettlement(
+        { proxy: upto.proxy, passphrase: getNetworkPassphrase(network) },
+        terms,
+        actual,
+      ),
+      amount: actual,
+      maxFeeStroops: upto.maxFeeStroops,
+      sendsNothing: actual === 0n,
+      settledAmount: actual.toString(),
+    };
   };
 
   const reads = new Map<SettlementKey, Promise<SettlementRecord | undefined>>();
@@ -823,16 +954,33 @@ export function createSettler(deps: SettlerDeps): Settle & {
     caller: Caller | undefined,
     validOnce: () => Promise<Validity | undefined>,
   ): Promise<Settled> => {
-    // `/verify` judges `upto` while `UPTO_VERIFY` is on, but nothing settles it yet (task 0015):
-    // refused before any record, so the same payment can settle once it does.
-    if (requirements.scheme === "upto") {
-      return {
-        response: failure(
-          UPTO_NOT_SETTLED_REASON,
-          undefined,
-          "this facilitator doesn't settle upto payments yet",
-        ),
-      };
+    const isUpto = requirements.scheme === "upto";
+    if (isUpto) {
+      // Refused before any record, so the same payment can settle once this facilitator does.
+      if (!deps.upto) {
+        return {
+          response: failure(
+            UPTO_NOT_SETTLED_REASON,
+            undefined,
+            "this facilitator doesn't settle upto payments",
+          ),
+        };
+      }
+      // Slice 4 puts the check that the caller owns the offer's payTo here, before the lookup
+      // (decision 2, ADR 0018); until then a facilitator-delegated payment is refused (decision 3).
+      const { receiverAuthorizer } = (requirements.extra ?? {}) as Record<string, unknown>;
+      if (
+        typeof receiverAuthorizer === "string" &&
+        deps.upto.receiverAuthorizers.includes(receiverAuthorizer)
+      ) {
+        return {
+          response: failure(
+            UPTO_NOT_SETTLED_REASON,
+            undefined,
+            "this facilitator doesn't settle facilitator-delegated upto payments yet",
+          ),
+        };
+      }
     }
     const startedAt = now();
     const left = () => deps.budgetMs - (now() - startedAt);
@@ -841,7 +989,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // nonce is used on chain and upstream's simulation fails, so a retry after
     // `settlement_pending` could never be answered. The fingerprint must still match (AD-6).
     // Before the claim, a store that fails or doesn't answer within the budget is a 500.
-    const identity = requirements.network === network ? identityOf(payload, network) : undefined;
+    const identity = identityFor(payload, requirements);
     const known = identity?.key;
     const existing = known && (await bounded(store.get(known), left()));
     // The identical payment, closed with nothing sent: it reopens if its auth entry can still land
@@ -865,7 +1013,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     let checked: Awaited<ReturnType<Check>>;
     const trace: VerifyTrace = {};
     try {
-      checked = await bounded(deps.check(payload, requirements, trace), left());
+      checked = await bounded(deps.check(payload, requirements, trace, "settle"), left());
     } catch (error) {
       if (error instanceof OutOfTimeError) return unclaimed();
       // An RPC that gave no answer judged nothing, as `/verify`'s 503 says: nothing is claimed, so
@@ -875,15 +1023,23 @@ export function createSettler(deps: SettlerDeps): Settle & {
       }
       throw error;
     }
-    const { response: verdict, verified } = checked;
-    if (!verified) {
+    const { response: verdict, verified, upto } = checked;
+    const prepared = verified
+      ? prepareExact(verified, requirements)
+      : upto && deps.upto
+        ? prepareUpto(upto, deps.upto)
+        : undefined;
+    if (!prepared) {
       flagDrift(undefined, verdict.invalidReason, "check");
+      // An `upto` refusal writes no row (decision 7): the seller adds the amount and the receiver
+      // authorization, so a row under the client's nonce would refuse the seller's corrected call.
+      const recordsRefusal = !isUpto;
       // 0086: the refusal is recorded, so the same payment never settles here once it would pass,
       // after its payer may have signed another. A reopen the checks refuse turns `refused` too.
       // Before any claim, a store that fails or doesn't answer is a 500, as for the lookup.
       // 0156: past the horizon the refusal gets no row, so a sender can't keep rows for as long
       // as it likes; the key still gives the answer the "ended" advice to wait for that ledger.
-      if (identity && !reopening) {
+      if (identity && !reopening && recordsRefusal) {
         const valid = await validOnce();
         if (valid?.left !== undefined && valid.left > REFUSAL_HORIZON_LEDGERS) {
           logger.info("settlement_refusal_unrecorded", {
@@ -903,7 +1059,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
           };
         }
       }
-      if (identity) {
+      if (identity && recordsRefusal) {
         const errorReason = verdict.invalidReason ?? SETTLE_REASONS.unexpected;
         const record = await bounded(
           store.refuse(
@@ -959,7 +1115,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
         ),
       };
     }
-    const { payer, nonce } = verified;
+    const { payer, nonce } = prepared;
     const key: SettlementKey = `${network}:${payer}:${nonce}`;
     if (left() <= 0) return unclaimed();
     // The listing goes into the claim (0154), so no later write can miss it. Cataloging never
@@ -1037,6 +1193,29 @@ export function createSettler(deps: SettlerDeps): Settle & {
     }
     if (!claim.claimed) return replay(claim.existing, fingerprint, signal, startedAt);
 
+    if (prepared.sendsNothing) {
+      // `upto` at 0 (decisions 4, 8): recorded as settled before the answer, so the same entry
+      // can't settle again here at a higher amount, and nothing is sent, so no `beforeSubmit`. On
+      // chain the client's nonce stays unused until its entry expires.
+      let finished: Awaited<ReturnType<typeof finish>> | undefined;
+      try {
+        finished = await bounded(
+          finish(key, { state: "success" }, "settle", { claim: claim.record.reopened }),
+          Math.max(left(), storeGraceMs),
+        );
+      } catch (error) {
+        recordFailed(key, error);
+      }
+      // Not stored: no success, since the record is what stops a second settlement. The claim
+      // has no hash, so a repeat after the budget ends it and the same payment reopens.
+      if (!finished?.record) return { key, response: failure(SETTLE_REASONS.recordWrite, payer) };
+      const { record, won, origin } = finished;
+      return respond(record, signal, {
+        afterResponse:
+          record.state === "success" && won ? () => onSuccess(record, origin) : undefined,
+      });
+    }
+
     const call: Call = { budgetOver: false, origin: "settle" };
     /**
      * The budget ran out (ADR 0011). From here nothing new is signed. A record with no hash ends
@@ -1074,8 +1253,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
         payer,
         payTo: requirements.payTo,
         asset: requirements.asset,
-        amount: BigInt(requirements.amount),
-        maxFeeStroops: deps.maxFeeStroops,
+        amount: prepared.amount,
+        maxFeeStroops: prepared.maxFeeStroops ?? deps.maxFeeStroops,
         paymentPayload: payload,
         paymentRequirements: requirements,
         reopened: claim.record.reopened,
@@ -1114,7 +1293,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
 
     // The checks and the hook used up the budget: nothing is submitted.
     if (left() <= 0) return outOfBudget();
-    const submission = submit(claim.record, verified, requirements, startedAt, call);
+    const submission = submit(claim.record, prepared, startedAt, call);
     submissions.add(submission);
     const forget = () => void submissions.delete(submission);
     submission.then(forget, forget);
@@ -1149,7 +1328,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
   const settler: Settle = async (payload, requirements, signal, caller) => {
     // One ledger read per call, shared by the reopen and the answer, so both decide alike.
     let valid: Promise<Validity | undefined> | undefined;
-    const validOnce = () => (valid ??= validity(payload));
+    const validOnce = () => (valid ??= validity(payload, requirements));
     const settled = await withRetry(
       await settle(payload, requirements, signal, caller, validOnce),
       validOnce,

@@ -343,6 +343,14 @@ export function buildSettlement(
     logger,
     metrics,
     maxFeeStroops: config.fees.maxFeeStroops,
+    // `upto` settles with the checks' proxy and receiver authorizers (task 0015, slice 3).
+    ...(deps.checks.upto && {
+      upto: {
+        proxy: deps.checks.upto.proxy,
+        receiverAuthorizers: deps.checks.upto.receiverAuthorizers,
+        maxFeeStroops: BigInt(config.upto.maxFeeStroops),
+      },
+    }),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
     latestLedger: deps.checks.latestLedger,
