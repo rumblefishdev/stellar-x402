@@ -201,10 +201,8 @@ hub sees from that moment.
   - The table and the default network are constants in `apps/router/src/main.ts`, so the switch is
     a router deploy: it interrupts both networks for the length of the router's stop. The router
     refuses to start when the default network isn't in its table.
-  - `/health`'s status, and the one readiness alarm that reads it, follow the default network. Once
-    that is mainnet, a testnet facilitator that is down raises no alarm and shows only under
-    `networks`: give each network its own readiness signal before the default changes. The
-    conformance gate already reads testnet's own part (0179).
+  - Done: `/health`'s status follows the default network, so the uptime probe reads each network's
+    own part, with an alarm per network. The conformance gate reads testnet's own part too (0179).
   - The e2e suite expects `invalid_network` for pubnet while the deployed router lists no pubnet
     signers, and its two 401 tests from then on (`e2e/test/service.e2e.test.ts`, 0179): nothing
     to edit, but run it once after the switch.

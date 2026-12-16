@@ -818,7 +818,7 @@ export const CATALOG = [
     name: "ready",
     kind: "gauge",
     unit: "None",
-    scope: "process",
+    scope: "network",
     sets: PLAIN,
   },
   // The same probe on the portal's backend (`/health`) and on the API hub's backend through the

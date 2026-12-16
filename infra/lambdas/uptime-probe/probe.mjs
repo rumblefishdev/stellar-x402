@@ -5,12 +5,13 @@
 // anything else (a 502 before the first deploy, a redirect, a timeout, a body it can't parse). Its
 // alarm also treats a missing point as down, so a probe that fails to publish alarms too.
 //
-// One function per target, each with its own target (0106 decision 21): the facilitator's
-// `/health` (`ready`, `{"ready":true}`), the portal backend's (`portal_ready`, the same), and the
-// API hub's backend through the explorer's CloudFront (`hub_ready`, `{"authenticated":false}`:
-// that distribution answers other paths 200 with the explorer's HTML, so a status proves nothing).
+// One function per target, each with its own target (0106 decision 21): each network's facilitator
+// (`ready`, `{"ready":true}` under that network in the router's `/health`), the portal backend's
+// `/health` (`portal_ready`, `{"ready":true}`), and the API hub's backend through the explorer's
+// CloudFront (`hub_ready`, `{"authenticated":false}`: that distribution answers other paths 200
+// with the explorer's HTML, so a status proves nothing).
 
-/** The catalog's `x402-watch` metrics a probe may publish: process-scoped, unit None. */
+/** The catalog's `x402-watch` metrics a probe may publish, unit None; `ready` is per network. */
 export const NAMESPACE = "x402-watch";
 export const METRICS = /** @type {const} */ (["ready", "portal_ready", "hub_ready"]);
 export const UNIT = "None";
@@ -24,15 +25,17 @@ export const TIMEOUT_MS = 10_000;
  * @typedef {string | number | boolean | null} Primitive
  * @typedef {Readonly<Record<string, Primitive>>} Expectation
  * @typedef {(typeof METRICS)[number]} Metric
- * @typedef {{ url: string, metric: Metric, expect: Expectation }} Target
+ * @typedef {{ url: string, metric: Metric, expect: Expectation, network?: string | undefined }} Target
  */
 
 /**
- * Reads one answer. Never throws: any failure reads as 0, with the reason.
- * @param {{ url: string, expect: Expectation, fetch: Fetch, timeoutMs?: number }} opts
+ * Reads one answer. Never throws: any failure reads as 0, with the reason. With a `network`, it
+ * reads that network's part of the router's `/health`, whatever the status: the status is the
+ * default network's (ADR 0016), so one network's 503 would read the other as down.
+ * @param {Pick<Target, "url" | "expect" | "network"> & { fetch: Fetch, timeoutMs?: number }} opts
  * @returns {Promise<Reading>}
  */
-export async function readReady({ url, expect, fetch, timeoutMs = TIMEOUT_MS }) {
+export async function readReady({ url, expect, network, fetch, timeoutMs = TIMEOUT_MS }) {
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -40,19 +43,16 @@ export async function readReady({ url, expect, fetch, timeoutMs = TIMEOUT_MS }) 
       redirect: "manual",
       headers: { accept: "application/json", "user-agent": "x402-uptime-probe" },
     });
-    if (res.status !== 200) {
+    if (res.status !== 200 && !network) {
       // Unread, the body would hold its socket open in a warm container.
       await res.body?.cancel();
       return { ready: 0, reason: `status ${res.status}` };
     }
     /** @type {unknown} */
     const body = await res.json();
-    const fields =
-      body !== null && typeof body === "object" && !Array.isArray(body)
-        ? /** @type {Record<string, unknown>} */ (body)
-        : {};
+    const answer = network ? field(field(body, "networks"), network) : body;
     for (const [key, want] of Object.entries(expect)) {
-      const got = Object.hasOwn(fields, key) ? fields[key] : undefined;
+      const got = field(answer, key);
       if (got !== want) return { ready: 0, reason: `${key} is ${JSON.stringify(got)}` };
     }
     return { ready: 1, reason: "ready" };
@@ -63,23 +63,35 @@ export async function readReady({ url, expect, fetch, timeoutMs = TIMEOUT_MS }) 
 }
 
 /**
- * The `PutMetricData` input for one reading: no dimensions, the catalog's unit.
+ * A JSON object's own field; undefined without one, or for a value that isn't an object.
+ * @param {unknown} value
+ * @param {string} key
+ * @returns {unknown}
+ */
+function field(value, key) {
+  if (value === null || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+  return /** @type {Record<string, unknown>} */ (value)[key];
+}
+
+/**
+ * The `PutMetricData` input for one reading: the catalog's unit, and the network if it is one's.
  * @param {Metric} metric
  * @param {0 | 1} ready
  * @param {Date} at
+ * @param {string} [network]
  */
-export function readyMetricData(metric, ready, at) {
-  return {
-    Namespace: NAMESPACE,
-    MetricData: [{ MetricName: metric, Value: ready, Unit: UNIT, Timestamp: at }],
-  };
+export function readyMetricData(metric, ready, at, network) {
+  const point = { MetricName: metric, Value: ready, Unit: UNIT, Timestamp: at };
+  const Dimensions = [{ Name: "network", Value: network }];
+  return { Namespace: NAMESPACE, MetricData: [network ? { ...point, Dimensions } : point] };
 }
 
 /**
  * The target from the function's environment, which the Uptime stack sets: `HEALTH_URL`, `METRIC`
- * (one of {@link METRICS}) and `EXPECT`, a JSON object of the fields a ready answer holds, each a
- * string, number, boolean or null. Throws on anything else, so a bad setting fails every run and
- * the alarm reads the missing points as down rather than a wrong check as up.
+ * (one of {@link METRICS}), `EXPECT`, a JSON object of the fields a ready answer holds, each a
+ * string, number, boolean or null, and `NETWORK`, for `ready` alone. Throws on anything else, so a
+ * bad setting fails every run and the alarm reads the missing points as down rather than a wrong
+ * check as up.
  * @param {Readonly<Record<string, string | undefined>>} env
  * @returns {Target}
  */
@@ -89,6 +101,9 @@ export function targetFromEnv(env) {
   const metric = env["METRIC"];
   if (!METRICS.includes(/** @type {Metric} */ (metric)))
     throw new Error(`METRIC must be one of ${METRICS.join(", ")}, got: ${String(metric)}`);
+  const network = env["NETWORK"];
+  if ((metric === "ready") !== Boolean(network))
+    throw new Error(`NETWORK must be set for ready and for nothing else, got: ${String(network)}`);
   const raw = env["EXPECT"];
   if (!raw) throw new Error("EXPECT is not set");
   /** @type {unknown} */
@@ -105,6 +120,7 @@ export function targetFromEnv(env) {
     url,
     metric: /** @type {Metric} */ (metric),
     expect: /** @type {Expectation} */ (expect),
+    network,
   };
 }
 
@@ -124,6 +140,7 @@ export async function runProbe({
   url,
   metric,
   expect,
+  network,
   fetch,
   publish,
   log,
@@ -133,8 +150,8 @@ export async function runProbe({
   // Stamped when the run starts: a read that takes its full 10 s must still count for the
   // minute it was scheduled in, or one minute gets no point (down) and the next gets two.
   const at = now();
-  const reading = await readReady({ url, expect, fetch, timeoutMs });
-  log({ msg: "uptime_probe", url, metric, ready: reading.ready, reason: reading.reason });
-  await publish(readyMetricData(metric, reading.ready, at));
+  const reading = await readReady({ url, expect, network, fetch, timeoutMs });
+  log({ msg: "uptime_probe", url, metric, network, ready: reading.ready, reason: reading.reason });
+  await publish(readyMetricData(metric, reading.ready, at, network));
   return reading;
 }

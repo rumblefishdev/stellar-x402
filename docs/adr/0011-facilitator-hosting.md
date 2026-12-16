@@ -1053,8 +1053,8 @@ One request or one stop must never outlast the layer in front of it:
   - whether mainnet needs a paid Cloudflare plan for its uptime SLA or a rate rule of its own; it
     opens on the Free plan (decided 2026-12-15);
   - each facilitator's memory limit;
-  - one uptime check, the 99% figure, the zone's rate limit and its analytics then cover both
-    networks at once;
+  - the 99% figure, the zone's rate limit and its analytics then cover both networks at once (the
+    uptime check is per network since lore 0171);
   - what one process would cost once both networks ran in it: answered by a process per network
     ([ADR 0016](0016-a-facilitator-per-network.md)).
 - **Slack is not a pager.** On mainnet, the alerts that cost money (breaker open, low balance,

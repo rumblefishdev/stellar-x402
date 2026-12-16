@@ -2430,8 +2430,8 @@ sudo tail -F /var/log/x402/production/router.log
 ```
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
-holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
-each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
+holds that network's own fields on top (`ready`, `commit`, …) and each network's answer under
+`networks`, where the uptime probe reads it. Until 0171 the router knows testnet alone: `networks`
 holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
 answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
 
@@ -3195,10 +3195,8 @@ refuses mainnet.
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
 Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
-([monitoring](monitoring.md)). Two read testnet alone: the sellers probe, since mainnet has no
-sellers yet, and `uptime`, which follows the router's default network. So a mainnet facilitator
-that runs but isn't ready, without its lease for example, raises no alarm. Still to come with task
-0171: a readiness signal for each network, and a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+([monitoring](monitoring.md)). One reads testnet alone: the sellers probe, since mainnet has no
+sellers yet. Still to come with task 0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
 `production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
@@ -3325,9 +3323,13 @@ between them starts the database with no push of its WAL.
       facilitator, its WAL and its backups.
    3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
       counts it as missing, and then fires.
-   4. Infra's Watch stack. Once `make check-series GROUP=watch` finds mainnet's series, 5 minutes
-      later at most, its Alarms stack and its delivery test
-      ([infra/README.md](../infra/README.md#commands)).
+   4. Infra's Watch and Uptime stacks. Once `make check-series GROUP=watch` and `GROUP=uptime` find
+      mainnet's series, 5 minutes later at most, its Alarms stack and its delivery test
+      ([infra/README.md](../infra/README.md#commands)). Two messages are expected:
+      - testnet's `uptime` or `uptime-flapping`, once: the Uptime stack starts new series, and an
+        alarm counts the minutes without one as down;
+      - `uptime-pubnet` and `uptime-flapping-pubnet`, on until step 8: the router doesn't list
+        mainnet yet. This is their test too.
 
    **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
    ~30 XLM of reserves). Add them to
@@ -3340,7 +3342,8 @@ between them starts the database with no push of its WAL.
 8. **The router,** only now, with the fee account funded: with mainnet in its table and no
    facilitator to answer, `/supported` is a 503 for testnet too. Its deploy interrupts both
    networks for the length of its restart. Deploy the router that has `stellar:pubnet` in its table (The router,
-   Deploy and rollback). `/supported` on the public address then lists both networks.
+   Deploy and rollback). `/supported` on the public address then lists both networks, and
+   `x402-production-uptime-pubnet` goes back to OK: no payment before it does.
 
 9. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own
    registry, where the portal issues none yet:

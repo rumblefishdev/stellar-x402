@@ -79,6 +79,36 @@ describe("readReady", () => {
   });
 });
 
+describe("readReady on one network's part of the router's /health", () => {
+  const PUBNET = "stellar:pubnet";
+  // The router's body while testnet is the default network: its own fields on top.
+  const health = (testnet: boolean, pubnet: unknown) =>
+    JSON.stringify({
+      ready: testnet,
+      network: "stellar:testnet",
+      networks: { "stellar:testnet": { ready: testnet }, [PUBNET]: pubnet },
+    });
+  test.each<[string, Fetch, 0 | 1, RegExp]>([
+    ["both ready", answer(200, health(true, { ready: true })), 1, /ready/],
+    ["its own down, the default up", answer(200, health(true, { ready: false })), 0, /is false/],
+    ["its own up, the default down", answer(503, health(false, { ready: true })), 1, /ready/],
+    [
+      "its process not answering the router",
+      answer(200, health(true, { ready: false, error: "unreachable" })),
+      0,
+      /is false/,
+    ],
+    ["a router that doesn't list it", answer(200, health(true, undefined)), 0, /undefined/],
+    ["no networks in the body", answer(200, '{"ready":true}'), 0, /undefined/],
+    ["the tunnel's 502", answer(502, "Bad gateway"), 0, /SyntaxError/],
+    ["a redirect", answer(302, ""), 0, /SyntaxError/],
+  ])("reads %s", async (_, fetch, ready, reason) => {
+    const r = await readReady({ url: URL, expect: READY, network: PUBNET, fetch });
+    expect(r.ready).toBe(ready);
+    expect(r.reason).toMatch(reason);
+  });
+});
+
 describe("readReady on the API hub's backend, through the explorer's CloudFront", () => {
   const html = "<!doctype html><title>Soroban Block Explorer</title>";
   test.each<[string, Fetch, 0 | 1, RegExp]>([
@@ -143,7 +173,14 @@ describe("targetFromEnv", () => {
     });
   });
 
+  test("reads the network of a ready probe", () => {
+    const ready = { ...env, METRIC: "ready", EXPECT: '{"ready":true}', NETWORK: "stellar:pubnet" };
+    expect(targetFromEnv(ready)).toMatchObject({ metric: "ready", network: "stellar:pubnet" });
+  });
+
   test.each<[string, Record<string, string | undefined>, RegExp]>([
+    ["ready without a network", { ...env, METRIC: "ready" }, /NETWORK must be set for ready/],
+    ["a network on another metric", { ...env, NETWORK: "stellar:pubnet" }, /for nothing else/],
     ["no URL", { ...env, HEALTH_URL: undefined }, /HEALTH_URL is not set/],
     ["no metric", { ...env, METRIC: undefined }, /METRIC must be one of/],
     ["a metric outside the probes'", { ...env, METRIC: "spendable_stroops" }, /METRIC must be/],
@@ -158,19 +195,29 @@ describe("targetFromEnv", () => {
 });
 
 describe("what it publishes", () => {
-  test("is the catalog's x402-watch metric it names: no dimensions, its unit", () => {
+  test("is the catalog's x402-watch metric it names: its unit, and the network of ready alone", () => {
     const at = new Date("2026-11-04T12:00:00Z");
-    expect(readyMetricData("ready", 1, at)).toEqual({
+    const network = "stellar:pubnet";
+    expect(readyMetricData("ready", 1, at, network)).toEqual({
       Namespace: "x402-watch",
-      MetricData: [{ MetricName: "ready", Value: 1, Unit: "None", Timestamp: at }],
+      MetricData: [
+        {
+          MetricName: "ready",
+          Value: 1,
+          Unit: "None",
+          Timestamp: at,
+          Dimensions: [{ Name: "network", Value: network }],
+        },
+      ],
     });
-    expect(readyMetricData("hub_ready", 0, at).MetricData[0]).toMatchObject({
-      MetricName: "hub_ready",
-      Value: 0,
+    expect(readyMetricData("hub_ready", 0, at)).toEqual({
+      Namespace: "x402-watch",
+      MetricData: [{ MetricName: "hub_ready", Value: 0, Unit: "None", Timestamp: at }],
     });
     expect(METRICS).toEqual(["ready", "portal_ready", "hub_ready"]);
     for (const metric of METRICS) {
-      expect(seriesDims(metric, {}), metric).toEqual({ ok: true, namespace: NAMESPACE });
+      const dims: Record<string, string> = metric === "ready" ? { network } : {};
+      expect(seriesDims(metric, dims), metric).toMatchObject({ ok: true, namespace: NAMESPACE });
       expect(byName(metric)?.unit, metric).toBe(UNIT);
     }
   });
@@ -211,6 +258,25 @@ describe("runProbe", () => {
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({ url: HUB_URL, metric: "hub_ready", ready: 1 }),
     );
+  });
+
+  test("publishes and logs a network's reading under that network", async () => {
+    const publish = vi.fn<(input: unknown) => Promise<object>>(async () => ({}));
+    const log = vi.fn();
+    const network = "stellar:pubnet";
+    await runProbe({
+      url: URL,
+      metric: "ready",
+      expect: READY,
+      network,
+      fetch: answer(503, `{"ready":false,"networks":{"${network}":{"ready":true}}}`),
+      publish,
+      log,
+    });
+    expect(publish.mock.calls[0]?.[0]).toMatchObject({
+      MetricData: [{ Value: 1, Dimensions: [{ Name: "network", Value: network }] }],
+    });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ network, ready: 1 }));
   });
 
   test("stamps the point with the time the run started, not when the read ended", async () => {

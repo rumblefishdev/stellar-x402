@@ -18,6 +18,7 @@ export const names = (envName: string) => ({
   rolesAnywhereProfile: `x402-${envName}-logging`,
   alarmTopic: `x402-${envName}-alarms`,
   slackChannel: `x402-${envName}-alarms`,
+  /** One per network, with its suffix. */
   uptimeProbe: `x402-${envName}-uptime-probe`,
   /** The same probe on the portal's backend and on the API hub's backend (0106 decision 21). */
   portalUptimeProbe: `x402-${envName}-portal-uptime-probe`,
