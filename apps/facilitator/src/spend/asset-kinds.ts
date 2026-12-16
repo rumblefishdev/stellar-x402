@@ -72,8 +72,8 @@ export function createAssetKinds(deps: {
     }
   }
 
-  /** The kind read from the ledger, `"missing"` for no entry, `undefined` for a timeout. */
-  async function read(asset: string): Promise<AssetKind | "missing" | undefined> {
+  /** The kind read from the ledger, `"missing"` for no entry; throws on an RPC error or a timeout. */
+  async function read(asset: string): Promise<AssetKind | "missing"> {
     const ledgerKey = xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
         contract: new Address(asset).toScAddress(),
@@ -81,16 +81,19 @@ export function createAssetKinds(deps: {
         durability: xdr.ContractDataDurability.persistent(),
       }),
     );
-    // A read that outruns the timeout answers `wasm` (unconfirmed) rather than stalling the route;
-    // the underlying call is left to settle on its own. Never cached, so the next call asks again.
+    // A read that outruns the timeout fails like one that errs, so `kind` answers `wasm`
+    // (unconfirmed) rather than stalling the route; the underlying call is left to settle on its
+    // own. Never cached, so the next call asks again.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), readTimeoutMs);
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`token kind read gave no answer within ${readTimeoutMs} ms`)),
+        readTimeoutMs,
+      );
       timer.unref?.();
     });
     try {
       const result = await Promise.race([deps.rpc.getLedgerEntries(ledgerKey), timeout]);
-      if (result === undefined) return undefined;
       const entry = result.entries[0];
       if (entry === undefined) return "missing";
       const executable = entry.val.contractData().val().instance().executable();
@@ -112,7 +115,6 @@ export function createAssetKinds(deps: {
           return "wasm";
         }
         absent.delete(asset);
-        if (kind === undefined) return "wasm";
         remember(asset, kind);
         return kind;
       } catch {
