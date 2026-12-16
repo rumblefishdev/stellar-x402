@@ -325,9 +325,9 @@ const envSchema = z
      * e2e gate. Testnet only.
      */
     /**
-     * `upto` payments (task 0015): `/verify` judges them, and `/settle` settles self-managed ones
-     * and still refuses facilitator-delegated ones. Off by default until `upto` settles end to end
-     * and `/supported` lists it; testnet only, the one network with a canonical UptoProxy.
+     * `upto` payments (task 0015): `/verify` judges them, and `/settle` settles them, in both
+     * receiver authorizer modes. Off by default until `upto` settles end to end and `/supported`
+     * lists it; testnet only, the one network with a canonical UptoProxy.
      */
     UPTO_VERIFY: oneOf(["true", "false"])
       .default("false")
