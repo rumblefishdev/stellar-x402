@@ -174,6 +174,37 @@ check it did, so that a new service can be found without waiting for a buyer who
 - [ ] The seller part starts with checking that `payTo` exists and can receive each asset it
       offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it
 
+## Testnet runs
+
+### Self-payment (criterion 3)
+
+`examples/http-api/test/live/self-payment.ts`: pays a route not yet listed once from its own
+`payTo`, reads the catalog for 90 s, and, when it wasn't listed, pays once more from a second
+account after the route's minute. Writes `results/self-payment.json` beside it. Result: not run
+yet.
+
+### Timed run (criteria 1 and 4)
+
+The seller part followed from the start, on testnet, with the clock running. Who runs it and how
+well they know the project is written down with the result, since the criterion asks for a
+developer new to the project.
+
+Rules: start from a clean folder and two empty testnet accounts; read only `seller.md` and what it
+links; note each step's time and every place it stopped or misled. The clock stops when
+`GET /discovery/resources?payTo=` lists the route.
+
+| Step                                        | Minutes | Stopped or misled by |
+| ------------------------------------------- | ------- | -------------------- |
+| What you need (Node, pnpm, tunnel, keys)    |         |                      |
+| 1. `payTo` can be paid (account, trustline) |         |                      |
+| 2. Route with the `bazaar` extension        |         |                      |
+| 3. Unpaid `402` checked                     |         |                      |
+| 4. One payment from the second account      |         |                      |
+| 5. Route found in the Bazaar                |         |                      |
+| **Total**                                   |         |                      |
+
+Run by: not run yet.
+
 ## Design Decisions
 
 ### Emerged
