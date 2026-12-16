@@ -40,8 +40,21 @@ payment, and nothing tells you why.
 The account must exist and hold a trustline to each classic asset you are paid in. For testnet
 USDC that is `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
 
-1. Create the account: `curl -sf "https://friendbot.stellar.org?addr=G..."`.
-2. Add the trustline: a `changeTrust` operation, which [Stellar Lab](https://lab.stellar.org)
+1. Create the account's keys: a public key (`G…`, the address you are paid at) and a secret
+   (`S…`, kept to yourself). [Stellar Lab](https://lab.stellar.org/account/create?$=network$id=testnet)
+   generates them, as does `stellar keys generate seller --network testnet` with the
+   [`stellar` CLI](https://developers.stellar.org/docs/tools/cli), or `Keypair.random()` in
+   `@stellar/stellar-sdk`.
+2. Fund the account with Friendbot, which puts it on testnet with 10,000 test XLM:
+
+   ```bash
+   curl -s "https://friendbot.stellar.org?addr=G..."
+   ```
+
+   The answer is JSON: `"successful": true` with the transaction's hash, or an error, such as an
+   account that already exists.
+
+3. Add the trustline: a `changeTrust` operation, which [Stellar Lab](https://lab.stellar.org)
    builds, signs and submits, or with the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli):
 
    ```bash
@@ -193,7 +206,7 @@ curl -s -D - -o /dev/null "https://your-host.example/weather?city=Warsaw" \
 ## 4. Pay once for your own route
 
 Pay the route once with any x402 client, from your second account. That account needs testnet USDC:
-create it with Friendbot, add the USDC trustline as in step 1, and ask
+create its keys and fund it with Friendbot, add the USDC trustline as in step 1, and ask
 [Circle's faucet](https://faucet.circle.com) (Stellar Testnet) for USDC.
 
 With `createPayingFetch` from `@stellar-x402/sdk/buyer`:
