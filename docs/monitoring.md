@@ -35,7 +35,7 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
-| `watch-silent`            | `watch`     | Not deployed yet     | Not fired: no hand-written point can stop the check's own. One per network (lore 0171)                                                                                                                                    |
+| `watch-silent`            | `watch`     | Not deployed yet     | Not fired: a drill has to stop the check itself, as the 2026-11-09 one did. One per network (lore 0171)                                                                                                                   |
 | `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                                                          |
 | `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                                                            |
 | `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                                                          |
@@ -336,8 +336,8 @@ the server is down (ADR 0013). It has three sections, run at once:
   Stellar `exact` scheme, the suite's Stellar routes and the discovery spec, task 0029),
   published as `upstream_files_changed`, the count that differ.
 
-A network a section can't read publishes nothing, so its alarms keep their state and
-`watch-errors` fires instead; the other sections still publish. The upstream section fails at most
+A network a section can't read publishes nothing, so its alarms keep their state, and
+`watch-errors` and that network's `watch-silent` fire instead; the other sections still publish. The upstream section fails at most
 once a day, which `watch-errors` can't count on its own: `upstream-silent` covers it.
 
 Its log, and a run by hand:
@@ -395,22 +395,26 @@ meanwhile; the other section still published.
    counts too. Check it in a browser; it usually passes by itself.
 
 While this alarm stays in ALARM, a failure of the other section sends no new message: both share
-it, and so do both networks. [watch-silent](#watch-silent) fires for each network on its own. Read
-the log for every `watch_section_failed` until this alarm is back to OK, not only the first one.
+it, and so do both networks. [watch-silent](#watch-silent) fires for each network on its own, but
+only after 15 minutes without a single good read. Read the log for every `watch_section_failed`
+until this alarm is back to OK, not only the first one.
+
+`Account not found` for over 15 minutes with that network's `watch-silent` quiet: root on the server
+may be writing the balance itself to hide a theft of the facilitator key
+([threat model](threat-model.md), Root on the server forges metric points).
 
 ### watch-silent
 
 One network's balance (read through the RPC) or protocol (read from Horizon) was not published for
 15 minutes. That section's alarms on that network keep their last state meanwhile. Each network has
-its own alarm, so a failure on testnet doesn't hide one on mainnet.
+its own alarm, so a failure on testnet doesn't hide one on mainnet. The balance and the protocol
+share it: while one of them is missing, the other's failure on that network sends nothing new.
 
 1. [watch-no-invocations](#watch-no-invocations) fires too: the check doesn't run at all. Start
    there.
-2. Otherwise follow [watch-errors](#watch-errors), which usually fires beside it. A read that fails
-   in only some of the runs fires `watch-errors` alone.
-3. `watch-errors` fires with `Account not found` and this alarm stays quiet: root on the server may
-   be writing the balance itself to hide a theft of the facilitator key
-   ([threat model](threat-model.md), Root on the server forges metric points).
+2. Otherwise follow [watch-errors](#watch-errors), which usually fires beside it, and read the log
+   for both sections. A read that fails in only some of the runs doesn't fire this alarm, only
+   `watch-errors`.
 
 ### watch-no-invocations
 

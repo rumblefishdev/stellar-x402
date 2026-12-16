@@ -219,7 +219,8 @@ hub sees from that moment.
     `network` label.
   - `watch-errors` in CloudWatch counts a failed run of the off-server check, whichever network it
     missed. Once mainnet joins `networks`, one network's unread balance keeps it on and the other's
-    sends no message: make it one alarm per network then.
+    sends no message: done with `watch-silent`, one alarm
+    per network, beside `watch-errors`.
 - From the review of mainnet's unit (#321, 2026-12-09), before its first start:
   - Done: OpenBao's unit reports ready once both networks' sockets exist
     (`deploy/systemd/x402-openbao.service`), as `x402@pubnet` orders itself after it.

@@ -879,10 +879,11 @@ and the two Lambdas off the server, the uptime probe and the check that watches 
   line's namespace is free text that no IAM condition covers, so it can add points to the
   off-server metrics too, such as a high balance, `ready` at 1 or no mismatch, to hide what the
   check reads. This is untested, but nothing stops it.
-- **Mitigation:** Each alarm on an off-server metric uses the statistic a forged point can't hide
-  a real one behind: `Minimum` for a balance and for `ready`, `Maximum` for a count. Root can't
+- **Mitigation:** Each alarm on an off-server metric's value uses the statistic a forged point can't
+  hide a real one behind: `Minimum` for a balance and for `ready`, `Maximum` for a count. Root can't
   stop the Lambdas from the server, and their silence and their failed runs are read from
-  `AWS/Lambda` (`watch-no-invocations`, `watch-errors`), which root can't write.
+  `AWS/Lambda` (`watch-no-invocations`, `watch-errors`), a namespace AWS keeps for itself. That a
+  metric line can't name it is untested.
 - **Residual risk:** Forged points can raise false alarms. They can also quiet `watch-silent`, the
   alarm on one network's missing reads. `watch-errors` still fires, but it counts both networks, so
   while one network's reads already fail, forged points can hide the other's. Metrics the server

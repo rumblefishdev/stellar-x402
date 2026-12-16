@@ -4,7 +4,7 @@
 // alarms in `watchSecurity`, which goes on once their sections do (decision 68). Root on the
 // server can write into `x402-watch` too, so each alarm takes the statistic a forged point can't
 // hide a real one behind: `Minimum` for a balance, `Maximum` for a count (G-alarm-list,
-// "Statistics"). A forged point can still hold a theft alarm in ALARM, so the check's theft
+// "Statistics"). watch-silent has none: a forged point quiets it, so watch-errors stays beside it. A forged point can still hold a theft alarm in ALARM, so the check's theft
 // section posts each finding to the topic itself and these are its backstop (decision 64).
 import type { EnvironmentConfig } from "../config.js";
 import { names } from "../names.js";
@@ -119,7 +119,7 @@ export function addMoneyAlarms(f: Alarms, c: EnvironmentConfig): void {
   });
 
   // Kept beside watch-silent: root on the server can write x402-watch points, so it can fake the
-  // ones watch-silent waits for, but never AWS/Lambda's.
+  // ones watch-silent waits for. AWS/Lambda is AWS's own namespace.
   f.level("watch-errors", {
     group: "watch",
     signal: { aws: "AWS/Lambda", metric: "Errors", dims: { FunctionName: n.watchFunction } },

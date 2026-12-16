@@ -39,8 +39,9 @@ keeps the default endpoint, IPv4 only, which the role's IP condition expects.
 The `x402-host` condition binds `PutMetricData` only. An EMF line written with `PutLogEvents` to
 `/x402/production/metrics` can name any namespace, `x402-watch` included, so the role doesn't
 guard the off-server alarms. Their statistics do, since a forged point can't hide a real one from
-`Minimum` (a balance, `ready`) or `Maximum` (a count), and so do the `AWS/Lambda` alarms on the
-Lambdas' silence (G-alarm-list, "Statistics"). A forged point can still hold an alarm in ALARM, so
+`Minimum` (a balance, `ready`) or `Maximum` (a count). A forged point can quiet an alarm on a
+metric's own silence (`watch-silent`, `upstream-silent`), so the `AWS/Lambda` alarms on the Lambdas'
+silence and failed runs stay beside those (G-alarm-list, "Statistics"). A forged point can still hold an alarm in ALARM, so
 #115's check also posts each theft finding to the topic itself (decision 64).
 
 The same path reaches the shared account's other namespaces, such as `SorobanBlockExplorer/Indexer`,

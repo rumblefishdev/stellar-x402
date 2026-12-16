@@ -3325,7 +3325,8 @@ between them starts the database with no push of its WAL.
       facilitator, its WAL and its backups.
    3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
       counts it as missing, and then fires.
-   4. Infra's Watch stack, then its Alarms stack and its delivery test
+   4. Infra's Watch stack. Once `make check-series GROUP=watch` finds mainnet's series, 5 minutes
+      later at most, its Alarms stack and its delivery test
       ([infra/README.md](../infra/README.md#commands)).
 
    **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
