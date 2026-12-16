@@ -92,16 +92,15 @@ What each party must trust:
   (README, "Getting the entry from simulation"). The e2e client does this (`signSimulatedEntry`),
   and the "client refuses a simulated tree" scenario checks it; the `@x402/stellar` client classes
   (0034) must do the same.
-- **`exact`:** The same attack. Both our SDKs' buyers sign only the chosen offer's transfer:
-  `packages/sdk/src/buyer/guard.ts`, which the MCP server pays through, and the Rust crate's
-  `Buyer` (`BuyerError::UnexpectedAuthorization`).
-- **Residual risk:** None, for a client that checks, beyond the payment it chose. With `exact` the
-  RPC gets the signed transfer before the seller does, to simulate it, and can submit it until it
-  expires: the same amount to the same `payTo`. The expiry counts from the latest ledger that RPC
-  names, so one that lies from the start can get a signature valid for longer than the seller asked.
-  If it then answers with an error, the TypeScript SDK reports that nothing was paid and gives the
-  amount back to the day's budget. So an RPC that works with the seller can take more than the daily
-  budget, one payment for each call the buyer makes.
+- **`exact`:** The same attack. The TypeScript SDK's buyer, which the MCP server pays through, builds
+  the entry from the offer it chose (`packages/sdk/src/buyer/transfer.ts`). The RPC simulates the
+  transfer before anything is signed, and never gets the signed one. The Rust crate's `Buyer` signs
+  the simulated entry only when it is the chosen offer's transfer
+  (`BuyerError::UnexpectedAuthorization`), and then simulates the signed transfer.
+- **Residual risk:** None, for a client that checks or builds the entry, beyond the payment it chose.
+  The expiry counts from the latest ledger the RPC names, so an RPC that lies can make a payment valid
+  for longer than the seller asked. The Rust crate's RPC also gets the signed transfer before the
+  seller does, and can submit it until it expires: the same amount to the same `payTo`.
 
 #### Recipient substitution
 
