@@ -352,6 +352,24 @@ Decided by okarcz on 2026-12-16, before any code.
    to reserve, and a free quota isn't spent on a charge of 0.
 9. **`upto` settlements aren't cataloged** until 0178 adds the catalog's schemes column:
    `listingOf` and `onSuccess` pass them over.
+10. **One payment is the client's entry and the actual amount** (code review, okarcz, 2026-12-16).
+    The record's fingerprint leaves out `payload.receiverAuthorization`, so a seller that signs its
+    entry again repeats or reopens the same payment, and its validity is the client's entry's. A
+    bound that came too close while the call waited for a channel
+    (`settle_upto_stellar_signature_expiration_too_soon`) sent nothing and reopens: with the
+    seller's earlier expiry the seller signs again. The checks refuse a seller entry with fewer
+    than 2 ledgers left before the claim. Without this a failure after the claim left the seller
+    served and never paid: its re-signed entry was another fingerprint, `nonce_used`. The spec's
+    Settlement reopens "for the same entry and actual amount" (SHOULD).
+11. **`upto` answers with `upto`'s codes** (code review, okarcz, 2026-12-16). The pool's refusals
+    about the payment take the spec's codes (`…_unexpected_balance_change`,
+    `…_simulation_failed`, `…_fee_exceeds_maximum`), the bound our own
+    `settle_upto_stellar_signature_expiration_too_soon`, and a replay with another amount
+    `invalid_upto_stellar_payload_nonce_used`. With a `G…` client, whose signature and nonce the
+    checks read just before, a host auth error in the simulation is the seller's entry:
+    `invalid_upto_stellar_payload_receiver_authorization`. The reasons about the facilitator itself
+    (timeouts, channels, signing, the lease, the spend lane, the transaction's result) stay
+    `exact`'s, shared by both schemes.
 
 ## Acceptance Criteria
 
