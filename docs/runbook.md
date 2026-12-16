@@ -3212,8 +3212,9 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Step 7 funds it. Steps 8 and 9 open it to sellers, and wait for everything task 0171
-lists before payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
+route to them. Step 7 funds it. Steps 8 and 9 let one payment through, with our own key. They need
+only step 7's fee account; step 7's alarms and the rest of its channels come after them, before the
+first seller's key (task 0191). Before step 1: the rehearsal (below) passes, and testnet runs
 the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
 between them starts the database with no push of its WAL.
 
@@ -3345,7 +3346,7 @@ between them starts the database with no push of its WAL.
    facilitator to answer, `/supported` is a 503 for testnet too. Its deploy interrupts both
    networks for the length of its restart. Deploy the router that has `stellar:pubnet` in its table (The router,
    Deploy and rollback). `/supported` on the public address then lists both networks, and
-   `x402-production-uptime-pubnet` goes back to OK: no payment before it does.
+   once step 7's alarms run, `x402-production-uptime-pubnet` is OK.
 
 9. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own
    registry, where the portal issues none yet:
