@@ -441,6 +441,13 @@ re-run the failed job. There is no switch to skip the check.
 Revert the application's change on `deploy/production` instead, never the whole promotion that
 brought the signing: without the signing its workflow builds an image the server refuses.
 
+**A new version of cosign** changes the signing (`.github/actions/build-image/action.yml`) and the
+server's check (`x402-verify-image`) in one commit, but the server gets its file only from the
+playbook. So after that promotion's merge run the playbook first, then approve its deploys:
+otherwise the old version checks what the new one signed, and a changed signature format refuses
+every deploy. Before the playbook, check from a checkout that the new version accepts the digests
+that run now, so they can still be deployed as a way back.
+
 **Once, when the check first reaches the server** (task 0191). The promotion that brings the signing
 changes all three workflows, so each builds and signs an image. The server checks nothing until the
 playbook brings `x402-verify-image`; until then it deploys signed and unsigned images alike. In this
