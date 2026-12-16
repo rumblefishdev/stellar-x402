@@ -169,7 +169,10 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   since the service would read that account as on `free`; the rest of the line is the note of
   why, kept on one line. It replaces the account's row, which records when and by whom:
   `operator:$USER`, or `operator:unknown` when `$USER` is unset or isn't a name an owner can
-  carry. `plans` prints every row: owner, plan, when, by whom and the note. The new key is printed
+  carry. After the row it warns, and still sets the plan, when the owner never had a key (a
+  revoked key counts as one): a typo in the id would otherwise go unseen (runbook, "Account
+  plans"). `plans`
+  prints every row: owner, plan, when, by whom and the note. The new key is printed
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
 
@@ -401,12 +404,16 @@ Labels come from closed sets; addresses are in log lines only.
 - log `spend_caller_missing` (error): a pubnet settlement with no caller, refused (above).
 - log `account_plan_unknown` (error) with the owner and the plan its row names, which the config
   doesn't have: the account is counted as `free` until the plan is set again or put back in
-  `ACCOUNT_PLANS`.
+  `ACCOUNT_PLANS`. At most once per account and plan name in 15 minutes, in each process.
 - `spend_breaker_opened_total{breaker}`; log `spend_breaker_opened` with the scope and its end.
 - `spend_failure_attributed_total{fault}`: `payer`, `pay_to`, `asset` or `ours`. Log
   `spend_failure_ours` (warn) with the failure cause, for a failure charged to us, and
   `spend_asset_kind_unconfirmed` (warn) for a failure blamed on a token whose kind couldn't be
   read: it opens no asset breaker, since a SAC must never get one.
+- log `asset_kind_read_failed` (warn) with the network, the token and the error, for a read of a
+  token's kind that fails or takes longer than 5 s: the token is taken for an unconfirmed wasm, as
+  before. At most once per token in 15 minutes, in each process; a contract that doesn't exist
+  isn't logged, since the ledger did answer.
 - `spend_store_failures_total{op}` (`breaker`, `reserve`, `release`, `plan`: the account's plan
   read); log `spend_store_failed`. The `store-outage` alarm sums every `op`, so a failed plan read
   raises it too.
@@ -638,7 +645,13 @@ fee upstream measured is in the `verified` and `settled` lines' `upstreamMessage
 `message`. An account (`G…`) holds a SAC's token in its trustline, or XLM in itself, so a
 G-address `payTo` never gets this reason, and another token keeps upstream's, since its balance's
 key isn't known. Only this path reads the entry, within 3 s, so no other `/verify` costs the call;
-a read that fails or takes longer keeps upstream's reason. `/settle`'s check before the claim
+a read that fails or takes longer keeps upstream's reason, and is logged as
+`pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. The token's kind is
+read first: a read of it that fails takes the token for one other than a SAC, which keeps
+upstream's reason too, and is logged as `asset_kind_read_failed` (warn), at most once per token in
+15 minutes; a later failure in that window leaves only the `verified` line, which names the token
+as `asset`. One that hangs gives `pay_to_balance_read_failed` at 3 s, whose error names both reads,
+and the kind's line at 5 s; within the kind's 15 minutes only the first. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one

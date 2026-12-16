@@ -389,9 +389,10 @@ facilitator which commit it runs and refuses any other than its own. A rollback 
 again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
 goes, since a rollback waits for it, and roll back (below).
 
-The deploy unit decrypts the database URL, pulls the image, runs `migrate-testnet` while the old
-facilitator serves, then restarts `x402@testnet` on the new image and waits up to 120 s for
-`ready`, `listed` and `signer` ok. A failed migration changes nothing. The deploy labels the image
+The deploy unit decrypts the database URL, checks that our workflow built the image (A refused
+image, below), pulls it, runs `migrate-testnet` while the old facilitator serves, then restarts
+`x402@testnet` on the new image and waits up to 120 s for `ready`, `listed` and `signer` ok. A
+failed migration changes nothing. The deploy labels the image
 it pulls `x402-facilitator-testnet:<the digest's 64 hex>`, the facilitator starts from that label, and a good
 deploy removes this network's labels other than the new and the previous good one's; Docker
 deletes an image once no label is left on it. An image that never got a label keeps only
@@ -410,6 +411,57 @@ at its start plus the budget, each with its own process's budget. Those buyers g
 it. Expect one round of such answers. No money moves for a closed claim: the store refuses its
 hash.
 
+### A refused image
+
+This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
+or by hand, of a facilitator, the router or the portal, first checks on the server that the image
+carries the signature of the workflow that builds it, on `deploy/production` (`x402-verify-image`,
+which runs cosign from its pinned image). Without it the deploy fails before the pull: nothing
+restarts, and `digest` and `digest.good` stay. GitHub's `deploy` job shows only that the unit
+failed; the reason is in the deploy's log, cosign's line first:
+
+```
+Error: no signatures found
+refused ghcr.io/rumblefishdev/x402-facilitator@sha256:…: no valid signature of deploy-production.yml on deploy/production found within 120 s; nothing that runs was changed
+```
+
+- **`no signatures found`:** our workflow didn't sign this digest. It is older than the check, or it
+  isn't ours: if nobody on the team started this deploy, treat the deploy key as stolen.
+- **`no matching CertificateIdentity`:** another workflow or branch signed it. After a deploy
+  workflow is renamed, the name in `x402-deploy` or `x402-app-deploy` must follow.
+- **A network error, or no line of cosign's:** GHCR or Sigstore didn't answer the server in 120 s.
+  Deploy the same digest again later.
+
+**While Sigstore is down** (<https://status.sigstore.dev>) nothing new is deployed: the workflow's
+image job fails at **Sign the image**, or the server refuses. What runs keeps running, and a failed
+start still goes back to `digest.good`, which is neither checked nor pulled. Wait, then re-run the
+failed job. There is no switch to skip the check.
+
+**Going back to an image from before the check** is refused too, by hand and through the workflow.
+Revert the application's change on `deploy/production` instead, never the whole promotion that
+brought the signing: without **Sign the image** its workflow builds an image the server refuses.
+
+**Once, when the check first reaches the server** (task 0191). The promotion that brings the signing
+changes all three workflows, so each builds and signs an image. The server checks nothing until the
+playbook brings `x402-verify-image`; until then it deploys signed and unsigned images alike. In this
+order:
+
+1. **Before that promotion's merge,** approve or reject every deploy run that still waits: a newer
+   run queues behind it.
+2. **Before each approval,** check the new digest from a checkout of `deploy/production`, on any
+   machine with Docker and GNU `timeout`. A signing that went wrong shows here, not once the server
+   refuses every deploy:
+
+   ```sh
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-router@sha256:… deploy-router-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-portal@sha256:… deploy-portal-production.yml
+   ```
+
+3. **The playbook** only once testnet, mainnet, the router and the portal each run a signed image:
+   from then on no unsigned one can be deployed, as a way back neither. Then the same check once on
+   the server, with `sudo /usr/local/libexec/x402/x402-verify-image`.
+
 ## Rollback
 
 - **Automatic:** a new image that isn't `ready`, `listed` and `signer` ok in 120 s is replaced by
@@ -424,8 +476,9 @@ hash.
   gh workflow run deploy-production.yml --ref deploy/production -f digest=sha256:…
   ```
 
-  The older image's migrations are already applied, and every migration is expand/contract, so
-  it runs on the newer schema.
+  The server refuses a digest our workflow didn't sign, so one from before the check too (A refused
+  image, above). The older image's migrations are already applied, and every migration is
+  expand/contract, so it runs on the newer schema.
 
   `gh workflow run` and **Run workflow** need the workflow on the default branch, `main`, so `main`
   holds a stub of `deploy-production.yml` for that alone (#126). The form opens on `main`: choose
@@ -474,10 +527,13 @@ undoing.
 - **Stopping a run:** `sudo systemctl stop x402-deploy@testnet`. The lock on `digest.next` is
   released with it.
 - **Longer than the cap:** run it ahead of the deploy, from the new image, in a unit of its own
-  so a dropped SSH session doesn't stop it; the deploy then finds it applied.
+  so a dropped SSH session doesn't stop it; the deploy then finds it applied. It gets the database's
+  URL, so the image is checked first, as a deploy checks it (A refused image, above).
 
   ```sh
-  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000
+  sudo /usr/local/libexec/x402/x402-verify-image \
+    ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml &&
+  sudo /usr/local/libexec/x402/x402-creds testnet database-url.testnet:1000 &&
   sudo systemd-run --unit=x402-migrate --collect --working-directory=/srv/x402/testnet \
     -p StandardOutput=append:/var/log/x402/testnet/deploy.log -p StandardError=inherit \
     --setenv=FACILITATOR_IMAGE=ghcr.io/rumblefishdev/x402-facilitator@sha256:… \
@@ -1587,6 +1643,14 @@ hand.
    plan is the same command. On testnet no settlement reads a key: a plan set there shows only in
    the hub's tab, which reads testnet's database until the portal moves to mainnet's (0171).
 
+   `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
+   owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
+   a typo in the id is not: the seller you meant keeps the plan it had, and whoever holds the
+   mistyped account gets the new one once they sign in. No command removes a plan's row, so set
+   the typo back with `keys plan <the mistyped owner> free`, which prints the same warning, as it
+   is still an owner without a key; then set the right one. `keys list` shows every owner that
+   had a key.
+
 **Changing the plans themselves** is `ACCOUNT_PLANS`, in the facilitator's environment and the
 portal's, with the same text in both: the facilitator counts by it and the portal shows the hub
 the quota from it. Each takes it at its start. Today neither `deploy/testnet/compose.yaml` nor
@@ -1595,7 +1659,8 @@ its variables by name, so both services run on the defaults built into their ima
 the same. Until 0171 a change is a pull request that adds the variable to both files with the
 same value, deployed together. 0171 takes them from the server's `.env` through `${…}`, as
 `FACILITATOR_ADDRESS` is today, so a change needs no pull request. Before removing a plan, move its accounts to another one: a row naming a plan the config
-lacks counts as `free`, and each of its settlements logs `account_plan_unknown`. The portal logs
+lacks counts as `free`, and its settlements log `account_plan_unknown`, at most once in 15
+minutes for each account and plan name. The portal logs
 nothing for such a row and shows the hub the `free` quota.
 
 **Which accounts reach a limit.** Each refusal by a budget logs `spend_limit_reached` with the
@@ -2020,7 +2085,8 @@ sudo tail -F /var/log/x402/production/portal-deploy.log
 
 `deploy-app.sh` refuses anything but a digest; the key's line names the app. Two gates hold it to
 the apps the playbook set up: the deploy user can write only the digest files the playbook made, and
-its sudo rules start only the listed units. The deploy unit pulls the image, restarts
+its sudo rules start only the listed units. The deploy unit refuses an image our workflow didn't
+sign (Deploy, A refused image), pulls it, restarts
 `x402-portal@production` on it and waits up to 60 s for Docker to report it healthy, by the
 healthcheck in `portal.compose.yaml`, which passes once the database answers. An image that isn't
 is replaced by `portal.digest.good`, and the deploy fails.
@@ -2398,7 +2464,7 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
 reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
 that network's facilitator; `/discovery/*` goes to the network the query names or the default
-one (testnet until task 0171); `/health` and `/supported` answer for every network. It holds no
+one (testnet); `/health` and `/supported` answer for every network. It holds no
 key and no database, and it never retries.
 
 It is `x402-router@production`, one container in a Compose project of its own,
@@ -2421,9 +2487,10 @@ sudo tail -F /var/log/x402/production/router.log
 ```
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
-holds that network's own fields on top (`ready`, `commit`, …, as the uptime probe reads them) and
-each network's answer under `networks`. Until 0171 the router knows testnet alone: `networks`
-holds only it, and a mainnet request gets the router's own `invalid_network`. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+holds that network's own fields on top (`ready`, `commit`, …) and each network's answer under
+`networks`, where the uptime probe reads it. While one network's facilitator doesn't answer,
+`/supported` is a 503 for both, so a network joins the router's table only once its facilitator is
+ready. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
 answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
 
 ### Before its first deploy
@@ -2519,7 +2586,21 @@ answer. In that time a new `/settle` on a connection the tunnel already holds ge
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from
 the tunnel, on every network.
 
-**After every router deploy,** show that it forwards: the deploy waits only for an answer on
+After a deploy from GitHub, a rollback by digest included, the workflow's `payment` job settles one
+payment on testnet through the public address. It marks no digest: **Deploy pubnet** reads the
+facilitator's mark alone. It needs `E2E_API_KEY` as the facilitator's does (Deploy, above). A failed
+payment makes the run red and leaves the router on the new image. If testnet or friendbot was down,
+re-run the job: it pays through whatever router runs then. If the router is broken, deploy the last
+good digest.
+
+**With a facilitator deploy in the same promotion:** each waits for its own approval. Approve the
+second once the first's run has ended, its payment included: nothing holds one back for the other,
+and a restart of either can fail the other's payment. Then re-run the failed `payment` job once
+both deploys have ended; until the facilitator's passes, its digest has no mark and **Deploy
+pubnet** refuses it.
+
+**After a router deploy on the server,** which makes no payment, or when the payment failed, show
+that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
 `/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
@@ -2546,10 +2627,10 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), a total for each network, and for the router a watchdog total
 with no network. An event appends a line to `events.log` beside them, and every run writes the
-totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes the
-facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
-facilitator alone (`deploy/metrics/prometheus.yml`):
-`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
+totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes each
+network's facilitator too, by its name on `x402-metrics-testnet` or `x402-metrics-pubnet`, the
+agent's network to that facilitator alone (`deploy/metrics/prometheus.yml`):
+`METRICS_PORT` in each network's `compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
 included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
@@ -3024,7 +3105,8 @@ sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.t
 ```
 
 If OpenBao doesn't start or stays sealed, put its old files back and go on: testnet needs nothing
-of the new ones, and mainnet's listener waits for another day. The next playbook run would copy the
+of the new ones, and mainnet's listener waits for another day. Put back its unit of that time too:
+today's waits for mainnet's socket, which the old files don't make. The next playbook run would copy the
 new ones back, for OpenBao to start on at its next restart: before it, take the listener and its
 volume out of `deploy/openbao/` by pull request.
 
@@ -3165,18 +3247,15 @@ makes an empty one for a name that doesn't exist), and the portal doesn't read t
 it keeps running.
 
 **Its rollback** is not Rollback's, which deploys testnet: it is Opening mainnet's step 6 with an
-earlier digest from `/var/log/x402/pubnet/deploy.log`. An image older than its first deploy's
-refuses mainnet.
+earlier digest from `/var/log/x402/pubnet/deploy.log`, one our workflow signed (Deploy, A refused
+image). An image older than its first deploy's refuses mainnet.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
-Still to come with task 0171: its signals and alarms, the metrics agent's target and a deploy from
-GitHub:
-**Deploy pubnet** refuses in its first job until the `production-pubnet` environment has its
-reviewers. Until its alarms exist, read `journalctl -u x402-wal-pubnet@pubnet` and the fee
-account's balance by hand. Until then mainnet's failed starts and watchdog restarts also fire
-testnet's `facilitator-failed` and `watchdog-restart`, whose messages name testnet alone: when one
-fires, read `network` in its line in `/var/log/x402/host/metrics.log`.
+Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
+([monitoring](monitoring.md)). One reads testnet alone: the sellers probe, since mainnet has no
+sellers yet. Still to come with task 0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+`production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
 empty.
@@ -3191,8 +3270,9 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 to 9 open it to sellers, and wait for everything task 0171 lists before
-payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
+route to them. Step 7 funds it. Steps 8 and 9 let one payment through, with our own key. They need
+only step 7's fee account; step 7's alarms and the rest of its channels come after them, before the
+first seller's key (task 0191). Before step 1: the rehearsal (below) passes, and testnet runs
 the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
 between them starts the database with no push of its WAL.
 
@@ -3278,7 +3358,8 @@ between them starts the database with no push of its WAL.
      done | grep 'paid on testnet'
    ```
 
-   Then on the server, with that digest:
+   Then on the server, with that digest. Once the server checks signatures, it refuses one **Deploy
+   production** didn't sign (Deploy, A refused image):
 
    ```sh
    sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
@@ -3288,10 +3369,32 @@ between them starts the database with no push of its WAL.
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
-7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
-   account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less
-   than 5 XLM is left to spend. Then step 5's command again for 19 more channels, 20 with the first
-   (ADR 0013's ~30 XLM of reserves). Add them to
+7. **Its fee account, its alarms and the rest of its channels,** in this order. XLM to the fee
+   account (Topping up the fee account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle`
+   refuses every payment once less than 5 XLM is left to spend.
+
+   **Its alarms** only then: without the account `x402-balance-stale` fires, and so do
+   `watch-errors` and mainnet's `watch-silent`, until it exists.
+
+   1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
+   2. The new rule file on the monitoring VM, by its pin in `soroban-infrastructure`
+      ([infra/README.md](../infra/README.md#alarm-groups)). The rules before it read both networks
+      as one: once mainnet's series arrive, a healthy mainnet would hide testnet's stopped
+      facilitator, its WAL and its backups.
+   3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
+      counts it as missing, and then fires.
+   4. Infra's Watch and Uptime stacks. Once `make check-series GROUP=watch` and `GROUP=uptime` find
+      mainnet's series, 15 minutes later at most, its Alarms stack and its delivery test
+      ([infra/README.md](../infra/README.md#commands)). Messages to expect:
+      - for testnet, `uptime`, `uptime-flapping` and `uptime-flapping-testnet`, once: the Uptime
+        stack starts new series, and an alarm counts the minutes without one as down. The first two
+        go away with the Alarms stack, so they send no OK;
+      - for mainnet, `uptime-pubnet` and `uptime-flapping-pubnet`, on until step 8: the router
+        doesn't list mainnet yet. This is their test too. The second goes back to OK about 20
+        minutes after the first.
+
+   **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
+   ~30 XLM of reserves). Add them to
    `CHANNELS_PUBNET` in `/srv/x402/pubnet/.env`, beside the first, and restart, a drain:
 
    ```sh
@@ -3301,7 +3404,8 @@ between them starts the database with no push of its WAL.
 8. **The router,** only now, with the fee account funded: with mainnet in its table and no
    facilitator to answer, `/supported` is a 503 for testnet too. Its deploy interrupts both
    networks for the length of its restart. Deploy the router that has `stellar:pubnet` in its table (The router,
-   Deploy and rollback). `/supported` on the public address then lists both networks.
+   Deploy and rollback). `/supported` on the public address then lists both networks, and
+   once step 7's alarms run, `x402-production-uptime-pubnet` is OK.
 
 9. **The first API key and payment.** Mainnet's `/verify` and `/settle` take only a key of its own
    registry, where the portal issues none yet:

@@ -103,7 +103,7 @@ remove, and how deploys stay safe once every one of them reaches mainnet.
   - either way, named reviewers and who may edit the environments, and a deploy user per
     environment if a second one comes.
 - **From 0077, other mainnet questions:** the facilitator's memory limit (512 MiB) with two
-  channel pools; from Oskar's review of #75, one uptime check, the 99% figure, the zone's rate
+  channel pools; from Oskar's review of #75, the 99% figure, the zone's rate
   limit and its analytics cover both networks at once; and, from his review of #79, one process
   couples them: the watchdog's 10 s restart, a crash and every deploy cut both networks'
   submissions in flight, and rotating one network's key stops both. From ADR 0013 (0077's PR B,

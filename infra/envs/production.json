@@ -1,7 +1,7 @@
 {
   "envName": "production",
   "awsRegion": "eu-central-1",
-  "networks": ["stellar:testnet"],
+  "networks": ["stellar:testnet", "stellar:pubnet"],
   "logging": {
     "certificateCn": "x402-cloudwatch-agent-production",
     "trustAnchorCertificate": "trust/soroban-internal-ca-2026.crt",
@@ -41,11 +41,13 @@
     }
   },
   "feeAccounts": {
-    "stellar:testnet": "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP"
+    "stellar:testnet": "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP",
+    "stellar:pubnet": "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK"
   },
   "watch": {
     "rpcUrls": {
-      "stellar:testnet": "https://soroban-testnet.stellar.org"
+      "stellar:testnet": "https://soroban-testnet.stellar.org",
+      "stellar:pubnet": "https://mainnet.sorobanrpc.com"
     },
     "protocol": {
       "stellar:testnet": {

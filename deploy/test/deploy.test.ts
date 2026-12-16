@@ -1,5 +1,6 @@
 // x402-deploy and x402-compose run under sh with fakes first on PATH (docker, systemctl,
-// sleep, date) and a fake libexec (x402-creds, x402-compose). Both networks pull from one
+// sleep, date) and a libexec of fakes (x402-creds, x402-compose) and the real x402-verify-image,
+// whose cosign is the fake docker's `run`. Both networks pull from one
 // image repository into one Docker, each from its own directory under X402_SRV (ADR 0016).
 // Each network marks the images it uses with labels in a name of its own,
 // x402-facilitator-<env>:<hex>, and touches only those: Docker deletes an image once no
@@ -49,7 +50,8 @@ beforeAll(() => {
   mkdirSync(libexec);
   // Each docker call is logged with the FACILITATOR_IMAGE it saw, after a tab.
   // `image ls` prints FAKE_TAGS, one tag per line; `image inspect` fails unless FAKE_LABELLED=1;
-  // `image rm` exits FAKE_RM_EXIT; `container inspect` finds no leftover migration container.
+  // `image rm` exits FAKE_RM_EXIT; `run`, cosign's check of an image, exits FAKE_VERIFY_EXIT;
+  // `container inspect` finds no leftover migration container.
   fake(
     fakes,
     "docker",
@@ -58,6 +60,7 @@ case "$1 $2" in
   "image ls") printf '%s\\n' $FAKE_TAGS; exit 0 ;;
   "image inspect") [ "$FAKE_LABELLED" = 1 ] && exit 0; exit 1 ;;
   "image rm") exit "\${FAKE_RM_EXIT:-0}" ;;
+  "run --rm") exit "\${FAKE_VERIFY_EXIT:-0}" ;;
   "container inspect") exit 1 ;;
 esac
 exit 0`,
@@ -74,6 +77,7 @@ exit 0`,
     "date",
     `n=$(cat "$FAKE_CLOCK" 2>/dev/null || echo 1000000000); n=$((n + 200)); echo $n > "$FAKE_CLOCK"; echo $n`,
   );
+  copyFileSync(join(DEPLOY, "libexec/x402-verify-image"), join(libexec, "x402-verify-image"));
   fake(libexec, "x402-creds", `echo "x402-creds $*" >> "$FAKE_LOG"`);
   fake(
     libexec,
@@ -219,6 +223,7 @@ describe("x402-deploy keeps its images under its own network's labels", () => {
     const r = deployTestnet({ FAKE_COMPOSE_EXIT: "1" });
     expect(r.status).toBe(1);
     expect(read("testnet", "digest")).toBe(D_GOOD);
+    expect(dockerCalls().join("\n")).not.toContain(D_GOOD); // neither checked nor pulled
     expect(removed()).toEqual([]);
   });
 });
@@ -250,6 +255,31 @@ describe("x402-compose starts Compose from the running image's label", () => {
     const r = compose(true);
     expect(r.status, r.stderr).toBe(0);
     expect(dockerCalls().filter((c) => c.startsWith("docker tag"))).toEqual([]);
+  });
+});
+
+describe("x402-deploy runs only an image our workflow signed", () => {
+  const files = () =>
+    ["digest", "digest.good"].map((file) =>
+      existsSync(join(dir, "srv", "testnet", file)) ? read("testnet", file) : undefined,
+    );
+  const pulls = () => dockerCalls().filter((c) => c.startsWith("docker pull"));
+  const systemctl = () => calls().filter((c) => c.startsWith("systemctl"));
+  /** The unit's ExecStopPost, after a deploy that ended with this result. */
+  const stopped = (result: string) =>
+    run("x402-deploy", ["testnet", "stopped"], { SERVICE_RESULT: result });
+
+  test("a refused image is never pulled, and what runs stays, after the unit's end too", () => {
+    put("testnet", "digest.next", D_NEW);
+    put("testnet", "digest", D_GOOD);
+    put("testnet", "digest.good", D_GOOD);
+    const r = run("x402-deploy", ["testnet"], { FAKE_VERIFY_EXIT: "10" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`refused ${IMAGE}@${D_NEW}`);
+    expect(stopped("exit-code").status).toBe(0);
+    expect(pulls()).toEqual([]);
+    expect(systemctl()).toEqual([]);
+    expect(files()).toEqual([D_GOOD, D_GOOD]);
   });
 });
 
@@ -305,6 +335,7 @@ describe("a first deploy that fails leaves nothing a reboot would start", () => 
     put("testnet", "digest.good", D_GOOD);
     stopped("timeout");
     expect(read("testnet", "digest")).toBe(D_GOOD);
+    expect(dockerCalls()).toEqual([]);
     expect(stops()).toEqual([]);
   });
 

@@ -57,6 +57,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # For the signature: it lets this job prove to Sigstore which workflow and branch it is.
+      id-token: write
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
@@ -81,6 +83,14 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      # The server deploys only an image signed by this workflow file on deploy/production
+      # (deploy/libexec/x402-verify-image). A failed signing fails the job, so nothing is deployed.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
 
   deploy:
     needs: image

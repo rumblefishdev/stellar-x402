@@ -15,6 +15,7 @@ import { RpcUnavailableError } from "@stellar-x402/signer-pool";
 import { FakeRpc } from "@stellar-x402/signer-pool/testing";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Logger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "../src/settlement/nonce-used.js";
 import type { FindMissingTrustline, MissingTrustline } from "../src/settlement/trustline.js";
@@ -140,11 +141,13 @@ const balanceKey = (token: string, holder: string) =>
 
 /**
  * `FakeRpc` that also answers contract data: the tokens' instances and the balances it holds. A
- * read of a balance throws while `balanceReads` is `down`, and never answers while it is `hung`.
+ * read of a balance throws while `balanceReads` is `down`, and never answers while it is `hung`;
+ * `kindReads` does the same to a read of a token's instance, its kind.
  */
 class LedgerRpc extends FakeRpc {
   private readonly data = new Map<string, xdr.LedgerEntryData>();
   balanceReads: "up" | "down" | "hung" = "up";
+  kindReads: "up" | "down" | "hung" = "up";
 
   constructor() {
     super({});
@@ -187,6 +190,13 @@ class LedgerRpc extends FakeRpc {
     );
     if (balance && this.balanceReads === "down") throw new Error("rpc down");
     if (balance && this.balanceReads === "hung") return new Promise<never>(() => {});
+    const instance = keys.some(
+      (key) =>
+        key.switch().name === "contractData" &&
+        key.contractData().key().switch().name === "scvLedgerKeyContractInstance",
+    );
+    if (instance && this.kindReads === "down") throw new Error("rpc down");
+    if (instance && this.kindReads === "hung") return new Promise<never>(() => {});
     const entries = keys.flatMap((key) => {
       const val = this.data.get(key.toXDR("base64"));
       return val ? [{ key, val, lastModifiedLedgerSeq: 1 }] : [];
@@ -205,6 +215,7 @@ function setup(
   const missingTrustline = vi.fn<FindMissingTrustline>(async () => missing);
   const nonceUsed = vi.fn<IsNonceUsed>(async () => false);
   const metrics = memoryMetrics();
+  const logger = { warn: vi.fn<Logger["warn"]>() };
   const rpc = new LedgerRpc();
   const verify = createVerifier({
     network,
@@ -217,12 +228,13 @@ function setup(
     missingTrustline,
     nonceUsed,
     metrics: metrics.for({ network }),
+    logger,
     // No token is known: each one's kind is read from the ledger, as for any token but USDC.
-    assets: createAssetKinds({ rpc, known: [] }),
+    assets: createAssetKinds({ rpc, known: [], network, logger }),
     rpc,
     ...deps,
   });
-  return { verify, upstream, latestLedger, missingTrustline, nonceUsed, metrics, rpc };
+  return { verify, upstream, latestLedger, missingTrustline, nonceUsed, metrics, logger, rpc };
 }
 
 const rejected = (invalidReason: string) =>
@@ -372,12 +384,14 @@ describe("createVerifier", () => {
       // The kind's read finds no instance: an unconfirmed `wasm`, never taken for a SAC.
       ["a token whose kind the ledger doesn't show", toContract, undefined, false, 1],
     ] as const)("leaves upstream's answer as it is for %s", async (_, paid, kind, held, reads) => {
-      const { verify, rpc } = setup(feeRefusal);
+      const { verify, rpc, logger } = setup(feeRefusal);
       if (kind) rpc.token(asset, kind);
       if (held) rpc.balance(asset, contractPayTo);
       const trace: VerifyTrace = {};
       await expect(verify(payload({ to: paid.payTo }), paid, trace)).resolves.toEqual(feeRefusal);
       expect(rpc.calls.getLedgerEntries ?? 0).toBe(reads);
+      // A read that answered is no failure to log.
+      expect(logger.warn).not.toHaveBeenCalled();
       // The answer still has upstream's message, so the logs need no other.
       expect(trace.upstreamMessage).toBeUndefined();
     });
@@ -417,14 +431,61 @@ describe("createVerifier", () => {
       "leaves upstream's answer as it is, within 3 s, when the RPC is %s",
       async (state) => {
         vi.useFakeTimers();
-        const { verify, rpc } = setup(feeRefusal);
+        const { verify, rpc, logger } = setup(feeRefusal);
         rpc.token(asset, "sac");
         rpc.balanceReads = state;
         const answer = verify(toContractPayload(), toContract);
         await vi.advanceTimersByTimeAsync(3_000);
         await expect(answer).resolves.toEqual(feeRefusal);
+        // Logged, so a refusal that kept upstream's reason for a failed read can be found.
+        expect(logger.warn).toHaveBeenCalledExactlyOnceWith("pay_to_balance_read_failed", {
+          network,
+          asset,
+          payTo: contractPayTo,
+          error: expect.any(Error),
+        });
       },
     );
+
+    it("logs a kind read that failed as the kind's, not as the balance read's (0189)", async () => {
+      const { verify, rpc, logger } = setup(feeRefusal);
+      rpc.token(asset, "sac");
+      rpc.kindReads = "down";
+      await expect(verify(toContractPayload(), toContract)).resolves.toEqual(feeRefusal);
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("asset_kind_read_failed", {
+        network,
+        asset,
+        error: expect.any(Error),
+      });
+    });
+
+    it("logs a hung kind read twice: at the 3 s both reads share, then the kind's own 5 s once in 15 minutes (0189)", async () => {
+      vi.useFakeTimers();
+      const { verify, rpc, logger } = setup(feeRefusal);
+      rpc.token(asset, "sac");
+      rpc.kindReads = "hung";
+      const answer = verify(toContractPayload(), toContract);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await expect(answer).resolves.toEqual(feeRefusal);
+      const events = () => logger.warn.mock.calls.map(([event]) => event);
+      expect(events()).toEqual(["pay_to_balance_read_failed"]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(events()).toEqual(["pay_to_balance_read_failed", "asset_kind_read_failed"]);
+      // Within the kind's cooldown a hang gives the first line only, so its error names both reads.
+      const again = verify(toContractPayload(), toContract);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(again).resolves.toEqual(feeRefusal);
+      expect(events()).toEqual([
+        "pay_to_balance_read_failed",
+        "asset_kind_read_failed",
+        "pay_to_balance_read_failed",
+      ]);
+      expect(logger.warn.mock.calls[2]?.[1]).toMatchObject({
+        error: expect.objectContaining({
+          message: "token kind or payTo balance read gave no answer within 3000 ms",
+        }),
+      });
+    });
 
     it("reads no entry for a payment it accepts, nor for another refusal", async () => {
       // A normal `/verify` costs no extra RPC call.
@@ -486,6 +547,7 @@ describe("createVerifier", () => {
     const verify = createVerifier({
       network,
       metrics: memoryMetrics().for({ network }),
+      logger: { warn: () => {} },
       upstream: { verify: () => new Promise<never>(() => {}) },
       facilitator,
       channels: [channel],
@@ -725,6 +787,7 @@ describe("createVerifier", () => {
       const check = createChecker({
         network,
         metrics: memoryMetrics().for({ network }),
+        logger: { warn: () => {} },
         upstream: { verify: async () => ({ isValid: true, payer }) },
         facilitator,
         channels: [channel],

@@ -23,11 +23,10 @@ services:
     stop_grace_period: 180s
     environment:
       NETWORK: stellar:pubnet
-      # The router dials facilitator-pubnet:4021 once 0171 adds it to its table
-      # (apps/router/src/main.ts).
+      # The router dials facilitator-pubnet:4021 (apps/router/src/main.ts).
       PORT: "4021"
-      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet; 0171 adds
-      # it to deploy/metrics/prometheus.yml with mainnet's signals.
+      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet
+      # (deploy/metrics/prometheus.yml).
       METRICS_PORT: "9464"
       CLIENT_IP: cloudflare
       DATABASE_URL_FILE: /run/secrets/database-url.pubnet
