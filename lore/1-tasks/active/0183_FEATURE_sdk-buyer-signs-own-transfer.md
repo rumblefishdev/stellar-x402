@@ -68,8 +68,8 @@ the check out.
    the seller. A second entry the library asks no signature for (the source account's, or one that
    came already signed) is refused after the library has simulated the signed payment, as it
    simulates every payment, and before anything is sent to the seller.
-6. **An entry for another account is `payment_failed`.** The library refuses it before it asks the
-   signer.
+6. **An answer that asks the payer for no signature, or another account for one, is
+   `payment_failed`.** The library refuses it before it asks the signer.
 
 ## Acceptance Criteria
 

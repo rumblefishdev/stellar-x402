@@ -85,10 +85,11 @@ The RPC simulates the payment and answers with the authorization to sign, so an 
 ask for any transfer of the payer's, such as its whole balance. Before the signer is asked, the SDK
 compares that authorization with the offer chosen: one `transfer` of the offer's amount, from the
 payer to the offer's `payTo`, on the offer's asset and the buyer's `network`, with no other call
-under it. Anything else is `unexpected_authorization`, and nothing is sent to the seller. An
-authorization for another account is refused before that, as `payment_failed`. No option turns the
-check off. An asset whose `transfer` asks the payer to authorize another contract's call too can't be
-paid.
+under it. Anything else is `unexpected_authorization`, and nothing is sent to the seller. With two
+authorizations, the first may be signed before the second is refused. An answer that asks the payer
+for no signature, or another account for one, is refused before that, as `payment_failed`. No option
+turns the check off. An asset whose `transfer` asks the payer to authorize another contract's call
+too can't be paid.
 
 ## Errors
 
@@ -113,7 +114,8 @@ library's own text, and what a seller or another library wrote is in `cause` onl
 | `payment_unknown`          | after the payment was sent, anything else goes wrong                                                                                                                                                      | `unknown`     |
 
 `paid` says whether money may have moved. `none`: nothing was sent to the seller, and an amount
-already counted went back to the budget (the refusals up to `over_budget` counted nothing).
+already counted went back to the budget (the refusals up to `over_budget` counted nothing). The RPC
+simulates the signed payment before the seller gets it, so one that lies can still submit it.
 `not_settled` and `unknown`: the signed payment left this process and counts as spent, since it
 stays valid until it expires; do not pay again for the same thing without checking. The
 two trustline codes also carry the `account` without the trustline and the `asset`.

@@ -66,8 +66,9 @@ is decided with the owner (options and a recommendation) before it is built.
   another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too. `search_resources`
   does the same since 0179's part 4 (#361).
 - **RPC URL.** `@x402/stellar` 2.31 requires an RPC URL for mainnet (`getRpcUrl` throws without
-  one; testnet has a default), and the SDK's buyer refuses a mainnet config without an `rpc`
-  (0043). The CLI has no setting for it.
+  one; testnet has a default), and the SDK's buyer refuses a mainnet config without an
+  `rpcUrl` (0183). The CLI has no setting for it. One setting must feed both the payment
+  (`createPayingFetch`'s `rpcUrl`) and `check_payment` (`checkPayment`'s `rpc`).
 - **Choosing how to pay (W349 A).** Today the library pays the first offer our filter leaves. Add
   an optional `call_paid_http(…, pay_with: {network, asset})` the agent picks from `get_resource`;
   without it, pay the cheapest allowed offer. Limits apply either way.

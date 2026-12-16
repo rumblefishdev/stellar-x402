@@ -145,9 +145,9 @@ export interface PaymentCall {
   client: x402Client;
   /** The offer chosen, once the client was asked to sign it. */
   paid(): PaidOffer | undefined;
-  /** Why nothing was signed, when the client refused every offer or signing failed. */
+  /** Why there is no payment to send: the client refused every offer, or signing failed. */
   failure(): PaymentError | undefined;
-  /** Returns the counted amount to the budget: for a payment that was never signed or sent. */
+  /** Returns the counted amount to the budget: for a payment never sent to the seller. */
   giveBack(): Promise<void>;
 }
 

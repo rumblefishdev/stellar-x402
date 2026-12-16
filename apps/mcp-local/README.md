@@ -161,11 +161,11 @@ malformed key is refused without repeating it.
   then forgets everything spent, today and before, for every key that uses that
   directory. A running server opens the database for each payment, so after the reset it counts in
   the new file with every other server.
-- **A refund that cannot be written stays counted.** When a payment fails before it is signed, its
-  amount goes back to the daily budget, on the day the payment was counted on (a payment counted at
-  23:59 UTC and refunded after midnight goes back to the day before). If the database cannot be
-  written at that moment, the amount stays counted for that day (the log says so). Too strict,
-  never too loose.
+- **A refund that cannot be written stays counted.** When a payment fails before it is sent to the
+  seller, its amount goes back to the daily budget, on the day the payment was counted on (a payment
+  counted at 23:59 UTC and refunded after midnight goes back to the day before). If the database
+  cannot be written at that moment, the amount stays counted for that day (the log says so). Too
+  strict, never too loose.
 - **Every payment sent counts against the budget**, even one the seller refuses afterwards; a
   payment that could not be signed (for example, too little USDC) does not.
 - **Sellers are reached only at public addresses over https.** A host whose DNS name points into a
