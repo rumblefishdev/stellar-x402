@@ -1,6 +1,7 @@
 // The monitoring VM's rules against the alarm rows they come from (lore 0139 step 6).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { byName } from "@stellar-x402/metrics-catalog";
 import { expect, test } from "vitest";
 import { INFRA_ROOT } from "../src/lib/names.js";
 import { buildRules, ruleFile } from "../src/lib/rules.js";
@@ -78,11 +79,79 @@ test("pubnet adds alert instances, not rules", () => {
   const one = { ...allOn(), networks: ["stellar:testnet" as const] };
   const two = buildRules(allOn()).rules;
   expect(two.map((r) => r.alert)).toEqual(buildRules(one).rules.map((r) => r.alert));
-  // Only a stamp's absent() names a network: it can't tell one network's from another's otherwise.
+  // Only an absent() names a network: it can't tell one network's from another's otherwise.
   for (const r of two)
     for (const m of r.expr.matchAll(/network="[^"]+"/g))
       expect(r.expr.slice(0, m.index)).toMatch(/absent\([a-z_]+\{[^}]*$/);
-  for (const r of two) expect(r.annotations.description).not.toMatch(/stellar:(testnet|pubnet)/);
+  // A text takes the network from the alert, in units and paths too.
+  for (const r of two) expect(r.annotations.description).not.toMatch(/testnet|pubnet/);
+});
+
+test("facilitator-silent expects every network we serve", () => {
+  const silent = buildRules(allOn()).rules.find((r) => r.alert === "x402-facilitator-silent")!;
+  expect(silent.expr).toBe(
+    ["stellar:testnet", "stellar:pubnet"]
+      .map((n) => `absent(facilitator_started_timestamp_seconds{project="x402",network="${n}"})`)
+      .join(" or "),
+  );
+});
+
+const HOST_PROBE = readFileSync(join(INFRA_ROOT, "../deploy/libexec/x402-host-probe"), "utf8");
+
+/** The series collection labels with `network`: the facilitator's, and what the probe has per network. */
+function perNetwork(metric: string): boolean {
+  if (metric === "facilitator_started_timestamp_seconds") return true;
+  const loop = HOST_PROBE.match(/^for network in \$X402_NETWORKS; do\n([^]*?)^done$/m)![1]!;
+  const probed = [
+    ...[...loop.matchAll(/^ +emit (\w+)/gm)].map((m) => m[1]),
+    ...[...HOST_PROBE.matchAll(/'(\w+)\{network=/g)].map((m) => m[1]),
+  ];
+  const name = metric.replace(/_last_read_timestamp_seconds$/, "");
+  return probed.includes(metric) || byName(name)?.namespace === "x402-facilitator";
+}
+
+/** The calls open around position `at` of an expression: `["label_replace", "sum by (network)"]`. */
+function callsAround(expr: string, at: number): string[] {
+  const open: string[] = [];
+  for (let i = 0; i < at; i++) {
+    if (expr[i] === "(") open.push(expr.slice(0, i).match(/(\w+ by \([^()]*\)|\w*) ?$/)![1]!);
+    if (expr[i] === ")") open.pop();
+  }
+  return open;
+}
+
+test("no rule reads two networks as one, so a healthy one can't hide the other (0171)", () => {
+  // Holds before mainnet joins the lists below: a sum, a maximum or a join over both networks, or an
+  // absence of either, is quiet while one of them is healthy.
+  const read = new Set<string>();
+  for (const r of buildRules(allOn()).rules)
+    for (const m of r.expr.matchAll(/\b([a-z_]+)\{[^}]*\}/g)) {
+      if (!perNetwork(m[1]!)) continue;
+      read.add(m[1]!);
+      const where = `${r.alert}: ${m[1]}`;
+      for (const call of callsAround(r.expr, m.index)) {
+        if (/^(sum|min|max)\b/.test(call)) expect(call, where).toMatch(/ by \(network\b/);
+        if (/^absent/.test(call)) expect(m[0], where).toContain('network="');
+      }
+      expect(r.expr, where).not.toContain(" on() ");
+    }
+  for (const metric of ["search_model_up", "wal_push_age_seconds", "watchdog_restarts_total"])
+    expect(read).toContain(metric);
+});
+
+test("the host probe, the agent's scrape and the rules know the same networks (0171)", () => {
+  // One that joins a single list is half watched: scraped with no rule that expects it, or expected
+  // with no probe to see its backups.
+  const probed = HOST_PROBE.match(/X402_NETWORKS:=([a-z ]+)\}/)![1]!.split(" ");
+  const scrape = readFileSync(join(INFRA_ROOT, "../deploy/metrics/prometheus.yml"), "utf8");
+  const scraped = [
+    ...scrape.matchAll(/- targets: \[facilitator-.*\]\n +labels: \{ network: "(.+)" \}/g),
+  ].map((m) => m[1]);
+  // Every facilitator's target sets the label, or its series would join another network's.
+  expect(scraped).toHaveLength([...scrape.matchAll(/^ +- targets: .*facilitator-/gm)].length);
+  const { networks } = production();
+  expect(probed.map((n) => `stellar:${n}`).sort()).toEqual([...networks].sort());
+  expect(scraped.sort()).toEqual([...networks].sort());
 });
 
 test("every Event row is a branch of one rule, and the rule sets no check of its own", () => {

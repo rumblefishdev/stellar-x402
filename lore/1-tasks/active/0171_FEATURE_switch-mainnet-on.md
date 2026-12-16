@@ -215,12 +215,11 @@ hub sees from that moment.
 - `stellar:pubnet` in infra's `networks`, its fee account and its scrape target, with the alarms
   fired once; `budget-nearing` for `free` can fire only on mainnet, the one network that reads a
   key.
-  - The alarm texts that aren't one network's (`uptime`, `facilitator-silent`, `facilitator-failed`,
-    `watchdog-restart`, the search ones) name the facilitator's unit and directory through
-    `facilitatorInstances` (`infra/src/lib/names.ts`), which joins the networks with " or ". With
-    one network that reads `x402@testnet`; with two it would read `x402@testnet or pubnet`, which
-    names no unit. Make each of them one alarm per network, or word them for both, when
-    `stellar:pubnet` joins `networks`.
+  - Done: each alarm's text names its own network's unit and directory, through the alert's
+    `network` label.
+  - `watch-errors` in CloudWatch counts a failed run of the off-server check, whichever network it
+    missed. Once mainnet joins `networks`, one network's unread balance keeps it on and the other's
+    sends no message: make it one alarm per network then.
 - From the review of mainnet's unit (#321, 2026-12-09), before its first start:
   - Done: OpenBao's unit reports ready once both networks' sockets exist
     (`deploy/systemd/x402-openbao.service`), as `x402@pubnet` orders itself after it.
@@ -244,17 +243,13 @@ hub sees from that moment.
     - `http-500`, `verify-rpc-unavailable`, `facilitator-failed` and `watchdog-restart` don't say
       which network.
 
-    A `network` label on each facilitator's scrape target, and rules grouped by it, settle the
-    facilitator's own metrics; the host probe's two counters need the unit's network passed in.
-    `deploy/metrics/prometheus.yml`, ADR 0011, `docs/monitoring.md` and the test "pubnet adds
-    alert instances, not rules" say today that every series carries its network. Add a rule test
-    with both networks.
-  - `sweeps-stopped` (critical) and `store-outage` on mainnet name testnet's unit in their text,
-    so whoever is on call would restart the healthy facilitator: `anyNetwork()` in `rules.ts`
-    doesn't replace `@testnet`.
+    Done: every rule on a network's own series groups and joins by `network`, the alert's text takes
+    its unit from that label, and `deploy/metrics/rules/two-networks.test.yml` shows both networks.
+    Left: the rules loaded on the monitoring VM once the server's series carry the label, then
+    mainnet in the probe's, the scrape's and infra's lists, in one change.
   - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
-  - The dashboard's panels without a network (up, uptime, requests, catalog, OpenBao, backup and
-    WAL ages) show the healthy network's value.
+  - The dashboard's panels of requests, the catalog and OpenBao still show both networks as one; up,
+    uptime, and the backup and WAL ages show each.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
   - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by

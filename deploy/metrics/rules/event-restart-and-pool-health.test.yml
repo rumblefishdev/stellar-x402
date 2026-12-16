@@ -33,7 +33,7 @@ tests:
     input_series:
       - series: 'settlement_history_gone_total{project="x402",network="stellar:testnet"}'
         values: '0x4 1x16 stale _x80 1x40'
-      - series: 'facilitator_started_timestamp_seconds{project="x402"}'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
         values: '0x20 stale _x80 1530x40'
     alert_rule_test:
       - eval_time: 30m
@@ -81,7 +81,7 @@ tests:
     input_series:
       - series: 'settlement_history_gone_total{project="x402",network="stellar:testnet"}'
         values: '0x4 1x16 stale _x80 1x200'
-      - series: 'facilitator_started_timestamp_seconds{project="x402"}'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
         values: '0x20 stale _x80 1530x200'
     alert_rule_test:
       - eval_time: 30m
@@ -100,7 +100,7 @@ tests:
     input_series:
       - series: 'settlement_history_gone_total{project="x402",network="stellar:testnet"}'
         values: '0x4 1x200'
-      - series: 'facilitator_started_timestamp_seconds{project="x402"}'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
         values: '0x204'
     alert_rule_test:
       - eval_time: 30m

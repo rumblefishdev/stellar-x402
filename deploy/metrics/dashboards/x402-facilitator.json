@@ -81,7 +81,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(up{project=\"x402\",job=\"facilitator\"})",
+          "expr": "max by (network) (up{project=\"x402\",job=\"facilitator\",network=~\"$network\"})",
+          "legendFormat": "{{network}}",
           "instant": true
         }
       ],
@@ -145,7 +146,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "time() - max(facilitator_started_timestamp_seconds{project=\"x402\"})",
+          "expr": "time() - max by (network) (facilitator_started_timestamp_seconds{project=\"x402\",network=~\"$network\"})",
+          "legendFormat": "{{network}}",
           "instant": true
         }
       ],
@@ -1799,7 +1801,7 @@
             "uid": "prometheus"
           },
           "expr": "backup_age_seconds{project=\"x402\",drill=\"\"}",
-          "legendFormat": "backup"
+          "legendFormat": "backup {{network}}"
         },
         {
           "refId": "C",
@@ -1808,7 +1810,7 @@
             "uid": "prometheus"
           },
           "expr": "wal_push_age_seconds{project=\"x402\",drill=\"\"}",
-          "legendFormat": "WAL push"
+          "legendFormat": "WAL push {{network}}"
         }
       ],
       "fieldConfig": {
@@ -1945,7 +1947,7 @@
             "uid": "prometheus"
           },
           "expr": "up{project=\"x402\"}",
-          "legendFormat": "{{job}}"
+          "legendFormat": "{{job}} {{network}}"
         }
       ],
       "fieldConfig": {
