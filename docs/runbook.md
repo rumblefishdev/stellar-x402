@@ -3310,8 +3310,8 @@ between them starts the database with no push of its WAL.
    start: one that is down fails it.
 
    **Its alarms** come on now, after the first part of step 7, the fee account's XLM. Without the
-   account `x402-balance-stale` fires, and so does `watch-errors`, which then stays in ALARM and
-   hides a failed read of testnet's. Then, in this order:
+   account `x402-balance-stale` fires, and so do `watch-errors` and mainnet's `watch-silent`, until
+   it exists. Then, in this order:
 
    1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
    2. The new rule file on the monitoring VM. The rules before it read both networks as one: once

@@ -35,6 +35,7 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
+| `watch-silent`            | `watch`     | Not deployed yet     | Not fired: no hand-written point can stop the check's own. One per network (lore 0171)                                                                                                                                    |
 | `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                                                          |
 | `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                                                            |
 | `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                                                          |
@@ -394,7 +395,22 @@ meanwhile; the other section still published.
    counts too. Check it in a browser; it usually passes by itself.
 
 While this alarm stays in ALARM, a failure of the other section sends no new message: both share
-it. Read the log for every `watch_section_failed` until it is back to OK, not only the first one.
+it, and so do both networks. [watch-silent](#watch-silent) fires for each network on its own. Read
+the log for every `watch_section_failed` until this alarm is back to OK, not only the first one.
+
+### watch-silent
+
+One network's balance (read through the RPC) or protocol (read from Horizon) was not published for
+15 minutes. That section's alarms on that network keep their last state meanwhile. Each network has
+its own alarm, so a failure on testnet doesn't hide one on mainnet.
+
+1. [watch-no-invocations](#watch-no-invocations) fires too: the check doesn't run at all. Start
+   there.
+2. Otherwise follow [watch-errors](#watch-errors), which usually fires beside it. A read that fails
+   in only some of the runs fires `watch-errors` alone.
+3. `watch-errors` fires with `Account not found` and this alarm stays quiet: root on the server may
+   be writing the balance itself to hide a theft of the facilitator key
+   ([threat model](threat-model.md), Root on the server forges metric points).
 
 ### watch-no-invocations
 
@@ -1089,8 +1105,8 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 23 alarms in production: the off-server check's (`balance-low` and
-  `balance-critical`, one of each per network, `watch-errors`, `watch-no-invocations`,
+- What stays in CloudWatch, 25 alarms in production: the off-server check's (`balance-low` and
+  `balance-critical` and `watch-silent`, one of each per network, `watch-errors`, `watch-no-invocations`,
   `upstream-changed`,
   `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
   and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`), the sellers probe's (`sellers`),
@@ -1228,8 +1244,8 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
 | `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
-| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
-| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
+| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low), [watch-silent](#watch-silent)             |
+| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed), [watch-silent](#watch-silent)                                          |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
 | `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent)                                    |
 | `account_state_mismatches`                  | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
@@ -1251,8 +1267,8 @@ How an alarm was fired on purpose, so it can be done again. Times are UTC. The d
 
 - **Before:** say in `#stellar-x402-bot` that a drill is starting, so no one tops up or reads
   `balance-critical` as a theft. Check that the latest real `spendable_stroops` is above 25 XLM
-  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`
-  and `watch-no-invocations` are OK: without the check's next point both alarms stay in ALARM.
+  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`,
+  testnet's `watch-silent` and `watch-no-invocations` are OK: without the check's next point both balance alarms stay in ALARM.
   Write the fake point for `stellar:testnet` only, never for a pubnet network.
 - **How:** one fake `spendable_stroops` point of 50,000,000 stroops (5 XLM), below both
   thresholds (25 and 10 XLM), written by hand at 11:19:01 with the `stellar` SSO profile:

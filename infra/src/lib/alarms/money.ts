@@ -54,6 +54,24 @@ export function addMoneyAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
+    // One per network: watch-errors counts both networks' failures as one, so a failure on testnet
+    // would hide one on mainnet.
+    f.silence("watch-silent", {
+      group: "watch",
+      network,
+      signal: {
+        each: {
+          balance: { catalog: "spendable_stroops", dims: { network } },
+          protocol: { catalog: "protocol_version", dims: { network } },
+        },
+      },
+      description: {
+        what: `The off-server check published no balance (its RPC) or no protocol (Horizon) of ${network} for 15 minutes, so that section's alarms on ${network} keep their last state. It fires beside watch-no-invocations when the check doesn't run at all.`,
+        next: `Read the ${n.watchFunction} log for watch_section_failed: it names the section, the network and the error.`,
+        noData: "Breaching: silence is what this alarm is for.",
+      },
+    });
+
     f.level("account-state", {
       group: "watchSecurity",
       network,
@@ -100,6 +118,8 @@ export function addMoneyAlarms(f: Alarms, c: EnvironmentConfig): void {
     },
   });
 
+  // Kept beside watch-silent: root on the server can write x402-watch points, so it can fake the
+  // ones watch-silent waits for, but never AWS/Lambda's.
   f.level("watch-errors", {
     group: "watch",
     signal: { aws: "AWS/Lambda", metric: "Errors", dims: { FunctionName: n.watchFunction } },

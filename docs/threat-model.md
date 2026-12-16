@@ -881,10 +881,13 @@ and the two Lambdas off the server, the uptime probe and the check that watches 
   check reads. This is untested, but nothing stops it.
 - **Mitigation:** Each alarm on an off-server metric uses the statistic a forged point can't hide
   a real one behind: `Minimum` for a balance and for `ready`, `Maximum` for a count. Root can't
-  stop the Lambdas from the server, and their silence is read from `AWS/Lambda`.
-- **Residual risk:** Forged points can raise false alarms. Metrics the server writes itself, such
-  as `fee_charged_stroops`, can be forged or held back; the weekly review sets the fee spend
-  against the balance, which comes from off the server.
+  stop the Lambdas from the server, and their silence and their failed runs are read from
+  `AWS/Lambda` (`watch-no-invocations`, `watch-errors`), which root can't write.
+- **Residual risk:** Forged points can raise false alarms. They can also quiet `watch-silent`, the
+  alarm on one network's missing reads. `watch-errors` still fires, but it counts both networks, so
+  while one network's reads already fail, forged points can hide the other's. Metrics the server
+  writes itself, such as `fee_charged_stroops`, can be forged or held back; the weekly review sets
+  the fee spend against the balance, which comes from off the server.
 
 #### A flood of effects on our accounts
 
