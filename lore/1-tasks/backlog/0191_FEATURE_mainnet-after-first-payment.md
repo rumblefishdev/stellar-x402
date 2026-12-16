@@ -29,7 +29,10 @@ what comes between that payment and the first seller's key, and then the rest of
 ## Context
 
 - Until the alarms run, nobody is told when mainnet stops. While it doesn't answer, `/supported` is
-  a 503 for testnet too; the way back is the router's previous image.
+  a 503 for testnet too; the way back is the router's previous image. A seller that already runs
+  keeps its payments. One that starts in that time (tried on `@x402/express` 2.31.0) answers 500 on
+  its paid routes and recovers by itself once mainnet answers; one that waits for `initialize()`
+  itself, or our Rust crate's `PaymentGate::connect`, doesn't start (from the review of #387).
 - The code of the alarms, the probes and the dashboards is on `develop` (#379, #383, #384, #388,
   #389). None of it is deployed.
 - The start still needs an answer from every RPC URL (decided 2026-12-16, #390 closed). One that
@@ -48,7 +51,11 @@ what comes between that payment and the first seller's key, and then the rest of
    the playbook on the server refuses the images from before #381, as a way back too. After it, the
    threat model's line that the check isn't on the server yet goes.
 4. Infra's Watch and Uptime stacks, then the Alarms stack, and each of mainnet's alarms fired once.
+   `x402-production-uptime-pubnet` is the one that tells of the 503 on `/supported` (Context).
 5. An API key on testnet as on mainnet (#370), once the Prices API and the explorer's API hold one.
+   #370 also makes the e2e suite send `E2E_API_KEY`, which nothing reads yet. The repository secret
+   is set before testnet requires a key: without it the `payment` jobs of the facilitator's and the
+   router's deploys end in a 401, and no image gets the `paid on testnet` mark mainnet's deploy needs.
 6. A restore drill of mainnet's database now that it has tables, with the rows compared.
 7. The fee account's XLM or the daily budget: the account holds 20 XLM, while `global` allows 50 XLM
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
