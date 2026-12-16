@@ -72,7 +72,7 @@ export async function signTransfer(
       .setTimeout(0)
       .build();
 
-  // Throws for any answer but a success, and names what the asset contract refuses: a missing
+  // Throws when the transfer would fail, and names what the asset contract refuses: a missing
   // trustline or a balance too low.
   const simulation = await server.simulateTransaction(transactionWith([]));
   handleSimulationResult(simulation, { payer, payee: payTo, asset });

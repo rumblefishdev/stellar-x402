@@ -84,5 +84,5 @@ with no way to leave this out. The RPC never gets the signed payment.
       else, and the RPC never gets a signed entry
 - [x] When signing fails, `paid` is `none` and the day's budget is as before the call
 - [x] No option of `createPayingFetch` has it sign an entry of the caller's or the RPC's
-- [ ] A real payment on testnet through the MCP server still settles
+- [x] A real payment on testnet through the MCP server still settles
 - [x] The threat model names it
