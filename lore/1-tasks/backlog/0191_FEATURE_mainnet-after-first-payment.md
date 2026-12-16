@@ -22,7 +22,7 @@ history:
 
 ## Summary
 
-0171 opens mainnet as far as one small payment with our own key. Mainnet refuses a payment without
+0171 opened mainnet as far as one small payment with our own key (2026-12-16). Mainnet refuses a payment without
 an API key of its own registry, so no seller can pay through it until we issue one. This task holds
 what comes between that payment and the first seller's key, and then the rest of 0171's list.
 

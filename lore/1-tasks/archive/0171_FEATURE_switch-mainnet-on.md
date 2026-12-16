@@ -2,7 +2,7 @@
 id: "0171"
 title: "Switch mainnet on: the facilitator, the router's defaults and the portal"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 3
 related_adr: ["0004", "0011", "0012", "0013", "0018"]
@@ -118,6 +118,13 @@ history:
       Narrowed to mainnet's first payment, with our own key: it comes before mainnet's alarms, the
       key on testnet and the signature check on the server. All of that and the rest of the list
       moved to 0191. The fee account exists and holds 20 XLM.
+  - date: "2026-12-16"
+    status: completed
+    who: karolkow
+    note: >
+      Mainnet settled its first payment at 15:07:40 UTC: 0.01 XLM, `exact`, through the one address,
+      with mainnet's first API key. Testnet still settles: the e2e suite passed at 7a8ed245, 32 tests
+      and 1 skipped. Only our own key exists on mainnet. The alarms and the rest are in 0191.
 ---
 
 # Switch mainnet on: the facilitator, the router's defaults and the portal
@@ -130,7 +137,7 @@ doesn't need is in 0191.
 
 ## Context
 
-- Mainnet takes only a key of its own registry, and none is issued yet. So after the router's deploy
+- Mainnet takes only a key of its own registry, and only ours is issued. So after the router's deploy
   only we can pay, and 0191 finishes the alarms, the tunnel and the rest before the first seller's
   key (decided 2026-12-16; before, the whole list came first).
 - Accepted until then: nobody is told when mainnet stops, and while it doesn't answer, `/supported`
@@ -147,22 +154,46 @@ doesn't need is in 0191.
 
 ## Implementation
 
-Left, in order (runbook, Opening mainnet, steps 8 and 9):
+In order (runbook, Opening mainnet):
 
-1. The signature of our images (#381) and the router that knows mainnet (#378), merged. Old scripts on
-   the server deploy a signed image too; the server checks the signature from 0191's playbook on.
-2. One promotion of `develop` to production (#387).
-3. Testnet's deploy, with its payment.
-4. The router's deploy, with its payment. Then `/supported` lists both networks. The e2e suite runs
-   once: its two 401 tests expect mainnet from then on (`e2e/test/service.e2e.test.ts`, 0179).
-5. Mainnet's first API key, by the command on the server.
-6. One small `exact` payment on mainnet, checked on chain.
-
-Done before: mainnet's files, backups, key and database on the server, its first deploy, its fee
-account and first channel; the parity test; alarms, probes and dashboards per network in the code.
+1. Mainnet's files, backups, key and database on the server, its first deploy, its fee account and
+   first channel. In the code: the parity test, and alarms, probes and dashboards per network.
+2. The signature of our images (#381) and the router that knows mainnet (#378).
+3. One promotion of `develop` to production (#387, 7a8ed245). Each of the three images carried its
+   workflow's signature, checked before its deploy was approved.
+4. Testnet's deploy, with its payment.
+5. The router's deploy, with its payment, after mainnet's facilitator answered `ready` on the server.
+   Then `/supported` listed both networks, and mainnet answered 401 without a key.
+6. Mainnet's first API key, `operator:mainnet-first-payment`.
+7. One `exact` payment of 0.01 XLM on mainnet, verified, settled and checked on chain. The fee account
+   paid 0.0011078 XLM for it.
 
 ## Acceptance Criteria
 
-- [ ] A mainnet payment is verified and settled through the one address, and a testnet payment still is
-- [ ] `/supported` lists both networks
+- [x] A mainnet payment is verified and settled through the one address, and a testnet payment still is
+- [x] `/supported` lists both networks
 - [x] The parity test passes, and fails when a testnet unit is added without its mainnet one
+
+## Issues Encountered
+
+- **The promotion's approval went stale once.** Its head is `develop`, so a merge there after the
+  approval dismissed it. It was approved again and merged at once.
+- **The skipped e2e test** is the one for an address without mainnet.
+
+## Design Decisions
+
+### From Plan
+
+1. **Mainnet opens with `exact` only,** and before the security review (0121).
+2. **Testnet stays the router's default network.** 0191 changes it.
+
+### Emerged
+
+3. **The first payment comes before mainnet's alarms** (decided 2026-12-16). With no key issued but
+   ours, no seller depends on mainnet yet.
+4. **The server checks signatures only after that payment.** The check comes with the playbook, which
+   waits for the alert rules. Until then a deploy takes any image in our registry (threat model).
+
+## Future Work
+
+0191: the tunnel's own networks, the alarms, an API key on testnet, then sellers.
