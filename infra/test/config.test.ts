@@ -91,9 +91,11 @@ describe("envs/production.json", () => {
   });
 
   test("reads each fee account through the first RPC of its facilitator's list", () => {
+    const first = (list: string) =>
+      readFileSync(join(INFRA_ROOT, "../deploy", list), "utf8").split(",")[0];
     expect(production().watch.rpcUrls).toEqual({
-      "stellar:testnet": "https://soroban-testnet.stellar.org",
-      "stellar:pubnet": "https://mainnet.sorobanrpc.com",
+      "stellar:testnet": first("testnet/rpc-urls.testnet"),
+      "stellar:pubnet": first("pubnet/rpc-urls.pubnet"),
     });
   });
 

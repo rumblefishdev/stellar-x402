@@ -3195,8 +3195,10 @@ refuses mainnet.
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
 Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
-([monitoring](monitoring.md)); the sellers' check alone reads testnet only. Still to come with task
-0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+([monitoring](monitoring.md)). Two read testnet alone: the sellers probe, since mainnet has no
+sellers yet, and `uptime`, which follows the router's default network. So a mainnet facilitator
+that runs but isn't ready, without its lease for example, raises no alarm. Still to come with task
+0171: a readiness signal for each network, and a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
 `production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
@@ -3309,22 +3311,25 @@ between them starts the database with no push of its WAL.
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
-   **Its alarms** come on now, after the first part of step 7, the fee account's XLM. Without the
-   account `x402-balance-stale` fires, and so do `watch-errors` and mainnet's `watch-silent`, until
-   it exists. Then, in this order:
+7. **Its fee account, its alarms and the rest of its channels,** in this order. XLM to the fee
+   account (Topping up the fee account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle`
+   refuses every payment once less than 5 XLM is left to spend.
+
+   **Its alarms** only then: without the account `x402-balance-stale` fires, and so do
+   `watch-errors` and mainnet's `watch-silent`, until it exists.
 
    1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
-   2. The new rule file on the monitoring VM. The rules before it read both networks as one: once
-      mainnet's series arrive, a healthy mainnet would hide testnet's stopped facilitator, its WAL
-      and its backups.
+   2. The new rule file on the monitoring VM, by its pin in `soroban-infrastructure`
+      ([infra/README.md](../infra/README.md#alarm-groups)). The rules before it read both networks
+      as one: once mainnet's series arrive, a healthy mainnet would hide testnet's stopped
+      facilitator, its WAL and its backups.
    3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
       counts it as missing, and then fires.
-   4. Infra's Watch stack, then its Alarms stack.
+   4. Infra's Watch stack, then its Alarms stack and its delivery test
+      ([infra/README.md](../infra/README.md#commands)).
 
-7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
-   account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less
-   than 5 XLM is left to spend. Then step 5's command again for 19 more channels, 20 with the first
-   (ADR 0013's ~30 XLM of reserves). Add them to
+   **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
+   ~30 XLM of reserves). Add them to
    `CHANNELS_PUBNET` in `/srv/x402/pubnet/.env`, beside the first, and restart, a drain:
 
    ```sh

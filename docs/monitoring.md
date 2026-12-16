@@ -385,7 +385,7 @@ meanwhile; the other section still published.
 2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
    `infra/envs/production.json`) is down or slow. Each is the
    first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
-   facilitator is failing over too ([rpc-on-fallback](#rpc-on-fallback)).
+   facilitator is probably failing over too ([rpc-on-fallback](#rpc-on-fallback)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
    Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
    funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
