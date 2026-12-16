@@ -846,7 +846,8 @@ plaintext.
   server checks that our workflow built the image on `deploy/production` and signed it, for the
   router, the portal and each facilitator, so neither a stolen deploy key nor a pushed image puts
   other code here (task 0171, `x402-verify-image`).
-- **Residual risk:** The check trusts whoever can change `deploy/production` (ADR 0011), Sigstore
+- **Residual risk:** The check is on the server only from task 0191's playbook on; until then a deploy
+  takes any image in our registry. It trusts whoever can change `deploy/production` (ADR 0011), Sigstore
   and GitHub, and doesn't stop root on the server. A stolen deploy key can still deploy any
   image our workflow signed: an older one, or one whose deploy nobody has approved yet, since the
   image is signed when it is built. A key read here spends its owner's budgets until someone notices, and

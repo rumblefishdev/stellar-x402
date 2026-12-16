@@ -413,11 +413,12 @@ hash.
 
 ### A refused image
 
-Every deploy, from GitHub or by hand, of a facilitator, the router or the portal, first checks on the
-server that the image carries the signature of the workflow that builds it, on `deploy/production`
-(`x402-verify-image`, which runs cosign from its pinned image). Without it the deploy fails before
-the pull: nothing restarts, and `digest` and `digest.good` stay. GitHub's `deploy` job shows only
-that the unit failed; the reason is in the deploy's log, cosign's line first:
+On the server from task 0191's playbook on. Every deploy, from GitHub or by hand, of a facilitator,
+the router or the portal, first checks on the server that the image carries the signature of the
+workflow that builds it, on `deploy/production` (`x402-verify-image`, which runs cosign from its
+pinned image). Without it the deploy fails before the pull: nothing restarts, and `digest` and
+`digest.good` stay. GitHub's `deploy` job shows only that the unit failed; the reason is in the
+deploy's log, cosign's line first:
 
 ```
 Error: no signatures found
@@ -440,18 +441,26 @@ failed job. There is no switch to skip the check.
 Revert the application's change on `deploy/production` instead, never the whole promotion that
 brought the signing: without **Sign the image** its workflow builds an image the server refuses.
 
-**Once, when the check first reaches the server:** the promotion that brings it changes all three
-workflows, so each builds and signs an image. Before it, approve or reject every deploy run that
-still waits: a newer run queues behind it, and the server would refuse its unsigned image. Run the
-playbook only once the three image jobs have ended well. With the new scripts on the server and no
-signed image yet, every deploy is refused. Then check each new digest on the server, and approve the
-three deploys once all three pass:
+**Once, when the check first reaches the server** (task 0191). The promotion that brings the signing
+changes all three workflows, so each builds and signs an image. The server checks nothing until the
+playbook brings `x402-verify-image`; until then it deploys signed and unsigned images alike. In this
+order:
 
-```sh
-sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml
-sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-router@sha256:… deploy-router-production.yml
-sudo /usr/local/libexec/x402/x402-verify-image ghcr.io/rumblefishdev/x402-portal@sha256:… deploy-portal-production.yml
-```
+1. **Before that promotion's merge,** approve or reject every deploy run that still waits: a newer
+   run queues behind it.
+2. **Before each approval,** check the new digest from a checkout of `deploy/production`, on any
+   machine with Docker and GNU `timeout`. A signing that went wrong shows here, not once the server
+   refuses every deploy:
+
+   ```sh
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-facilitator@sha256:… deploy-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-router@sha256:… deploy-router-production.yml
+   deploy/libexec/x402-verify-image ghcr.io/rumblefishdev/x402-portal@sha256:… deploy-portal-production.yml
+   ```
+
+3. **The playbook** only once testnet, mainnet, the router and the portal each run a signed image:
+   from then on no unsigned one can be deployed, as a way back neither. Then the same check once on
+   the server, with `sudo /usr/local/libexec/x402/x402-verify-image`.
 
 ## Rollback
 
@@ -3348,8 +3357,8 @@ between them starts the database with no push of its WAL.
      done | grep 'paid on testnet'
    ```
 
-   Then on the server, with that digest. The server refuses one **Deploy production** didn't sign
-   (Deploy, A refused image), so testnet must already run an image from after that check:
+   Then on the server, with that digest. Once the server checks signatures, it refuses one **Deploy
+   production** didn't sign (Deploy, A refused image):
 
    ```sh
    sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
