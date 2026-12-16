@@ -693,9 +693,36 @@ simulation of `settle_upto` at the maximum (spec §6), straight on the RPC, neve
   (624,875 stroops against 22,895 for one call), so a `C…` seller's payment's fee waits for
   `/settle`'s enforcing simulation.
 
-`/settle` refuses every `upto` payment with
-`unsupported_scheme` before recording anything, and `/supported` doesn't list `upto`. With the flag
-off, an `upto` payment is refused as before.
+`/settle` settles a **self-managed** `upto` payment (task 0015, slice 3) through the same claim,
+record, budget, lease and hooks as `exact`. `requirements.amount` is now the actual charge, and the
+seller adds `payload.receiverAuthorization`, its signed entry for exactly that call:
+
+- **The checks again,** against the maximum the client signed, read from its entry: the actual
+  amount must be from 0 to it (`invalid_upto_stellar_payload_settlement_exceeds_amount`), and the
+  seller's entry must be one address entry of `extra.receiverAuthorizer` for exactly `settle_upto`
+  with the actual amount, no sub-invocations, expiring no later than the client's allowance
+  (`invalid_upto_stellar_payload_receiver_authorization`).
+- **One enforcing simulation at the actual amount** with both signed entries, sourced from the fee
+  account, before the claim: it checks both signatures (a `C…` client's and a `C…` seller's too),
+  both nonces, writes of `from` −actual and `payTo` +actual with the allowance keeping the maximum
+  less the actual amount, and `UPTO_MAX_FEE_STROOPS`. The maximum isn't simulated again, so a
+  client whose balance still covers the actual charge settles.
+- **A refusal writes no record** under the client's nonce: the seller's corrected call is checked
+  again, and can settle the same entry until its allowance expires.
+- **The pool** submits `settle_upto` with both entries unchanged, under `UPTO_MAX_FEE_STROOPS` in
+  place of `MAX_FEE_STROOPS`, bounded by the earlier of the two entries' expiries, and checks its
+  own simulation the same way. `beforeSubmit` gets the actual amount and `upto`'s ceiling. The
+  success answer carries `amount`.
+- **A zero amount** is recorded as settled and sends nothing, with no `beforeSubmit`: the answer is
+  a success with `transaction: ""` and `amount: "0"`. The same entry can't settle again here, but
+  on chain the client's nonce stays unused until its entry expires, so another facilitator could
+  still settle it with a new authorization from the seller.
+
+A **facilitator-delegated** payment (`extra.receiverAuthorizer` is the fee account) is still refused
+with `unsupported_scheme` before anything is recorded, until the facilitator can check that the
+caller owns the offer's `payTo` (ADR 0018) and sign its own entry (ADR 0017). `upto` settlements stay
+out of the catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto`
+payment is refused with `unsupported_scheme` before anything is recorded.
 
 ## `/settle` answers
 
