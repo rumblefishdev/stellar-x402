@@ -16,7 +16,7 @@ const dashboards = readdirSync(DIR).map((f) => ({
 }));
 // Series that aren't the catalog's: node_exporter's, the agent's own, and the liveness series.
 const OTHER = /^(node_|prometheus_remote_storage_|up$|facilitator_started_timestamp_seconds$)/;
-const KNOWN = new Set(CATALOG.map((m) => m.name));
+const KNOWN = new Set<string>(CATALOG.map((m) => m.name));
 
 test.each(dashboards)(
   "$file reads only series that exist, from the provisioned datasource",
