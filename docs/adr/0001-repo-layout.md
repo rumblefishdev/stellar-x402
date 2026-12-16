@@ -9,7 +9,8 @@
 The project ships a facilitator, the Bazaar, an MCP server, SDK helpers, a Soroban contract,
 examples, a conformance report and docs. Most of it shares types and config and is released
 together. Some work must land in other repos: the `upto` scheme in `x402-foundation/x402` and
-the developer guide in `stellar/stellar-docs`.
+an entry for our facilitator in `stellar/stellar-docs` (at first the whole developer guide was to
+go there; see the 2026-12-15 amendment below).
 
 ## Decision
 

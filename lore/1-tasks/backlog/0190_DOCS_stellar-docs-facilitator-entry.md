@@ -84,7 +84,9 @@ community facilitators, so that I find it, its source and its docs where I look 
   discovery extension: a resource carrying discovery metadata is cataloged after a settled payment,
   once the facilitator has checked the seller's own unpaid 402, and the catalog is listed at
   `/discovery/resources`. It sponsors the settlement transaction fee, though classic accounts still
-  fund their own base and trustline reserves.
+  fund their own base and trustline reserves. Its
+  [seller guide](https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/developer-guide/seller.md)
+  takes a route from a new testnet account to a listing.
 
   - **Source**: https://github.com/rumblefishdev/stellar-x402
   - **Docs**: https://sorobanscan.com/api/docs/x402
@@ -111,5 +113,7 @@ community facilitators, so that I find it, its source and its docs where I look 
 
 - [ ] A PR to `stellar/stellar-docs` adds our facilitator under Community Facilitators, in the
       Vellar pattern (description, Source, Docs, Note)
+- [ ] The entry links to `docs/developer-guide/seller.md`, as ADR 0001 and
+      `docs/developer-guide/README.md` say it does
 - [ ] Every claim in the entry matches the live facilitator on the day the PR is opened
 - [ ] `docs/developer-guide/README.md` names the upstream PR
