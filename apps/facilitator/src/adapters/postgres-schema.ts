@@ -443,6 +443,25 @@ CREATE TABLE catalog_curation (
 );
 `,
   },
+  {
+    // 0015 slice 4, ADR 0018: who may settle a facilitator-delegated `upto` payment to a payTo.
+    // The payTo is the key, so it has one owner; the owner is an API key owner, like
+    // `api_keys.owner`, with no foreign key, as the link outlives the owner's revoked key. `proof`
+    // says how the link was proved: only `operator` (by hand, testnet) until slice 5 adds the
+    // seller's proofs. The CHECKs repeat the adapter's. Each network has its own database
+    // (ADR 0016), so no network column. A new table, so the release before keeps working: it
+    // never reads it.
+    name: "0023_payto_owners",
+    sql: `
+CREATE TABLE payto_owners (
+  pay_to text PRIMARY KEY CHECK (pay_to ~ '^[GC][A-Z2-7]{55}$'),
+  owner text NOT NULL
+    CHECK (owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(owner) <= 128),
+  proof text NOT NULL CHECK (proof IN ('operator')),
+  linked_at bigint NOT NULL CHECK (linked_at >= 0)
+);
+`,
+  },
 ];
 
 /** Runs in one transaction with the transactional migrations next to it, as before 0067. */

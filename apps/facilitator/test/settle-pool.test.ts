@@ -233,6 +233,7 @@ function setup(
     fees,
     checks,
     store,
+    payToOwners: db.stores().payToOwners,
     hooks: {
       beforeSubmit: async () => ({ allow: true }),
       onFinal: async () => {},

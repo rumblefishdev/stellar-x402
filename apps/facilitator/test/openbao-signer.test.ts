@@ -2,15 +2,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   Account,
+  Address,
   Keypair,
   Networks,
   Operation,
+  StrKey,
   TransactionBuilder,
+  hash,
+  xdr,
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openBaoSigner, SignerError } from "../src/adapters/openbao-signer.js";
+import {
+  AuthEntryRefusedError,
+  openBaoSigner,
+  SignerError,
+} from "../src/adapters/openbao-signer.js";
 import { memoryMetrics } from "../src/metrics.js";
+import { receiverEntry } from "../src/settlement/receiver-entry.js";
+import { clientInvocation, type UptoTerms } from "../src/settlement/verify-upto.js";
 import { fakeOpenBao, type FakeOpenBao } from "./fake-openbao.js";
 
 const KEY = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1));
@@ -244,5 +254,118 @@ describe("openBaoSigner", () => {
     signer.close();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(metrics.value("signer_failures_total", { reason: "sealed", step: "check" })).toBe(1);
+  });
+});
+
+describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
+  const proxy = StrKey.encodeContract(Buffer.alloc(32, 3));
+  const client = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 4));
+  const terms: UptoTerms = {
+    token: StrKey.encodeContract(Buffer.alloc(32, 5)),
+    from: client.publicKey(),
+    to: OTHER.publicKey(),
+    receiverAuthorizer: KEY.publicKey(),
+    maxAmount: 1000n,
+    paymentId: Buffer.alloc(32, 1),
+    validAfter: 1n,
+    deadline: 2n,
+    allowanceExpirationLedger: 1_060,
+  };
+  const clientEntry = () =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: new Address(client.publicKey()).toScAddress(),
+          nonce: xdr.Int64.fromString("42"),
+          signatureExpirationLedger: 1_060,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      ),
+      rootInvocation: clientInvocation(proxy, terms),
+    });
+  const opts = (expirationLedger = 1_050) => ({
+    clientEntry: clientEntry(),
+    expirationLedger,
+    networkPassphrase: Networks.TESTNET,
+  });
+
+  it("signs the fee account's settle_upto entry with the key, valid until the bound", async () => {
+    const fake = await started();
+    const { signer } = setup(fake);
+    const signed = await signer.signAuthEntry(receiverEntry(proxy, terms, 300n, 9n), opts());
+    const credentials = signed.credentials().address();
+    expect(credentials.signatureExpirationLedger()).toBe(1_050);
+    expect(credentials.nonce().toString()).toBe("9");
+    // The signature is the key's over the entry's preimage, the one the host checks.
+    const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
+      new xdr.HashIdPreimageSorobanAuthorization({
+        networkId: hash(Buffer.from(Networks.TESTNET)),
+        nonce: credentials.nonce(),
+        signatureExpirationLedger: 1_050,
+        invocation: signed.rootInvocation(),
+      }),
+    );
+    expect(fake.signs.map((s) => s.input)).toEqual([hash(preimage.toXDR())]);
+    expect(signer.state()).toBe("ok");
+  });
+
+  const transfer = () => {
+    const entry = receiverEntry(proxy, terms, 300n);
+    entry.rootInvocation(
+      new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: new Address(terms.token).toScAddress(),
+            functionName: "transfer",
+            args: [],
+          }),
+        ),
+        subInvocations: [],
+      }),
+    );
+    return entry;
+  };
+  const withSubInvocation = () => {
+    const entry = receiverEntry(proxy, terms, 300n);
+    entry.rootInvocation().subInvocations([transfer().rootInvocation()]);
+    return entry;
+  };
+  const otherProxy = () => receiverEntry(StrKey.encodeContract(Buffer.alloc(32, 6)), terms, 300n);
+  const otherAddress = () =>
+    receiverEntry(proxy, { ...terms, receiverAuthorizer: OTHER.publicKey() }, 300n);
+  const sourceAccount = () =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+      rootInvocation: receiverEntry(proxy, terms, 300n).rootInvocation(),
+    });
+
+  it.each([
+    ["a SAC transfer", transfer, 1_050, "root isn't settle_upto"],
+    ["an entry with a sub-invocation", withSubInvocation, 1_050, "sub-invocations"],
+    ["another contract's settle_upto", otherProxy, 1_050, "isn't the one the client's entry"],
+    ["another address's entry", otherAddress, 1_050, "address isn't"],
+    ["a source-account entry", sourceAccount, 1_050, "isn't an address entry"],
+    [
+      "an expiry after the client's",
+      () => receiverEntry(proxy, terms, 300n),
+      1_061,
+      "after the client's",
+    ],
+  ])("refuses %s, without asking OpenBao", async (_name, entry, expiry, message) => {
+    const fake = await started();
+    const { signer } = setup(fake);
+    const error = await failure(signer.signAuthEntry(entry(), opts(expiry)));
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain(message);
+    expect(fake.signs).toEqual([]);
+  });
+
+  it("fails with the signer's error when OpenBao signs with another key", async () => {
+    const fake = await started();
+    const { signer } = setup(fake);
+    fake.key = OTHER;
+    const error = await failure(signer.signAuthEntry(receiverEntry(proxy, terms, 300n), opts()));
+    expect(error).toBeInstanceOf(SignerError);
+    expect(signer.state()).toBe("failed");
   });
 });

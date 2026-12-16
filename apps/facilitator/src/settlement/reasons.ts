@@ -170,6 +170,12 @@ export const UPTO_SETTLE_REASONS = {
   ledgerBound: "settle_upto_stellar_signature_expiration_too_soon",
   /** The client's entry was already used here for another amount (the spec's settlement record). */
   nonceUsed: UPTO_SIMULATION_REASONS.nonceUsed,
+  /**
+   * A facilitator-delegated payment from a caller whose API key's owner isn't linked to the
+   * offer's payTo, or with no key at all (ADR 0018, 0015 slice 4 decision 4). Given before any
+   * record: only the seller may set the amount the facilitator signs for.
+   */
+  notPayToOwner: "settle_upto_stellar_caller_not_payto_owner",
 } as const;
 
 /**

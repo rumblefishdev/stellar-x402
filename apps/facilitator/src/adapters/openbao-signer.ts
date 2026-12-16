@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, authorizeEntry } from "@stellar/stellar-sdk";
 import type { TransactionSigner } from "@stellar-x402/signer-pool";
 import { Agent, request } from "undici";
 import type { Logger } from "../logger.js";
 import type { NetworkMetrics } from "../metrics.js";
+import { receiverEntryProblem, type AuthEntrySigner } from "../settlement/receiver-entry.js";
 
 /**
  * The facilitator key held in OpenBao's Transit engine (ADR 0013, task 0036): the signer sends a
@@ -78,7 +79,12 @@ interface OpenBaoSignerOptions {
   checkRetryMs?: number;
 }
 
-export interface OpenBaoSigner extends TransactionSigner {
+/** An entry {@link OpenBaoSigner.signAuthEntry} refused to sign; nothing was sent to OpenBao. */
+export class AuthEntryRefusedError extends Error {
+  override readonly name = "AuthEntryRefusedError";
+}
+
+export interface OpenBaoSigner extends TransactionSigner, AuthEntrySigner {
   state(): SignerState;
   /**
    * Signs a fixed value and checks it against `address`, and again while OpenBao may yet open; the
@@ -209,6 +215,30 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
       tx.addSignature(address, signature.toString("base64"));
       state = "ok";
       return { signedTxXdr: tx.toXDR(), signerAddress: address };
+    },
+    /**
+     * The fee account's consent to one `settle_upto` (ADR 0017 decision 1). The shape is checked
+     * here, beside the key, whatever the caller checked: an entry of another shape is refused
+     * with an {@link AuthEntryRefusedError} and never reaches OpenBao. `authorizeEntry` builds the
+     * preimage, sets the expiry and checks the signature against the entry's address.
+     */
+    async signAuthEntry(entry, { clientEntry, expirationLedger, networkPassphrase }) {
+      const problem = receiverEntryProblem(address, entry, clientEntry, expirationLedger);
+      if (problem) throw new AuthEntryRefusedError(`refused to sign the entry: ${problem}`);
+      let signed;
+      try {
+        signed = await authorizeEntry(
+          entry,
+          async (_preimage, hash) => signatureOf(hash),
+          expirationLedger,
+          networkPassphrase,
+        );
+      } catch (error) {
+        failed("sign", error);
+        throw error;
+      }
+      state = "ok";
+      return signed;
     },
     state: () => state,
     check,

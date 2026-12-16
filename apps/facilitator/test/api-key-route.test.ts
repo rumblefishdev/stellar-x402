@@ -51,7 +51,11 @@ function payment(network: Network) {
  * network is set on the parsed config: `parseConfig` takes only https RPC URLs for pubnet, and the
  * stub's is http.
  */
-async function serve(network: Network, env: Record<string, string> = {}) {
+async function serve(
+  network: Network,
+  env: Record<string, string> = {},
+  uptoReceiverAuthorizers?: readonly string[],
+) {
   const config = {
     ...parseConfig({
       ...signerEnv(Keypair.random().publicKey()),
@@ -97,6 +101,7 @@ async function serve(network: Network, env: Record<string, string> = {}) {
     settle,
     extensionResponses: () => undefined,
     supported: supportedResponse(config.network, Keypair.random().publicKey()),
+    ...(uptoReceiverAuthorizers && { uptoReceiverAuthorizers }),
   });
   const url = `http://127.0.0.1:${app.port}`;
   const post = (
@@ -411,5 +416,68 @@ describe("stellar:testnet takes no API key (0105)", () => {
     expect(statuses).toEqual([status, status, 429]);
     expect(ownerOf).not.toHaveBeenCalled();
     expect(await counters()).toEqual([expect.stringMatching(/^verify:ip:/)]);
+  });
+});
+
+describe("stellar:testnet's facilitator-delegated upto at /settle needs a key (ADR 0018 decision 6)", () => {
+  const FEE_ACCOUNT = Keypair.random().publicKey();
+  /** An `upto` payment whose receiver authorizer is `receiverAuthorizer`. */
+  function upto(receiverAuthorizer: string) {
+    const body = payment("stellar:testnet");
+    const requirements = {
+      ...body.paymentRequirements,
+      scheme: "upto",
+      extra: { areFeesSponsored: true, receiverAuthorizer },
+    };
+    return {
+      ...body,
+      paymentPayload: { ...body.paymentPayload, accepted: requirements },
+      paymentRequirements: requirements,
+    };
+  }
+
+  it("answers 401 missing_api_key without one, before the settler or any counter", async () => {
+    const { post, settle, hit, counters } = await serve("stellar:testnet", {}, [FEE_ACCOUNT]);
+    const response = await post("/settle", upto(FEE_ACCOUNT));
+    expect([response.status, await response.json()]).toEqual([401, { error: "missing_api_key" }]);
+    expect(settle).not.toHaveBeenCalled();
+    expect(hit).not.toHaveBeenCalled();
+    expect(await counters()).toEqual([]);
+  });
+
+  it("lets a registered key in, counted under its owner, and hands the settler the caller", async () => {
+    const { post, issue, settle, counters } = await serve("stellar:testnet", {}, [FEE_ACCOUNT]);
+    const key = await issue("operator:acme");
+    expect((await post("/settle", upto(FEE_ACCOUNT), bearer(key))).status).toBe(200);
+    expect(settle.mock.calls[0]![3]).toEqual({ owner: "operator:acme" });
+    expect(await counters()).toEqual(["settle:key:operator:acme"]);
+    const unknown = await post("/settle", upto(FEE_ACCOUNT), bearer(newApiKey()));
+    expect([unknown.status, await unknown.json()]).toEqual([401, { error: "invalid_api_key" }]);
+  });
+
+  it("reads no key for /verify, self-managed upto or exact on testnet, as before", async () => {
+    const { post, settle, verify, ownerOf } = await serve(
+      "stellar:testnet",
+      { RATE_LIMIT_VERIFY: "10", RATE_LIMIT_SETTLE: "10" },
+      [FEE_ACCOUNT],
+    );
+    const seller = Keypair.random().publicKey();
+    for (const [route, body] of [
+      ["/verify", upto(FEE_ACCOUNT)],
+      ["/settle", upto(seller)],
+      ["/settle", payment("stellar:testnet")],
+    ] as const)
+      expect((await post(route, body)).status).toBe(200);
+    expect(verify).toHaveBeenCalledOnce();
+    expect(settle).toHaveBeenCalledTimes(2);
+    for (const call of settle.mock.calls) expect(call[3]).toBeUndefined();
+    expect(ownerOf).not.toHaveBeenCalled();
+  });
+
+  it("reads no key while /settle doesn't settle upto: no receiver authorizers given", async () => {
+    const { post, settle, ownerOf } = await serve("stellar:testnet");
+    expect((await post("/settle", upto(FEE_ACCOUNT))).status).toBe(200);
+    expect(settle.mock.calls[0]![3]).toBeUndefined();
+    expect(ownerOf).not.toHaveBeenCalled();
   });
 });

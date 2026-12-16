@@ -1,0 +1,112 @@
+import { randomBytes } from "node:crypto";
+import { Address, xdr } from "@stellar/stellar-sdk";
+import { settleArgs } from "./simulate-upto.js";
+import type { UptoTerms } from "./verify-upto.js";
+
+/**
+ * Signs the fee account's authorization of one `settle_upto` call (ADR 0017 decision 1): the
+ * facilitator's consent in facilitator-delegated mode. Takes the unsigned entry, not a hash, so
+ * the signer checks what it signs ({@link receiverEntryProblem}) and builds the preimage itself.
+ * Resolves the entry signed, valid until `expirationLedger`; rejects one it won't sign.
+ */
+export interface AuthEntrySigner {
+  signAuthEntry(
+    entry: xdr.SorobanAuthorizationEntry,
+    opts: {
+      /** The client's signed entry, whose expiry bounds this one's. */
+      clientEntry: xdr.SorobanAuthorizationEntry;
+      /** The entry's last valid ledger: the bound it shares with the transaction (decision 2). */
+      expirationLedger: number;
+      networkPassphrase: string;
+    },
+  ): Promise<xdr.SorobanAuthorizationEntry>;
+}
+
+/**
+ * The fee account's unsigned entry for `settle_upto` at `actual`: an address entry of
+ * `terms.receiverAuthorizer`, with no sub-invocations and a new random nonce, so the host refuses
+ * the same entry twice (ADR 0017). The signer sets its expiry.
+ */
+export function receiverEntry(
+  proxy: string,
+  terms: UptoTerms,
+  actual: bigint,
+  nonce: bigint = randomBytes(8).readBigInt64BE(),
+): xdr.SorobanAuthorizationEntry {
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(terms.receiverAuthorizer).toScAddress(),
+        nonce: xdr.Int64.fromString(nonce.toString()),
+        signatureExpirationLedger: 0,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: new Address(proxy).toScAddress(),
+          functionName: "settle_upto",
+          args: settleArgs(terms, actual),
+        }),
+      ),
+      subInvocations: [],
+    }),
+  });
+}
+
+/** An entry's contract call at its root, or `undefined` for any other root. */
+function rootCall(entry: xdr.SorobanAuthorizationEntry): xdr.InvokeContractArgs | undefined {
+  const fn = entry.rootInvocation().function();
+  return fn.switch() === xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn()
+    ? fn.contractFn()
+    : undefined;
+}
+
+/** An entry's address credentials, or `undefined` for a source-account entry. */
+function addressOf(
+  entry: xdr.SorobanAuthorizationEntry,
+): xdr.SorobanAddressCredentials | undefined {
+  return entry.credentials().switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddress()
+    ? entry.credentials().address()
+    : undefined;
+}
+
+/**
+ * Why the fee account must not sign `entry`, or `undefined` when it may (ADR 0017 decision 1):
+ * the credential is `signer`'s own address, the root is `settle_upto` on the contract the client's
+ * entry authorizes (the proxy) with no sub-invocations, and the expiry is no later than the
+ * client's. A bug upstream then can't get the fee account's signature on anything else, a SAC
+ * `transfer` say. Only the current fee account: a retired one waits (0015 slice 4 decision 9).
+ */
+export function receiverEntryProblem(
+  signer: string,
+  entry: xdr.SorobanAuthorizationEntry,
+  clientEntry: xdr.SorobanAuthorizationEntry,
+  expirationLedger: number,
+): string | undefined {
+  const credentials = addressOf(entry);
+  if (!credentials) return "the entry isn't an address entry";
+  if (Address.fromScAddress(credentials.address()).toString() !== signer)
+    return `the entry's address isn't ${signer}`;
+  const call = rootCall(entry);
+  if (!call || call.functionName().toString() !== "settle_upto")
+    return "the entry's root isn't settle_upto";
+  if (entry.rootInvocation().subInvocations().length > 0) return "the entry has sub-invocations";
+  const client = addressOf(clientEntry);
+  const clientCall = rootCall(clientEntry);
+  if (!client || !clientCall) return "the client's entry isn't an address entry of a contract call";
+  if (
+    Address.fromScAddress(call.contractAddress()).toString() !==
+    Address.fromScAddress(clientCall.contractAddress()).toString()
+  )
+    return "the entry's contract isn't the one the client's entry authorizes";
+  if (!Number.isInteger(expirationLedger) || expirationLedger <= 0)
+    return `the expiry ${expirationLedger} isn't a ledger`;
+  if (expirationLedger > client.signatureExpirationLedger())
+    return (
+      `the expiry ${expirationLedger} is after the client's ` +
+      `${client.signatureExpirationLedger()}`
+    );
+  return undefined;
+}

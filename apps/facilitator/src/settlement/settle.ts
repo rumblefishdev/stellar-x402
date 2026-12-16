@@ -7,7 +7,7 @@ import {
   type Operation,
   type rpc,
 } from "@stellar/stellar-sdk";
-import { monthEnd, utcInstant } from "@stellar-x402/api-keys";
+import { monthEnd, utcInstant, type PayToOwnerStore } from "@stellar-x402/api-keys";
 import type { StellarNetwork } from "@stellar-x402/config";
 import {
   FeeLimitError,
@@ -59,6 +59,7 @@ import {
   reasonAfterFailure,
   reopenReasonsFor,
 } from "./reasons.js";
+import { receiverEntry, type AuthEntrySigner } from "./receiver-entry.js";
 import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
   PAY_TO_BALANCE_MISSING,
@@ -109,12 +110,22 @@ export interface SettlerDeps {
   /** Passed to `beforeSubmit` as the most the facilitator can pay for this settlement. */
   maxFeeStroops: bigint;
   /**
-   * `upto` at `/settle` (task 0015, slice 3), while `UPTO_VERIFY` is on: the canonical proxy, the
-   * receiver authorizers that are the facilitator's own (a payment for one is
-   * facilitator-delegated, refused until slice 4) and `UPTO_MAX_FEE_STROOPS`, `upto`'s fee ceiling
-   * at the pool and at `beforeSubmit`. Without it `/settle` refuses every `upto` payment.
+   * `upto` at `/settle` (task 0015, slices 3 and 4), while `UPTO_VERIFY` is on: the canonical
+   * proxy, the receiver authorizers that are the facilitator's own (a payment for one is
+   * facilitator-delegated), `UPTO_MAX_FEE_STROOPS`, `upto`'s fee ceiling at the pool and at
+   * `beforeSubmit`, and who owns each payTo, read before a facilitator-delegated payment's lookup
+   * (ADR 0018). For a facilitator-delegated payment, the signer of the fee account's entry and
+   * `MAX_VALIDITY_LEDGERS`, which bounds that entry and the transaction alike (ADR 0017 decision
+   * 2). Without it `/settle` refuses every `upto` payment.
    */
-  upto?: { proxy: string; receiverAuthorizers: readonly string[]; maxFeeStroops: bigint };
+  upto?: {
+    proxy: string;
+    receiverAuthorizers: readonly string[];
+    maxFeeStroops: bigint;
+    payToOwners: Pick<PayToOwnerStore, "ownerOf">;
+    signer: AuthEntrySigner;
+    maxValidityLedgers: number;
+  };
   /** How long a repeat call waits for a signed record to turn final (AD-6). */
   settleTimeoutMs: number;
   /** How long one `/settle` call may take, the wait for a channel included (ADR 0011). */
@@ -193,9 +204,8 @@ export type Settle = (
 ) => Promise<Settled>;
 
 /**
- * `/settle`'s answer to an `upto` payment it doesn't settle: any, while `UPTO_VERIFY` is off, and a
- * facilitator-delegated one until slice 4 (task 0015, slice 3 decision 3). Given before any record,
- * so the same payment can settle once it does.
+ * `/settle`'s answer to an `upto` payment while it doesn't settle `upto` (`UPTO_VERIFY` off).
+ * Given before any record, so the same payment can settle once it does.
  */
 export const UPTO_NOT_SETTLED_REASON = "unsupported_scheme";
 
@@ -230,6 +240,13 @@ interface Prepared {
   sendsNothing: boolean;
   /** `upto`'s actual amount, which the success answer carries (spec, "Settlement"). */
   settledAmount?: string;
+  /**
+   * Facilitator-delegated `upto` (ADR 0017): run after the claim and `beforeSubmit`, just before
+   * the pool. Reads the latest ledger, signs the fee account's entry and resolves the call to
+   * send and its bound, which replace {@link call} and {@link expirationLedger}. Throws what
+   * {@link reasonFor} names: nothing was sent, so the record ends with a reason that reopens.
+   */
+  authorize?: () => Promise<{ call: ContractCall; expirationLedger: number }>;
 }
 
 /**
@@ -620,7 +637,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // Every write of this call lands only on its own claim: once the budget closed the record and
     // a repeat reopened it, a late result of this call is the earlier claim's (0073 decision 24).
     const own = { claim: claimed.reopened };
-    const contractCall = prepared.call;
+    let contractCall = prepared.call;
+    let maxLedger = prepared.expirationLedger;
     // Stop waiting for a channel at the budget, once the auth has (about) expired, or at the
     // payload's own time bound.
     const ledgersLeft = prepared.expirationLedger - prepared.currentLedger;
@@ -632,6 +650,11 @@ export function createSettler(deps: SettlerDeps): Settle & {
     let uncertain: string | undefined;
     try {
       try {
+        if (prepared.authorize) {
+          // After the budget answer nothing new is signed, the fee account's entry included.
+          if (call.budgetOver) throw new Error("the settle budget ran out");
+          ({ call: contractCall, expirationLedger: maxLedger } = await prepared.authorize());
+        }
         result = await deps.submitter.submit(contractCall, {
           checkSimulation: prepared.checkSimulation,
           ...(prepared.maxFeeStroops !== undefined && {
@@ -695,7 +718,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
               }),
             ),
           deadline,
-          maxLedger: prepared.expirationLedger,
+          maxLedger,
           ...(prepared.maxTime !== undefined && { maxTime: prepared.maxTime }),
         });
       } catch (error) {
@@ -881,8 +904,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
     upto: NonNullable<SettlerDeps["upto"]>,
   ): Prepared => {
     const { actual, receiver, terms } = verified;
-    if (actual === undefined || !receiver)
+    if (actual === undefined || (!receiver && !verified.delegated))
       throw new Error("the upto checks passed without an actual amount or a receiver entry");
+    const passphrase = getNetworkPassphrase(network);
     return {
       scheme: "upto",
       payer: verified.payer,
@@ -891,12 +915,47 @@ export function createSettler(deps: SettlerDeps): Settle & {
       currentLedger: verified.currentLedger,
       // The proxy refuses it past the deadline (`Expired`), so the envelope ends there too.
       maxTime: Number(verified.terms.deadline),
-      call: settleCall(upto.proxy, terms, actual, [verified.entry, receiver]),
-      checkSimulation: expectUptoSettlement(
-        { proxy: upto.proxy, passphrase: getNetworkPassphrase(network) },
+      // Facilitator-delegated, the client's entry alone until `authorize` adds the fee account's.
+      call: settleCall(
+        upto.proxy,
         terms,
         actual,
+        receiver ? [verified.entry, receiver] : [verified.entry],
       ),
+      ...(!receiver && {
+        authorize: async () => {
+          // ADR 0017 decision 2: one bound for the entry and the transaction, from a fresh read.
+          const latest = await deps.latestLedger();
+          const bound = Math.min(verified.maxLedger, latest + upto.maxValidityLedgers);
+          if (bound - latest < SETTLE_MIN_VALIDITY_LEDGERS)
+            throw new LedgerBoundError(
+              `ledger ${latest} leaves too few ledgers before the client's expiry ${verified.maxLedger}`,
+            );
+          let signed: xdr.SorobanAuthorizationEntry;
+          try {
+            signed = await upto.signer.signAuthEntry(receiverEntry(upto.proxy, terms, actual), {
+              clientEntry: verified.entry,
+              expirationLedger: bound,
+              networkPassphrase: passphrase,
+            });
+          } catch (error) {
+            logger.error("upto_receiver_entry_unsigned", {
+              network,
+              payer: verified.payer,
+              nonce: verified.nonce,
+              error,
+            });
+            throw new SigningError("transaction", "the fee account's entry wasn't signed", {
+              cause: error,
+            });
+          }
+          return {
+            call: settleCall(upto.proxy, terms, actual, [verified.entry, signed]),
+            expirationLedger: bound,
+          };
+        },
+      }),
+      checkSimulation: expectUptoSettlement({ proxy: upto.proxy, passphrase }, terms, actual),
       amount: actual,
       maxFeeStroops: upto.maxFeeStroops,
       sendsNothing: actual === 0n,
@@ -1031,20 +1090,34 @@ export function createSettler(deps: SettlerDeps): Settle & {
           ),
         };
       }
-      // Slice 4 puts the check that the caller owns the offer's payTo here, before the lookup
-      // (decision 2, ADR 0018); until then a facilitator-delegated payment is refused (decision 3).
+      // Facilitator-delegated: the facilitator signs the receiver authorization itself, so only
+      // the payTo's owner may set the amount (ADR 0018). Checked before the lookup, so a stranger
+      // gets no stored answer and can't reopen a payment closed with nothing sent (slice 3
+      // decision 2), and it records nothing, so the owner's own call settles after it (slice 4
+      // decision 4).
       const { receiverAuthorizer } = (requirements.extra ?? {}) as Record<string, unknown>;
       if (
         typeof receiverAuthorizer === "string" &&
         deps.upto.receiverAuthorizers.includes(receiverAuthorizer)
       ) {
-        return {
-          response: failure(
-            UPTO_NOT_SETTLED_REASON,
-            undefined,
-            "this facilitator doesn't settle facilitator-delegated upto payments yet",
-          ),
-        };
+        const owner = await deps.upto.payToOwners.ownerOf(requirements.payTo);
+        if (caller === undefined || owner === undefined || owner !== caller.owner) {
+          logger.info("settlement_refused_not_payto_owner", {
+            network,
+            caller: caller?.owner,
+            payTo: requirements.payTo,
+            linked: owner !== undefined,
+          });
+          return {
+            response: failure(
+              UPTO_SETTLE_REASONS.notPayToOwner,
+              undefined,
+              caller === undefined
+                ? "a facilitator-delegated upto payment is settled only with its seller's API key"
+                : "this API key's owner isn't linked to the offer's payTo",
+            ),
+          };
+        }
       }
     }
     const startedAt = now();
