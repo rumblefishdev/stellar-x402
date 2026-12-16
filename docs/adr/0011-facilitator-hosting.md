@@ -48,8 +48,8 @@
   [ADR 0016](0016-a-facilitator-per-network.md) (task 0126). 2026-12-15: the bid is fixed, so the
   worst-case table has no fee-stats rows (task 0010); and mainnet takes only an image a testnet
   payment settled through, with no staging environment, `production`'s reviewers for mainnet's
-  environment, and Cloudflare's Free plan; and the server runs only an image our workflow signed
-  (task 0171).
+  environment, and Cloudflare's Free plan; and a deploy of a facilitator, the router or the portal
+  takes only an image our workflow signed (task 0171).
 
 ## Context
 
@@ -300,8 +300,10 @@ One request or one stop must never outlast the layer in front of it:
   every deploy, only from `deploy/production`, and deploys the digest its own build reports: a
   tag can be overwritten by any workflow that may write packages, so it is never read back. The
   image is public, so the server needs no registry credential.
-- **The server runs only an image our workflow signed** (decided 2026-12-15, task 0171). The image
-  job signs its digest with cosign and no key: Sigstore certifies the workflow file and branch. Just
+- **A deploy takes only an image our workflow signed** (decided 2026-12-15, task 0171): each
+  facilitator's, the router's and the portal's. The images our compose files pin by digest, such as
+  `x402-pgbackrest`, aren't checked. The image job signs its digest with cosign and no key:
+  Sigstore certifies the workflow file and branch. Just
   before the pull the deploy unit compares them with the workflow that builds that image, so a
   stolen deploy key and a deploy by hand are refused too, which a check in GitHub wouldn't do. No
   signature, or no answer from GHCR or Sigstore within 120 s, fails the deploy and changes nothing

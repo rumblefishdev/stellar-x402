@@ -123,7 +123,8 @@ hub sees from that moment.
   0011). The router's matters as much as mainnet's: once mainnet is on, the router carries its
   `/verify` and `/settle`, and a forged one could answer a seller `success` for a payment that never
   settled (from 0126). Left: the playbook, only after the promotion that brings this has signed its
-  images (runbook, A refused image), then one refusal shown on the server.
+  images (runbook, A refused image), then one refusal shown on the server for mainnet's
+  deploy (`x402-deploy@pubnet`).
 - A payment after the router's deploy too, before its table lists mainnet: a router that breaks
   `/settle` breaks both networks at once, and no deploy checks it. Deploy production's payment
   doesn't run for a push that changes only the router.

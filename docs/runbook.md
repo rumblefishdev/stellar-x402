@@ -3326,16 +3326,15 @@ between them starts the database with no push of its WAL.
      done | grep 'paid on testnet'
    ```
 
-   Then on the server, with that digest:
+   Then on the server, with that digest. The server refuses one **Deploy production** didn't sign
+   (Deploy, A refused image), so testnet must already run an image from after that check:
 
    ```sh
    sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
    sudo tail -n 20 /var/log/x402/pubnet/deploy.log
    ```
 
-   The server refuses a digest **Deploy production** didn't sign (Deploy, A refused image), so
-   testnet must already run an image from after that check. The deploy ends only once the facilitator
-   is ready, listed and signing. Every RPC URL must answer at a
+   It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
 7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
