@@ -1,4 +1,5 @@
 import { STATUS_CODES } from "node:http";
+import { StrKey } from "@stellar/stellar-sdk";
 import { PaymentRequirementsV2Schema } from "@x402/core/schemas";
 import type { SupportedResponse, VerifyRequest, VerifyResponse } from "@x402/core/types";
 import { PaymentPayloadV2Schema } from "@stellar-x402/bazaar";
@@ -282,8 +283,12 @@ export function createApp({
       res.status(503).json({ error: "rpc_unavailable" });
       return;
     }
+    const { network, asset } = request.paymentRequirements;
     logger.info("verified", {
-      network: request.paymentRequirements.network,
+      network,
+      // Ties a refusal to its token's `asset_kind_read_failed`, logged once in 15 minutes (0189).
+      // The client's own text, of any length, unless it is a contract address.
+      asset: StrKey.isValidContract(asset) ? asset : undefined,
       // The API key's owner, where the network requires a key (0105).
       caller: callerOf(res)?.owner,
       isValid: response.isValid,
