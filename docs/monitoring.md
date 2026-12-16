@@ -457,12 +457,14 @@ The rule `x402-facilitator-silent`: the liveness series of one network's facilit
 expects one for each of `networks` in `infra/envs/production.json`, whatever the others do. The
 process writes it once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
 included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
-fires beside [uptime](#uptime) when the process is down.
+names its network. [uptime](#uptime) reads the router, which follows its default network alone, so
+it stays quiet when the other network's process is down.
 
-1. If `uptime` fires too, follow it: the process is down.
-2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
-   names a scrape that fails (on the server, `systemctl status x402@testnet`, and the
-   facilitator on the `x402-metrics-testnet` network); `server-silent` or `agent-behind`, the agent.
+1. On the server, `systemctl status x402@testnet`, or `x402@pubnet` for mainnet. If the process is
+   down, follow [uptime](#uptime)'s steps for that unit.
+2. If it runs, its series don't arrive: `target-down` for `job="facilitator"` names a scrape that
+   fails (the facilitator on its `x402-metrics-testnet` or `x402-metrics-pubnet` network);
+   `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
