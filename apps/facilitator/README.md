@@ -782,8 +782,15 @@ MAX_VALIDITY_LEDGERS)` from a fresh ledger read. A signer failure is
   `settle_upto_stellar_signature_expiration_too_soon`; nothing was sent for either, so the same
   payment reopens. A zero amount signs nothing.
 
-Not yet: a sent envelope that missed its bound doesn't reopen (ADR 0017 decision 5, next step),
-and only the current fee account is signed for, so the fee account must not be rotated while
+**An envelope that missed its bound reopens** (ADR 0017 decision 5), in both modes: an `upto`
+record that ended `expired` (`settle_exact_stellar_transaction_expired`), or with a reason that
+reopens after one, reopens on the same payment once every attempt it sent is `dead`, keeping the
+old hashes. The answer says to repeat the same payment while the client's entry is valid
+(`extra.retryable`). The checks run first, and their strict read of the client's nonce refuses
+the reopen if another transaction used it. Reconcile gives a reopened `claimed` record the same
+grace as a new claim, so a sweep doesn't end it while the call signs.
+
+Not yet: only the current fee account is signed for, so the fee account must not be rotated while
 delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
 catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto` payment
 is refused with `unsupported_scheme` before anything is recorded.
