@@ -641,7 +641,12 @@ describe("createChecker's dispatch", () => {
       nonceUsed: async () => false,
       metrics: memoryMetrics().for({ network }),
       logger: { warn: () => {} },
-      assets: createAssetKinds({ rpc: rpc as never, known: [] }),
+      assets: createAssetKinds({
+        rpc: rpc as never,
+        known: [],
+        network,
+        logger: { warn: () => {} },
+      }),
       rpc: rpc as never,
       ...(withUpto && {
         upto: {

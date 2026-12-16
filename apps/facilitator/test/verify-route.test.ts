@@ -114,6 +114,17 @@ describe("POST /verify", () => {
     expect(verified).toMatchObject({ isValid: false, rpc: "RPC_URLS[1]" });
   });
 
+  it("logs the payment's token, and no asset that isn't a contract address (0189)", async () => {
+    verify.mockResolvedValue({ isValid: false, invalidReason: "invalid_exact_stellar_asset" });
+    await post(request);
+    await post({
+      ...request,
+      paymentRequirements: { ...requirements, asset: "x".repeat(10_000) },
+    });
+    const verified = lines.map((line) => JSON.parse(line)).filter((l) => l.event === "verified");
+    expect(verified.map((line) => line.asset)).toEqual([requirements.asset, undefined]);
+  });
+
   it("logs a missing trustline's message, and no other refusal's", async () => {
     verify.mockResolvedValueOnce({
       isValid: false,
