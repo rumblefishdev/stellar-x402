@@ -70,7 +70,6 @@ jobs:
         uses: ./.github/actions/build-image
         with:
           app: facilitator
-          token: ${{ secrets.GITHUB_TOKEN }}
           build-args: GIT_COMMIT=${{ github.sha }}
 
   deploy:

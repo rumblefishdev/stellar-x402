@@ -71,7 +71,6 @@ jobs:
         uses: ./.github/actions/build-image
         with:
           app: portal
-          token: ${{ secrets.GITHUB_TOKEN }}
 
   deploy:
     needs: image

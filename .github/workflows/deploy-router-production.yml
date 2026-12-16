@@ -20,8 +20,9 @@ on:
     branches: [deploy/production]
     # The router's own files only: every restart of the router is a moment without the address for
     # every network, so a promotion that only bumps the repo's dependencies doesn't restart it. A
-    # change to its own dependencies changes apps/router/package.json; a lockfile-only update
-    # reaches it with its next change, or by hand.
+    # change to its own dependencies changes apps/router/package.json; a lockfile-only update, or
+    # one of the shared image build alone (.github/actions/build-image), reaches it with its next
+    # change, or by hand.
     paths:
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
@@ -66,7 +67,6 @@ jobs:
         uses: ./.github/actions/build-image
         with:
           app: router
-          token: ${{ secrets.GITHUB_TOKEN }}
 
   deploy:
     needs: image

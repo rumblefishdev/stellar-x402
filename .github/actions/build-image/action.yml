@@ -10,9 +10,6 @@ inputs:
   app:
     description: "The app under apps/ whose Dockerfile is built; the image is x402-<app>"
     required: true
-  token:
-    description: "The job's GITHUB_TOKEN, to push to GHCR"
-    required: true
   build-args:
     description: "Build arguments, one NAME=value a line"
     default: ""
@@ -29,7 +26,7 @@ runs:
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
-        password: ${{ inputs.token }}
+        password: ${{ github.token }}
 
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
