@@ -665,7 +665,10 @@ describe("createSettler, upto (0015 slice 3)", () => {
     expect(failed.response).toMatchObject({
       success: false,
       errorReason: SETTLE_REASONS.recordWrite,
+      extra: { retryable: true },
     });
+    // Nothing was sent and the claim has no hash: the same payment reopens (review of #391).
+    expect(failed.response.errorMessage).toMatch(/^nothing was sent: repeat the same payment/);
     expect(hooks.onSuccess).not.toHaveBeenCalled();
     // No success without the record: the claim stays, with no hash.
     expect(await store.get(uptoKey)).toMatchObject({ state: "claimed", hashes: [] });
@@ -723,6 +726,10 @@ describe("createSettler, upto (0015 slice 3)", () => {
       errorReason: UPTO_SETTLE_REASONS.ledgerBound,
       extra: { retryable: true, expirationLedger: EXPIRATION },
     });
+    // The same seller entry would be refused again (review of #391).
+    expect(late.response.errorMessage).toMatch(
+      /^nothing was sent: sign the receiver authorization again with a later expiry and repeat the payment/,
+    );
     expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
     // The seller's new entry, under a new nonce: the same payment, so it reopens.
     const resigned = await settle(uptoPayload(nonce, 300n, "8"), uptoRequirements(300n));

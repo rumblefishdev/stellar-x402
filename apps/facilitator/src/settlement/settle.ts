@@ -164,6 +164,11 @@ export interface Settled {
   claimedBefore0073?: boolean;
   /** The checks refused a reopen, so the record stays as it was and a repeat may reopen it. */
   reopenRefused?: boolean;
+  /**
+   * Nothing was sent and the record stays open with no hash, so a repeat of the same payment
+   * reopens it once the budget ends the claim: `upto` at 0 whose record wasn't written.
+   */
+  repeatable?: boolean;
   /** The record behind a `success` answer, for the `EXTENSION-RESPONSES` header (AD-8). */
   record?: SettlementRecord;
   /**
@@ -409,7 +414,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const advice = ADVICE.get(response.errorReason ?? "");
     if (advice === "none") return settled;
     // A hash means an envelope was sent, so the record doesn't reopen.
-    const unsent = (advice === "repeat" || settled.reopenRefused) && !response.transaction;
+    const unsent =
+      (advice === "repeat" || settled.reopenRefused || settled.repeatable) && !response.transaction;
     // Without a record (`key`), only an unsent answer advises anything.
     if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
@@ -435,11 +441,16 @@ export function createSettler(deps: SettlerDeps): Settle & {
     }
     const retryable = left === undefined || left >= SETTLE_MIN_VALIDITY_LEDGERS;
     const then = `once the network is past ledger ${expiration}, sign a new payment instead`;
+    // `upto`'s bound is the seller's entry: the same one would be refused again (review of #391).
+    const repeat =
+      response.errorReason === UPTO_SETTLE_REASONS.ledgerBound
+        ? "sign the receiver authorization again with a later expiry and repeat the payment"
+        : "repeat the same payment";
     return withExtra(
       left === undefined
-        ? `nothing was sent: repeat the same payment; ${then}`
+        ? `nothing was sent: ${repeat}; ${then}`
         : retryable
-          ? `nothing was sent: repeat the same payment while the latest ledger is at most ` +
+          ? `nothing was sent: ${repeat} while the latest ledger is at most ` +
             `${expiration - SETTLE_MIN_VALIDITY_LEDGERS}; ${then}`
           : left > 0
             ? `nothing was sent, and it is too late to settle here, but the auth entry may still ` +
@@ -1233,7 +1244,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
       }
       // Not stored: no success, since the record is what stops a second settlement. The claim
       // has no hash, so a repeat after the budget ends it and the same payment reopens.
-      if (!finished?.record) return { key, response: failure(SETTLE_REASONS.recordWrite, payer) };
+      if (!finished?.record)
+        return { key, response: failure(SETTLE_REASONS.recordWrite, payer), repeatable: true };
       const { record, won, origin } = finished;
       return respond(record, signal, {
         afterResponse:
