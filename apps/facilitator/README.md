@@ -648,8 +648,10 @@ key isn't known. Only this path reads the entry, within 3 s, so no other `/verif
 a read that fails or takes longer keeps upstream's reason, and is logged as
 `pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. The token's kind is
 read first: a read of it that fails takes the token for one other than a SAC, which keeps
-upstream's reason too, and is logged as `asset_kind_read_failed` (warn); one that hangs gives both
-lines, the balance read's at 3 s and the kind's at 5 s. `/settle`'s check before the claim
+upstream's reason too, and is logged as `asset_kind_read_failed` (warn), at most once per token in
+15 minutes, so a later failure in that window gives no line at all. One that hangs gives the
+balance read's line at 3 s, though the balance read never ran, and the kind's at 5 s; within the
+kind's 15 minutes only the balance read's. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one
