@@ -630,11 +630,15 @@ export async function main(
     // ahead of the code passes, so a rollback to an earlier image starts.
     const pending = await pendingMigrations(pools.main);
     if (pending.length > 0) throw new Error(`the schema lacks migrations: ${pending.join(", ")}`);
-    // No RPC_URLS entry may serve another network: its RPC reads every channel as missing. Checked
-    // first, so a wrong URL is named instead of every channel.
+    // An RPC of another network reads every channel as missing. Checked first, so a wrong URL is
+    // named instead of every channel. One that doesn't answer may recover, so it stays in the list.
     const passphrase = getNetworkPassphrase(config.network);
-    for (const rpc of await checkRpcNetworks(config.rpcUrls, passphrase)) {
-      logger.warn("rpc_unanswered_at_start", { component: "rpc", network: config.network, rpc });
+    for (const silent of await checkRpcNetworks(config.rpcUrls, passphrase)) {
+      logger.warn("rpc_unanswered_at_start", {
+        component: "rpc",
+        network: config.network,
+        ...silent,
+      });
     }
     const stores = postgresStores(pools.main, pools, SEARCH_MODEL_ID);
     // The metrics as Prometheus text (ADR 0011, "Metrics"; 0139), read by the agent on the server.

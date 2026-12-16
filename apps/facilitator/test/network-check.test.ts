@@ -29,7 +29,37 @@ describe("checkRpcNetworks", () => {
     const dead = await rpcStub({});
     await dead.close();
     const unanswered = await checkRpcNetworks([dead.url, testnet.url], Networks.TESTNET);
-    expect(unanswered).toEqual([expect.stringContaining(`${rpcEndpointName(dead.url, 0)}: `)]);
+    expect(unanswered).toEqual([
+      { rpc: rpcEndpointName(dead.url, 0), reason: expect.any(String) as string },
+    ]);
+  });
+
+  it.each(["{}", "<html>maintenance</html>", "", '{"jsonrpc":"2.0","id":1,"result":{}}'])(
+    "counts an answer without a network as silent: %j",
+    async (body) => {
+      const broken = await answering(body);
+      try {
+        const unanswered = await checkRpcNetworks([broken.url, testnet.url], Networks.TESTNET);
+        expect(unanswered.map(({ rpc }) => rpc)).toEqual([rpcEndpointName(broken.url, 0)]);
+      } finally {
+        broken.close();
+      }
+    },
+  );
+
+  it("names a silent entry's URL by its index where its answer repeats it", async () => {
+    const broken = await answering((url) =>
+      JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: `no ${url}` } }),
+    );
+    try {
+      const url = `${broken.url}/apikey-S3CR3T`;
+      const [silent] = await checkRpcNetworks([url, testnet.url], Networks.TESTNET);
+      expect(silent?.reason).toContain(rpcEndpointName(url, 0));
+      expect(silent?.reason).not.toContain("S3CR3T");
+      expect(silent?.reason).not.toContain("127.0.0.1");
+    } finally {
+      broken.close();
+    }
   });
 
   it("fails when no entry answers, and names each", async () => {
@@ -83,3 +113,14 @@ describe("checkRpcNetworks", () => {
     }
   });
 });
+
+/** A server that answers every request with `body`, or with what it makes of the URL asked. */
+async function answering(body: string | ((url: string) => string)) {
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(typeof body === "string" ? body : body(`http://${req.headers.host}${req.url}`));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { url, close: () => server.close() };
+}
