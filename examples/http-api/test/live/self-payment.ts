@@ -6,7 +6,7 @@
  * Pays the route once from `payTo` itself, then reads the catalog for 90 s. When that payment
  * didn't get the route listed and `BUYER_SECRET` is set, it waits out the catalog's minute per
  * route and pays once more from that second account, so the run also shows the route can be listed
- * at all. Writes `results/self-payment.json`, with the transactions, never a secret.
+ * at all. Writes `results/self-payment-testnet.json`, with the transactions, never a secret.
  *
  * The route must not be listed yet: serve the example behind a new tunnel, whose URL no payment
  * has listed.
@@ -38,6 +38,8 @@ const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZL
 const LISTING_WAIT_MS = 90_000;
 /** The catalog checks one route at most once a minute (`apps/facilitator/src/catalog/budget.ts`). */
 const CHECK_WINDOW_MS = 60_000;
+/** The catalog's largest page (`apps/facilitator/src/http/discovery.ts`). */
+const PAGE = 100;
 
 const sellerUrl = process.env.SELLER_URL;
 const sellerSecret = process.env.SELLER_SECRET;
@@ -73,25 +75,43 @@ if (!resource.startsWith("https://")) {
   throw new Error(`the 402 names ${terms.resource.url}: the Bazaar lists https only`);
 }
 
-/** The catalog's listings of this route to `payTo`. */
+/**
+ * The catalog's listings of this route to `payTo`, on testnet: without `network` the facilitator
+ * reads its default network's catalog. Every page, oldest first, since a `payTo` keeps the listings
+ * of every tunnel it was paid at.
+ */
 async function listings(): Promise<Json[]> {
-  const query = new URLSearchParams({ payTo: seller, limit: "100" });
-  const page = (await (await fetch(`${FACILITATOR}/discovery/resources?${query}`)).json()) as {
-    items?: Json[];
-  };
-  return (page.items ?? []).filter(
-    (entry) => typeof entry.resource === "string" && withoutQuery(entry.resource) === resource,
-  );
+  const found: Json[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const query = new URLSearchParams({
+      network: "stellar:testnet",
+      payTo: seller,
+      limit: String(PAGE),
+      offset: String(offset),
+    });
+    const page = (await (await fetch(`${FACILITATOR}/discovery/resources?${query}`)).json()) as {
+      items?: Json[];
+    };
+    const items = page.items ?? [];
+    found.push(
+      ...items.filter(
+        (entry) => typeof entry.resource === "string" && withoutQuery(entry.resource) === resource,
+      ),
+    );
+    if (items.length < PAGE) return found;
+  }
 }
 
-/** Reads the catalog until the route is listed, `LISTING_WAIT_MS` at most. */
-async function waitForListing(): Promise<{ listed: boolean; after_ms: number }> {
-  const start = Date.now();
-  while (Date.now() - start < LISTING_WAIT_MS) {
-    if ((await listings()).length > 0) return { listed: true, after_ms: Date.now() - start };
+/**
+ * Reads the catalog until the route is listed, `LISTING_WAIT_MS` at most. `after_ms` counts from
+ * `paidAt`, the moment the payment was sent, so it is payment-to-listing.
+ */
+async function waitForListing(paidAt: number): Promise<{ listed: boolean; after_ms: number }> {
+  while (Date.now() - paidAt < LISTING_WAIT_MS) {
+    if ((await listings()).length > 0) return { listed: true, after_ms: Date.now() - paidAt };
     await sleep(5_000);
   }
-  return { listed: false, after_ms: Date.now() - start };
+  return { listed: false, after_ms: Date.now() - paidAt };
 }
 
 /** An account's testnet USDC (Circle's), in atomic units. */
@@ -115,20 +135,25 @@ async function onChain(hash: string): Promise<Json> {
   return {};
 }
 
-/** Pays the route once from `secret`'s account and reports what came back, never the secret. */
-async function payFrom(secret: string): Promise<Json> {
+/**
+ * Pays the route once from `secret`'s account and reports what came back, never the secret.
+ * `sentAt` is when the payment was sent, before Horizon is asked about it.
+ */
+async function payFrom(secret: string): Promise<Json & { sentAt: number }> {
   const signer = createEd25519Signer(secret, "stellar:testnet");
   const pay = createPayingFetch({
     schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
     payer: signer.address,
     assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: BigInt(offer!.amount) } },
   });
-  const at = new Date().toISOString();
+  const sentAt = Date.now();
+  const at = new Date(sentAt).toISOString();
   try {
     const response = await pay(sellerUrl!);
     const transaction = response.payment?.transaction ?? undefined;
     const chain = transaction ? await onChain(transaction) : {};
     return {
+      sentAt,
       payer: signer.address,
       at,
       status: response.status,
@@ -140,6 +165,7 @@ async function payFrom(secret: string): Promise<Json> {
   } catch (error) {
     if (!(error instanceof PaymentError)) throw error;
     return {
+      sentAt,
       payer: signer.address,
       at,
       refused: { code: error.code, paid: error.paid, message: error.message },
@@ -154,9 +180,10 @@ if ((await listings()).length > 0) {
 
 // 2. The self-payment. Its amount goes back to payTo, so its USDC should not move.
 const balanceBefore = await usdc(seller);
-const selfPaid = await payFrom(sellerSecret);
-const selfPaidAt = Date.now();
-const selfListing = selfPaid.transaction ? await waitForListing() : { listed: false, after_ms: 0 };
+const { sentAt: selfPaidAt, ...selfPaid } = await payFrom(sellerSecret);
+const selfListing = selfPaid.transaction
+  ? await waitForListing(selfPaidAt)
+  : { listed: false, after_ms: 0 };
 const balanceAfter = await usdc(seller);
 
 // 3. When it wasn't listed: one payment from a second account, past the route's check window.
@@ -164,8 +191,11 @@ let buyerPaid: Json | undefined;
 let buyerListing: { listed: boolean; after_ms: number } | undefined;
 if (!selfListing.listed && buyerSecret) {
   await sleep(Math.max(0, selfPaidAt + CHECK_WINDOW_MS + 5_000 - Date.now()));
-  buyerPaid = await payFrom(buyerSecret);
-  buyerListing = buyerPaid.transaction ? await waitForListing() : { listed: false, after_ms: 0 };
+  const { sentAt: buyerPaidAt, ...paid } = await payFrom(buyerSecret);
+  buyerPaid = paid;
+  buyerListing = paid.transaction
+    ? await waitForListing(buyerPaidAt)
+    : { listed: false, after_ms: 0 };
 }
 
 const result = {
@@ -193,7 +223,10 @@ const result = {
 
 const resultsDir = join(dirname(fileURLToPath(import.meta.url)), "results");
 mkdirSync(resultsDir, { recursive: true });
-writeFileSync(join(resultsDir, "self-payment.json"), `${JSON.stringify(result, null, 2)}\n`);
+writeFileSync(
+  join(resultsDir, "self-payment-testnet.json"),
+  `${JSON.stringify(result, null, 2)}\n`,
+);
 
 console.log(`self-payment settled: ${result.self_payment.settled ? "yes" : "no"}`);
 if (selfPaid.refused) console.log(`  refused: ${JSON.stringify(selfPaid.refused)}`);
@@ -205,4 +238,4 @@ if (result.second_account) {
 } else if (!selfListing.listed) {
   console.log("no second payment: set BUYER_SECRET to check that the route can be listed at all");
 }
-console.log(`written: ${join(resultsDir, "self-payment.json")}`);
+console.log(`written: ${join(resultsDir, "self-payment-testnet.json")}`);

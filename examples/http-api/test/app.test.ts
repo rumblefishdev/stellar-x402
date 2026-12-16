@@ -138,8 +138,13 @@ describe("GET /weather", () => {
       const response = await fetch(`${sellerUrl}/weather?city=Warsaw`, { headers });
       return decodePaymentRequiredHeader(response.headers.get("payment-required")!).resource.url;
     };
-    expect(await terms({ "x-forwarded-proto": "https" })).toMatch(/^https:\/\//);
-    expect(await terms({})).toMatch(/^http:\/\//);
+    // The whole URL: the scheme from the proxy, the host from `Host` as sent, so a later upstream
+    // switch to `req.hostname` or `X-Forwarded-Host` shows here.
+    const host = new URL(sellerUrl).host;
+    expect(await terms({ "x-forwarded-proto": "https" })).toBe(
+      `https://${host}/weather?city=Warsaw`,
+    );
+    expect(await terms({})).toBe(`http://${host}/weather?city=Warsaw`);
   });
 
   it("answers a paid request and settles it", async () => {
