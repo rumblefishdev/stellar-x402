@@ -15,6 +15,7 @@ import {
   SettlementSubmitter,
   SignedHookError,
   SigningError,
+  SimulationError,
   SourceAccountAuthError,
   attemptsOf,
   type SubmitterOptions,
@@ -505,6 +506,21 @@ describe("maxLedger", () => {
 
     const res = await submitter.submit(call(), { maxLedger: fake.ledger + 2 });
     expect(res.status).toBe("success");
+  });
+
+  it("names a failed simulation at the bound a LedgerBoundError, and one before it a SimulationError", async () => {
+    // An entry signed to expire with maxLedger is refused by the host once that ledger is near:
+    // the bound, which the caller may reopen, not a final simulation failure (0015).
+    const { fake, submitter, signer } = setup();
+    fake.simulation = "error";
+    await expect(submitter.submit(call(), { maxLedger: fake.ledger + 1 })).rejects.toBeInstanceOf(
+      LedgerBoundError,
+    );
+    await expect(submitter.submit(call(), { maxLedger: fake.ledger + 2 })).rejects.toBeInstanceOf(
+      SimulationError,
+    );
+    expect(signer.signs).toBe(0);
+    expect(fake.sent).toHaveLength(0);
   });
 
   it("reports expired once the ledger bound passes, before the time bound", async () => {
