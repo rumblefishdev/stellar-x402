@@ -229,16 +229,15 @@ of the probe per network (lore 0171), when `ready` got its network; from then on
 
 One network's facilitator was not ready to settle for 7 minutes in a row; the alarm's name ends in
 the network. Both at once point at what they share: the router, the tunnel or Cloudflare. A
-deploy's usual downtime stays
-under that. Missing points count as down, so a probe that stops publishing fires it too.
+deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
-   `"ready": false` under the network points at its facilitator (no lease, or the signer or the RPC
-   check failing), and a body without the network at a router that doesn't list it.
+   `"ready": false` under the network points at its facilitator (down, shutting down or without its
+   lease), and a body without the network at a router that doesn't list it. A signer that fails
+   doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
-   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`,
-   or `pubnet`'s,
-   without its metric lines (The logs, above) and `facilitator.err.log`.
+   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
+   `pubnet`'s, without its metric lines (The logs, above) and `facilitator.err.log`.
 3. A failed or looping `x402@testnet` or `x402@pubnet`: the [watchdog](runbook.md#the-watchdog) and
    [facilitator-failed](#facilitator-failed) say how it ended. The tunnel:
    `/var/log/x402/production/cloudflared.log`.

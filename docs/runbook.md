@@ -3324,12 +3324,14 @@ between them starts the database with no push of its WAL.
    3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
       counts it as missing, and then fires.
    4. Infra's Watch and Uptime stacks. Once `make check-series GROUP=watch` and `GROUP=uptime` find
-      mainnet's series, 5 minutes later at most, its Alarms stack and its delivery test
-      ([infra/README.md](../infra/README.md#commands)). Two messages are expected:
-      - testnet's `uptime` or `uptime-flapping`, once: the Uptime stack starts new series, and an
-        alarm counts the minutes without one as down;
-      - `uptime-pubnet` and `uptime-flapping-pubnet`, on until step 8: the router doesn't list
-        mainnet yet. This is their test too.
+      mainnet's series, 15 minutes later at most, its Alarms stack and its delivery test
+      ([infra/README.md](../infra/README.md#commands)). Messages to expect:
+      - for testnet, `uptime`, `uptime-flapping` and `uptime-flapping-testnet`, once: the Uptime
+        stack starts new series, and an alarm counts the minutes without one as down. The first two
+        go away with the Alarms stack, so they send no OK;
+      - for mainnet, `uptime-pubnet` and `uptime-flapping-pubnet`, on until step 8: the router
+        doesn't list mainnet yet. This is their test too. The second goes back to OK about 20
+        minutes after the first.
 
    **The rest of its channels:** step 5's command again for 19 more, 20 with the first (ADR 0013's
    ~30 XLM of reserves). Add them to
