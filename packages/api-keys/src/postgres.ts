@@ -262,9 +262,23 @@ export class PostgresSealedKeyStore implements SealedKeyStore {
   }
 }
 
+interface LinkRow {
+  pay_to: string;
+  owner: string;
+  proof: PayToProof;
+  linked_at: string;
+}
+
+const toLink = (row: LinkRow): PayToLink => ({
+  payTo: row.pay_to,
+  owner: row.owner,
+  proof: row.proof,
+  linkedAt: Number(row.linked_at),
+});
+
 /**
  * The payTo links on PostgreSQL, in the table the facilitator's migration `0023_payto_owners`
- * makes. `ownerOf` reads on `readPool`, once per facilitator-delegated `upto` settlement; the
+ * makes. `linkOf` reads on `readPool`, once per facilitator-delegated `upto` settlement; the
  * operator's writes go to `pool`.
  */
 export class PostgresPayToOwnerStore implements PayToOwnerStore {
@@ -273,12 +287,12 @@ export class PostgresPayToOwnerStore implements PayToOwnerStore {
     private readonly pool: Queryable = readPool,
   ) {}
 
-  async ownerOf(payTo: string): Promise<string | undefined> {
-    const { rows } = await this.readPool.query<{ owner: string }>(
-      "SELECT owner FROM payto_owners WHERE pay_to = $1",
+  async linkOf(payTo: string): Promise<PayToLink | undefined> {
+    const { rows } = await this.readPool.query<LinkRow>(
+      "SELECT pay_to, owner, proof, linked_at FROM payto_owners WHERE pay_to = $1",
       [payTo],
     );
-    return rows[0]?.owner;
+    return rows[0] && toLink(rows[0]);
   }
 
   /**
@@ -305,7 +319,7 @@ export class PostgresPayToOwnerStore implements PayToOwnerStore {
       [payTo, owner, proof, now],
     );
     if (rowCount === 1) return { linked: true };
-    const current = await this.ownerOf(payTo);
+    const current = (await this.linkOf(payTo))?.owner;
     return current === owner ? { linked: true } : { linked: false, owner: current ?? "" };
   }
 
@@ -318,17 +332,9 @@ export class PostgresPayToOwnerStore implements PayToOwnerStore {
   }
 
   async list(): Promise<PayToLink[]> {
-    const { rows } = await this.pool.query<{
-      pay_to: string;
-      owner: string;
-      proof: PayToProof;
-      linked_at: string;
-    }>('SELECT pay_to, owner, proof, linked_at FROM payto_owners ORDER BY pay_to COLLATE "C"');
-    return rows.map((row) => ({
-      payTo: row.pay_to,
-      owner: row.owner,
-      proof: row.proof,
-      linkedAt: Number(row.linked_at),
-    }));
+    const { rows } = await this.pool.query<LinkRow>(
+      'SELECT pay_to, owner, proof, linked_at FROM payto_owners ORDER BY pay_to COLLATE "C"',
+    );
+    return rows.map(toLink);
   }
 }

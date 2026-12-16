@@ -37,7 +37,7 @@ async function started(): Promise<FakeOpenBao> {
   return fake;
 }
 
-function setup(fake: FakeOpenBao, clock = { now: 0 }, checkRetryMs?: number) {
+function setup(fake: FakeOpenBao, clock = { now: 0 }, checkRetryMs?: number, uptoProxy?: string) {
   const metrics = memoryMetrics();
   const logs: { event: string; fields?: Record<string, unknown> }[] = [];
   const log = (event: string, fields?: Record<string, unknown>) => logs.push({ event, fields });
@@ -53,6 +53,7 @@ function setup(fake: FakeOpenBao, clock = { now: 0 }, checkRetryMs?: number) {
     metrics,
     now: () => clock.now,
     ...(checkRetryMs !== undefined && { checkRetryMs }),
+    ...(uptoProxy !== undefined && { uptoProxy }),
   });
   return { signer, metrics, logs, clock };
 }
@@ -291,7 +292,7 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
 
   it("signs the fee account's settle_upto entry with the key, valid until the bound", async () => {
     const fake = await started();
-    const { signer } = setup(fake);
+    const { signer } = setup(fake, undefined, undefined, proxy);
     const signed = await signer.signAuthEntry(receiverEntry(proxy, terms, 300n, 9n), opts());
     const credentials = signed.credentials().address();
     expect(credentials.signatureExpirationLedger()).toBe(1_050);
@@ -342,7 +343,25 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
   it.each([
     ["a SAC transfer", transfer, 1_050, "root isn't settle_upto"],
     ["an entry with a sub-invocation", withSubInvocation, 1_050, "sub-invocations"],
-    ["another contract's settle_upto", otherProxy, 1_050, "isn't the one the client's entry"],
+    ["another contract's settle_upto", otherProxy, 1_050, "isn't the UptoProxy"],
+    [
+      "another payment's settle_upto",
+      () => receiverEntry(proxy, { ...terms, paymentId: Buffer.alloc(32, 9) }, 300n),
+      1_050,
+      "argument 6 isn't the client's",
+    ],
+    [
+      "a settle_upto to another payTo",
+      () => receiverEntry(proxy, { ...terms, to: client.publicKey() }, 300n),
+      1_050,
+      "argument 2 isn't the client's",
+    ],
+    [
+      "an actual amount over the client's maximum",
+      () => receiverEntry(proxy, terms, 1001n),
+      1_050,
+      "isn't from 0 to the client's maximum",
+    ],
     ["another address's entry", otherAddress, 1_050, "address isn't"],
     ["a source-account entry", sourceAccount, 1_050, "isn't an address entry"],
     [
@@ -353,16 +372,38 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     ],
   ])("refuses %s, without asking OpenBao", async (_name, entry, expiry, message) => {
     const fake = await started();
-    const { signer } = setup(fake);
+    const { signer } = setup(fake, undefined, undefined, proxy);
     const error = await failure(signer.signAuthEntry(entry(), opts(expiry)));
     expect(error).toBeInstanceOf(AuthEntryRefusedError);
     expect((error as Error).message).toContain(message);
     expect(fake.signs).toEqual([]);
   });
 
-  it("fails with the signer's error when OpenBao signs with another key", async () => {
+  it("refuses every entry when it wasn't given the UptoProxy", async () => {
     const fake = await started();
     const { signer } = setup(fake);
+    const error = await failure(signer.signAuthEntry(receiverEntry(proxy, terms, 300n), opts()));
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain("settles no facilitator-delegated upto");
+    expect(fake.signs).toEqual([]);
+  });
+
+  it("refuses a client's entry for another receiver authorizer", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const theirs = { ...terms, receiverAuthorizer: OTHER.publicKey() };
+    const entry = receiverEntry(proxy, theirs, 300n);
+    entry.credentials().address().address(new Address(KEY.publicKey()).toScAddress());
+    const other = opts();
+    other.clientEntry.rootInvocation(clientInvocation(proxy, theirs));
+    const error = await failure(signer.signAuthEntry(entry, other));
+    expect((error as Error).message).toContain("client's receiver authorizer isn't");
+    expect(fake.signs).toEqual([]);
+  });
+
+  it("fails with the signer's error when OpenBao signs with another key", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
     fake.key = OTHER;
     const error = await failure(signer.signAuthEntry(receiverEntry(proxy, terms, 300n), opts()));
     expect(error).toBeInstanceOf(SignerError);

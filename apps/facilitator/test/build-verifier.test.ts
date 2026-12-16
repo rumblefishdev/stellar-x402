@@ -212,7 +212,7 @@ describe("uptoSettlement (0015 slice 3)", () => {
     const on = parseConfig({ ...env, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
     const checks = checksOf(on);
     expect(checks.upto).toBeDefined();
-    const payToOwners = { ownerOf: vi.fn() };
+    const payToOwners = { linkOf: vi.fn() };
     const signer = { signAuthEntry: vi.fn() };
     expect(uptoSettlement(on, checks, { payToOwners, signer })).toEqual({
       upto: {
@@ -230,7 +230,7 @@ describe("uptoSettlement (0015 slice 3)", () => {
   it("gives /settle no upto while UPTO_VERIFY is off, so it refuses upto payments", () => {
     expect(
       uptoSettlement(config, checksOf(config), {
-        payToOwners: { ownerOf: vi.fn() },
+        payToOwners: { linkOf: vi.fn() },
         signer: { signAuthEntry: vi.fn() },
       }),
     ).toEqual({});

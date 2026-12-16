@@ -444,8 +444,9 @@ export function sealedKeyStoreContract(
 export class MemoryPayToOwnerStore implements PayToOwnerStore {
   private readonly links = new Map<string, PayToLink>();
 
-  ownerOf(payTo: string): Promise<string | undefined> {
-    return Promise.resolve(this.links.get(payTo)?.owner);
+  linkOf(payTo: string): Promise<PayToLink | undefined> {
+    const link = this.links.get(payTo);
+    return Promise.resolve(link && { ...link });
   }
 
   link(link: Parameters<PayToOwnerStore["link"]>[0]): ReturnType<PayToOwnerStore["link"]> {
@@ -494,7 +495,7 @@ export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<Pa
     });
 
     it("has no owner for a payTo nobody linked", async () => {
-      expect(await store.ownerOf(PAY_TO)).toBeUndefined();
+      expect(await store.linkOf(PAY_TO)).toBeUndefined();
       expect(await store.list()).toEqual([]);
     });
 
@@ -504,7 +505,12 @@ export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<Pa
         linked: true,
       });
       await store.link({ payTo: OTHER, owner: "operator:acme", proof, now: 2 });
-      expect(await store.ownerOf(PAY_TO)).toBe("operator:acme");
+      expect(await store.linkOf(PAY_TO)).toEqual({
+        payTo: PAY_TO,
+        owner: "operator:acme",
+        proof,
+        linkedAt: 1,
+      });
       expect(await store.list()).toEqual([
         { payTo: OTHER, owner: "operator:acme", proof, linkedAt: 2 },
         { payTo: PAY_TO, owner: "operator:acme", proof, linkedAt: 1 },
@@ -532,9 +538,9 @@ export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<Pa
       await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 });
       expect(await store.unlink(PAY_TO)).toBe("operator:acme");
       expect(await store.unlink(PAY_TO)).toBeUndefined();
-      expect(await store.ownerOf(PAY_TO)).toBeUndefined();
+      expect(await store.linkOf(PAY_TO)).toBeUndefined();
       await store.link({ payTo: PAY_TO, owner: "operator:other", proof, now: 2 });
-      expect(await store.ownerOf(PAY_TO)).toBe("operator:other");
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:other");
     });
 
     it.each([

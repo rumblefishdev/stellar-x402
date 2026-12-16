@@ -276,7 +276,7 @@ export function settleCheck(checks: VerifierDeps): Check {
 export function uptoSettlement(
   config: Pick<Config, "upto" | "settlement">,
   checks: Pick<VerifierDeps, "upto">,
-  deps: { payToOwners: Pick<PayToOwnerStore, "ownerOf">; signer: AuthEntrySigner },
+  deps: { payToOwners: Pick<PayToOwnerStore, "linkOf">; signer: AuthEntrySigner },
 ): Pick<SettlerDeps, "upto"> {
   if (!checks.upto) return {};
   return {
@@ -305,7 +305,7 @@ export function buildSettlement(
     checks: VerifierDeps;
     store: SettlementStore;
     /** Who may settle a facilitator-delegated `upto` payment to each payTo (ADR 0018). */
-    payToOwners: Pick<PayToOwnerStore, "ownerOf">;
+    payToOwners: Pick<PayToOwnerStore, "linkOf">;
     hooks: Pick<SettlementHooks, "beforeSubmit" | "onFinal" | "listingOf" | "onSuccess">;
     logger: Logger;
     metrics: NetworkMetrics;
@@ -507,7 +507,14 @@ export function compose(
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);
   const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams);
-  const signer = openBaoSigner({ ...config.signer, network: config.network, logger, metrics });
+  const signer = openBaoSigner({
+    ...config.signer,
+    network: config.network,
+    // Only `upto`'s settler asks the fee account to consent, and only to the canonical proxy.
+    ...(config.upto.verify && { uptoProxy: UPTO_PROXY[config.network] }),
+    logger,
+    metrics,
+  });
   // One lease per network's channel set (AD-17): only its holder settles, and only once the
   // channels the previous holder left a transaction open on are held back (0090). The holder is
   // built with the submitter below, before the keeper's first attempt.

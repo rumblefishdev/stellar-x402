@@ -71,6 +71,11 @@ interface OpenBaoSignerOptions {
   roleId: string;
   secretId: string;
   network: string;
+  /**
+   * The network's canonical UptoProxy, the one contract whose `settle_upto` the fee account
+   * consents to (0015 slice 4 decision 6). Without it, `signAuthEntry` refuses every entry.
+   */
+  uptoProxy?: string;
   logger: Pick<Logger, "info" | "error">;
   metrics: NetworkMetrics;
   /** Test seam: the clock tokens expire by. */
@@ -223,7 +228,10 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
      * preimage, sets the expiry and checks the signature against the entry's address.
      */
     async signAuthEntry(entry, { clientEntry, expirationLedger, networkPassphrase }) {
-      const problem = receiverEntryProblem(address, entry, clientEntry, expirationLedger);
+      const problem =
+        opts.uptoProxy === undefined
+          ? "this facilitator settles no facilitator-delegated upto"
+          : receiverEntryProblem(address, opts.uptoProxy, entry, clientEntry, expirationLedger);
       if (problem) throw new AuthEntryRefusedError(`refused to sign the entry: ${problem}`);
       let signed;
       try {

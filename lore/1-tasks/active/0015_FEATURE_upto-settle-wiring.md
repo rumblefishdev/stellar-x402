@@ -387,18 +387,23 @@ Decided by okarcz on 2026-12-16, before any code.
    contract) come next, in their own slice.
 2. **Until the proofs exist, an operator links by hand,** with `keys link <owner> <payTo>`, refused
    on pubnet. The link records `operator` as its proof, so slice 5 can tell it from a proven one.
-   Mainnet never gets a link nobody proved.
+   Mainnet never gets a link nobody proved: the settler too counts an `operator` link on testnet
+   only, however it got into the table (code review, 2026-12-16).
 3. **The owner check comes first, then the signing,** the shared bound and the reopen, in that
    order: the check that stops both attacks exists before the fee account signs anything.
-4. **Testnet stays keyless at `admit`.** `/settle` refuses a facilitator-delegated `upto` call with
-   no key, or whose key's owner isn't linked to the offer's payTo, with its own reason, before the
-   record lookup and without a `refused` row (slice 3 decisions 2 and 7). `exact` and self-managed
-   `upto` don't change (ADR 0018 decision 6).
+4. **Testnet stays keyless at `admit`, but for this one call.** `admit` reads the key for a
+   facilitator-delegated `upto` `/settle` on testnet too, so one without a key gets 401
+   `missing_api_key` (ADR 0018 decision 6; reworded after the code review, 2026-12-16). `/settle`
+   refuses a key whose owner isn't linked to the offer's payTo with its own reason, before the
+   record lookup and without a `refused` row (slice 3 decisions 2 and 7). `exact` and
+   self-managed `upto` don't change.
 5. **The link table has the payTo as its key:** payTo, owner, when it was linked and the proof, so
    a payTo has at most one owner (ADR 0018 decision 3).
 6. **The fee account signs through `signAuthEntry`** on the signer, and the adapter checks ADR
    0017's shape itself: the credential is the fee account, the root is `settle_upto` on the
-   proxy with no sub-invocations, and the expiry is no later than the client's.
+   canonical proxy, given to the signer at startup, with no sub-invocations, its arguments are the
+   client's signed terms at an actual amount from 0 to the maximum, and the expiry is no later
+   than the client's (arguments added in the code review, 2026-12-16).
 7. **The bound comes from a fresh ledger read after the claim:** `min(client's
    signatureExpirationLedger, latest + MAX_VALIDITY_LEDGERS)` is both the entry's expiry and the
    transaction's `maxLedger`, passed to the pool for this call.
