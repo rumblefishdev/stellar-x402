@@ -80,6 +80,12 @@ history:
       payTo to itself settles and lists it, so the guide needs one account, not two. Three gaps
       it found are fixed: no key generation before Friendbot, the CLI's install and key name, and
       how to run the example in step 2.
+  - date: "2026-12-16"
+    status: active
+    who: bstruzyk
+    note: >
+      The trial run is taken as the timed one: 20:03 from start to the route listed. Every
+      acceptance criterion is now ticked.
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -176,8 +182,9 @@ check it did, so that a new service can be found without waiting for a buyer who
       `processing` with no listing, each condition of the seller's 402 the later check refuses,
       with a way to check it
 - [x] Whether a self-payment is cataloged is measured on testnet and stated in the guide
-- [ ] Given a developer new to the project, when they follow the seller part on testnet, then
+- [x] Given a developer new to the project, when they follow the seller part on testnet, then
       their service is listed within an hour, timed and recorded
+      (20:03, by someone who knows the project: Design Decisions, 3)
 - [x] The guide's README sends a client and an agent to the pages that cover them
 - [x] The seller part starts with checking that `payTo` exists and can receive each asset it
       offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it (the
@@ -208,27 +215,23 @@ Rules: start from a clean folder and no testnet account; read only `seller.md` a
 links; note each step's time and every place it stopped or misled. The clock stops when
 `GET /discovery/resources?payTo=` lists the route.
 
-| Step                                        | Minutes | Stopped or misled by |
-| ------------------------------------------- | ------- | -------------------- |
-| What you need (Node, pnpm, tunnel, keys)    |         |                      |
-| 1. `payTo` can be paid (account, trustline) |         |                      |
-| 2. Route with the `bazaar` extension        |         |                      |
-| 3. Unpaid `402` checked                     |         |                      |
-| 4. One payment from `payTo` to itself        |         |                      |
-| 5. Route found in the Bazaar                |         |                      |
-| **Total**                                   |         |                      |
+Run 2026-12-16 by bstruzyk, who knows the project, so the criterion's "new to the project" is
+not met to the letter; the owner took this run for it (Design Decisions, 3). Wall time from
+"start" to the runner reporting the route listed, the guide's fixes and the runner's questions
+included (the clock was marked paused 25 s in, but the work went on). Each step ends when the
+runner reported it in the session; the catalog listed the route at 09:54:45 CET, 18:13 in.
 
-Run by: not run yet.
+| Step                                                     | Minutes | Stopped or misled by                                                                                                |
+| -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| What you need and 1. `payTo` can be paid (09:36:32–)     | 9:14    | no key generation before Friendbot; `curl -sf` hid its 400; no `stellar` CLI and no key named `seller` (both fixed) |
+| 2. Route with the `bazaar` extension (clone, build, run) | 3:21    | code shown with no word on running the example (fixed)                                                              |
+| 3. Unpaid `402` checked through the tunnel               | 2:35    |                                                                                                                     |
+| 4. One payment from `payTo` to itself (faucet, script)   | 3:19    |                                                                                                                     |
+| 5. Route found in the Bazaar (–09:56:35)                 | 1:34    |                                                                                                                     |
+| **Total**                                                | 20:03   | under the hour                                                                                                      |
 
-**Trial run, 2026-12-16** (bstruzyk, who knows the project; untimed, the clock was stopped 25 s in
-to fix the guide as it went). Fresh clone of the branch, the example behind `cloudflared`, the
-self-payment script in step 4. Listed at 09:54:45 CET. Where the guide stopped it, each fixed:
-
-1. Step 1, Friendbot: no word on making the keys first, and `curl -sf` hid Friendbot's 400.
-2. Step 1, trustline: the `stellar` CLI wasn't installed, the guide didn't say how, and
-   `--source-account seller` needs a key the CLI knows by that name.
-3. Step 2: code shown, with no word on whether to write a server or run the example, nor how to
-   install, build and start it.
+The runner had a fresh clone of the branch, the example behind `cloudflared`, and the self-payment
+script in step 4 (`results/self-payment.json`).
 
 ## Design Decisions
 
@@ -248,3 +251,8 @@ self-payment script in step 4. Listed at 09:54:45 CET. Where the guide stopped i
    Bazaar and why it may not. The RFP's "role-based developer guide" is answered by this seller
    part, the existing `stellar-docs` pages for the other roles, and the list entry (0190).
    Rejected: writing all three roles here anyway (duplicates upstream, and nowhere to carry it).
+
+3. **The trial run stands for the timed one** (owner, 2026-12-16): the hour criterion is met by
+   bstruzyk's run, 20:03 from start to the route listed, though the runner knows the project. Its time
+   includes stopping to fix three gaps in the guide, which a new developer now won't meet.
+   Rejected: a second run by a teammate new to the Bazaar (left possible, not required).
