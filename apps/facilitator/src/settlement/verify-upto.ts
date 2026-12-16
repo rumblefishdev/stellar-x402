@@ -102,6 +102,11 @@ export interface UptoCheckDeps {
   network: StellarNetwork;
   facilitator: string;
   channels: readonly string[];
+  /**
+   * The most ledgers a settlement's transaction may stay valid after the latest (AD-22): the cap
+   * on its bound when the seller's entry runs longer (ADR 0017 decision 2).
+   */
+  maxValidityLedgers: number;
   upto: UptoVerifyDeps;
 }
 
@@ -132,7 +137,8 @@ export interface VerifiedUpto {
   currentLedger: number;
   /**
    * The last ledger a settlement may land in: the client's allowance expiry, and at `/settle` the
-   * receiver authorizer's entry's expiry if that is earlier (AD-22).
+   * receiver authorizer's entry's expiry if that is earlier, capped at the latest ledger plus
+   * `maxValidityLedgers` (AD-22, ADR 0017 decision 2).
    */
   maxLedger: number;
   /** At `/settle`: the actual amount, `requirements.amount`. */
@@ -426,7 +432,10 @@ export async function checkUpto(
           `again with a later expiry`,
       );
     }
-    maxLedger = receiverExpiry;
+    // ADR 0017 decision 2: the transaction's bound is capped like `exact`'s, or one accepted but
+    // never landed would hold its channel, and the shutdown drain, until the seller's entry
+    // expires, up to a day. The entry keeps its own expiry (review of #391, decision 3).
+    maxLedger = Math.min(receiverExpiry, latest.sequence + deps.maxValidityLedgers);
   }
 
   // §6 Simulation: at the maximum at `/verify`; at `/settle`, enforcing at the actual amount with
