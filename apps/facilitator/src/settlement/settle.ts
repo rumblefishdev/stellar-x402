@@ -49,7 +49,14 @@ import {
   resultUpdate,
   type Records,
 } from "./records.js";
-import { ADVICE, SETTLE_REASONS, UNSENT, UNSENT_REASONS, reasonAfterFailure } from "./reasons.js";
+import {
+  ADVICE,
+  SETTLE_REASONS,
+  UNSENT,
+  UNSENT_REASONS,
+  UPTO_SETTLE_REASONS,
+  reasonAfterFailure,
+} from "./reasons.js";
 import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
   PAY_TO_BALANCE_MISSING,
@@ -60,15 +67,10 @@ import {
   type Verified,
   type VerifyTrace,
 } from "./verify.js";
+import { SETTLE_MIN_VALIDITY_LEDGERS } from "./validity.js";
 import { uptoIdentityOf, type VerifiedUpto } from "./verify-upto.js";
 
-/**
- * The validity minimum `/settle` rechecks with (AD-22): the pool's own floor. `signer-pool` keeps
- * one spare ledger and refuses a call that has fewer than 2 ledgers left, so `/settle` refuses
- * only what the pool would. `/verify`'s larger `MIN_VALIDITY_LEDGERS` leaves room for the time
- * between `/verify` and `/settle`; rechecking with it would refuse payments the pool still signs.
- */
-export const SETTLE_MIN_VALIDITY_LEDGERS = 2;
+export { SETTLE_MIN_VALIDITY_LEDGERS };
 
 /**
  * Refusals that mean `/settle` disagreed with a `/verify` that accepted: the fee rose above the
@@ -82,8 +84,10 @@ export const REFUSED_AFTER_VERIFY = new Set<string>([
   "invalid_exact_stellar_payload_fee_exceeds_maximum",
   // The same refusal from the re-check, when the payment would create `payTo`'s balance (0107).
   PAY_TO_BALANCE_MISSING,
-  // `upto`'s own fee ceiling, from `/settle`'s simulation before the claim (task 0015).
+  // `upto`'s own fee ceiling, from `/settle`'s simulation before the claim or the pool's (task
+  // 0015), and its bound coming too close while the call waited for a channel.
   UPTO_SIMULATION_REASONS.feeExceedsMaximum,
+  UPTO_SETTLE_REASONS.ledgerBound,
 ]);
 
 /** The pool as `/settle` uses it. */
@@ -194,6 +198,8 @@ export const UPTO_NOT_SETTLED_REASON = "unsupported_scheme";
  * the hooks are the same for every scheme.
  */
 interface Prepared {
+  /** Which names the pool's refusals get ({@link reasonFor}). */
+  scheme: "exact" | "upto";
   payer: string;
   /** The int64 nonce of the payer's entry, as a decimal string (AD-6). */
   nonce: string;
@@ -645,7 +651,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
         // `sent: "yes"` is an accepted send or a refused one, so after an unexpected error it may
         // still land too; a classified error says the pool knows it won't.
         const errorReason = await reasonAfterFailure(
-          reasonFor(error),
+          reasonFor(error, prepared.scheme),
           prepared.payer,
           prepared.nonce,
           deps.nonceUsed,
@@ -795,6 +801,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const operation = verified.transaction.operations[0] as Operation.InvokeHostFunction;
     const amount = BigInt(requirements.amount);
     return {
+      scheme: "exact",
       payer: verified.payer,
       nonce: verified.nonce,
       expirationLedger: verified.expirationLedger,
@@ -825,6 +832,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     if (actual === undefined || !receiver)
       throw new Error("the upto checks passed without an actual amount or a receiver entry");
     return {
+      scheme: "upto",
       payer: verified.payer,
       nonce: verified.nonce,
       expirationLedger: verified.maxLedger,
@@ -889,7 +897,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
         key,
         replay: true,
         response: failure(
-          SETTLE_REASONS.nonceUsed,
+          existing.paymentRequirements.scheme === "upto"
+            ? UPTO_SETTLE_REASONS.nonceUsed
+            : SETTLE_REASONS.nonceUsed,
           existing.payer,
           "this payer's nonce was already used for a different payment",
           existing.hashes.at(-1) ?? "",
@@ -993,7 +1003,10 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const known = identity?.key;
     const existing = known && (await bounded(store.get(known), left()));
     // The identical payment, closed with nothing sent: it reopens if its auth entry can still land
-    // and it passes the checks again, as a first payment would (0073 decisions 5, 13).
+    // and it passes the checks again, as a first payment would (0073 decisions 5, 13). For `upto`
+    // "identical" leaves out the seller's entry (`fingerprintOf`), and the validity is the client's
+    // entry's: the seller's own expiry is the checks' (decision 10). The reopened record keeps the
+    // first call's payload; what is sent is this call's.
     const reopening = existing && reopenable(existing, fingerprint) ? existing : undefined;
     if (existing && !reopening) return replay(existing, fingerprint, signal, startedAt);
     if (reopening) {
@@ -1461,15 +1474,19 @@ export class LeaseLostError extends Error {
   }
 }
 
-/** The fixed `errorReason` for each error `submit()` throws (AD-6). */
-export function reasonFor(error: unknown): string {
-  // The pool wraps whatever the check threw.
+/**
+ * The fixed `errorReason` for each error `submit()` throws (AD-6). The refusals about the payment
+ * get `upto`'s own names for an `upto` settlement ({@link UPTO_SETTLE_REASONS}).
+ */
+export function reasonFor(error: unknown, scheme: "exact" | "upto" = "exact"): string {
+  const named = scheme === "upto" ? UPTO_SETTLE_REASONS : SETTLE_REASONS;
+  // The pool wraps whatever the check threw. `upto`'s check never throws the payer's.
   if (error instanceof SimulationCheckError && error.cause instanceof PayerNotAuthorizedError)
     return SETTLE_REASONS.payerNotAuthorized;
-  if (error instanceof SimulationCheckError) return SETTLE_REASONS.balanceChanges;
-  if (error instanceof SimulationError) return SETTLE_REASONS.simulation;
-  if (error instanceof FeeLimitError) return SETTLE_REASONS.fee;
-  if (error instanceof LedgerBoundError) return SETTLE_REASONS.ledgerBound;
+  if (error instanceof SimulationCheckError) return named.balanceChanges;
+  if (error instanceof SimulationError) return named.simulation;
+  if (error instanceof FeeLimitError) return named.fee;
+  if (error instanceof LedgerBoundError) return named.ledgerBound;
   if (error instanceof SignedHookError)
     return error.cause instanceof LeaseLostError || error.cause instanceof LeaseFencedError
       ? SETTLE_REASONS.leaseLost
@@ -1530,10 +1547,23 @@ export function keyOf(payload: PaymentPayload, network: StellarNetwork): Settlem
   return identityOf(payload, network)?.key;
 }
 
-/** SHA-256 of the payload and requirements as canonical JSON (sorted keys), hex (AD-6). */
+/**
+ * SHA-256 of the payload and requirements as canonical JSON (sorted keys), hex (AD-6). For `upto`
+ * without `payload.receiverAuthorization` (task 0015, decision 10): the payment is the client's
+ * entry and the actual amount, and the seller may sign its own entry again, after one that expired
+ * too soon, and still repeat or reopen the same payment. The amount is in the requirements, and
+ * the seller's entry is checked against it each time.
+ */
 export function fingerprintOf(payload: PaymentPayload, requirements: PaymentRequirements): string {
+  let paymentPayload = payload;
+  if (requirements.scheme === "upto" && payload.payload && typeof payload.payload === "object") {
+    const rest = Object.entries(payload.payload).filter(
+      ([name]) => name !== "receiverAuthorization",
+    );
+    paymentPayload = { ...payload, payload: Object.fromEntries(rest) };
+  }
   return createHash("sha256")
-    .update(canonical({ paymentPayload: payload, paymentRequirements: requirements }))
+    .update(canonical({ paymentPayload, paymentRequirements: requirements }))
     .digest("hex");
 }
 

@@ -569,13 +569,12 @@ describe("checkUpto", () => {
   });
 
   describe("the simulation", () => {
-    it("runs last, with the entry, the terms and the mode", async () => {
+    it("runs last, with the entry and the terms", async () => {
       const { check, simulate } = setup();
       const signed = await entry(terms());
       await check(payload(signed));
       expect(simulate).toHaveBeenCalledOnce();
       const [payment] = simulate.mock.calls[0]!;
-      expect(payment.delegated).toBe(true);
       expect(payment.entry.toXDR("base64")).toBe(signed.toXDR("base64"));
       expect(payment.terms).toMatchObject({
         from: client.publicKey(),
@@ -584,11 +583,12 @@ describe("checkUpto", () => {
       });
     });
 
-    it("tells a self-managed payment's simulation it isn't delegated", async () => {
+    it("gives a self-managed payment's simulation the seller as the receiver authorizer", async () => {
       const { check, simulate } = setup();
       const r = requirements({ extra: { areFeesSponsored: true, receiverAuthorizer: seller } });
       await check(payload(await entry(terms({ receiverAuthorizer: seller }))), r);
-      expect(simulate.mock.calls[0]![0].delegated).toBe(false);
+      // The simulation picks its draft by the receiver authorizer's kind (simulate-upto.ts).
+      expect(simulate.mock.calls[0]![0].terms.receiverAuthorizer).toBe(seller);
     });
 
     it("answers the simulation's refusal, with the payer", async () => {
@@ -773,6 +773,20 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
     const early = receiver(t, 300n, { expiry: t.allowanceExpirationLedger - 10 });
     const { upto } = await settle(deps, t, "300", early);
     expect(upto?.maxLedger).toBe(t.allowanceExpirationLedger - 10);
+  });
+
+  it("refuses a seller entry with fewer than 2 ledgers left, before the simulation (AD-22)", async () => {
+    const { deps, simulate } = setup();
+    const t = sellerTerms();
+    await expect(
+      settle(deps, t, "300", receiver(t, 300n, { expiry: CURRENT + 1 })),
+    ).resolves.toMatchObject({
+      response: refused(UPTO_REASONS.receiverAuthorization),
+    });
+    expect(simulate).not.toHaveBeenCalled();
+    // Two ledgers left is the pool's floor, so it passes.
+    const { upto } = await settle(deps, t, "300", receiver(t, 300n, { expiry: CURRENT + 2 }));
+    expect(upto?.maxLedger).toBe(CURRENT + 2);
   });
 
   it("answers the settle simulation's refusal", async () => {

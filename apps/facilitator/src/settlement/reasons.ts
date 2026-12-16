@@ -3,6 +3,7 @@ import {
   NONCE_CONSUMED_SETTLE_REASON,
   type IsNonceUsed,
 } from "./nonce-used.js";
+import { UPTO_SIMULATION_REASONS } from "./simulate-upto.js";
 import { PAYER_AUTH_REASON, UNSUPPORTED_CREDENTIAL_REASON } from "./verify.js";
 
 /**
@@ -148,6 +149,30 @@ export const SETTLE_REASONS = {
 } as const;
 
 /**
+ * `upto`'s names for what the pool refuses and for a replay (task 0015, slice 3): the spec's codes
+ * where it has one, so a refusal after the claim reads as the same refusal before it. The reasons
+ * about the facilitator itself (timeouts, channels, signing, the lease, the spend lane, the
+ * transaction's own result on chain) stay in {@link SETTLE_REASONS}, shared by both schemes: they
+ * say nothing about the payment.
+ */
+export const UPTO_SETTLE_REASONS = {
+  /** The pool's simulation moves something other than the settlement's writes. */
+  balanceChanges: UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
+  /** The pool's simulation failed. */
+  simulation: UPTO_SIMULATION_REASONS.simulationFailed,
+  /** The pool's simulated fee is above `UPTO_MAX_FEE_STROOPS`. */
+  fee: UPTO_SIMULATION_REASONS.feeExceedsMaximum,
+  /**
+   * Fewer than two ledgers were left before the earlier of the two entries' expiries by the time a
+   * channel was free. Nothing was sent, so it reopens ({@link UNSENT_REASONS}): for the seller's
+   * entry, the seller signs it again with a later expiry and repeats the payment (decision 10).
+   */
+  ledgerBound: "settle_upto_stellar_signature_expiration_too_soon",
+  /** The client's entry was already used here for another amount (the spec's settlement record). */
+  nonceUsed: UPTO_SIMULATION_REASONS.nonceUsed,
+} as const;
+
+/**
  * Reasons a record ends with when nothing was sent for it (0073 decisions 3, 5, 15). The payer's
  * auth entry can still land until its expiration ledger, by whoever holds the payload, so the
  * answer never says "sign a new payment" while it is valid: it carries `extra.retryable` and
@@ -172,6 +197,10 @@ export const UNSENT_REASONS: readonly string[] = [
   // breaker refusals are not here: those are a deliberate wait or cut-off, not a transient miss.
   SETTLE_REASONS.facilitatorUnderfunded,
   SETTLE_REASONS.spendStoreUnavailable,
+  // `upto`'s bound is the seller's entry when it expires first, and the seller can sign it again,
+  // so the payment can still settle (decision 10). `exact`'s bound is the payer's own expiry: it
+  // never reopens, as the reopen needs 2 ledgers left of it.
+  UPTO_SETTLE_REASONS.ledgerBound,
 ];
 export const UNSENT = new Set(UNSENT_REASONS);
 
@@ -193,6 +222,7 @@ export const ADVICE = new Map<string, "repeat" | "none">([
   [SETTLE_REASONS.pending, "none"],
   [SETTLE_REASONS.alreadySettled, "none"],
   [SETTLE_REASONS.nonceUsed, "none"],
+  [UPTO_SETTLE_REASONS.nonceUsed, "none"],
   [SETTLE_REASONS.expired, "none"],
   [NONCE_CONSUMED_REASON, "none"],
   [SETTLE_REASONS.nonceConsumedElsewhere, "none"],
@@ -202,7 +232,11 @@ export const ADVICE = new Map<string, "repeat" | "none">([
  * The failures another transaction's use of the payer's nonce also causes: our transaction failed
  * on chain, or the pool's simulation did (0141 decision 12).
  */
-const MAYBE_USED_NONCE = new Set<string>([SETTLE_REASONS.failed, SETTLE_REASONS.simulation]);
+const MAYBE_USED_NONCE = new Set<string>([
+  SETTLE_REASONS.failed,
+  SETTLE_REASONS.simulation,
+  UPTO_SETTLE_REASONS.simulation,
+]);
 
 /**
  * The `errorReason` a failure ends with: its own, or 0141's when another transaction used the
