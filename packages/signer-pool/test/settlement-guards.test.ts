@@ -510,10 +510,13 @@ describe("maxLedger", () => {
 
   it("keeps the earlier of a caller's maxTime and its own timeout without a ledger bound", async () => {
     const { fake, submitter } = setup({ timeoutSeconds: 60 });
-    await submitter.submit(call(), { maxTime: fake.closeTime + 20 });
-    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(fake.closeTime + 20);
-    await submitter.submit(call(), { maxTime: fake.closeTime + 600 });
-    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(fake.closeTime + 60);
+    // Read before each call: ledgers close while it confirms.
+    const early = fake.closeTime + 20;
+    await submitter.submit(call(), { maxTime: early });
+    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(early);
+    const builtAt = fake.closeTime;
+    await submitter.submit(call(), { maxTime: builtAt + 600 });
+    expect(Number(inner(fake).timeBounds?.maxTime)).toBe(builtAt + 60);
   });
 
   it.each([0, -1, 1.5, Number.NaN])("throws a RangeError for maxTime %s", async (maxTime) => {
