@@ -2,6 +2,7 @@ import { Address, xdr } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "@stellar-x402/config";
 import type { SorobanRpc } from "@stellar-x402/signer-pool";
 import type { Logger } from "../logger.js";
+import { withTimeout } from "../settlement/verify.js";
 import { cooldown } from "./cooldown.js";
 
 export type AssetKind = "sac" | "wasm";
@@ -92,26 +93,19 @@ export function createAssetKinds(deps: {
         durability: xdr.ContractDataDurability.persistent(),
       }),
     );
-    // A read that outruns the timeout fails like one that errs, so `kind` answers `wasm`
-    // (unconfirmed) rather than stalling the route; the underlying call is left to settle on its
-    // own. Never cached, so the next call asks again.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`token kind read gave no answer within ${readTimeoutMs} ms`)),
-        readTimeoutMs,
-      );
-      timer.unref?.();
-    });
-    try {
-      const result = await Promise.race([deps.rpc.getLedgerEntries(ledgerKey), timeout]);
-      const entry = result.entries[0];
-      if (entry === undefined) return "missing";
-      const executable = entry.val.contractData().val().instance().executable();
-      return executable.switch().name === "contractExecutableStellarAsset" ? "sac" : "wasm";
-    } finally {
-      clearTimeout(timer);
-    }
+    // A read that outruns the timeout fails like one that errs, with the `UpstreamTimeoutError`
+    // the payTo balance read's has, so `kind` answers `wasm` (unconfirmed) rather than stalling
+    // the route; the underlying call is left to settle on its own. Never cached, so the next call
+    // asks again.
+    const result = await withTimeout(
+      deps.rpc.getLedgerEntries(ledgerKey),
+      readTimeoutMs,
+      "token kind read",
+    );
+    const entry = result.entries[0];
+    if (entry === undefined) return "missing";
+    const executable = entry.val.contractData().val().instance().executable();
+    return executable.switch().name === "contractExecutableStellarAsset" ? "sac" : "wasm";
   }
 
   return {

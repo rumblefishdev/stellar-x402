@@ -2,6 +2,7 @@ import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger.js";
+import { UpstreamTimeoutError } from "../src/settlement/verify.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
 /** No log is asserted here: a no-op logger. */
@@ -213,7 +214,7 @@ describe("createAssetKinds' log of a failed read (0189)", () => {
     });
   });
 
-  it("logs a read that outruns its timeout the same way", async () => {
+  it("logs a read that outruns its timeout the same way, as an UpstreamTimeoutError", async () => {
     const a = contract();
     const log = logged();
     const rpc = { getLedgerEntries: () => new Promise<never>(() => {}) };
@@ -223,8 +224,11 @@ describe("createAssetKinds' log of a failed read (0189)", () => {
     expect(log.logger.warn).toHaveBeenCalledExactlyOnceWith("asset_kind_read_failed", {
       network,
       asset: a,
-      error: expect.objectContaining({ message: expect.stringMatching(/no answer within 20 ms/) }),
+      error: expect.objectContaining({ message: "token kind read gave no answer within 20 ms" }),
     });
+    // The class the payTo balance read's timeout has, so both lines of a hang name the same one.
+    const [[, { error }]] = log.logger.warn.mock.calls as [[string, { error: unknown }]];
+    expect(error).toBeInstanceOf(UpstreamTimeoutError);
   });
 
   it("logs each token at most once in 15 minutes, another token at once", async () => {
