@@ -134,8 +134,24 @@ pnpm turbo run build --filter=@stellar-x402/example-http-api...
 cd examples/http-api && SELLER_ADDRESS=G... pnpm dev
 ```
 
-`curl -i "http://localhost:4021/weather?city=Warsaw"` then answers `402`. Put the tunnel from "What
-you need" in front of it and go on with step 3.
+When `payTo` has no USDC trustline, the server stops at start and says what to add (step 1). Once
+it listens, try it locally:
+
+```bash
+curl -i "http://localhost:4021/weather?city=Warsaw"
+```
+
+It answers `HTTP/1.1 402 Payment Required` with a `PAYMENT-REQUIRED` header. Its terms name
+`http://localhost:4021/…` for now, which the Bazaar doesn't list. Put a tunnel in front of the
+server, in a second terminal, leaving the server running:
+
+```bash
+cloudflared tunnel --url http://localhost:4021
+```
+
+After a few seconds it prints an address such as `https://<words>.trycloudflare.com`: that is your
+public address in steps 3 to 5. Keep the server and the tunnel running until step 5. A new tunnel
+gets a new address, which the Bazaar sees as a new route.
 
 In your own Express server, the example's `src/app.ts` does it this way:
 
@@ -227,6 +243,10 @@ curl -s -D - -o /dev/null "https://your-host.example/weather?city=Warsaw" \
   | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\r' | base64 -d | jq .
 ```
 
+Look at `resource.url` first: it must start with `https://` and name your public address. An
+`http://` URL there is the proxy trap from "What you need": the payment would settle and the route
+would never be listed.
+
 ## 4. Pay once for your own route
 
 Pay the route once with any x402 client, from `payTo` itself. It needs the price in testnet USDC:
@@ -234,8 +254,8 @@ ask [Circle's faucet](https://faucet.circle.com) (Stellar Testnet) for some, sen
 amount goes from `payTo` back to `payTo`, and the facilitator pays the network fee, so the
 listing costs you nothing.
 
-With `createPayingFetch` from `@stellar-x402/sdk/buyer`, in a file in `examples/http-api` run with
-`npx tsx`:
+With `createPayingFetch` from `@stellar-x402/sdk/buyer`: save this as `pay.ts` in
+`examples/http-api`, with your public address in it.
 
 ```ts
 import { createPayingFetch, memoryBudget } from "@stellar-x402/sdk/buyer";
@@ -254,6 +274,17 @@ const response = await pay("https://your-host.example/weather?city=Warsaw");
 console.log(response.status, response.payment?.transaction);
 ```
 
+Run it with `payTo`'s secret in your terminal, never in a file you commit:
+
+```bash
+SELLER_SECRET=S... npx tsx pay.ts
+```
+
+It prints `200` and the transaction's hash, which a testnet explorer such as
+[stellar.expert](https://stellar.expert/explorer/testnet) shows. A refused payment throws a
+`PaymentError` whose `code` says why: most often `insufficient_funds`, `payTo` holding less USDC
+than the price.
+
 An agent can do the same with `call_paid_http` from the MCP server in `apps/mcp-local`.
 
 A payment from `payTo` to itself settles and gets the route listed: measured on testnet on
@@ -270,8 +301,15 @@ the facilitator's first check and your route is being asked for its terms.
 curl -s "https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=G..." | jq '.items[].resource'
 ```
 
-Your route's URL in the list means it is listed. Buyers and agents find it through this list and
-through the Bazaar's search.
+Your route's URL in the list, without its query, means it is listed:
+
+```json
+"https://<words>.trycloudflare.com/weather"
+```
+
+It appears seconds after the payment. An empty list a minute after it means the facilitator didn't
+list the route: the next section says why that happens. Buyers and agents find a listed route
+through this list and through the Bazaar's search.
 
 ## When the route is not listed
 
