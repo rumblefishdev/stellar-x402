@@ -1,10 +1,11 @@
 import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
 
 /** No log is asserted here: a no-op logger. */
-const quiet = { network: "testnet", logger: { warn: () => {} } };
+const quiet = { network: STELLAR_NETWORKS.testnet, logger: { warn: () => {} } };
 
 const contract = () => StrKey.encodeContract(Keypair.random().rawPublicKey());
 
@@ -189,7 +190,7 @@ describe("createAssetKinds", () => {
 });
 
 describe("createAssetKinds' log of a failed read (0189)", () => {
-  const network = "testnet";
+  const network = STELLAR_NETWORKS.testnet;
   const logged = () => {
     const logger = { warn: vi.fn<Logger["warn"]>() };
     let at = 0;

@@ -1,4 +1,5 @@
 import { Address, xdr } from "@stellar/stellar-sdk";
+import type { StellarNetwork } from "@stellar-x402/config";
 import type { SorobanRpc } from "@stellar-x402/signer-pool";
 import type { Logger } from "../logger.js";
 import { cooldown } from "./cooldown.js";
@@ -48,7 +49,7 @@ const READ_FAILED_MAX = 10_000;
 export function createAssetKinds(deps: {
   rpc: Pick<SorobanRpc, "getLedgerEntries">;
   known: readonly string[];
-  network: string;
+  network: StellarNetwork;
   logger: Pick<Logger, "warn">;
   now?: () => number;
   cacheMax?: number;
