@@ -15,6 +15,7 @@ import { settlementInclusionFee } from "../src/settlement/fees.js";
 import {
   UPTO_SIMULATION_REASONS,
   balanceProblem,
+  expectUptoSettlement,
   settleArgs,
   simulateUpto,
   type UptoSimulateDeps,
@@ -89,6 +90,7 @@ const expected = (t: UptoTerms = terms()) => ({
   to: t.to,
   receiverAuthorizer: t.receiverAuthorizer,
   amount: MAX,
+  allowanceLeft: 0n,
   proxy,
   passphrase,
 });
@@ -379,6 +381,184 @@ describe("simulateUpto, self-managed with a C seller", () => {
       invalidReason: UPTO_SIMULATION_REASONS.simulationFailed,
     });
     expect(simulate).not.toHaveBeenCalled();
+  });
+});
+
+describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
+  const ACTUAL = 300n;
+  /** The writes of a settlement at `actual`: the allowance keeps the maximum less it. */
+  /** A holder's XLM: an account entry for a `G…` one, the SAC's `Balance` entry for a `C…` one. */
+  const holding = (t: UptoTerms, holder: string, balance: bigint) =>
+    StrKey.isValidContract(holder)
+      ? dataEntry(t.token, balanceKey(holder), balanceVal(balance))
+      : accountEntry(holder, balance);
+  const changesAt = (t: UptoTerms, actual: bigint) => [
+    ...(actual === 0n
+      ? []
+      : [
+          updated(holding(t, t.to, 10_000n), holding(t, t.to, 10_000n + actual)),
+          updated(holding(t, t.from, 10_000n), holding(t, t.from, 10_000n - actual)),
+        ]),
+    created(
+      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+    ),
+    created(
+      dataEntry(
+        t.receiverAuthorizer,
+        nonceKey(),
+        xdr.ScVal.scvVoid(),
+        xdr.ContractDataDurability.temporary(),
+      ),
+    ),
+    created(
+      dataEntry(
+        t.token,
+        allowanceKey(t.from, proxy),
+        allowanceVal(t.maxAmount - actual),
+        xdr.ContractDataDurability.temporary(),
+      ),
+    ),
+  ];
+  /** The seller's entry for exactly the call at `actual` (unsigned: the simulation is faked). */
+  const receiverEntry = (t: UptoTerms, actual: bigint) =>
+    new xdr.SorobanAuthorizationEntry({
+      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new xdr.SorobanAddressCredentials({
+          address: new Address(t.receiverAuthorizer).toScAddress(),
+          nonce: xdr.Int64.fromString("7"),
+          signatureExpirationLedger: t.allowanceExpirationLedger,
+          signature: xdr.ScVal.scvVoid(),
+        }),
+      ),
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
+        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+          new xdr.InvokeContractArgs({
+            contractAddress: new Address(proxy).toScAddress(),
+            functionName: "settle_upto",
+            args: settleArgs(t, actual),
+          }),
+        ),
+        subInvocations: [],
+      }),
+    });
+
+  it.each([
+    ["a G seller", seller],
+    ["a C seller", sellerContract],
+  ])(
+    "enforces at the actual amount with both signed entries, from the fee account, for %s",
+    async (_, receiverAuthorizer) => {
+      const t = terms({ receiverAuthorizer });
+      const entry = await signed(t);
+      const receiver = receiverEntry(t, ACTUAL);
+      const { deps, simulate } = setup(success({ stateChanges: changesAt(t, ACTUAL) }));
+      await expect(
+        simulateUpto(deps, {
+          entry,
+          terms: t,
+          delegated: false,
+          settle: { actual: ACTUAL, receiver },
+        }),
+      ).resolves.toEqual({ ok: true, minResourceFee: 22_895n });
+      expect(simulate.mock.calls[0]![1]).toBe("enforce");
+      const draft = draftOf(simulate);
+      expect(draft.source).toBe(facilitator);
+      expect(draft.signatures).toHaveLength(0);
+      expect(authOf(draft).map((a) => a.toXDR("base64"))).toEqual([
+        entry.toXDR("base64"),
+        receiver.toXDR("base64"),
+      ]);
+      const args = (draft.operations[0] as unknown as { func: xdr.HostFunction }).func
+        .invokeContract()
+        .args();
+      expect(args.map((a) => a.toXDR("base64"))).toEqual(
+        settleArgs(t, ACTUAL).map((a) => a.toXDR("base64")),
+      );
+    },
+  );
+
+  it("checks a C client's signature too, since both entries are enforced", async () => {
+    const t = terms({ from: wallet, receiverAuthorizer: sellerContract });
+    const { deps, simulate } = setup(success({ stateChanges: changesAt(t, ACTUAL) }));
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        delegated: false,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(simulate.mock.calls[0]![1]).toBe("enforce");
+  });
+
+  it("refuses writes of the maximum when the actual amount is less", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const { deps } = setup(success({ stateChanges: changesAt(t, MAX) }));
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        delegated: false,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.unexpectedBalanceChange,
+    });
+  });
+
+  it("accepts a zero amount that moves no balance and keeps the whole allowance", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const { deps } = setup(success({ stateChanges: changesAt(t, 0n) }));
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        delegated: false,
+        settle: { actual: 0n, receiver: receiverEntry(t, 0n) },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("refuses a fee above the upto ceiling", async () => {
+    const t = terms({ receiverAuthorizer: sellerContract });
+    const { deps } = setup(
+      success({ minResourceFee: "499801", stateChanges: changesAt(t, ACTUAL) }),
+    );
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        delegated: false,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.feeExceedsMaximum,
+    });
+  });
+
+  it("throws, as a fault of ours, when the fee account doesn't exist", async () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const { deps } = setup(success(), { sequence: async () => undefined });
+    await expect(
+      simulateUpto(deps, {
+        entry: await signed(t),
+        terms: t,
+        delegated: false,
+        settle: { actual: ACTUAL, receiver: receiverEntry(t, ACTUAL) },
+      }),
+    ).rejects.toThrow("doesn't exist");
+  });
+
+  it("gives the pool a check of the same writes at the actual amount", () => {
+    const t = terms({ receiverAuthorizer: seller });
+    const check = expectUptoSettlement({ proxy, passphrase }, t, ACTUAL);
+    expect(() => check(success({ stateChanges: changesAt(t, ACTUAL) }))).not.toThrow();
+    // The maximum's writes: the balances and the allowance both differ; the first found is named.
+    expect(() => check(success({ stateChanges: changesAt(t, MAX) }))).toThrow(
+      "allowance keeps 0 after the call, not 700",
+    );
   });
 });
 
