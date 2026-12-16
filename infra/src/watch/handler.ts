@@ -39,7 +39,7 @@ export interface HandlerDeps {
  * The Lambda handler: reads its targets and builds one RPC client per URL once, at the start, so
  * a warm container reuses its connections. Each run reads the balance and protocol sections at
  * once, and the run at 08:00 UTC the upstream section too: upstream changes far slower. One that
- * fails doesn't stop the others from publishing, and the run then throws. It
+ * fails doesn't stop the others from publishing, and the run then throws for `watch-errors`. It
  * resolves to nothing: the runtime serializes a handler's result as JSON, and the sections' results hold
  * bigints, so returning them failed every run with "Unable to stringify response body".
  */

@@ -2569,10 +2569,10 @@ while the VM can't be reached. node_exporter's textfile collector reads the host
 minute, so its age is the probe's; and one file per counter (`watchdog_restarts_total.prom`,
 `facilitator_failures_total.prom`), a total for each network, and for the router a watchdog total
 with no network. An event appends a line to `events.log` beside them, and every run writes the
-totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes the
-facilitator too, by its name on `x402-metrics-testnet`, the agent's network to testnet's
-facilitator alone (`deploy/metrics/prometheus.yml`):
-`METRICS_PORT` in `deploy/testnet/compose.yaml` sets the port, and unset, the facilitator
+totals from its lines, so a new event shows within a minute and every file's age is the probe's. The agent scrapes each
+network's facilitator too, by its name on `x402-metrics-testnet` or `x402-metrics-pubnet`, the
+agent's network to that facilitator alone (`deploy/metrics/prometheus.yml`):
+`METRICS_PORT` in each network's `compose.yaml` sets the port, and unset, the facilitator
 serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
 included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
@@ -3212,8 +3212,8 @@ OPENBAO_KEY_VERSION_PUBNET=1
 ### Opening mainnet
 
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
-route to them. Steps 7 to 9 open it to sellers, and wait for everything task 0171 lists before
-payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
+route to them. Step 7 funds it. Steps 8 and 9 open it to sellers, and wait for everything task 0171
+lists before payments, mainnet's alarms included. Before step 1: the rehearsal (below) passes, and testnet runs
 the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
 between them starts the database with no push of its WAL.
 
@@ -3309,10 +3309,17 @@ between them starts the database with no push of its WAL.
    It ends only once the facilitator is ready, listed and signing. Every RPC URL must answer at a
    start: one that is down fails it.
 
-   **Its alarms** come on now, in this order: the playbook, the new rule file on the monitoring VM,
-   the fee account's XLM (step 7), then infra's Watch stack and its Alarms stack. Sooner, they fire
-   for what isn't there yet: the rules for a facilitator that hasn't started, and mainnet's
-   `watch-errors` for an account that doesn't exist.
+   **Its alarms** come on now, after the first part of step 7, the fee account's XLM. Without the
+   account `x402-balance-stale` fires, and so does `watch-errors`, which then stays in ALARM and
+   hides a failed read of testnet's. Then, in this order:
+
+   1. The promotion that lists mainnet, merged, and the playbook's `--check` from it.
+   2. The new rule file on the monitoring VM. The rules before it read both networks as one: once
+      mainnet's series arrive, a healthy mainnet would hide testnet's stopped facilitator, its WAL
+      and its backups.
+   3. The playbook, within 10 minutes: until mainnet's series arrive, `x402-facilitator-silent`
+      counts it as missing, and then fires.
+   4. Infra's Watch stack, then its Alarms stack.
 
 7. **Its fee account and the rest of its channels.** XLM to the fee account (Topping up the fee
    account, Mainnet): ADR 0013 starts with 100 XLM, and `/settle` refuses every payment once less

@@ -3,7 +3,7 @@
 // (`current_protocol_version`) and the highest one the Stellar Core behind that Horizon supports
 // (`core_supported_protocol_version`) to `x402-watch`. `protocol-changed` and
 // `protocol-upgrade-coming` compare them with the version we run against, which lives in the
-// alarms, not here. A network whose read fails publishes nothing, and the run throws.
+// alarms, not here. A network whose read fails publishes nothing; the run throws for watch-errors.
 import type { StellarNetwork } from "@stellar-x402/config";
 import type { PutMetricDataInput } from "./balance.js";
 import { describeError } from "./errors.js";

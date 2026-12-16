@@ -2,7 +2,7 @@
 // 08:00 UTC. `upstream-changed` fires while a file the conformance gate rests on, or the discovery
 // spec, differs from the gate's pin, and clears once the pin moves to an upstream that has the
 // change. `upstream-silent` fires when the section published nothing for two days: `watch-errors`
-// reads the balance and the protocol, not this section.
+// counts 2 of 3 five-minute runs, so a once-a-day failure never reaches it.
 import type { Alarms } from "./factory.js";
 
 export function addUpstreamAlarms(f: Alarms): void {

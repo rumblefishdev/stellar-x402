@@ -54,23 +54,6 @@ export function addMoneyAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
-    // One per network, so testnet's failing reads can't hide mainnet's.
-    f.silence("watch-errors", {
-      group: "watch",
-      network,
-      signal: {
-        each: {
-          balance: { catalog: "spendable_stroops", dims: { network } },
-          protocol: { catalog: "protocol_version", dims: { network } },
-        },
-      },
-      description: {
-        what: `The off-server check published no balance (its RPC) or no protocol (Horizon) of ${network} for 15 minutes, so that section's alarms on ${network} keep their last state. It fires beside watch-no-invocations when the check doesn't run at all.`,
-        next: `Read the ${n.watchFunction} log for watch_section_failed: it names the section, the network and the error.`,
-        noData: "Breaching: silence is what this alarm is for.",
-      },
-    });
-
     f.level("account-state", {
       group: "watchSecurity",
       network,
@@ -114,6 +97,22 @@ export function addMoneyAlarms(f: Alarms, c: EnvironmentConfig): void {
       next: "Ask in the channel who read it; if no one owns the read, treat the backup and its recovery key as exposed (ADR 0013).",
       noData:
         "Nothing was read; after a gap the check reads the hour before its last full read. watch-errors and watch-no-invocations cover the check.",
+    },
+  });
+
+  f.level("watch-errors", {
+    group: "watch",
+    signal: { aws: "AWS/Lambda", metric: "Errors", dims: { FunctionName: n.watchFunction } },
+    statistic: "Sum",
+    periodMinutes: 5,
+    periods: 3,
+    datapoints: 2,
+    comparison: ">=",
+    threshold: 1,
+    description: {
+      what: "The off-server check failed in 2 of its last 3 runs: a section was not published, the balance (its RPC) or the protocol (Horizon). A failed daily upstream read can't fill 2 of 3 runs: upstream-silent covers it. The theft and secret-read sections come later (decision 68).",
+      next: `Read the ${n.watchFunction} log for watch_section_failed: it names the section and the network; the other section still published.`,
+      noData: "Keeps its state; watch-no-invocations covers runs that don't happen.",
     },
   });
 

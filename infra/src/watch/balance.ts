@@ -83,8 +83,8 @@ export function balanceMetricData(
 
 /**
  * One run of the section: read every network at once, publish the ones that were read, then throw
- * if any failed, so the run counts in `AWS/Lambda Errors`. A failed publish throws too: no point
- * was written. `watch-errors` fires on the missing points.
+ * if any failed, so the run counts in `AWS/Lambda Errors` (`watch-errors`). A failed publish
+ * throws too: no point was written.
  */
 export async function runBalance(deps: BalanceDeps): Promise<BalanceResult[]> {
   const deadlineMs = deps.deadlineMs ?? DEADLINE_MS;
