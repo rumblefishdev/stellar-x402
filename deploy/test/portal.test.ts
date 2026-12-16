@@ -191,9 +191,9 @@ describe("the workflows", () => {
   const facilitators = FACILITATOR_WORKFLOW;
 
   test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
-    expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
+    expect(WORKFLOW).toContain("uses: ./.github/actions/build-image\n");
+    expect(WORKFLOW).toContain("app: portal\n");
     expect(SCRIPT).toContain(`repo=${IMAGE.replace(/portal$/, "$app")}\n`);
-    expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
   test.skipIf(STUBS)(

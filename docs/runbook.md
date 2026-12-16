@@ -433,13 +433,13 @@ refused ghcr.io/rumblefishdev/x402-facilitator@sha256:…: no valid signature of
   Deploy the same digest again later.
 
 **While Sigstore is down** (<https://status.sigstore.dev>) nothing new is deployed: the workflow's
-image job fails at **Sign the image**, or the server refuses. What runs keeps running, and a failed
-start still goes back to `digest.good`, which is neither checked nor pulled. Wait, then re-run the
-failed job. There is no switch to skip the check.
+image job fails at **Build and sign the image**, or the server refuses. What runs keeps running, and
+a failed start still goes back to `digest.good`, which is neither checked nor pulled. Wait, then
+re-run the failed job. There is no switch to skip the check.
 
 **Going back to an image from before the check** is refused too, by hand and through the workflow.
 Revert the application's change on `deploy/production` instead, never the whole promotion that
-brought the signing: without **Sign the image** its workflow builds an image the server refuses.
+brought the signing: without the signing its workflow builds an image the server refuses.
 
 **Once, when the check first reaches the server** (task 0191). The promotion that brings the signing
 changes all three workflows, so each builds and signs an image. The server checks nothing until the
@@ -2070,8 +2070,8 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 
 A push to `deploy/production` that changes what the image is built from (`apps/portal`,
 `packages/api-keys`, the root `package.json`, the lockfile, `pnpm-workspace.yaml`,
-`tsconfig.base.json`, `.dockerignore`, the workflow itself or the shared deploy job
-`deploy-app.yml`, Markdown aside) starts **Deploy portal production**, which builds the image and waits for the `production-portal` environment's
+`tsconfig.base.json`, `.dockerignore`, the workflow itself, the shared deploy job
+`deploy-app.yml` or the shared image build `.github/actions/build-image`, Markdown aside) starts **Deploy portal production**, which builds the image and waits for the `production-portal` environment's
 approval. A push that changes only the portal's app, its page (`apps/portal-web`) or its workflow
 starts no facilitator deploy; one that changes `packages/api-keys` starts both. By hand: **Run
 workflow** on `deploy/production` (once `main` has its stub, step 9 above), or on the server,
@@ -2580,7 +2580,8 @@ As the portal's (The portal's backend, Deploy and rollback), with `deploy-app.sh
 `router-deploy.log`, the `production-router` environment and `deploy-router-production.yml`. A
 push that changes only `apps/router` or its workflow starts no facilitator deploy, and only such a
 push starts a router deploy: a dependency bump in the repo restarts no router. A lockfile-only
-update of its dependencies reaches it with its next change, or by **Run workflow**. The restart
+update of its dependencies, or a change to `.github/actions/build-image` alone, reaches it with its
+next change, or by **Run workflow**. The restart
 gives requests in flight up to 125 s to finish, so a settle waiting for its ledger gets its
 answer. In that time a new `/settle` on a connection the tunnel already holds gets the router's
 503 `shutting_down`, the other routes are still served there, and a new connection gets a 502 from

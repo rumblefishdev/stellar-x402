@@ -8,7 +8,7 @@
 set -eu
 image=$1
 workflow=$2
-# cosign 3, as the workflows sign with (sigstore/cosign-installer).
+# The version our workflows sign with (`cosign-release`, .github/actions/build-image/action.yml).
 cosign=ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769
 # In seconds: a check took 2-4 s, and the first one on a server also pulls cosign. cosign's own
 # --timeout doesn't end it when the network hangs.
