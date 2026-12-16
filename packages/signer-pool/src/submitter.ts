@@ -156,6 +156,12 @@ export interface SubmitOptions {
    * be refused, after a simulation.
    */
   maxLedger?: number;
+  /**
+   * The most this call's fee may be, in stroops, in place of the pool's own `maxFeeStroops`: for a
+   * scheme whose settlement may pay more rent than the pool's default allows (`upto`, task 0015).
+   * A simulation above it is refused with {@link FeeLimitError} before anything is signed.
+   */
+  maxFeeStroops?: number;
 }
 
 /** Simulation failed or needs a restore; nothing was signed or sent. */
@@ -717,8 +723,9 @@ export class SettlementSubmitter {
     // for the inner operation and for the bump itself.
     const resource = BigInt(sim.minResourceFee);
     const total = resource + 2n * BigInt(fee);
-    if (total > this.maxFee)
-      throw new FeeLimitError(`fee ${total} stroops is above the limit of ${this.maxFee}`);
+    const limit = opts.maxFeeStroops === undefined ? this.maxFee : BigInt(opts.maxFeeStroops);
+    if (total > limit)
+      throw new FeeLimitError(`fee ${total} stroops is above the limit of ${limit}`);
 
     const inner = await this.sign(rpc.assembleTransaction(draft, sim).build(), "transaction");
     if (!(inner instanceof Transaction)) throw new Error("signer returned a fee bump");
