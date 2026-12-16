@@ -52,6 +52,9 @@ This task holds what comes between that payment and the first seller's key, and 
    restart once. Before it, testnet, mainnet, the router and the portal each run a signed image: from
    the playbook on the server refuses the images from before #381, as a way back too. After it, the
    threat model's line that the check isn't on the server yet goes.
+   The promotion that brings #394 is the first whose images one shared action builds and signs, with
+   the server's version of cosign (from the review of #387). Check each of its digests before its
+   approval, as the runbook says ("Once, when the check first reaches the server", step 2).
 4. Infra's Watch and Uptime stacks, then the Alarms stack, and each of mainnet's alarms fired once.
    `x402-production-uptime-pubnet` is the one that tells of the 503 on `/supported` (Context).
 5. An API key on testnet as on mainnet (#370), once the Prices API and the explorer's API hold one.
