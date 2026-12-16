@@ -3196,9 +3196,9 @@ Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
 Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
 ([monitoring](monitoring.md)). Two read testnet alone: the sellers probe, since mainnet has no
-sellers yet, and `uptime`, which follows the router's default network. A mainnet facilitator that runs but
-isn't ready shows as `watchdog-restart`, since its watchdog restarts it. Still to come with task
-0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+sellers yet, and `uptime`, which follows the router's default network. So a mainnet facilitator
+that runs but isn't ready, without its lease for example, raises no alarm. Still to come with task
+0171: a readiness signal for each network, and a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
 `production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
