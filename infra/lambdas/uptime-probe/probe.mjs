@@ -2,8 +2,9 @@
 // The uptime probe's logic (0027 decision 5), apart from the AWS SDK so tests run it with a fake
 // fetch. Every minute it reads one URL through its public hostname and publishes one metric: 1
 // only when the answer is a 200 whose JSON body holds every field of its expectation, 0 for
-// anything else (a 502 before the first deploy, a redirect, a timeout, a body it can't parse); for a
-// network's facilitator the router's 503 is read too (see `readReady`). Its alarm also treats a missing point as down, so a probe that fails to publish alarms too.
+// anything else (a 502 before the first deploy, a redirect, a timeout, a body it can't parse); for
+// a network's facilitator the router's 503 is read too (see `readReady`). Its alarm also treats a
+// missing point as down, so a probe that fails to publish alarms too.
 //
 // One function per target, each with its own target (0106 decision 21): each network's facilitator
 // (`ready`, `{"ready":true}` under that network in the router's `/health`), the portal backend's
