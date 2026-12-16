@@ -189,6 +189,8 @@ function setup(
     account?: xdr.AccountEntry | null;
     /** The simulation's verdict; a pass by default. */
     simulated?: UptoSimulated;
+    /** The cap on a settlement's bound after the latest ledger; 66 by default. */
+    maxValidityLedgers?: number;
   } = {},
 ) {
   const simulate = vi.fn<UptoVerifyDeps["simulate"]>(
@@ -203,6 +205,7 @@ function setup(
     network,
     facilitator,
     channels: [channel],
+    maxValidityLedgers: overrides.maxValidityLedgers ?? 66,
     upto: {
       proxy,
       receiverAuthorizers: [facilitator],
@@ -773,6 +776,16 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
     const early = receiver(t, 300n, { expiry: t.allowanceExpirationLedger - 10 });
     const { upto } = await settle(deps, t, "300", early);
     expect(upto?.maxLedger).toBe(t.allowanceExpirationLedger - 10);
+  });
+
+  it("caps the bound at the latest ledger plus maxValidityLedgers, not the seller's expiry (ADR 0017)", async () => {
+    // A seller may sign up to the allowance, a day at most; the transaction stays capped like
+    // exact's, so one that never lands can't hold its channel that long (review of #391).
+    const { deps } = setup({ maxValidityLedgers: 10 });
+    const t = sellerTerms();
+    const { response, upto } = await settle(deps, t, "300", receiver(t, 300n));
+    expect(response.isValid).toBe(true);
+    expect(upto?.maxLedger).toBe(CURRENT + 10);
   });
 
   it("refuses a seller entry with fewer than 2 ledgers left, before the simulation (AD-22)", async () => {
