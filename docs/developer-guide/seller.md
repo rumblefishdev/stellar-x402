@@ -2,7 +2,8 @@
 
 You run an HTTP API and want to charge for a route with x402 on Stellar, and you want buyers and
 agents to find it in the Bazaar, this facilitator's catalog. This part takes you from an empty
-testnet account to a listed route.
+testnet account to a listed route. It covers an HTTP route; a paid MCP tool is listed the same way,
+but its server is asked with an MCP client, not the `curl` checks below.
 
 There is no sign-up. A route gets into the Bazaar when a payment for it settles: the facilitator
 then asks your server for the route's terms, unpaid, and lists what it answers. So the last step is
@@ -20,8 +21,8 @@ testnet.
   a tunnel gives you one, such as `cloudflared tunnel --url http://localhost:4021`.
 - Behind a tunnel or any proxy that ends TLS, a server that tells your route's URL from the request
   must trust the proxy's `X-Forwarded-Proto`, or its `402` names an `http://` URL, which is paid but
-  never listed. In Express: `app.set("trust proxy", 1)`; upstream's middleware builds the URL from
-  `req.protocol`.
+  never listed. In Express: `app.set("trust proxy", 1)`, as `examples/http-api` sets it; upstream's
+  middleware builds the URL from `req.protocol`.
 - Two testnet accounts: the one you are paid at (`payTo`), and a second one to pay from in step 4.
 
 `@stellar-x402/sdk` is not on npm yet (task 0163 publishes it). Until then its helpers are used from
@@ -276,13 +277,16 @@ the declared `body` as JSON for `POST`, `PUT` and `PATCH`. Its `User-Agent` star
 | send readable terms in `PAYMENT-REQUIRED`                        | the header decodes to JSON with `"x402Version": 2` and an `accepts` list                                                             |
 | offer the same network and `payTo` the payment went to           | an `accepts` entry has `"network": "stellar:testnet"` and your `payTo`                                                               |
 | offer at most 8 options on that network and `payTo`              | count the `accepts` entries that match                                                                                               |
+| give each of those options in full                               | each has `scheme`, `network`, `amount`, `asset`, `payTo` and `maxTimeoutSeconds`, as `@x402/*` 2.x writes them                       |
 | carry the `bazaar` block in its own terms                        | the decoded terms have `extensions.bazaar`; it meets the rules in the table above                                                    |
 | describe the same route that was paid                            | the terms don't name another method or path                                                                                          |
 | keep the whole listing under 36 KiB                              | the decoded terms, offers and `bazaar` block together                                                                                |
 
 Fix the route, then pay once more (step 4). The facilitator checks one route at most once a minute,
-so wait a minute after the last payment. A payment whose terms match the listing already stored doesn't
-trigger a new check.
+so wait a minute after the last payment. It also checks one host at most 30 times a minute and
+skips the checks over that, not queues them: after paying for many routes on one host at once, pay
+again a minute later for those not listed. A payment whose terms
+match the listing already stored doesn't trigger a new check.
 
 ## Optional: mark the listing as yours
 
