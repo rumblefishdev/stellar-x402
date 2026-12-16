@@ -160,6 +160,9 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   pnpm --filter @stellar-x402/facilitator keys list
   pnpm --filter @stellar-x402/facilitator keys plan discord:412345678901234567 basic asked on Discord
   pnpm --filter @stellar-x402/facilitator keys plans
+  NETWORK=stellar:testnet pnpm --filter @stellar-x402/facilitator keys link acme-weather G…
+  NETWORK=stellar:testnet pnpm --filter @stellar-x402/facilitator keys unlink G…
+  pnpm --filter @stellar-x402/facilitator keys links
   ```
 
   `pnpm keys` runs the built `dist/keys.js`, as the image does (`node dist/keys.js …`); from a
@@ -178,6 +181,11 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   prints every row: owner, plan, when, by whom and the note. The new key is printed
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
+  `link <owner> <payTo>` lets the owner's key settle facilitator-delegated `upto` payments to that
+  `G…` or `C…` payTo (ADR 0018, below); it needs `NETWORK`, runs on testnet only, until sellers
+  prove their payTo themselves (0015 slice 5), refuses an owner with no active key, and refuses a
+  payTo another owner holds until `unlink` removes that link. `links` prints each payTo, its
+  owner, `proof operator` and when it was linked.
 
 ## Spend budgets and breakers
 
@@ -753,11 +761,32 @@ seller adds `payload.receiverAuthorization`, its signed entry for exactly that c
   amount, or still settling, answers `invalid_upto_stellar_payload_nonce_used` there, so the same
   payload isn't served twice while its nonce is unused on chain. The store not answering is a 503.
 
-A **facilitator-delegated** payment (`extra.receiverAuthorizer` is the fee account) is still refused
-with `unsupported_scheme` before anything is recorded, until the facilitator can check that the
-caller owns the offer's `payTo` (ADR 0018) and sign its own entry (ADR 0017). `upto` settlements stay
-out of the catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto`
-payment is refused with `unsupported_scheme` before anything is recorded.
+A **facilitator-delegated** payment (`extra.receiverAuthorizer` is the fee account, task 0015
+slice 4) settles the same way, with three differences:
+
+- **Only the payTo's owner sets the amount** (ADR 0018). Here the facilitator signs the receiver
+  authorization itself, so the chain proves nothing about who chose the amount. `/settle` needs an
+  API key on testnet too, for these payments only (`admit`: 401 `missing_api_key` without one),
+  and the key's owner must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
+  client with its own key included, is refused `settle_upto_stellar_caller_not_payto_owner` before
+  the record lookup, and nothing is recorded, so the seller's own call settles after it.
+- **No `receiverAuthorization` in the payload**: one that is there is refused
+  (`invalid_upto_stellar_payload_receiver_authorization`). The checks' simulation is `/verify`'s,
+  enforcing from the fee account with a source-account entry, at the actual amount.
+- **The fee account signs its own entry after the claim and `beforeSubmit`** (ADR 0017), through
+  the signer's `signAuthEntry`, which refuses any entry but the current fee account's
+  `settle_upto` on the client's contract, with no sub-invocations, expiring no later than the
+  client's. The entry and the transaction share one bound, `min(client's expiry, latest +
+MAX_VALIDITY_LEDGERS)` from a fresh ledger read. A signer failure is
+  `settle_exact_stellar_transaction_signing_failed` and a bound with fewer than 2 ledgers left
+  `settle_upto_stellar_signature_expiration_too_soon`; nothing was sent for either, so the same
+  payment reopens. A zero amount signs nothing.
+
+Not yet: a sent envelope that missed its bound doesn't reopen (ADR 0017 decision 5, next step),
+and only the current fee account is signed for, so the fee account must not be rotated while
+delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
+catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto` payment
+is refused with `unsupported_scheme` before anything is recorded.
 
 ## `/settle` answers
 
