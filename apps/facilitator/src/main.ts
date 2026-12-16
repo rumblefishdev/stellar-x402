@@ -262,12 +262,6 @@ export function settleCheck(checks: VerifierDeps): Check {
 }
 
 /**
- * `/settle` from the config (AD-2, AD-6, AD-10, ADR 0011): the pool, built from the same
- * `fees.pool` as the checks' fees, and the settler with `/settle`'s checks and the settle budget.
- * The pool's events go to the metrics; its `resolved` event finishes the record of a settlement
- * answered `pending`. Reconciliation (0019) shares the settler's record writes.
- */
-/**
  * `/settle`'s `upto` part (task 0015, slice 3): the checks' proxy and receiver authorizers, and
  * `UPTO_MAX_FEE_STROOPS`, never `MAX_FEE_STROOPS`, as the pool's ceiling. Nothing where the checks
  * don't judge `upto` (`UPTO_VERIFY` off), so `/settle` refuses it there.
@@ -286,6 +280,12 @@ export function uptoSettlement(
   };
 }
 
+/**
+ * `/settle` from the config (AD-2, AD-6, AD-10, ADR 0011): the pool, built from the same
+ * `fees.pool` as the checks' fees, and the settler with `/settle`'s checks and the settle budget.
+ * The pool's events go to the metrics; its `resolved` event finishes the record of a settlement
+ * answered `pending`. Reconciliation (0019) shares the settler's record writes.
+ */
 export function buildSettlement(
   config: Config,
   deps: {
