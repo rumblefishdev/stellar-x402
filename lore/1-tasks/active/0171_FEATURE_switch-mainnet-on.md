@@ -248,8 +248,8 @@ hub sees from that moment.
     Left: the rules loaded on the monitoring VM once the server's series carry the label, then
     mainnet in the probe's, the scrape's and infra's lists, in one change.
   - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
-  - The dashboard's panels of requests, the catalog and OpenBao still show both networks as one; up,
-    uptime, and the backup and WAL ages show each.
+  - Done: every dashboard panel on a network's own series reads the network picked in the menu, and
+    `deploy/test/dashboards.test.ts` keeps it so.
   - The playbook names testnet through a variable and spells mainnet out. Once it does the same
     for both, each such task loops over the two networks.
   - Both networks' RPC list guards read one flag, `rpc_urls_override`: with both lists edited by

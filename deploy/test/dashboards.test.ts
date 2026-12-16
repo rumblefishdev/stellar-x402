@@ -35,3 +35,13 @@ test.each(dashboards)(
         if (!OTHER.test(name!)) expect(KNOWN, `${name} in ${q}`).toContain(name);
   },
 );
+
+// The menu picks a network, or all: a panel that ignores it draws both networks as one.
+test.each(dashboards)("$file reads each network's series through the network menu", ({ json }) => {
+  const targets = json.panels.flatMap((p) => p.targets ?? []);
+  for (const { expr } of targets)
+    for (const [, name, labels] of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\{([^}]*)\}/g))
+      // OpenBao's snapshot holds both networks' keys.
+      if (KNOWN.has(name!) && name !== "snapshot_age_seconds")
+        expect(labels, expr).toContain('network=~"$network"');
+});
