@@ -627,42 +627,43 @@ describe("checkUpto", () => {
   });
 });
 
+/** The seller's entry for `settle_upto` with `actual` (its signature is the simulation's). */
+const receiver = (
+  t: UptoTerms,
+  actual: bigint,
+  {
+    who = seller,
+    expiry = t.allowanceExpirationLedger,
+    subInvocations = [] as xdr.SorobanAuthorizedInvocation[],
+  } = {},
+) =>
+  new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(who).toScAddress(),
+        nonce: xdr.Int64.fromString("7"),
+        signatureExpirationLedger: expiry,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: new Address(proxy).toScAddress(),
+          functionName: "settle_upto",
+          args: settleArgs(t, actual),
+        }),
+      ),
+      subInvocations,
+    }),
+  });
+
 describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
   const sellerTerms = (overrides: Partial<UptoTerms> = {}) =>
     terms({ receiverAuthorizer: seller, ...overrides });
   /** The settlement's requirements: `amount` is now the actual charge. */
   const settling = (amount: string) =>
     requirements({ amount, extra: { areFeesSponsored: true, receiverAuthorizer: seller } });
-  /** The seller's entry for `settle_upto` with `actual` (its signature is the simulation's). */
-  const receiver = (
-    t: UptoTerms,
-    actual: bigint,
-    {
-      who = seller,
-      expiry = t.allowanceExpirationLedger,
-      subInvocations = [] as xdr.SorobanAuthorizedInvocation[],
-    } = {},
-  ) =>
-    new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: new Address(who).toScAddress(),
-          nonce: xdr.Int64.fromString("7"),
-          signatureExpirationLedger: expiry,
-          signature: xdr.ScVal.scvVoid(),
-        }),
-      ),
-      rootInvocation: new xdr.SorobanAuthorizedInvocation({
-        function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-          new xdr.InvokeContractArgs({
-            contractAddress: new Address(proxy).toScAddress(),
-            functionName: "settle_upto",
-            args: settleArgs(t, actual),
-          }),
-        ),
-        subInvocations,
-      }),
-    });
   const settle = async (
     deps: UptoCheckDeps,
     t: UptoTerms,
@@ -885,6 +886,25 @@ describe("createChecker's dispatch", () => {
       }),
     };
   }
+
+  it("passes /settle's phase to upto's checks, which take the actual amount and the seller's entry", async () => {
+    // Dropped here, every real upto /settle would run /verify's rules and be refused.
+    const d = deps(true);
+    const t = terms({ receiverAuthorizer: seller });
+    const sellerEntry = receiver(t, 300n);
+    const { response, upto } = await createChecker(d)(
+      payload(await entry(t), { receiverAuthorization: sellerEntry.toXDR("base64") }),
+      requirements({
+        amount: "300",
+        extra: { areFeesSponsored: true, receiverAuthorizer: seller },
+      }),
+      undefined,
+      "settle",
+    );
+    expect(response.isValid).toBe(true);
+    expect(upto?.actual).toBe(300n);
+    expect(upto?.receiver?.toXDR("base64")).toBe(sellerEntry.toXDR("base64"));
+  });
 
   it("sends upto to its own checks while UPTO_VERIFY is on", async () => {
     const d = deps(true);
