@@ -39,8 +39,9 @@ keeps the default endpoint, IPv4 only, which the role's IP condition expects.
 The `x402-host` condition binds `PutMetricData` only. An EMF line written with `PutLogEvents` to
 `/x402/production/metrics` can name any namespace, `x402-watch` included, so the role doesn't
 guard the off-server alarms. Their statistics do, since a forged point can't hide a real one from
-`Minimum` (a balance, `ready`) or `Maximum` (a count), and so do the `AWS/Lambda` alarms on the
-Lambdas' silence (G-alarm-list, "Statistics"). A forged point can still hold an alarm in ALARM, so
+`Minimum` (a balance, `ready`) or `Maximum` (a count). A forged point can quiet an alarm on a
+metric's own silence (`watch-silent`, `upstream-silent`), so the `AWS/Lambda` alarms on the Lambdas'
+silence and failed runs stay beside those (G-alarm-list, "Statistics"). A forged point can still hold an alarm in ALARM, so
 #115's check also posts each theft finding to the topic itself (decision 64).
 
 The same path reaches the shared account's other namespaces, such as `SorobanBlockExplorer/Indexer`,
@@ -122,7 +123,7 @@ exists with its actions off (decision 26).
 | `disk`          | `disk` per mount                                                                                                                               | 80%, the warning before `audit-disk`'s 90% on the same mount (0027 decision 73)                                                               |
 | `memory`        | `memory`                                                                                                                                       | 90%, set after 3 days of data (0027 decision 72)                                                                                              |
 | `logVolume`     | `log-volume` per log group                                                                                                                     | With `host` (#113), at a coarse 200 MB an hour until measured (decision 65)                                                                   |
-| `watch`         | `balance-low`, `balance-critical`, `watch-errors`, `watch-no-invocations`                                                                      | The Watch stack's Lambda publishes `spendable_stroops` (#115)                                                                                 |
+| `watch`         | `balance-low`, `balance-critical`, `watch-errors`, `watch-silent`, `watch-no-invocations`                                                      | The Watch stack's Lambda publishes `spendable_stroops` (#115)                                                                                 |
 | `watchSecurity` | `account-state`, `account-effects`, `backup-secret-read`                                                                                       | The check's theft and secret-read sections publish: task 0127 (decisions 68, 71)                                                              |
 | `protocol`      | `protocol-changed`, `protocol-upgrade-coming`                                                                                                  | The check's protocol section publishes both versions for each network in `watch.protocol` (decision 70)                                       |
 | `upstream`      | `upstream-changed`, `upstream-silent`                                                                                                          | The check's 08:00 UTC run publishes `upstream_files_changed` (task 0029)                                                                      |
