@@ -357,6 +357,18 @@ export async function checkUpto(
   if (now > terms.deadline || latest.sequence > allowance) {
     return refuse(UPTO_REASONS.expired, payer, "the payment's deadline or allowance has passed");
   }
+  // AD-22's minimum, in time: a settlement sent just before the deadline would land after it and
+  // fail on chain with `Expired`, the fee paid (review of #391, decision 4). Not at `/verify`:
+  // the seller serves first, and the deadline is then still `maxTimeoutSeconds` away.
+  const minSeconds = BigInt(Math.ceil(SETTLE_MIN_VALIDITY_LEDGERS * closeSeconds));
+  if (settling && terms.deadline - now < minSeconds) {
+    return refuse(
+      UPTO_REASONS.expired,
+      payer,
+      `the payment's deadline ${terms.deadline} is fewer than ${minSeconds} s after ${now}, too ` +
+        `close to land by`,
+    );
+  }
   if (terms.deadline > now + BigInt(requirements.maxTimeoutSeconds)) {
     return refuse(
       UPTO_REASONS.tooFar,

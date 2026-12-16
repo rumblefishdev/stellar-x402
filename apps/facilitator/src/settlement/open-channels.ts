@@ -92,12 +92,13 @@ export function createChannelHolder(deps: ChannelHolderDeps): ChannelHolder {
     };
   };
 
-  /** Whether the attempt can still land at `latest`. One with no bound to read can. */
-  const mayLand = (open: OpenAttempt, latest: LatestLedger) => {
-    if (open.maxLedger !== undefined) return latest.sequence <= open.maxLedger;
-    if (open.maxTime !== undefined) return latest.closeTime <= open.maxTime;
-    return true;
-  };
+  /**
+   * Whether the attempt can still land at `latest`: within each bound it has, both for an `upto`
+   * envelope bounded by its deadline too (0015). One with no bound to read can.
+   */
+  const mayLand = (open: OpenAttempt, latest: LatestLedger) =>
+    (open.maxLedger === undefined || latest.sequence <= open.maxLedger) &&
+    (open.maxTime === undefined || latest.closeTime <= open.maxTime);
 
   /** Past its bound by the margin reconciliation also waits for: it can no longer land. */
   const pastBound = (open: OpenAttempt, latest: LatestLedger) =>

@@ -519,6 +519,23 @@ describe("createSettler, upto (0015 slice 3)", () => {
     expect(submit.mock.calls[0]![1]).toMatchObject({ maxLedger: EXPIRATION - 5 });
   });
 
+  it("bounds the envelope and the channel wait by the proxy's deadline (review of #391)", async () => {
+    // Past the deadline settle_upto fails on chain with Expired, the fee paid: the envelope ends
+    // there, and a call still waiting for a channel then stops.
+    const deadlineMs = Number(uptoTerms().deadline) * 1000;
+    const { settle, submit } = setup(landing(), {
+      check: uptoPassing,
+      ...uptoDeps,
+      now: () => deadlineMs - 1_000,
+    });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(submit.mock.calls[0]![1]).toMatchObject({
+      maxLedger: EXPIRATION,
+      maxTime: Number(uptoTerms().deadline),
+      deadline: deadlineMs,
+    });
+  });
+
   it("answers a repeat with another amount upto's nonce_used, once one has settled", async () => {
     const { settle, submit } = setup(landing(), { check: uptoPassing, ...uptoDeps });
     await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
