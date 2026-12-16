@@ -1,17 +1,21 @@
 // G-alarm-list, "Availability".
+import type { StellarNetwork } from "@stellar-x402/config";
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances, names } from "../names.js";
+import { names, networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const FACILITATOR_SILENT = "Keeps its state; facilitator-silent covers a stopped process.";
 const PROBE_STOPPED =
   "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.";
 
-export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
+/** One network's readiness, read from outside through the router. */
+function addUptimeAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwork): void {
   const t = c.thresholds;
+  const suffix = networkSuffix(network);
   f.level("uptime", {
     group: "uptime",
-    signal: { catalog: "ready" },
+    network,
+    signal: { catalog: "ready", dims: { network } },
     statistic: "Minimum",
     periodMinutes: 1,
     periods: t.uptimeFailingMinutes,
@@ -20,8 +24,8 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     // A missing point counts as down (decision 5): a broken probe alarms rather than going quiet.
     missing: "breaching",
     description: {
-      what: `The facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
-      next: `Open the URL: its body names each network's state. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${facilitatorInstances(c.networks)} (/var/log/x402/${facilitatorInstances(c.networks)}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
+      what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
+      next: `Open the URL: its body names each network's state under networks. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${suffix} (/var/log/x402/${suffix}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",
     },
@@ -31,7 +35,8 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
   // (Karol's review of #114, point 4): count the failing minutes in a longer window instead.
   f.level("uptime-flapping", {
     group: "uptime",
-    signal: { catalog: "ready" },
+    network,
+    signal: { catalog: "ready", dims: { network } },
     statistic: "Minimum",
     periodMinutes: 1,
     periods: t.uptimeFlapWindowMinutes,
@@ -40,12 +45,17 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
     threshold: 1,
     missing: "breaching",
     description: {
-      what: `The facilitator was not ready to settle in ${t.uptimeFlapFailingMinutes} of the last ${t.uptimeFlapWindowMinutes} minutes, as the uptime probe reads ${c.uptime.url}: it keeps going down and coming back, a crash loop, a lease that moves, or a tunnel that drops. One deploy stays under this count.`,
+      what: `${network}'s facilitator was not ready to settle in ${t.uptimeFlapFailingMinutes} of the last ${t.uptimeFlapWindowMinutes} minutes, as the uptime probe reads ${c.uptime.url}: it keeps going down and coming back, a crash loop, a lease that moves, or a tunnel that drops. One deploy stays under this count.`,
       next: `On the server: the restarts and how each ended in /var/log/x402/host/metrics.log (facilitator_failures_total, watchdog_restarts_total) and facilitator-failed's messages; then /var/log/x402/${c.envName}/cloudflared.log.`,
       noData:
         "A missing point counts as down, as for uptime, which fires too when the probe stops.",
     },
   });
+}
+
+export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
+  const t = c.thresholds;
+  for (const network of c.networks) addUptimeAlarms(f, c, network);
 
   // The same probe on the portal's backend and on the API hub's backend (0106 decision 21), each
   // with its own metric and group, at uptime's run: a deploy of either takes seconds, not a drain.

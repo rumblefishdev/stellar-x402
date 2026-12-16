@@ -18,6 +18,7 @@ export const names = (envName: string) => ({
   rolesAnywhereProfile: `x402-${envName}-logging`,
   alarmTopic: `x402-${envName}-alarms`,
   slackChannel: `x402-${envName}-alarms`,
+  /** The start of each network's probe's name; `uptime-stack.ts` adds the network. */
   uptimeProbe: `x402-${envName}-uptime-probe`,
   /** The same probe on the portal's backend and on the API hub's backend (0106 decision 21). */
   portalUptimeProbe: `x402-${envName}-portal-uptime-probe`,
@@ -38,12 +39,4 @@ export function networkSuffix(network: StellarNetwork): string {
   const short = network.split(":")[1];
   if (!short) throw new Error(`not a CAIP-2 network: ${network}`);
   return short;
-}
-
-/**
- * `testnet`, or `testnet or pubnet`: the facilitators' unit instances and server directories, one
- * per network and named by it, for an alarm text that isn't one network's.
- */
-export function facilitatorInstances(networks: readonly StellarNetwork[]): string {
-  return networks.map(networkSuffix).join(" or ");
 }

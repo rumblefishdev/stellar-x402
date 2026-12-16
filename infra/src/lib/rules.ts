@@ -1,9 +1,11 @@
 // The Prometheus rules for the monitoring VM (ADR 0011 "Monitoring stack", lore 0139 step 6), built
 // from the same alarm rows as the CloudWatch alarms: `RuleSet` takes the factory's calls and turns
 // each one that moves to Prometheus into a rule, with `network` a label instead of a matcher, so
-// pubnet adds alert instances, not rules. Every Event row becomes one branch of a single rule. The
-// rules the CloudWatch shapes can't express (liveness, the gauges' stamps, the textfiles' ages,
-// the agent) are `serverRules`. Every series is the agent's, so every selector has
+// pubnet adds alert instances, not rules. A row with a `network` is judged on each network alone:
+// its rule groups and joins by that label, which collection adds to the series the catalog has
+// without one (the agent's scrape, the host probe). Every Event row becomes one branch of a single
+// rule. The rules the CloudWatch shapes can't express (liveness, the gauges' stamps, the textfiles'
+// ages, the agent) are `serverRules`. Every series is the agent's, so every selector has
 // `project="x402"` (deploy/metrics/prometheus.yml, `external_labels`), and every rule sets it as a
 // label too: an aggregation drops it, and the VM's routes tell projects apart by it.
 import type { StellarNetwork } from "@stellar-x402/config";
@@ -28,7 +30,7 @@ import { addProtocolAlarms } from "./alarms/protocol.js";
 import { addSettlementAlarms } from "./alarms/settlement.js";
 import { addUpstreamAlarms } from "./alarms/upstream.js";
 import type { AlarmGroup, EnvironmentConfig } from "./config.js";
-import { facilitatorInstances, networkSuffix } from "./names.js";
+import { networkSuffix } from "./names.js";
 
 export interface Rule {
   readonly alert: string;
@@ -124,23 +126,23 @@ const minutes = (m: number) => `${m}m`;
 const agg = (op: string, by: readonly string[], x: string) =>
   by.length ? `${op} by (${by.join(", ")}) (${x})` : `${op}(${x})`;
 
-/** The text for any network: the row's own network becomes the alert's `network` label. */
+/** An alert's network as the server's units and directories name it: `testnet`. */
+const UNIT = '{{ reReplaceAll "^stellar:" "" $labels.network }}';
+
+/**
+ * The text for any network: the row's own network becomes the alert's `network` label, in both
+ * spellings, the CAIP-2 id and the short name in units, paths and commands.
+ */
 function anyNetwork(text: string, network?: StellarNetwork): string {
   if (!network) return text;
-  // ponytail: the two spellings the rows use, the CAIP-2 id and `x402-db-<suffix>`.
-  return text
-    .replaceAll(network, "{{ $labels.network }}")
-    .replaceAll(
-      `x402-db-${networkSuffix(network)}`,
-      'x402-db-{{ reReplaceAll "^stellar:" "" $labels.network }}',
-    );
+  return text.replaceAll(network, "{{ $labels.network }}").replaceAll(networkSuffix(network), UNIT);
 }
 
 interface Series {
   /** An instant-vector selector or expression. */
   readonly inner: string;
   readonly counter: boolean;
-  /** The labels the alert keeps: the row's dims, `network` among them. */
+  /** The labels the alert keeps: the row's network and its dims. */
   readonly by: readonly string[];
 }
 
@@ -200,7 +202,7 @@ export class RuleSet implements Alarms {
     // One branch per term: a sum of FILLed counters fires when either term does.
     const signals = isMath(spec.signal) ? terms(check, spec.signal) : [spec.signal];
     const branches = signals.map((s) => {
-      const { inner, by } = this.series(check, s);
+      const { inner, by } = this.series(check, s, spec.network);
       const inc = (m: number) => agg("sum", by, `increase(${inner}[${minutes(m)}])`);
       // "t in 1 of n periods": any increase in the window, or a period's at t or over. The
       // subquery steps at the scrape interval: at 1m it missed t events spread over most of a
@@ -214,10 +216,11 @@ export class RuleSet implements Alarms {
       // process's first sample equals the old one's: an event the facilitator reports at every
       // start, as history-gone (Karol's point 4 on #211). Only for t = 1: a count since the start
       // isn't t in one period, and resyncs at a pool's start would page every deploy. The host
-      // probe's counters keep their totals across restarts, so they don't take this either.
+      // probe's counters keep their totals across restarts, so they don't take this either. The
+      // start is the same network's: the other facilitator's old count says nothing new.
       const restarted =
         t === 1 && byName((s as { catalog: MetricName }).catalog)?.namespace === FACILITATOR
-          ? ` or (${agg("sum", by, inner)} > 0 and on() (time() - max(${STARTED}) < ${n * p * 60}))`
+          ? ` or (${agg("sum", by, inner)} > 0 and on(network) (time() - max by (network) (${STARTED}) < ${n * p * 60}))`
           : "";
       const expr = `${counted}${restarted}`;
       const labelled = `label_replace(${expr}, "check", "${check}", "", "")`;
@@ -226,7 +229,8 @@ export class RuleSet implements Alarms {
     const expr = branches.join(" or ");
     const text = anyNetwork(describe(base, here(spec.description), "event"), spec.network);
     const seen = this.events.get(check);
-    if (seen && seen.expr !== expr) throw new Error(`${check}: the networks' rows differ`);
+    if (seen && (seen.expr !== expr || seen.text !== text))
+      throw new Error(`${check}: the networks' rows differ`);
     this.events.set(check, { expr, text });
   }
 
@@ -237,7 +241,7 @@ export class RuleSet implements Alarms {
     if ((spec.datapoints ?? spec.periods) !== spec.periods || spec.missing)
       throw new Error(`${check}: only M of M periods, missing data ignored, carries over`);
     if (spec.statistic === "SampleCount") throw new Error(`${check}: SampleCount is CloudWatch's`);
-    const { inner, counter, by } = this.series(check, spec.signal);
+    const { inner, counter, by } = this.series(check, spec.signal, spec.network);
     const op = AGG[spec.statistic];
     const { periods: m, periodMinutes: p } = spec;
     // A counter's sum over the whole window; a gauge's statistic per period, held for M of them.
@@ -284,20 +288,19 @@ export class RuleSet implements Alarms {
     return undefined;
   }
 
-  private series(check: string, s: Signal): Series {
+  private series(check: string, s: Signal, network?: StellarNetwork): Series {
     if (!("catalog" in s)) throw new Error(`${check}: not a catalog series`);
     const def = byName(s.catalog);
     if (!def) throw new Error(`${check}: ${s.catalog} is not in the catalog`);
     const dims = s.dims ?? {};
     const node = NODE[s.catalog];
     if (node) return { inner: node(dims), counter: false, by: [] };
-    const matchers = Object.entries(dims)
-      .filter(([k]) => k !== "network")
-      .map(([k, v]) => `${k}="${v}"`);
+    const labels = Object.keys(dims).filter((k) => k !== "network");
+    const matchers = labels.map((k) => `${k}="${dims[k]}"`);
     return {
       inner: `${s.catalog}{${[PROJECT, ...matchers].join(",")}}`,
       counter: def.kind === "counter",
-      by: Object.keys(dims),
+      by: network ? ["network", ...labels] : labels,
     };
   }
 
@@ -326,7 +329,11 @@ export class RuleSet implements Alarms {
     };
     const seen = this.rules.find((r) => r.alert === alert);
     if (!seen) this.rules.push(rule);
-    else if (seen.expr !== rule.expr) throw new Error(`${alert}: the networks' rows differ`);
+    else if (
+      seen.expr !== rule.expr ||
+      seen.annotations.description !== rule.annotations.description
+    )
+      throw new Error(`${alert}: the networks' rows differ`);
   }
 }
 
@@ -370,16 +377,20 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
       annotations: { description: describe(check, d) },
     });
   };
-  const started = STARTED;
   const nodeUp = `up{${PROJECT},job="node"}`;
 
+  // An absence per network we serve: the series of one that never started, or is gone, can't say
+  // which network is missing, and the other's would hide it.
+  const silent = c.networks.map(
+    (n) => `absent(facilitator_started_timestamp_seconds{${PROJECT},network="${n}"})`,
+  );
   rule(
     "facilitator-silent",
     "facilitator",
-    `absent(${started})`,
+    silent.join(" or "),
     {
-      what: "The facilitator's liveness series has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. It fires beside uptime when the process is down.",
-      next: `Check uptime first; then x402@${facilitatorInstances(c.networks)} on the server, and server-silent and target-down for the agent.`,
+      what: "The liveness series of the facilitator on {{ $labels.network }} has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime reads the same process from outside.",
+      next: `Check x402@${UNIT} on the server first, then server-silent and target-down for the agent.`,
       noData: "Absence is what this rule is for.",
     },
     10,
@@ -390,7 +401,8 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
   // Each gauge's stamp moves at each successful read; a read that keeps throwing stops it while
   // the process runs (0138, "What doesn't carry over"). A stamp exists only after the first good
   // read, so each network has its absent() too (Adam's review of #200). 10 minutes old plus the
-  // rule's 5 is gauges-silent's 15; the 5 keep a starting process's absent() quiet.
+  // rule's 5 is gauges-silent's 15; the 5 keep a starting process's absent() quiet. Only beside
+  // the same network's process: a stopped one is facilitator-silent's, whatever the other does.
   const gauges = Object.values(watchedGauges(c));
   const stale = gauges.map((g) => {
     const stamp = `${g}_last_read_timestamp_seconds{${PROJECT}}`;
@@ -404,7 +416,7 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
   rule(
     "gauge-stale",
     "facilitator",
-    `(${stale.join(" or ")}) and on() ${started}`,
+    `(${stale.join(" or ")}) and on(network) ${STARTED}`,
     {
       what: "A facilitator gauge on {{ $labels.network }} has had no successful read for 15 minutes, or none since the start, while the process runs: its read keeps failing, and the rules on it see its last value or nothing. Gauge: {{ $labels.gauge }}.",
       next: "Find the gauge's read error in the app logs (metric_issue, read-failed).",
@@ -444,7 +456,7 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     "host",
     `up{${PROJECT}} == 0`,
     {
-      what: "The metrics agent on ch-prod-01 has failed to scrape {{ $labels.job }} for 5 minutes, so its rules see nothing new.",
+      what: "The metrics agent on ch-prod-01 has failed to scrape {{ $labels.job }}{{ with $labels.network }} on {{ . }}{{ end }} for 5 minutes, so its rules see nothing new.",
       next: "On the server: the target's container in /srv/x402/metrics, or the facilitator's /metrics on its x402-metrics-<network> network.",
       noData: "A stopped agent sends nothing; server-silent fires instead.",
     },

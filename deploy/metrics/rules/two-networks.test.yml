@@ -1,0 +1,162 @@
+# promtool test rules for both networks scraped at once (task 0171): what one network does never
+# fires, or hides, an alert of the other's. Testnet and mainnet (`stellar:pubnet`) swap roles between
+# the tests; the facilitators expected to run come from `networks` in infra/envs/production.json.
+# CI's command is in agent-behind.test.yml.
+rule_files: [x402-production.yml]
+evaluation_interval: 1m
+
+tests:
+  # Mainnet counted one 500 long ago and runs on. Testnet restarts at 30m with nothing counted.
+  - name: "a restart of testnet fires nothing of mainnet's"
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{project="x402",network="stellar:pubnet",route="/settle",status="500"}'
+        values: '0x4 1x200'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0x204'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0x115 stale _x3 1800x80'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: x402-event
+        exp_alerts: []
+
+  # Mainnet restarts at 30m and reports its old record again in its first sample; testnet, with a
+  # record of its own, runs on.
+  - name: "a restart of mainnet fires its own alert alone"
+    interval: 15s
+    input_series:
+      - series: 'settlement_history_gone_total{project="x402",network="stellar:testnet"}'
+        values: '0x4 1x200'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0x204'
+      - series: 'settlement_history_gone_total{project="x402",network="stellar:pubnet"}'
+        values: '0x4 1x110 stale _x3 1x80'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0x115 stale _x3 1800x80'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: x402-event
+        exp_alerts:
+          - exp_labels: {check: history-gone, severity: warning, shape: event, project: x402, network: "stellar:pubnet"}
+            exp_annotations:
+              description: "A settlement record on stellar:pubnet has hashes the RPC's history no longer reaches; it stays open until an operator closes it. Every restart or deploy reports each such record again; this sends one message for them, so read the log for each record. Next: Match the settlementKey in settlement_history_gone against the records already being handled, check the hashes on Horizon, and close the record by hand (0019 decision 22). No data: Nothing happened; facilitator-silent covers a stopped process. Runbook: docs/monitoring.md, history-gone."
+
+  # Testnet's process ends at 5m and all its series with it, its gauges' stamps too. That is
+  # facilitator-silent's alone: gauge-stale is for a process that runs.
+  - name: "a stopped testnet facilitator fires its own silence beside a healthy mainnet"
+    interval: 15s
+    input_series:
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0x120'
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0x20 stale'
+      - series: 'settlement_oldest_open_seconds_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'settlement_oldest_open_seconds_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+      - series: 'pool_queued_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'pool_queued_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+      - series: 'pool_quarantined_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'pool_quarantined_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+      - series: 'rpc_on_fallback_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'rpc_on_fallback_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+      - series: 'rpc_stalled_seconds_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'rpc_stalled_seconds_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+      - series: 'balance_reading_age_seconds_last_read_timestamp_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x120'
+      - series: 'balance_reading_age_seconds_last_read_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0+15x20 stale'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: x402-facilitator-silent
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: x402-facilitator-silent
+        exp_alerts:
+          - exp_labels: {check: facilitator-silent, severity: critical, shape: server, project: x402, network: "stellar:testnet"}
+            exp_annotations:
+              description: "The liveness series of the facilitator on stellar:testnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime reads the same process from outside. Next: Check x402@testnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
+      - eval_time: 17m
+        alertname: x402-gauge-stale
+        exp_alerts: []
+
+  # Mainnet's series never existed: no sample of its own says which network is missing.
+  - name: "a mainnet facilitator that never started fires its own silence beside a healthy testnet"
+    interval: 15s
+    input_series:
+      - series: 'facilitator_started_timestamp_seconds{project="x402",network="stellar:testnet"}'
+        values: '0x80'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: x402-facilitator-silent
+        exp_alerts:
+          - exp_labels: {check: facilitator-silent, severity: critical, shape: server, project: x402, network: "stellar:pubnet"}
+            exp_annotations:
+              description: "The liveness series of the facilitator on stellar:pubnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime reads the same process from outside. Next: Check x402@pubnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
+
+  - name: "a stopped search model of mainnet fires its own alert beside testnet's healthy one"
+    interval: 15s
+    input_series:
+      - series: 'search_model_up{project="x402",network="stellar:testnet"}'
+        values: '1x80'
+      - series: 'search_model_up{project="x402",network="stellar:pubnet"}'
+        values: '1x20 0x60'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: x402-search-model-down
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: x402-search-model-down
+        exp_alerts:
+          - exp_labels: {check: search-model-down, severity: warning, shape: level, project: x402, network: "stellar:pubnet"}
+            exp_annotations:
+              description: "The search model on stellar:pubnet has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector. Next: Check the search-model container on the server (x402-compose pubnet ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model. No data: Resolves once its series stops, which is no recovery; facilitator-silent covers a stopped process. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, search-model-down."
+
+  # Mainnet's last push ages from 0 s; testnet pushes every minute.
+  - name: "a stale WAL push of mainnet fires its own alert beside testnet's fresh one"
+    interval: 15s
+    input_series:
+      - series: 'wal_push_age_seconds{project="x402",network="stellar:testnet"}'
+        values: '30x80'
+      - series: 'wal_push_age_seconds{project="x402",network="stellar:pubnet"}'
+        values: '0+15x80'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: x402-wal-stale
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: x402-wal-stale
+        exp_alerts:
+          - exp_labels: {check: wal-stale, severity: warning, shape: level, project: x402, network: "stellar:pubnet"}
+            exp_annotations:
+              description: "No push of stellar:pubnet's WAL has finished for 10 minutes (the wal-push stamp is that old, or missing); a push finishes once every segment waiting at its start is in the Storage Box. The push or Postgres's copy into the WAL folder is stuck, a backlog is still draining (wal-failing fires too), or the facilitator has been stopped that long and no WAL was written. Next: Check wal-failing, systemctl status x402-wal-pubnet@pubnet.path and the stanza marker /var/lib/x402/pgbackrest-stanza.pubnet, the push's journal, and wal_copy_failing (pg_stat_archiver, Postgres's copy into the folder). No data: Resolves once its series stops, which is no recovery; textfile-stale covers a stopped host probe. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, wal-stale."
+
+  # The router serves both networks, so its restarts carry none.
+  - name: "the watchdog's restarts of mainnet's facilitator and of the router are two alerts"
+    interval: 15s
+    input_series:
+      - series: 'watchdog_restarts_total{project="x402",network="stellar:testnet"}'
+        values: '0x80'
+      - series: 'watchdog_restarts_total{project="x402",network="stellar:pubnet"}'
+        values: '0x20 1x60'
+      - series: 'watchdog_restarts_total{project="x402"}'
+        values: '0x20 1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: x402-event
+        exp_alerts:
+          - exp_labels: {check: watchdog-restart, severity: warning, shape: event, project: x402, network: "stellar:pubnet"}
+            exp_annotations:
+              description: "The watchdog stopped an unhealthy facilitator, or the router when the alert names no network, and restarted its unit. Next: Read journalctl -u x402-watchdog@pubnet for a facilitator, -u x402-router-watchdog@production for the router, then that unit's log before the restart (docs/runbook.md, The watchdog). No data: Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime. Runbook: docs/monitoring.md, watchdog-restart."
+          - exp_labels: {check: watchdog-restart, severity: warning, shape: event, project: x402}
+            exp_annotations:
+              description: "The watchdog stopped an unhealthy facilitator, or the router when the alert names no network, and restarted its unit. Next: Read journalctl -u x402-watchdog@ for a facilitator, -u x402-router-watchdog@production for the router, then that unit's log before the restart (docs/runbook.md, The watchdog). No data: Nothing restarted; a stopped watchdog leaves a hung facilitator or router to uptime. Runbook: docs/monitoring.md, watchdog-restart."

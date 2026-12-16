@@ -29,7 +29,7 @@
   own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
   run as uid 5432, since 999 is the server's `pcp`) and 2026-12-08 (task 0117: the RPC URL list
   moves into the repo as a plain list per network, and only an RPC provider's API key stays a
-  credential)
+  credential) and 2026-12-15 (task 0171: each alarm judges one network alone)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -765,11 +765,13 @@ One request or one stop must never outlast the layer in front of it:
     (soroban-infrastructure `monitoring/`, "Dashboards" and "Grafana through Cloudflare Access").
   - The rules are generated from the catalog, as `infra/src/lib/alarms/factory.ts` builds the
     alarms today: one per check, with `network` as a label, so pubnet adds alert instances, not
-    rules.
+    rules. A rule judges each network alone, so a restart or a healthy network never fires or hides
+    an alert of the other's, and the expected networks come from infra's `networks`: a facilitator
+    that never started is missed by name (amended 2026-12-15, task 0171).
 - **Alerts:** Prometheus evaluates the rules and Alertmanager posts them to the team's Slack
   channel through an incoming webhook, whose URL is a secret file.
-  - Alertmanager groups by alert and cause, so a new cause posts while the alert already fires,
-    and it posts again when the alert resolves.
+  - Alertmanager groups by alert, cause and network, so a new cause posts while the alert already
+    fires, and it posts again when the alert resolves.
   - What stays in CloudWatch runs off the server, so it works when the server doesn't:
     `x402-watch` (balance, protocol, upstream; theft and reads of the backup secret, ADR 0013),
     the uptime probe, the Roles Anywhere certificate and log-delivery alarms, OpenBao's audit log
@@ -1051,8 +1053,8 @@ One request or one stop must never outlast the layer in front of it:
   - whether mainnet needs a paid Cloudflare plan for its uptime SLA or a rate rule of its own; it
     opens on the Free plan (decided 2026-12-15);
   - each facilitator's memory limit;
-  - one uptime check, the 99% figure, the zone's rate limit and its analytics then cover both
-    networks at once;
+  - the 99% figure, the zone's rate limit and its analytics then cover both networks at once (the
+    uptime check is per network since lore 0171);
   - what one process would cost once both networks ran in it: answered by a process per network
     ([ADR 0016](0016-a-facilitator-per-network.md)).
 - **Slack is not a pager.** On mainnet, the alerts that cost money (breaker open, low balance,

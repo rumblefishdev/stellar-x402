@@ -32,7 +32,7 @@ export function allOn(): EnvironmentConfig {
     ) as EnvironmentConfig["alarmGroups"],
     feeAccounts: {
       ...base.feeAccounts,
-      // A random key, for the template only: no account on pubnet is ours yet.
+      // A random key, for the template only, so no test reads production's.
       "stellar:pubnet": "GCW5TAO7CB6FDNXLMZJZHQKKKGDBEAXMOGGYO2MCI2WXMKNGFWLLG7VY",
     },
     watch: {
