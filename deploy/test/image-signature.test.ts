@@ -1,7 +1,8 @@
 // Who may build an image the server runs (task 0171): each deploy script, run under sh with a fake
 // docker that refuses, asks cosign for the signature of the workflow that really builds its image,
-// on the branch that workflow builds from, and that workflow signs what it built. A workflow that
-// is renamed, or builds from another branch, fails here instead of on the server.
+// on the branch that workflow builds from, and the action that workflow builds with signs what it
+// built. A workflow that is renamed, or builds from another branch, fails here instead of on the
+// server.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -22,6 +23,7 @@ import { SERVER_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const WORKFLOWS = join(DEPLOY, "../.github/workflows");
+const ACTION = readFileSync(join(WORKFLOWS, "../actions/build-image/action.yml"), "utf8");
 const VERIFY = readFileSync(join(DEPLOY, "libexec/x402-verify-image"), "utf8");
 const workflows = readdirSync(WORKFLOWS).map((file) => ({
   file,
@@ -52,9 +54,7 @@ const APPS = [
 const buildersOf = (app: string) =>
   workflows.filter(
     (w) =>
-      w.text.includes(`IMAGE: ghcr.io/rumblefishdev/x402-${app}\n`) &&
-      w.text.includes(`file: apps/${app}/Dockerfile\n`) &&
-      w.text.includes("push: true\n"),
+      w.text.includes("uses: ./.github/actions/build-image\n") && w.text.includes(`app: ${app}\n`),
   );
 
 const dir = mkdtempSync(join(tmpdir(), "x402-image-signature-"));
@@ -116,18 +116,10 @@ describe.skipIf(STUBS).each(["facilitator", "router", "portal"])("%s's workflow"
   const text = buildersOf(app)[0]?.text ?? "";
   const job = text.match(/^ {2}image:\n((?: {4}.*\n|\n)+)/m)?.[1] ?? "";
 
-  test("signs the digest its own build returned, or fails", () => {
-    const signing = job.slice(job.indexOf("uses: docker/build-push-action@"));
-    expect(signing).toMatch(/uses: sigstore\/cosign-installer@[0-9a-f]{40} # v/);
-    expect(signing).toContain("DIGEST: ${{ steps.build.outputs.digest }}\n");
-    expect(signing).toContain('run: cosign sign --yes "$IMAGE@$DIGEST"\n');
+  test("builds and signs in its own job, which fails with the signing", () => {
+    expect(job).toContain("uses: ./.github/actions/build-image\n");
+    expect(job).toContain("digest: ${{ steps.build.outputs.digest }}\n");
     expect(job).not.toContain("continue-on-error");
-  });
-
-  test("signs with the cosign version the server checks with", () => {
-    const signer = job.match(/cosign-release: (v\S+)\n/)?.[1];
-    expect(signer).toBeDefined();
-    expect(VERIFY).toContain(`/cosign:${signer}@sha256:`);
   });
 
   test("can't be called from another workflow, which would sign with this one's name", () => {
@@ -138,6 +130,30 @@ describe.skipIf(STUBS).each(["facilitator", "router", "portal"])("%s's workflow"
   test("gives only that job the token a signature needs", () => {
     expect(job).toContain("      id-token: write\n");
     expect(text.match(/id-token: write/g)).toHaveLength(1);
+  });
+});
+
+describe("the action that builds and signs", () => {
+  const image = "ghcr.io/rumblefishdev/x402-${{ inputs.app }}";
+
+  test("builds the app's image from its own Dockerfile", () => {
+    expect(ACTION).toContain("file: apps/${{ inputs.app }}/Dockerfile\n");
+    expect(ACTION).toContain(`tags: ${image}:\${{ github.sha }}\n`);
+    expect(ACTION).toContain("push: true\n");
+  });
+
+  test("signs the digest its own build returned, or fails", () => {
+    const signing = ACTION.slice(ACTION.indexOf("uses: docker/build-push-action@"));
+    expect(signing).toMatch(/uses: sigstore\/cosign-installer@[0-9a-f]{40} # v/);
+    expect(signing).toContain(`IMAGE: ${image}@\${{ steps.build.outputs.digest }}\n`);
+    expect(signing).toContain('run: cosign sign --yes "$IMAGE"\n');
+    expect(ACTION).not.toContain("continue-on-error");
+  });
+
+  test("signs with the cosign version the server checks with", () => {
+    const signer = ACTION.match(/cosign-release: (v\S+)\n/)?.[1];
+    expect(signer).toBeDefined();
+    expect(VERIFY).toContain(`/cosign:${signer}@sha256:`);
   });
 });
 

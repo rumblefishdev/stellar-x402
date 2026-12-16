@@ -566,8 +566,8 @@ describe("the workflows", () => {
   });
 
   test("builds the router's image from its Dockerfile", () => {
-    expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}\n`);
-    expect(WORKFLOW).toContain("file: apps/router/Dockerfile\n");
+    expect(WORKFLOW).toContain("uses: ./.github/actions/build-image\n");
+    expect(WORKFLOW).toContain("app: router\n");
     expect(existsSync(join(REPO, "apps/router/Dockerfile"))).toBe(true);
   });
 
