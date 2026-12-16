@@ -412,6 +412,14 @@ Decided by okarcz on 2026-12-16, before any code.
 10. **Tests:** unit tests for each piece, and the live script gets the delegated cases: the
     client's own zero `/settle`, a stranger's `/settle` at the ceiling, and the owner's paid one.
     `/supported` still doesn't list `upto`.
+11. **Step 4, an envelope that missed its bound reopens** (decided 2026-12-16): an `upto` record
+    that ended `expired`, or later with a reason that reopens, reopens on the same fingerprint once
+    every attempt is `dead`; the checks' strict nonce read, before the claim, refuses it if the
+    nonce was used. The old hashes stay, their attempts `dead`. Reconcile judges a `claimed` record
+    as one with no hash, so it can't end a reopened one while the call signs (the simplest of the
+    two ways; the other, a reopen count on each attempt, needs a migration for a rare case). The
+    answer advises repeating the same payment. Same branch and PR as steps 1–3. No testnet case:
+    an envelope can't be made to miss its bound on demand.
 
 ## Decisions (review of #391)
 
