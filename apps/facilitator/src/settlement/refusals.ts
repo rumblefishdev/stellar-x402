@@ -1,7 +1,7 @@
 import type { StellarNetwork } from "@stellar-x402/config";
 import type { VerifyResponse } from "@x402/core/types";
 import type { Logger } from "../logger.js";
-import type { SettlementStore } from "../ports/index.js";
+import type { SettlementKey, SettlementStore } from "../ports/index.js";
 import { UNSENT_REASONS } from "./reasons.js";
 import { isFinalRecord } from "./records.js";
 import {
@@ -14,6 +14,7 @@ import {
   type PayloadIdentity,
 } from "./settle.js";
 import type { Verify } from "./verify.js";
+import { UPTO_REASONS, uptoIdentityOf } from "./verify-upto.js";
 
 /**
  * How long one store call of `/verify` may take (0086). `/verify` has no budget of its own; past
@@ -85,7 +86,32 @@ export function verifyWithRefusals(verify: Verify, deps: RefusalDeps): Verify {
     }
   };
 
+  /**
+   * `upto` (0015, review of #391 decision 2): a payment `/settle` has a record of is spent, even
+   * where its nonce is still unused on chain (a zero amount sends nothing), so the same payload
+   * can't be served again. Any record counts, one that may still reopen too: that one is the
+   * seller's to settle, for a request it already served. Refusals add no row (slice 3 decision
+   * 7), and a lookup the store doesn't answer is no verdict (503): it is this check's only source.
+   */
+  const verifyUpto: Verify = async (payload, requirements, trace) => {
+    const parts = uptoIdentityOf(payload);
+    if (!parts) return verify(payload, requirements, trace);
+    const key: SettlementKey = `${network}:${parts.payer}:${parts.nonce}`;
+    const existing = await stored("get", () => store.get(key));
+    if (!existing) return verify(payload, requirements, trace);
+    return {
+      isValid: false,
+      invalidReason: UPTO_REASONS.nonceUsed,
+      invalidMessage:
+        `this payment was already sent to /settle here (record ${existing.state}): it pays for ` +
+        `one request only`,
+      payer: parts.payer,
+    };
+  };
+
   return async (payload, requirements, trace) => {
+    if (requirements.scheme === "upto" && requirements.network === network)
+      return verifyUpto(payload, requirements, trace);
     const identity = requirements.network === network ? identityOf(payload, network) : undefined;
     if (!identity) return verify(payload, requirements, trace);
     const fingerprint = fingerprintOf(payload, requirements);
