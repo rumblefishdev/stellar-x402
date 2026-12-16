@@ -83,6 +83,9 @@ jobs:
       # The server deploys only an image signed by this workflow file on deploy/production
       # (deploy/libexec/x402-verify-image). A failed signing fails the job, so nothing is deployed.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # The version the server checks with (deploy/libexec/x402-verify-image).
+          cosign-release: v3.1.6
       - name: Sign the image
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

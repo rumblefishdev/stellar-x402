@@ -124,6 +124,12 @@ describe.skipIf(STUBS).each(["facilitator", "router", "portal"])("%s's workflow"
     expect(job).not.toContain("continue-on-error");
   });
 
+  test("signs with the cosign version the server checks with", () => {
+    const signer = job.match(/cosign-release: (v\S+)\n/)?.[1];
+    expect(signer).toBeDefined();
+    expect(VERIFY).toContain(`/cosign:${signer}@sha256:`);
+  });
+
   test("can't be called from another workflow, which would sign with this one's name", () => {
     expect(text).not.toBe("");
     expect(text).not.toContain("workflow_call");
