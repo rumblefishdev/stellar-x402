@@ -420,23 +420,28 @@ const envSchema = z
     path: ["BREAKER_COOLDOWN_MS"],
   })
   // A settlement reserves the fee ceiling against every budget, so a budget below it refuses
-  // every payment. The floor is not a budget: nothing is reserved against it.
+  // every payment. The floor is not a budget: nothing is reserved against it. With `upto` on, its
+  // own ceiling is the higher one (checked above), and an `upto` settlement reserves it (second
+  // review of #391).
   .superRefine((env, ctx) => {
+    const [ceilingName, ceiling] = env.UPTO_VERIFY
+      ? (["UPTO_MAX_FEE_STROOPS", env.UPTO_MAX_FEE_STROOPS] as const)
+      : (["MAX_FEE_STROOPS", env.MAX_FEE_STROOPS] as const);
     for (const name of SPEND_BUDGET_VARS) {
-      if (env[name] >= env.MAX_FEE_STROOPS) continue;
+      if (env[name] >= ceiling) continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must be at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must be at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: [name],
       });
     }
     // An account's settlement reserves it against its plan's budget too (0107). Plans that didn't
     // parse are named already, and aren't a `Map` here.
     const plans = env.ACCOUNT_PLANS instanceof Map ? [...env.ACCOUNT_PLANS.values()] : [];
-    if (plans.some((plan) => plan.dailyFeeStroops < env.MAX_FEE_STROOPS))
+    if (plans.some((plan) => plan.dailyFeeStroops < ceiling))
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must give every plan a fee budget of at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must give every plan a fee budget of at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: ["ACCOUNT_PLANS"],
       });
   })

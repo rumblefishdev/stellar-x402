@@ -480,6 +480,21 @@ describe("parseConfig", () => {
     expect(() => parseConfig({ ...minimal, SPEND_FLOOR_STROOPS: "1" })).not.toThrow();
   });
 
+  it("refuses a budget or plan below UPTO_MAX_FEE_STROOPS while UPTO_VERIFY is on (second review of #391)", () => {
+    // An `upto` settlement reserves its own ceiling, the higher one, so a budget between the two
+    // would refuse every `upto` payment for good, after /verify passed it.
+    const upto = { ...minimal, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...upto, SPEND_PER_PAYER_STROOPS: "300000" })).toEqual([
+      "SPEND_PER_PAYER_STROOPS must be at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(problems({ ...upto, ACCOUNT_PLANS: "free:1000:20000000,tiny:5:499999" })).toEqual([
+      "ACCOUNT_PLANS must give every plan a fee budget of at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(() => parseConfig({ ...upto, SPEND_PER_PAYER_STROOPS: "500000" })).not.toThrow();
+    // With `upto` off, its ceiling reserves nothing.
+    expect(() => parseConfig({ ...minimal, SPEND_PER_PAYER_STROOPS: "300000" })).not.toThrow();
+  });
+
   it("keeps the free plan's shared budget within global where a key is required (0107)", () => {
     // `global` counts the same settlements there.
     const keyed = { ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" };
