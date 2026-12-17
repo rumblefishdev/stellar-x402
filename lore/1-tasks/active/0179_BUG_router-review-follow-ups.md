@@ -189,8 +189,8 @@ them is 0038's question.
 
 ### Left to do
 
-Parts 2 to 4 and the e2e fix are done (PR #361). Parts 5 and 6, the docs on what the router counts
-and on `signers`, are left. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
+Parts 2 to 4 and the e2e fix are done (PR #361), and parts 5 and 6 here. Left is the copy of
+`openapi.json` in sorobanscan-api-portal. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
 network, and already waits for this task.
 
 ## Acceptance Criteria
@@ -211,7 +211,7 @@ network, and already waits for this task.
 - [x] Whether the router limits an oversized or unfinished body is 0038's question, with the memory
       it measured; the threat model names today's bounds
 - [x] The e2e suite passes against the deployed address, which is the router since 2026-12-14
-- [ ] ADR 0016:72-73, `m1-spine.md:208`, the facilitator README at :59
+- [x] ADR 0016:72-73, `m1-spine.md:208`, the facilitator README at :59
       and :84-85, and ADR 0007:186-188 describe what the router reads and counts, as the code does
 - [ ] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
       copy in sorobanscan-api-portal match the router

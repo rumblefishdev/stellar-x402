@@ -52,8 +52,9 @@ headers, so a browser page can't call them; a seller's server calls them for its
 
 Each client has a budget per route and window. Past it the route answers 429
 `{"error":"too_many_requests"}` with `Retry-After` in seconds; the other routes still answer.
-Every request counts, a malformed or oversized one too; only a pubnet request refused for its API
-key counts nowhere. `/supported` has no limit.
+Every request that reaches the facilitator counts, a malformed or oversized one too. Two refusals
+count nowhere: a pubnet request without a valid API key, and a `/settle` that a stopping process, or
+one without the lease, answers with a 503. `/supported` has no limit.
 
 | Setting                | Default  | Meaning                                                                             |
 | ---------------------- | -------- | ----------------------------------------------------------------------------------- |
@@ -78,7 +79,9 @@ key counts nowhere. `/supported` has no limit.
 - **`/verify` and `/settle` read the body before they count the request**, since the body names
   the network and the network decides what the request is counted under. A client over its budget
   is answered after its body was read and parsed, at most `BODY_LIMIT_BYTES` of it. A body that
-  names no network (malformed, too large, not JSON) counts under the client's IP.
+  names no network (malformed, too large, not JSON) counts under the client's IP. Behind
+  [the router](../router/README.md) a body over 65,536 bytes and a network no facilitator serves
+  get the router's own answer, never reach a facilitator and count nowhere.
 - **`CLIENT_IP` is required**, so it can't be forgotten behind the tunnel, where every client
   would share the tunnel's address and one budget. `cloudflare` reads `CF-Connecting-IP`, which
   Cloudflare sets on every request and refuses from a client; `socket` takes the connection's own
