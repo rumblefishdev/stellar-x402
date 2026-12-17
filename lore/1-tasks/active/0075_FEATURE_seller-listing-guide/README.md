@@ -115,6 +115,13 @@ history:
       The RFP's guide for Stellar Developer Docs is read as this seller guide, linked from
       `stellar-docs` by 0190's entry, with the pages already there for the other roles (Design
       Decisions, 2). No sign-off beyond the owner is asked for.
+  - date: "2026-12-17"
+    status: active
+    who: bstruzyk
+    note: >
+      Criteria 1, 4 and 6 met by a timed testnet run of the guide as it stands, with its pay.ts
+      and a contract payTo: the route listed 7:07 after the account was created
+      (notes/R-testnet-runs.md).
 ---
 
 # Seller guide to getting a service listed in the Bazaar
@@ -166,22 +173,22 @@ can be refused. The details it is written from, with their sources, are in `note
 
 ## Acceptance Criteria
 
-- [ ] Given the guide and a seller URL with a valid 402, when a seller follows it on testnet, then
-      the listing appears (the 2026-12-16 run listed the route, but paid with
-      `test/live/self-payment.ts`, not the guide's `pay.ts`, and the guide changed after it; open
-      until a run of the guide as it stands)
+- [x] Given the guide and a seller URL with a valid 402, when a seller follows it on testnet, then
+      the listing appears (2026-12-17, the guide as it stands, paid with its `pay.ts`; the
+      2026-12-16 run paid with the script: `notes/R-testnet-runs.md`)
 - [x] The guide names every reason `EXTENSION-RESPONSES` can carry, with the fix, and for a
       `processing` with no listing, each condition of the seller's 402 the later check refuses,
       with a way to check it
 - [x] Whether a self-payment is cataloged is measured on testnet and stated in the guide
-- [ ] Given a developer, when they follow the seller part on testnet, then their service is
+- [x] Given a developer, when they follow the seller part on testnet, then their service is
       listed within an hour, timed and recorded (until 2026-12-16 "a developer new to the
-      project": Design Decisions, 4. Open until a timed run of the guide as it stands: the 20:03
-      run paid with the script, and the guide changed after it)
+      project": Design Decisions, 4. 2026-12-17, the guide as it stands: listed 7:07 in, seen by
+      the runner 8:17 in)
 - [x] The guide's README sends a client and an agent to the pages that cover them
-- [ ] The seller part starts with checking that `payTo` exists and can receive each asset it
-      offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it (written
-      for both; the G-account path was run, the contract `payTo` commands not yet)
+- [x] The seller part starts with checking that `payTo` exists and can receive each asset it
+      offers, for a G-account and a contract `payTo`, and a non-TypeScript way to check it (both
+      run on 2026-12-17: the contract's `balance` went from "0" to "1" after the guide's
+      `transfer`)
 
 ## Testnet runs
 

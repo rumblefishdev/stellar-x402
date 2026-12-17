@@ -59,3 +59,34 @@ The runner had a fresh clone of the branch, the example behind `cloudflared`, an
 script in step 4 (`results/self-payment-testnet.json`), not the guide's `pay.ts`. The guide's steps
 2–5 grew after the run (c0d1c7e7) and again in the review of PR #392, so this run doesn't show that
 the guide as it stands works: criteria 1 and 4 stay open (README).
+
+## Run of the guide as it stands (criteria 1, 4 and 6)
+
+Run 2026-12-17 by bstruzyk, who knows the project and wrote the guide (Design Decisions, 4), on
+`seller.md` at `195cf737`, in a fresh folder with its own `stellar` config
+(`XDG_CONFIG_HOME`), a fresh clone, and the guide's own `pay.ts`. The clock starts when Friendbot
+created the account, seconds after `stellar keys generate`; the times are the ledger's, the
+server's and the session's, in UTC.
+
+| Time     | Step                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------ |
+| 08:46:44 | 1. `GAZFID76…FH2VQ` created by `stellar keys fund`; the trustline at 08:46:49              |
+| 08:48:34 | 1. 1 USDC in, sent from `GBRV7T3J…RMN5` (below)                                            |
+| 08:49:39 | 1. Contract `CAD2R7KM…UK4ZO`: `balance` `"0"`, the guide's `transfer` (`60821fdb…`), `"1"` |
+| 08:50:41 | 2. Example running from the clone, `402` on `localhost` (08:50:32); tunnel created         |
+| 08:51:26 | 3. Unpaid `402` through the tunnel: `https://` URL, `payTo`, `stellar:testnet`, `bazaar`   |
+| 08:53:49 | 4. `pay.ts` paid from `payTo` itself, `200` (`b745ebda…`); the server logged `processing`  |
+| 08:53:51 | 5. Listed: `https://ate-kent-packets-spot.trycloudflare.com/weather`                       |
+| 08:55:01 | 5. The runner's own step 5 query printed the route                                         |
+
+The route was listed 7:07 after the account was created, and the runner saw it 8:17 in, under
+the hour. The steps above are the guide's, with three departures, none in what it asks the seller
+to do:
+
+- **The clone took the PR's branch** (`git clone -b lore-0075-seller-listing-guide`): the example's
+  `trust proxy` isn't on `develop` until PR #392 merges, and without it the `402` names an
+  `http://` URL.
+- **USDC came by a transfer** from the runner's own testnet account, not from Circle's faucet.
+- **The contract was made for the run** (`stellar contract asset deploy` of a new asset), since the
+  guide expects the seller's own; its `balance` before the transfer is checked only to show it
+  started at zero.
