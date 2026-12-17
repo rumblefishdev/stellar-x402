@@ -123,5 +123,8 @@ Nothing.
 - [ ] The upstream PR is opened, with its URL in this file.
 - [x] Until the release: our schema in `packages/bazaar`; `/verify` accepts a payment whose resource has 6
       tags, the preview tool shows a 402 with 6 tags, the seller check's workaround is gone.
+- [ ] Given a seller's 402 with one malformed offer beside a valid Stellar one, when the seller check
+      reads it, then the listing is written with the valid offers only (decided 2026-11-19, not built;
+      on 2026-12-17 the owner left it for later).
 - [ ] The upstream PR is merged and released; the version is in this file.
 - [ ] After the release: our schema removed, `@x402/core` bumped in all three packages, tests green.
