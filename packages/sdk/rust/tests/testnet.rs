@@ -296,16 +296,13 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     let verify = answers.iter().find(|(path, _)| *path == "verify");
     let verify = &verify.expect("the gate asked /verify").1;
     assert_eq!(verify["isValid"], true, "/verify: {verify}");
-    // Until 0015 settles `upto`: `/settle` refuses the scheme, and so the seller answers 402.
-    // Once it settles, this fails, and the run records the transaction in its place.
-    let settle = answers.iter().find(|(path, _)| *path == "settle");
-    let settle = &settle.expect("the gate asked /settle").1;
-    assert_eq!(settle["success"], false, "/settle: {settle}");
-    assert_eq!(
-        settle["errorReason"], "unsupported_scheme",
-        "/settle: {settle}"
+    // What `/settle` answered is printed above and not judged here. Since 0015 the facilitator
+    // settles `upto`; in facilitator-delegated mode only for the payTo owner's API key, which
+    // this gate does not send. `an_upto_payment_is_settled_for_what_the_route_used` settles one.
+    assert!(
+        answers.iter().any(|(path, _)| *path == "settle"),
+        "the gate asked /settle"
     );
-    assert_eq!(paid.status(), 402);
 }
 
 /// What [`stand_in`] was answered by the facilitator behind it, in order: the path and the body.
@@ -403,7 +400,7 @@ async fn stroops(account: &str, unless: Option<u128>) -> u128 {
 /// # in another shell, with the FACILITATOR_URL it printed:
 /// cd packages/sdk/rust
 /// FACILITATOR_URL=http://127.0.0.1:4022 cargo test --all-features --test testnet \
-///   an_upto_payment -- --ignored --nocapture
+///   an_upto_payment_is_settled_for_what_the_route_used -- --ignored --exact --nocapture
 /// ```
 #[cfg(feature = "axum")]
 #[tokio::test]

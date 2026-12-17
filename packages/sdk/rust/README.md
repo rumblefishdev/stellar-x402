@@ -530,7 +530,8 @@ cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 # An `upto` payment settled by a facilitator on this machine (the test's doc says how to start
 # one):
 FACILITATOR_URL=http://127.0.0.1:4022 \
-  cargo test --all-features --test testnet an_upto_payment -- --ignored --nocapture
+  cargo test --all-features --test testnet an_upto_payment_is_settled_for_what_the_route_used \
+  -- --ignored --exact --nocapture
 ```
 
 The oldest supported Rust is 1.81, with the versions in `Cargo.lock`, for every feature but
