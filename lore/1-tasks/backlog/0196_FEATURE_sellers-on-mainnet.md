@@ -14,6 +14,12 @@ history:
     who: karolkow
     note: >
       Split from 0191. It waits for 0191, 0194 and 0195.
+  - date: "2026-12-17"
+    status: backlog
+    who: karolkow
+    note: >
+      Mainnet's catalog is seeded, ahead of the rest, as it needs none of the three tasks: 1,553
+      listings from 18 hosts, all `exact`. Both networks stayed ready during the run.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -57,7 +63,7 @@ Moved from 0171:
   could have added a key or raised a plan there (threat model, "Router"). Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
-- The mainnet sellers are seeded into mainnet's catalog.
+- Done on 2026-12-17: the mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs bring their x402 offers to mainnet: the API hub, the explorer's API and
   the Prices API (the team lead, 2026-12-08). The explorer's API sells on both networks, each with
@@ -72,5 +78,5 @@ Moved from 0171:
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
-- [ ] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
+- [x] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
