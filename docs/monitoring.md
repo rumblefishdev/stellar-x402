@@ -78,7 +78,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-agent-certificate`          | `server`            | Not fired: every probe run writes the real days left                                                                                     |
 | `Watchdog`, `NotificationsFailed` | the VM's own        | 2026-11-24: the heartbeat ([Drills](#2026-11-25-the-heartbeat-again)) and a broken credential (soroban-infrastructure#19)                |
 
-`search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
+`search-words-only` and `search-vector-failed` (task 0120) and `prune-failed` (task 0112) are three more checks of `x402-event`, on with the next rules deploy; none has been fired on purpose yet.
 
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
@@ -732,6 +732,17 @@ month ends in its account's payments (0107).
 1. The `settlement_hook_failed` event names the hook and the error.
 2. If the store is the cause, `spend_store_failed` too ([store-outage](#store-outage)).
 
+### prune-failed
+
+The pruner failed to delete or clear old rows in one table: spend reservations, rate-limit
+windows, listing attempts, refused settlements, or a client's data in settlement records (the
+payload after 24 hours, the listing URL after 31 days, task 0112). The rows stay until a tick
+succeeds; the next tick tries again a minute later. One failure costs nothing, but one that
+repeats keeps a client's data past what the privacy policy promises.
+
+1. The `store_prune_failed` event names the table and the error.
+2. If the database is the cause, [store-outage](#store-outage) fires too.
+
 ### queue-waiting
 
 Settle has waited for a free channel for 3 minutes, every sample: every channel is busy, out of
@@ -1206,7 +1217,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `settlement_already_settled_total`          | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
 | `settlement_nonce_reuse_total`              | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
 | `lease_changes_total`                       | `x402-facilitator` | counter, Count | `network`                                                | none                                                                                                          |
-| `store_prune_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
+| `store_prune_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | [prune-failed](#prune-failed)                                                                                 |
 | `search_card_failures_total`                | `x402-facilitator` | counter, Count | none                                                     | none                                                                                                          |
 | `search_vector_failures_total`              | `x402-facilitator` | counter, Count | none                                                     | [search-vector-failed](#search-vector-failed)                                                                 |
 | `search_model_up`                           | `x402-facilitator` | gauge, None    | none                                                     | [search-model-down](#search-model-down)                                                                       |

@@ -73,6 +73,10 @@ history:
     status: developing
     who: akot
     note: "Task 0042: sellers, a Level on the sellers probe's sellers_ready, in a group of its own."
+  - date: "2026-12-17"
+    status: developing
+    who: akot
+    note: "Task 0112: prune-failed, an Event on every failed pruner tick, in the facilitator group: the pruner clears a client's data from settlement records."
 ---
 
 # The alarms 0027 builds
@@ -215,6 +219,7 @@ in a PR once acted on, so each re-arms for the next version on its own. In the `
 | `settlement-expired` | `settlement_reconciled_total` for `state="expired"` | Event | 1 or more: a payment that never landed by its bound. Neither `failure-ours` (needs a fee) nor `pending` (needs a record past 750 s) sees it | Not breaching: as above |
 | `submit-failed` | `settlement_submit_failures_total` | Event | 1 or more: an `unexpected_settle_error` with nothing sent, answered with status 200, so `http-500` doesn't see it | Not breaching: as above |
 | `hook-failures` | `settlement_hook_failures_total` | Event | 1 or more: a hook that threw, so the fee count or a breaker may have missed a settlement | Not breaching: as above |
+| `prune-failed` | `store_prune_failures_total`: no `network`, the process's own | Event | 1 or more: a pruner tick failed on a table, so its old rows stay, a client's data in settlement records among them (task 0112) | Not breaching: as above |
 | `signer-failures` | `signer_failures_total` | Event | 1 or more. On a quiet server one failed payment may be all there is, and nothing else sees a signer that fails while OpenBao looks healthy (a restored snapshot, a changed key policy). The check after start counts each retry, and the alarm sends one message for them | Not breaching: as above |
 | `rpc-on-fallback` | `rpc_on_fallback` | Level, `Minimum`, 15 of 15 one-minute periods | 1 for 15 minutes; its OK reads as the recovery. Reads the sampled `Values` | Ignore: as above |
 | `pool-health` | `pool_events_total` for `type="sequence-resync"` | Event, 5-minute periods, N = 3, at 5 or more | 5 or more in 5 minutes | Not breaching: as above |
