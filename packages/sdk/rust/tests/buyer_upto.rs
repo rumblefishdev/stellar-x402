@@ -248,21 +248,24 @@ fn a_buyer_pays_upto_terms_within_its_limit_in_their_token() {
     for (limit, why) in [
         (usdc(9_999), "below the maximum"),
         (Price::usdc("0.0009").unwrap(), "below the maximum in USDC"),
-        (
-            Price::token(
-                "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-                1 << 40,
-            )
-            .unwrap(),
-            "in another token",
-        ),
     ] {
         let error = buyer(limit).offer(&header).unwrap_err();
         assert!(
-            matches!(&error, BuyerError::AboveLimit { asset, max: 10_000 } if asset == USDC),
+            matches!(
+                &error,
+                BuyerError::AboveLimit { asset, maximum: 10_000, limit: 9_000..=9_999 }
+                    if asset == USDC
+            ),
             "{why}: {error:?}"
         );
     }
+    // A limit in another token is no limit in this one: the terms are a scheme it does not pay.
+    let xlm = Price::token(
+        "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        1 << 40,
+    );
+    let error = buyer(xlm.unwrap()).offer(&header).unwrap_err();
+    assert!(matches!(error, BuyerError::NoTerms), "{error:?}");
 
     // For one token the later limit counts, either way.
     let offer = buyer(usdc(1)).accept_up_to(usdc(10_000)).offer(&header);

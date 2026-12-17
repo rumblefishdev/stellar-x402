@@ -451,10 +451,10 @@ let offer = buyer.offer(required)?; // Scheme::Upto, amount = the maximum
 let payment = buyer.pay(required).await?;
 ```
 
-- Terms whose maximum is above the limit, or in a token the buyer has no limit for, are passed
-  over for a later entry; when no entry can be paid the first one's refusal is the error,
-  `BuyerError::AboveLimit` for these. A buyer given no limit pays `exact` alone, as
-  `Offer::from_header` reads.
+- Terms in a token the buyer has no limit for are passed over as a scheme it does not pay, so a
+  buyer given no limit pays `exact` alone, as `Offer::from_header` reads. Terms whose maximum is
+  above the limit are passed over for a later entry; when no entry can be paid the first one's
+  refusal is the error, `BuyerError::AboveLimit` for these.
 - Two refusals come only once the network is read, after the entry is chosen, and are the error
   then: a `maxTimeoutSeconds` longer than an allowance lasts (17,280 ledgers) and one too short to
   settle in (10 s and two ledgers, the facilitator's least).
