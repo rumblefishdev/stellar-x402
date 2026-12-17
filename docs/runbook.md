@@ -3280,7 +3280,7 @@ OPENBAO_KEY_VERSION_PUBNET=1
 Once, in this order. Steps 1 to 6 put mainnet's database and facilitator on the server, with no
 route to them. Step 7 funds it. Steps 8 and 9 let one payment through, with our own key. They need
 only step 7's fee account; step 7's alarms and the rest of its channels come after them, before the
-first seller's key (task 0191). Before step 1: the rehearsal (below) passes, and testnet runs
+first seller's key (tasks 0191 and 0195). Before step 1: the rehearsal (below) passes, and testnet runs
 the image of the promotion that brought this section. Steps 3 and 4 go in one sitting: a reboot
 between them starts the database with no push of its WAL.
 
