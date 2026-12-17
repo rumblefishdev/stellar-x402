@@ -1119,6 +1119,10 @@ export function createSettler(deps: SettlerDeps): Settle & {
     caller: Caller | undefined,
     validOnce: () => Promise<Validity | undefined>,
   ): Promise<Settled> => {
+    // The budget starts before the owner check, so a slow link read counts in it (review of #393,
+    // decision 8).
+    const startedAt = now();
+    const left = () => deps.budgetMs - (now() - startedAt);
     const isUpto = requirements.scheme === "upto";
     if (isUpto) {
       // Refused before any record, so the same payment can settle once this facilitator does.
@@ -1141,7 +1145,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
         typeof receiverAuthorizer === "string" &&
         deps.upto.receiverAuthorizers.includes(receiverAuthorizer)
       ) {
-        const link = await deps.upto.payToOwners.linkOf(requirements.payTo);
+        // Bounded as the record's lookup below: a store that fails or doesn't answer within the
+        // budget is a 500, and nothing is recorded (review of #393, decision 8).
+        const link = await bounded(deps.upto.payToOwners.linkOf(requirements.payTo), left());
         // An operator's link nobody proved counts on testnet only, however it got into the
         // table (slice 4 decision 2: mainnet never gets a link nobody proved).
         const unproved = link?.proof === "operator" && network !== "stellar:testnet";
@@ -1168,8 +1174,6 @@ export function createSettler(deps: SettlerDeps): Settle & {
         }
       }
     }
-    const startedAt = now();
-    const left = () => deps.budgetMs - (now() - startedAt);
     const fingerprint = fingerprintOf(payload, requirements);
     // A known settlement gets its stored outcome without the checks: once it has landed, its
     // nonce is used on chain and upstream's simulation fails, so a retry after
