@@ -391,8 +391,9 @@ checked against the code first.
    before every simulation, and the mapping in `settle.ts`.
 2. **`/verify` for `upto` reads the settlement record.** A zero amount sends nothing, so the
    client's nonce stays unused on chain and the same payload passed `/verify` again until its
-   allowance expired. `/verify` reads the record under `uptoIdentityOf`'s key; a final record
-   that doesn't reopen answers `invalid_upto_stellar_payload_nonce_used`.
+   allowance expired. `/verify` reads the record under `uptoIdentityOf`'s key; any record answers
+   `invalid_upto_stellar_payload_nonce_used`, one that may still reopen too: it belongs to a
+   request the seller already served, which the seller settles at `/settle`.
 3. **Self-managed mode caps the transaction's bound** at `min(seller's expiry, latest +
    MAX_VALIDITY_LEDGERS)`, as ADR 0017 decision 2 asks; the seller's entry doesn't change. Without
    it an envelope could hold its channel, and the shutdown drain, for up to a day. The reopen of a
@@ -410,6 +411,47 @@ checked against the code first.
    `…_expiration_too_soon` (the seller signs its entry again), and the live case that expected
    `/settle` to refuse `upto`.
 7. **The review's follow-ups go to one backlog task**, not this PR.
+
+## Decisions (second review of #391)
+
+Decided by okarcz on 2026-12-17, on Adam's second review of #391 (at `6401b0ba`). The three
+blockers were checked against the code first; Adam reproduced each on testnet.
+
+1. **A failure at the bound reads the payer's nonce too.** Decision 1 of the first review made a
+   simulation that fails within 2 ledgers of the bound a `LedgerBoundError`, for `exact` as well,
+   and its reason wasn't one that reads the nonce (0141). A payment another facilitator landed was
+   then told to pay again. Both schemes' `…_signature_expiration_too_soon` now read it, and answer
+   `settle_exact_stellar_nonce_consumed_elsewhere` when it is used.
+2. **`upto` has its own key space:** `network:upto:payer:nonce`, at `/settle` and in `/verify`'s
+   lookup (`settlementKey`). An `exact` refusal writes its row before any signature is checked, so
+   an unsigned `exact` payload with the client's nonce closed the seller's `upto` payment for good,
+   for free. The chain still keeps one nonce to one use, whatever the scheme. No `upto` record
+   exists yet anywhere, so nothing moves. A mismatch answer takes its code from the request's
+   scheme. Rejected: `upto` taking over another scheme's `refused` row (the store's claim logic
+   changes), and a `refused` row only after the payer's signature is proved (`exact`'s 0086
+   behaviour changes on mainnet).
+3. **`/verify` asks the deadline margin too.** The client picks the deadline, so `/verify` passed
+   one `/settle` must refuse, and the request was served for free. The comment that said the
+   deadline is still `maxTimeoutSeconds` away was wrong.
+4. **Budgets and plans are checked against `UPTO_MAX_FEE_STROOPS`** while `UPTO_VERIFY` is on:
+   an `upto` settlement reserves that ceiling, so a budget between the two refused every `upto`
+   payment after `/verify` passed it.
+5. **For `upto`, every ending with nothing sent reopens** (no hash): the spend budgets, the
+   breakers, the quota, the fee ceiling, a record write, the pool's simulation and an error of ours
+   too, besides 0073's. The seller has served by then and the client's entry stays valid, so a
+   repeat runs the checks and the simulation again. This keeps slice 3 decision 7's promise ("once
+   a client's moved-out balance is back") after the claim too. A nonce used elsewhere never
+   reopens. An envelope that was sent and missed its bound reopens in #393 (ADR 0017 decision 5).
+   Rejected: only the facilitator's own refusals, and recording the limit for later.
+6. **The retry advice reads the deadline:** past it the payment can land nowhere, so "sign a new
+   payment" at once; closer than the margin, nothing is repeatable here.
+7. **Tests for the mutants that survived:** the pool's time bound with both bounds, the resend
+   loop's stop with a later `maxTime`, `upto`'s nonce used elsewhere, the `nonce_used` advice,
+   `/verify` refusing `rejected` and `expired` records, and a channel hold that ends by its time
+   bound first (`pastBound` already did; only the test was missing).
+8. **Docs:** decision 2 of the first review reads "any record"; `/verify`'s message tells the seller
+   to settle at `/settle`; the README's rows and "`upto` after serving"; the stale threat-model
+   text. The review's follow-ups are task 0193.
 
 ## Acceptance Criteria
 
