@@ -159,7 +159,10 @@ export interface CatalogAttempt {
   payer?: string;
   /** The settlement's last transaction hash. */
   transaction?: string;
-  /** The payment's `resource.url`, as sent. */
+  /**
+   * The payment's `resource.url` without its query; the row keeps it only while the attempt has no
+   * listing key (0112).
+   */
   url?: string;
   /** Set once the payment's copy passed validation. */
   key?: CatalogKey;

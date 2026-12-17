@@ -31,11 +31,22 @@ export const spendHorizonMs = (windowMs: number) => Math.max(2 * windowMs, 7 * D
  */
 export const REFUSED_HORIZON_MS = 60 * 60_000;
 
-/** How long listing attempts are kept for analysis (0063, an assumption). */
-const CATALOG_ATTEMPTS_HORIZON_MS = 30 * DAY_MS;
+/**
+ * How long listing attempts are kept (0063, shortened by 0112): a week covers a seller's question
+ * about a listing that didn't appear, and a row can still hold an untemplated URL's path.
+ */
+export const CATALOG_ATTEMPTS_HORIZON_MS = 7 * DAY_MS;
+
+/**
+ * How long a final record keeps the client's payload (0112): far past the sweep that reads it back
+ * after a failed write, and past any reopen, which the payment's expiry ends within minutes.
+ */
+export const PAYLOAD_HORIZON_MS = DAY_MS;
+/** The search counts a listing's payers over 30 days (ADR 0014); a day more for clocks. */
+export const LISTING_HORIZON_MS = 31 * DAY_MS;
 
 export interface PrunerDeps {
-  settlements: Pick<SettlementStore, "pruneRefusals">;
+  settlements: Pick<SettlementStore, "pruneRefusals" | "clearPayloads" | "clearListings">;
   /**
    * The network this process settles on and its latest closed ledger, read once a tick: a
    * `refused` record of it is pruned once its expiration ledger is at most that. A failed read
@@ -69,7 +80,7 @@ export interface Pruner {
 
 /**
  * Deletes spend reservations and rate-limit windows no budget or limit counts any more (0050),
- * listing attempts past their 30 days (0063), and `refused` settlements once their expiration
+ * listing attempts past their 7 days (0063, 0112), and `refused` settlements once their expiration
  * ledger has closed, an hour after the refusal at the earliest (0086, 0156).
  * Every process runs one: the deletes skip rows another holds, so pruners never wait on each
  * other or on a request, and a pruner that stops costs disk, not latency. A failure is logged
@@ -123,6 +134,20 @@ export function createPruner(deps: PrunerDeps): Pruner {
           deps.settlements.pruneRefusals(before, tickLedger, limit),
       },
       horizonMs: REFUSED_HORIZON_MS,
+    },
+    {
+      table: "settlements_payload",
+      store: {
+        prune: (before: number, limit: number) => deps.settlements.clearPayloads(before, limit),
+      },
+      horizonMs: PAYLOAD_HORIZON_MS,
+    },
+    {
+      table: "settlements_listing",
+      store: {
+        prune: (before: number, limit: number) => deps.settlements.clearListings(before, limit),
+      },
+      horizonMs: LISTING_HORIZON_MS,
     },
   ];
 

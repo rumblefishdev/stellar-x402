@@ -480,7 +480,8 @@ describe("cataloger", () => {
         pay_to: "GPAYTO",
         method: "GET",
         resource_url: `${seller.url}/users/:`,
-        url: `${seller.url}/users/42`,
+        // The key's URL stands for the paid one, whose path holds the client's value (0112).
+        url: null,
         payer: "GPAYER",
         transaction: "tx1",
         stage: "seller",

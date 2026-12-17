@@ -3,7 +3,7 @@ import * as bazaarLib from "@stellar-x402/bazaar";
 import { isStellarNetwork, type StellarNetwork } from "@stellar-x402/config";
 import type { PaymentRequired } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
-import type { Logger } from "../logger.js";
+import { redactUrls, type Logger } from "../logger.js";
 import type { ProcessMetrics } from "../metrics.js";
 import type {
   CatalogAttempt,
@@ -120,6 +120,31 @@ export const SELLER_TIMEOUT_MS = 10_000;
 /** A library error lists every issue; the attempt's row keeps its start. */
 const DETAIL_CHARS = 1_000;
 
+/**
+ * The row an attempt is kept as (0112): once the attempt has a listing key, the key's URL stands
+ * for the paid one, which with a template holds the client's path values; the seller's answer
+ * loses the values it echoed and names the key's URL; a URL in `detail` keeps its host.
+ */
+function withoutClientValues(attempt: CatalogAttempt): CatalogAttempt {
+  const url = attempt.key ? undefined : attempt.url?.slice(0, bazaarLib.LIMITS.urlChars);
+  const detail = attempt.detail === undefined ? undefined : redactUrls(attempt.detail);
+  const row: CatalogAttempt = { ...attempt, url, detail: detail?.slice(0, DETAIL_CHARS) };
+  if (attempt.answer !== undefined && attempt.key)
+    row.answer = answerWithout(attempt.answer, attempt.key.resourceUrl);
+  return row;
+}
+
+function answerWithout(answer: unknown, listingUrl: string): unknown {
+  if (typeof answer !== "object" || answer === null) return answer;
+  const terms = structuredClone(answer) as Record<string, unknown>;
+  const resource = terms.resource as Record<string, unknown> | undefined;
+  if (resource && typeof resource === "object") terms.resource = { ...resource, url: listingUrl };
+  const input = (terms.extensions as { bazaar?: { info?: { input?: unknown } } } | undefined)
+    ?.bazaar?.info?.input;
+  if (input && typeof input === "object") delete (input as Record<string, unknown>).pathParams;
+  return terms;
+}
+
 const contentHash = (resource: Omit<DiscoveryResource, "lastUpdated">) =>
   createHash("sha256")
     .update(JSON.stringify({ ...resource, lastUpdated: undefined }))
@@ -224,11 +249,7 @@ export function createCataloger({
     // A copy equal to the stored listing tried to change nothing: counted, not a row.
     if (outcome === "unchanged") return;
     try {
-      await attempts.record({
-        ...attempt,
-        url: attempt.url?.slice(0, bazaarLib.LIMITS.urlChars),
-        detail: attempt.detail?.slice(0, DETAIL_CHARS),
-      });
+      await attempts.record(withoutClientValues(attempt));
     } catch (error) {
       report(() => {
         logger.error("catalog_attempt_write_failed", { ...fields, error });
@@ -249,7 +270,8 @@ export function createCataloger({
       payTo: record.paymentRequirements.payTo,
       payer: record.payer,
       transaction: record.hashes.at(-1),
-      url: typeof paidUrl === "string" ? paidUrl : undefined,
+      // Without the query, which can hold a client's data and which no listing key has (0112).
+      url: typeof paidUrl === "string" ? paidUrl.replace(/[?#].*$/s, "") : undefined,
     };
     let stage = "validate";
     // What the attempt knew so far (key, copy, answer), for a row if a later step throws.

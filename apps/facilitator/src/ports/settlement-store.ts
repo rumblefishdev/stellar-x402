@@ -357,6 +357,13 @@ export interface SettlementStore {
     ledger: { network: StellarNetwork; latest: number } | undefined,
     limit: number,
   ): Promise<number>;
+  /**
+   * Clears the client's data of up to `limit` records final since before `before` (0112): the
+   * payload becomes `{}` and the requirements keep the payment's five fields. Resolves how many.
+   */
+  clearPayloads(before: number, limit: number): Promise<number>;
+  /** Clears the listing of up to `limit` records created before `before` (0112, 0154). */
+  clearListings(before: number, limit: number): Promise<number>;
   /** Records not yet final, for the startup re-check (AD-16). */
   listNonFinal(network: StellarNetwork): Promise<SettlementRecord[]>;
 

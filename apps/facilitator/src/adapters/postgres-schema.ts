@@ -443,6 +443,29 @@ CREATE TABLE catalog_curation (
 );
 `,
   },
+  {
+    // 0112: the rows whose client data the pruner has yet to clear, and the listings without the
+    // path values an earlier release stored. A column, as an index on the payload itself reads every
+    // payload while it is built (4 s against 0.3 s at 600,000 rows, measured locally on 18).
+    name: "0023_client_data",
+    sql: `
+ALTER TABLE settlements ADD COLUMN IF NOT EXISTS client_data_cleared boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS settlements_payload ON settlements (updated_at)
+  WHERE NOT client_data_cleared AND state IN ('success', 'failed', 'rejected', 'expired');
+CREATE INDEX IF NOT EXISTS settlements_listing ON settlements (created_at) WHERE listing_url IS NOT NULL;
+UPDATE catalog SET resource = resource #- '{extensions,bazaar,info,input,pathParams}'
+  WHERE resource #> '{extensions,bazaar,info,input,pathParams}' IS NOT NULL;
+UPDATE catalog SET resource = jsonb_set(resource, '{extensions,bazaar,schema,properties,input,required}',
+    (resource #> '{extensions,bazaar,schema,properties,input,required}') - 'pathParams')
+  WHERE resource #> '{extensions,bazaar,schema,properties,input,required}' ? 'pathParams';
+-- A listing whose URL holds an e-mail address: one the validator now refuses (\`email_in_url\`).
+-- Its card goes with it (ON DELETE CASCADE).
+DELETE FROM catalog
+  WHERE replace(replace(resource_url, '%40', '@'), '%2540', '@')
+        ~ '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}';
+UPDATE catalog_attempts SET url = NULL WHERE resource_url IS NOT NULL;
+`,
+  },
 ];
 
 /** Runs in one transaction with the transactional migrations next to it, as before 0067. */
