@@ -35,7 +35,7 @@ to what a seller can rely on. It can run beside 0191 and 0194.
 ### Before the first seller's key
 
 1. A restore drill of testnet's database, then of mainnet's now that it has tables, with the rows
-   compared. Its steps go into the runbook, which says they aren't written yet (The restore drill).
+   compared. Its steps are in the runbook (The database's restore drill).
 2. The fee account's XLM or the daily budget: the account holds 20 XLM, while `global` allows 50 XLM
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
 3. 19 more channels: with one, payments settle one after another.
