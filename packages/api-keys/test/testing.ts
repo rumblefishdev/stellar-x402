@@ -543,6 +543,21 @@ export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<Pa
       expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:other");
     });
 
+    // Each payTo answers with its own owner: a read or a delete that misses its payTo would let a
+    // stranger settle for someone else's account, or drop every link (review of #393, decision 11).
+    it("keeps two payTos' owners apart, in its reads and its unlink", async () => {
+      const proof = "operator" as const;
+      await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 });
+      await store.link({ payTo: OTHER, owner: "operator:other", proof, now: 2 });
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:acme");
+      expect((await store.linkOf(OTHER))?.owner).toBe("operator:other");
+      expect(await store.unlink(OTHER)).toBe("operator:other");
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:acme");
+      expect(await store.list()).toEqual([
+        { payTo: PAY_TO, owner: "operator:acme", proof, linkedAt: 1 },
+      ]);
+    });
+
     it.each([
       ["a lower-case payTo", `g${"a".repeat(55)}`, "operator:acme"],
       ["a muxed payTo", `M${"A".repeat(68)}`, "operator:acme"],
