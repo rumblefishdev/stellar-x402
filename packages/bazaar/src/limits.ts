@@ -33,12 +33,15 @@ export const LIMITS = {
  * Closed set; the value goes into `bazaar.rejectedReason` of `EXTENSION-RESPONSES` as is.
  * `resource_not_public`: a well-formed URL no buyer can reach (0054), so the entry is left out of
  * the catalog while the payment settles; not a fault in the seller's request.
+ * `email_in_url`: a URL without a valid template whose path holds an e-mail address, which a
+ * listing would make public (0112); the payment settles, and a template lists the route.
  */
 export const REJECT_REASONS = [
   "invalid_extension",
   "invalid_info",
   "invalid_resource_url",
   "resource_not_public",
+  "email_in_url",
   "too_large",
   "schema_too_complex",
   "unsupported_version",

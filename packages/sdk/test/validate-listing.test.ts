@@ -86,6 +86,11 @@ describe("validateListing", () => {
       { resource: { url: "https://a:b@api.example.com/" } },
       "invalid_resource_url",
     ],
+    [
+      "an e-mail in the path without a template",
+      { resource: { url: "https://api.example.com/screen/jan@x.pl" } },
+      "email_in_url",
+    ],
   ])("refuses %s for the catalog's reason", (_, over, reason) => {
     const paymentRequired = terms(over);
     expect(check(paymentRequired)).toMatchObject({ ok: false, reason });
