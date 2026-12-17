@@ -986,6 +986,66 @@ describe("createReconciler", () => {
       },
     );
 
+    /** A record whose envelope A expired unlanded, reopened, and signed again as `B` (0015 step 4). */
+    async function reopenedWithB(store: SettlementStore) {
+      const key = await signed(store, [A]);
+      const s = (await store.get(key))!;
+      await store.transition(key, "signed", {
+        state: "expired",
+        errorReason: SETTLE_REASONS.expired,
+        updatedAt: NOW,
+        attempts: [{ hash: A, state: "dead" }],
+      });
+      await store.reopen(key, s.fingerprint, [], NOW, true);
+      await store.addHash(key, B, await holdLease(store), NOW, { maxLedger: 4_020 });
+      return key;
+    }
+
+    it.each(["expired", "rejected"] as const)(
+      "leaves a reopened claim alone when its old envelope's late %s arrives (review of #393)",
+      async (status) => {
+        const { store, reconciler, hooks } = setup();
+        const key = await reopenedWithB(store);
+        await reconciler.resolved({
+          status,
+          hash: A,
+          channel: "GCHANNEL",
+          attempts: [{ hash: A, sent: "yes" }],
+        });
+        // The claim that sent B is untouched: B's success can still be written and answered.
+        expect(await store.get(key)).toMatchObject({ state: "signed", hashes: [A, B] });
+        expect(hooks.onFinal).not.toHaveBeenCalled();
+        expect((await store.attempts(key)).map((a) => [a.hash, a.state])).toEqual([
+          [A, "dead"],
+          [B, "stored"],
+        ]);
+        await reconciler.resolved({
+          status: "success",
+          hash: B,
+          channel: "GCHANNEL",
+          ledger: 4_011,
+          feeCharged: 41_000n,
+          attempts: [{ hash: B, sent: "yes" }],
+        });
+        expect((await store.get(key))?.state).toBe("success");
+      },
+    );
+
+    it("still ends a reopened record when its old envelope landed after all", async () => {
+      const { store, reconciler } = setup();
+      const key = await reopenedWithB(store);
+      await reconciler.resolved({
+        status: "success",
+        hash: A,
+        channel: "GCHANNEL",
+        ledger: 4_010,
+        feeCharged: 41_000n,
+        attempts: [{ hash: A, sent: "yes" }],
+      });
+      // The money moved: the record says so, whichever claim was open.
+      expect((await store.get(key))?.state).toBe("success");
+    });
+
     it("doesn't report a pool's expired on a record a sweep already ended expired (0088)", async () => {
       const { store, reconciler, lines } = setup({ [A]: missing(4_013) });
       const key = await signed(store, [A]);
