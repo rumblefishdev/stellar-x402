@@ -1054,6 +1054,6 @@ the network whose database it writes (the container's own; the seed refuses to r
 offer on the other Stellar network is a report line with outcome `skipped` and reason
 `other_network`. Never pass `NETWORK` to the command above: the container's own names the database
 it writes. Mainnet's catalog is seeded from mainnet's facilitator container, which has mainnet's
-`NETWORK` and database, as a step of switching mainnet on (task 0171). To seed both catalogs, run
+`NETWORK` and database: the command above with `pubnet` for `testnet` (task 0191). To seed both catalogs, run
 one network with the full hosts file, then the other with only the hosts its report names in
 `other_network` lines. A testnet reset empties testnet's catalog: run it again.

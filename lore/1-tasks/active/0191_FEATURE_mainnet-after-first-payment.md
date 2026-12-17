@@ -2,7 +2,8 @@
 id: "0191"
 title: "Finish mainnet after its first payment: alarms, the tunnel's own networks, then sellers"
 type: FEATURE
-status: backlog
+status: active
+owner: karolkow
 milestone: 3
 related_adr: ["0007", "0011", "0012", "0013", "0016", "0018"]
 related_tasks: ["0171", "0038", "0099", "0126", "0159", "0172", "0179"]
@@ -16,6 +17,12 @@ history:
       Split from 0171, which now ends at mainnet's first payment. What isn't needed for that
       payment is here. Added the tunnel's and the portal's own networks, taken from 0172 and
       corrected.
+  - date: "2026-12-17"
+    status: active
+    who: karolkow
+    note: >
+      Started with what needs no production change: the restore drill's steps in the runbook, a
+      newer pin of the alert rules, and an API key in the code of both sellers.
 ---
 
 # Finish mainnet after its first payment: alarms, the tunnel's own networks, then sellers
