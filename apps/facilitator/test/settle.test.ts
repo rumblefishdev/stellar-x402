@@ -1439,6 +1439,32 @@ describe("createSettler, upto (0015 slice 3)", () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
+  // The envelope's bound may have been the seller's own expiry, so the advice asks for a new entry,
+  // not the same one, which would be refused again (review of #393, point 12).
+  it("advises a new seller entry after an envelope that expired unlanded, and the re-signed payment settles", async () => {
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "ab".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    const missed = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(missed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.expired,
+      extra: { retryable: true, expirationLedger: EXPIRATION },
+    });
+    expect(missed.response.errorMessage).toMatch(
+      /^the transaction expired without landing: sign the receiver authorization again with a later expiry and repeat the payment/,
+    );
+    const resigned = await settle(uptoPayload(nonce, 300n, "8"), uptoRequirements(300n));
+    expect(resigned.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+  });
+
   it("reopens a bound that came too close once the seller signs its entry again (decision 10)", async () => {
     let first = true;
     const behaviour: Behaviour = async (opts) => {
