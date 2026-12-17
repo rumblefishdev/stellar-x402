@@ -9,7 +9,8 @@
 //! `upto` scheme).
 //!
 //! With the feature `signing` the crate also signs: a `Buyer` pays a seller's 402 with the
-//! `exact` scheme (`Offer` reads what it asks first), and a seller may authorize each `upto` amount with its own key
+//! `exact` scheme, or with `upto` up to a limit it was given (`Offer` reads what it asks first),
+//! and a seller may authorize each `upto` amount with its own key
 //! (`PaymentGate::charge_up_to_signed`) in place of the facilitator's.
 //!
 //! [`PaymentGate`] does all of it for a route, in two halves a web framework's integration calls
@@ -44,7 +45,7 @@ pub mod tower;
 
 pub use bazaar::Listing;
 #[cfg(feature = "signing")]
-pub use buyer::{Buyer, BuyerError, Offer};
+pub use buyer::{Buyer, BuyerError, Offer, Scheme};
 pub use facilitator::{Facilitator, FacilitatorError, SettleResponse, VerifyResponse};
 pub use gate::{
     After, Answer, Answered, Asked, Before, BodyError, GateError, PaidRoute, Payer, PaymentEvent,

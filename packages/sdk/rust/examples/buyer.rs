@@ -1,7 +1,9 @@
-//! Pays for one request to an x402 seller on Stellar testnet with the `exact` scheme.
+//! Pays for one request to an x402 seller on Stellar testnet with the `exact` scheme, or with
+//! `upto` in the token `UPTO_TOKEN` names.
 //!
 //! Asks the URL, and when the answer is 402 says what its terms ask for, signs the payment when
-//! that is within `MAX_AMOUNT`, and asks again.
+//! that is within `MAX_AMOUNT`, and asks again. For `upto` the amount is the most the seller can
+//! settle, and the seller then settles what the request used.
 //! The account needs the token the seller prices in: for `examples/weather.rs` a USDC trustline
 //! and 0.001 testnet USDC (from Circle's faucet).
 //!
@@ -12,13 +14,14 @@
 //! | Variable       | Default                               | Meaning                                        |
 //! | -------------- | ------------------------------------- | ---------------------------------------------- |
 //! | `BUYER_SECRET` | required                              | secret seed of the testnet account to pay from |
-//! | `RPC_URL`      | `https://soroban-testnet.stellar.org` | Soroban RPC to simulate the transfer on        |
-//! | `MAX_AMOUNT`   | `100000`                              | the most to pay, in the token's base units     |
+//! | `RPC_URL`      | `https://soroban-testnet.stellar.org` | Soroban RPC to read the network from           |
+//! | `MAX_AMOUNT`   | `100000`                              | the most to pay or authorize, in base units    |
+//! | `UPTO_TOKEN`   | none: `upto` terms are not paid       | the token to pay `upto` terms in, `C…`         |
 
 use std::env;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use stellar_x402::{Buyer, Offer, Signer};
+use stellar_x402::{Buyer, Price, Signer};
 
 /// The most the example pays unless `MAX_AMOUNT` says otherwise: 0.01 of a token with 7
 /// decimals, as USDC and XLM have.
@@ -40,6 +43,16 @@ async fn pay() -> Result<(), Box<dyn std::error::Error>> {
         buyer = buyer.rpc_url(rpc);
     }
     eprintln!("paying from {}", buyer.address());
+    // The seller names the amount, the token and the account: read them before signing.
+    let limit = match env::var("MAX_AMOUNT") {
+        Ok(limit) => limit
+            .parse()
+            .map_err(|_| "MAX_AMOUNT is base units, a whole number")?,
+        Err(_) => MAX_AMOUNT,
+    };
+    if let Ok(token) = env::var("UPTO_TOKEN") {
+        buyer = buyer.accept_up_to(Price::token(token, limit)?);
+    }
 
     let http = reqwest::Client::new();
     let unpaid = http.get(&url).send().await?;
@@ -53,17 +66,10 @@ async fn pay() -> Result<(), Box<dyn std::error::Error>> {
         .get("payment-required")
         .ok_or("a 402 without the PAYMENT-REQUIRED header")?
         .to_str()?;
-    // The seller names the amount, the token and the account: read them before signing.
-    let limit = match env::var("MAX_AMOUNT") {
-        Ok(limit) => limit
-            .parse()
-            .map_err(|_| "MAX_AMOUNT is base units, a whole number")?,
-        Err(_) => MAX_AMOUNT,
-    };
-    let offer = Offer::from_header(required)?;
+    let offer = buyer.offer(required)?;
     eprintln!(
-        "asked for {} base units of {} to {}",
-        offer.amount, offer.asset, offer.pay_to
+        "asked for {} base units of {} to {} ({:?})",
+        offer.amount, offer.asset, offer.pay_to, offer.scheme
     );
     if offer.amount > limit {
         return Err(format!("more than MAX_AMOUNT ({limit}): not paid").into());

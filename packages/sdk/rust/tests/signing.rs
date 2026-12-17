@@ -424,6 +424,35 @@ async fn terms_the_buyer_cannot_read_are_passed_over_for_later_ones() {
     );
 }
 
+/// A buyer given an `upto` limit pays `exact` terms as one given none: `upto` terms above the
+/// limit before them are passed over, and the payment is upstream's.
+#[tokio::test]
+async fn an_upto_limit_leaves_the_exact_payment_as_it_was() {
+    let upstream = fixture("exact-client-upstream.json");
+    let case = &upstream["cases"][0];
+    let ledgers = upstream["horizon"]
+        .get(case["horizon"].as_str().unwrap())
+        .cloned();
+    let network = network(
+        &upstream["rpc"]["getLatestLedger"],
+        simulations(&upstream),
+        ledgers,
+    )
+    .await;
+    let good = upstream["required"]["accepts"][0].clone();
+    let mut upto = good.clone();
+    upto["scheme"] = json!("upto");
+    upto["amount"] = json!("10001");
+    upto["extra"]["receiverAuthorizer"] = json!(PAY_TO);
+    let mut required = upstream["required"].clone();
+    required["accepts"] = json!([upto, good]);
+
+    let buyer = buyer(&upstream, &network).accept_up_to(Price::usdc("0.001").unwrap());
+    let payment = buyer.pay(&header_of(&required)).await.unwrap();
+
+    assert_eq!(decoded(&payment), case["payment"]);
+}
+
 #[tokio::test]
 async fn terms_a_buyer_cannot_pay_are_refused_before_the_network_is_asked() {
     let upstream = fixture("exact-client-upstream.json");
