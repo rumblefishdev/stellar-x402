@@ -1070,14 +1070,14 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const unsignedUntil = Math.min(firstEnd, ownEnd);
     let hashSeenAt: number | undefined;
     const until = () => {
-      if (record.hashes.length === 0) return unsignedUntil;
+      if (unsignedClaim(record)) return unsignedUntil;
       hashSeenAt ??= now();
       return Math.min(hashSeenAt + deps.settleTimeoutMs, ownEnd);
     };
     while (!isFinal(record) && now() < until() && !signal?.aborted) {
       record = (await nextRead(key)) ?? record;
     }
-    if (!isFinal(record) && record.hashes.length === 0 && !signal?.aborted) {
+    if (!isFinal(record) && unsignedClaim(record) && !signal?.aborted) {
       if (now() < firstEnd) {
         return {
           key,
@@ -1093,7 +1093,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       const ended = await endUnsigned(key, existing.version);
       // The store didn't answer: the record may still be signed, so never "sign a new payment".
       // A claim reopened since is still being settled.
-      if (!ended || (!isFinal(ended) && ended.hashes.length === 0)) {
+      if (!ended || (!isFinal(ended) && unsignedClaim(ended))) {
         return {
           key,
           replay: true,
@@ -1428,7 +1428,11 @@ export function createSettler(deps: SettlerDeps): Settle & {
     };
     const budgetAnswer = async (hook?: Promise<unknown>): Promise<Settled> => {
       const record = await endUnsigned(key, claim.record.version, hook);
-      const signed = record ? record.hashes.length > 0 : call.signing !== undefined;
+      // This claim's hashes only: a reopened `upto` record keeps its earlier, dead ones (review of
+      // #393, decision 7).
+      const signed = record
+        ? record.hashes.length > claim.record.hashes.length
+        : call.signing !== undefined;
       metrics.increment("settlement_budget_exhausted_total", { signed: String(signed) });
       if (record) return respond(record, signal);
       return {
@@ -1617,6 +1621,15 @@ export const reopenedLabels = (
 ): LabelsOf<"settlement_reopened_total"> => (errorReason ? { reason: errorReason } : {});
 
 /** A record claimed before 0073 (`reopened` -1) never reopens (0073 decision 25). */
+/**
+ * Whether the record's current claim has signed nothing: it has no hash, or it is `claimed`, as a
+ * reopened `upto` record is while it keeps the dead hashes of its earlier claim (`addHash` moves
+ * `claimed` to `signed`). Reconciliation reads a record the same way (0015 slice 4 decision 11;
+ * review of #393, decision 7).
+ */
+const unsignedClaim = (record: SettlementRecord): boolean =>
+  record.hashes.length === 0 || record.state === "claimed";
+
 function reopenable(record: SettlementRecord, fingerprint: string): boolean {
   if (record.reopened < 0 || record.fingerprint !== fingerprint) return false;
   if (record.paymentRequirements.scheme === "upto") {

@@ -879,6 +879,46 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     });
   });
 
+  it("answers a repeat beside a reopened claim as not signed yet, without the old dead hash (review of #393)", async () => {
+    const { settle, store } = setup(landing("expired", "ab".repeat(32)), {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // Another call reopened it 300 ms before its budget ends and hasn't signed yet: `claimed`,
+    // keeping the dead hash of the envelope that expired.
+    const expired = (await store.get(uptoKey))!;
+    const reopenedAt = uptoDeps.now() - 5_000 + 300;
+    await store.reopen(uptoKey, expired.fingerprint, [], reopenedAt, true);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "claimed", hashes: ["ab".repeat(32)] });
+    const started = Date.now();
+    const repeat = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // It waits for the other call's budget only, not `settleTimeoutMs` (2 s) for a hash that
+    // can't land, and names no transaction.
+    expect(repeat.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.pending,
+      errorMessage: "not signed yet: repeat the same payment",
+      transaction: "",
+    });
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
+  it("counts a reopened claim that ran out of budget unsigned as signed=false (review of #393)", async () => {
+    const { settle, hooks, metrics } = setup(landing("expired", "ab".repeat(32)), {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+      budgetMs: BUDGET_MS,
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // The repeat reopens it, and its spend hook holds past the budget: nothing new is signed.
+    hooks.beforeSubmit.mockImplementation(() => new Promise(() => {}));
+    const repeat = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(repeat.response).toMatchObject({ errorReason: SETTLE_REASONS.timeout });
+    expect(metrics.value("settlement_budget_exhausted_total", { signed: "false" })).toBe(1);
+    expect(metrics.value("settlement_budget_exhausted_total", { signed: "true" })).toBe(0);
+  });
+
   it("doesn't reopen an expired payment once the checks read its nonce as used", async () => {
     let used = false;
     const check: Check = async (p, r, trace, phase) =>
