@@ -1,0 +1,125 @@
+{
+  "run": "2026-12-17T12:00:41.936Z",
+  "label": "pr391-d2a90b5c",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "accounts": {
+    "facilitator": "GBWXRLBLWG7UVTSP4IQUOFRWQKKEBI2KJBI4JAEP356NK4LDBWOCLT44",
+    "client": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+    "seller": "GB7KIFK5STS4BFYDKDILY2G4ORRM5356M7B22LBY4EKLWBF7VVKVYGMA"
+  },
+  "cases": [
+    {
+      "name": "deadline now+5 s: /verify refuses it as /settle does, nothing moved",
+      "pass": true,
+      "verify": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_expired",
+        "invalidMessage": "the payment's deadline 1797508789 is fewer than 10 s after 1797508784, too close to land by",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ"
+      },
+      "settle": {
+        "success": false,
+        "errorReason": "invalid_upto_stellar_payload_expired",
+        "errorMessage": "the payment's deadline 1797508789 is fewer than 10 s after 1797508784, too close to land by",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+        "transaction": "",
+        "network": "stellar:testnet"
+      },
+      "moved": {
+        "client": "0",
+        "seller": "0"
+      }
+    },
+    {
+      "name": "junk exact /verify (no key, no signature) under the upto nonce, then the seller's upto /settle settles",
+      "pass": true,
+      "uptoVerifyBefore": {
+        "isValid": true,
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ"
+      },
+      "junkVerify": {
+        "isValid": false,
+        "invalidReason": "invalid_exact_stellar_payload_amount_zero",
+        "invalidMessage": "this payment will not settle here, but its auth entry may still land in ledger 6297047: sign a new payment once that ledger has closed; the payment amount is 0",
+        "extra": {
+          "expirationLedger": 6297047
+        }
+      },
+      "exactRecordAfterJunk": {
+        "state": "refused",
+        "scheme": "exact",
+        "errorReason": "invalid_exact_stellar_payload_amount_zero",
+        "reopened": 0,
+        "hashes": []
+      },
+      "settle": {
+        "success": true,
+        "transaction": "5583eab1aa5b0991a4a166654a4b61369fe9a1148f6c79878b34fa66a7f5fc24",
+        "network": "stellar:testnet",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+        "amount": "300"
+      },
+      "repeat": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_already_settled",
+        "errorMessage": "this payment's success was already answered",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+        "transaction": "5583eab1aa5b0991a4a166654a4b61369fe9a1148f6c79878b34fa66a7f5fc24",
+        "network": "stellar:testnet"
+      },
+      "uptoVerifyAfter": {
+        "isValid": false,
+        "invalidReason": "invalid_upto_stellar_payload_nonce_used",
+        "invalidMessage": "this payment was already sent to /settle here (record success): it pays for one request only; the seller that served it settles it at /settle",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ"
+      },
+      "uptoRecord": {
+        "state": "success",
+        "scheme": "upto",
+        "reopened": 0,
+        "hashes": ["5583eab1aa5b0991a4a166654a4b61369fe9a1148f6c79878b34fa66a7f5fc24"]
+      },
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      }
+    },
+    {
+      "name": "control: front-run lands, pool simulates far from the bound -> nonce_consumed_elsewhere",
+      "pass": true,
+      "answer": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_nonce_consumed_elsewhere",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+        "transaction": "",
+        "network": "stellar:testnet"
+      },
+      "expiration": 6297036,
+      "latestAtPost": 6297028,
+      "frontRun": "d6eda88c107b45b1ab3c864a3c02dba132a72282a7af10738d405d154ecb96e8",
+      "frontRunStatus": "SUCCESS",
+      "frontRunLedger": 6297030,
+      "poolMaxLedger": 6297036,
+      "latestAtPoolSimulation": 6297030
+    },
+    {
+      "name": "front-run lands, pool simulates 1 ledger before its bound -> nonce_consumed_elsewhere",
+      "pass": true,
+      "answer": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_nonce_consumed_elsewhere",
+        "payer": "GBDWVUYW3K6HX66FMZVMXKGPGMVI2LYJ5S4BZEMJ6DPLZY6WZXCK4SNJ",
+        "transaction": "",
+        "network": "stellar:testnet"
+      },
+      "expiration": 6297038,
+      "latestAtPost": 6297036,
+      "frontRun": "7d78ae8f0f8ced24cbe2ae29c1a418addcb0c07d0ba038b2863d57f4fc281e97",
+      "frontRunStatus": "SUCCESS",
+      "frontRunLedger": 6297037,
+      "poolMaxLedger": 6297038,
+      "latestAtPoolSimulation": 6297037
+    }
+  ]
+}
