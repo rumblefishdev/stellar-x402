@@ -625,7 +625,8 @@ export const PAY_TO_BALANCE_MISSING_MESSAGE =
   "account, then pay again";
 /**
  * How long the read of `payTo`'s balance may take, the token's kind included. It only names the
- * cause of a refusal already decided, as the trustline lookup does.
+ * cause of a refusal already decided, as the trustline lookup does. The kind read has its own,
+ * longer timeout in `AssetKinds`, so a kind read that hangs trips this one first.
  */
 const PAY_TO_BALANCE_READ_MS = 3_000;
 
@@ -634,8 +635,12 @@ const PAY_TO_BALANCE_READ_MS = 3_000;
  * Read only for a SAC, whose balance key is known, and a contract `payTo`: an account holds a
  * SAC's token in its trustline or, for XLM, in the account itself. A kind the ledger doesn't
  * confirm, or a read that fails or outruns `PAY_TO_BALANCE_READ_MS`, is `false`: the refusal
- * stays upstream's, which is still true. A read that fails or outruns it is logged, as
- * `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can be found.
+ * stays upstream's, which is still true. A balance read that fails, or any read that outruns it,
+ * is logged as `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can
+ * be found. A kind read that fails is not: `AssetKinds` answers it as an unconfirmed `wasm` and
+ * logs it itself, as `asset_kind_read_failed`, at most once per token in 15 minutes. A kind read
+ * that hangs is logged here at `PAY_TO_BALANCE_READ_MS`, whose error names both reads, and by
+ * `AssetKinds` at its own timeout, which its cooldown may keep quiet.
  */
 async function payToBalanceMissing(
   { asset, payTo }: PaymentRequirements,
@@ -648,7 +653,7 @@ async function payToBalanceMissing(
     return entries.length === 0;
   };
   try {
-    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "payTo balance read");
+    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "token kind or payTo balance read");
   } catch (error) {
     deps.logger.warn("pay_to_balance_read_failed", { network: deps.network, asset, payTo, error });
     return false;

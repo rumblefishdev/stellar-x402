@@ -61,6 +61,12 @@ export function createApp({
   });
 
   const app = express();
+  // Behind a tunnel or a TLS proxy the request reaches this server over http, and upstream's
+  // middleware writes the 402's `resource.url` from `req.protocol`. Without the proxy's
+  // `X-Forwarded-Proto` the URL is `http://`, which a payment still settles but the Bazaar never
+  // lists. One hop: the proxy in front of this server, when there is one. Run locally without one,
+  // a client can set the header itself, which changes only the URL in its own 402.
+  app.set("trust proxy", 1);
   app.use(
     paymentMiddleware(
       {

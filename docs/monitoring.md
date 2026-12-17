@@ -30,8 +30,8 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | ------------------------- | ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen), 2026-12-14 15:41:46 UTC (seen) |
 | `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                                                     |
-| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                                               |
-| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                                                          |
+| `uptime`                  | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                   |
+| `uptime-flapping`         | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                              |
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
@@ -151,20 +151,22 @@ that changed, fix it.
 
 ## Uptime
 
-The uptime probe, a Lambda in the Uptime stack, reads
+The uptime probe, a Lambda in the Uptime stack for each network, reads
 `https://x402-facilitator.sorobanscan.com/health` through Cloudflare every minute and publishes
-`ready` (1 or 0) to `x402-watch`. Its log is `/aws/lambda/x402-production-uptime-probe`, and each
-line says what it read (`reason`).
+that network's `ready` (1 or 0) to `x402-watch`. The router answers with each network's state under
+`networks`, and the probe reads its own there, with a 200 or a 503: the status follows the default
+network. Its log is `/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line
+says what it read (`reason`).
 
 The same code runs twice more, a function and a schedule each, so that one probe failing can't
 silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
-target answers when it can serve:
+target answers when it can serve (a network's own, also in the router's 503):
 
-| Function                              | Reads                                                                                         | Ready when               | Metric         | Alarm, group                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ | -------------- | ------------------------------------- |
-| `x402-production-uptime-probe`        | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true`          | `ready`        | `uptime`, `uptime-flapping`           |
-| `x402-production-portal-uptime-probe` | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`          | `portal_ready` | `portal-uptime`, `portalUptime` (off) |
-| `x402-production-hub-uptime-probe`    | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false` | `hub_ready`    | `hub-uptime`, `hubUptime` (off)       |
+| Function                                          | Reads                                                                                         | Ready when                        | Metric                | Alarm, group                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --------------------- | ------------------------------------- |
+| `x402-production-uptime-probe-testnet`, `-pubnet` | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true` under its network | `ready`, by `network` | `uptime`, `uptime-flapping`           |
+| `x402-production-portal-uptime-probe`             | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`                   | `portal_ready`        | `portal-uptime`, `portalUptime` (off) |
+| `x402-production-hub-uptime-probe`                | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false`          | `hub_ready`           | `hub-uptime`, `hubUptime` (off)       |
 
 The hub's probe reads the whole path a member's browser takes, the distribution included. A
 status proves nothing there: the distribution answers a path it doesn't route with a redirect
@@ -178,7 +180,7 @@ topic, so they reach the same channel.
 
 ### The sellers probe
 
-A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+A further function of the Uptime stack, `x402-production-sellers-probe`, has its own code
 (`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
 ([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
 two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
@@ -219,27 +221,32 @@ aws cloudwatch get-metric-statistics --region eu-central-1 --namespace x402-watc
   --start-time 2026-11-06T11:16:00Z --end-time 2026-11-07T11:16:00Z
 ```
 
-One call returns at most 1,440 points, so read a day at a time.
+One call returns at most 1,440 points, so read a day at a time. This reads testnet up to the deploy
+of the probe per network (lore 0171), when `ready` got its network; from then on add
+`--dimensions Name=network,Value=stellar:testnet`, or `stellar:pubnet`.
 
 ### uptime
 
-The facilitator was not ready to settle for 7 minutes in a row. A deploy's usual downtime stays
-under that. Missing points count as down, so a probe that stops publishing fires it too.
+One network's facilitator was not ready to settle for 7 minutes in a row; the alarm's name ends in
+the network. Both at once point at what they share: the router, the tunnel or Cloudflare. A
+deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
-   `"ready": false` points at the facilitator (no lease, or the signer or the RPC check failing).
+   `"ready": false` under the network points at its facilitator (down, shutting down or without its
+   lease), and a body without the network at a router that doesn't list it. A signer that fails
+   doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
-   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`
-   without its metric lines (The logs, above) and `facilitator.err.log`.
-3. A failed or looping `x402@testnet`: the [watchdog](runbook.md#the-watchdog) and
+   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
+   `pubnet`'s, without its metric lines (The logs, above) and `facilitator.err.log`.
+3. A failed or looping `x402@testnet` or `x402@pubnet`: the [watchdog](runbook.md#the-watchdog) and
    [facilitator-failed](#facilitator-failed) say how it ended. The tunnel:
    `/var/log/x402/production/cloudflared.log`.
 4. If the facilitator answers ready and the probe still reads 0, read the probe's log.
 
 ### uptime-flapping
 
-The facilitator was not ready in 10 of the last 30 minutes without a 7-minute run of downtime:
-it keeps going down and coming back. Usually a crash loop that restarts fast enough to pass the
+One network's facilitator was not ready in 10 of the last 30 minutes without a 7-minute run of
+downtime: it keeps going down and coming back. Usually a crash loop that restarts fast enough to pass the
 probe now and then, a lease that moves, or a tunnel that drops.
 
 1. The restarts and how each ended: the `facilitator_failures_total` and `watchdog_restarts_total`
@@ -477,8 +484,7 @@ The rule `x402-facilitator-silent`: the liveness series of one network's facilit
 expects one for each of `networks` in `infra/envs/production.json`, whatever the others do. The
 process writes it once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
 included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
-names its network. [uptime](#uptime) reads the router, which follows its default network alone, so
-it stays quiet when the other network's process is down.
+names its network. [uptime](#uptime) reads the same process from outside, through the router.
 
 1. On the server, `systemctl status x402@testnet`, or `x402@pubnet` for mainnet. If the process is
    down, follow [uptime](#uptime)'s steps for that unit.
@@ -1109,11 +1115,11 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 25 alarms in production: the off-server check's (`balance-low` and
+- What stays in CloudWatch, 27 alarms in production: the off-server check's (`balance-low` and
   `balance-critical` and `watch-silent`, one of each per network, `watch-errors`, `watch-no-invocations`,
   `upstream-changed`,
   `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
-  and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`), the sellers probe's (`sellers`),
+  and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`, one of each per network), the sellers probe's (`sellers`),
   the log path's
   (`telemetry-silent`, `log-volume-app`, `log-volume-metrics`, `emf-validation`, `emf-parsing`, for
   the host probe's EMF lines), and `audit-disk`, `certificate` and `credentials-stale`, which must
@@ -1244,7 +1250,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `facilitator_failures_total`                | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |
 | `mem_used_percent`                          | `x402-host`        | gauge, Percent | none                                                     | [memory](#memory), [telemetry-silent](#telemetry-silent)                                                      |
 | `disk_used_percent`                         | `x402-host`        | gauge, Percent | `path`                                                   | [audit-disk](#audit-disk), [disk](#disk), [telemetry-silent](#telemetry-silent)                               |
-| `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
+| `ready`                                     | `x402-watch`       | gauge, None    | `network`                                                | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
 | `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |

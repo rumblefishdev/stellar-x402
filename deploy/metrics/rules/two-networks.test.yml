@@ -84,7 +84,7 @@ tests:
         exp_alerts:
           - exp_labels: {check: facilitator-silent, severity: critical, shape: server, project: x402, network: "stellar:testnet"}
             exp_annotations:
-              description: "The liveness series of the facilitator on stellar:testnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime fires beside it only for the router's default network. Next: Check x402@testnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
+              description: "The liveness series of the facilitator on stellar:testnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime reads the same process from outside. Next: Check x402@testnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
       - eval_time: 17m
         alertname: x402-gauge-stale
         exp_alerts: []
@@ -101,7 +101,7 @@ tests:
         exp_alerts:
           - exp_labels: {check: facilitator-silent, severity: critical, shape: server, project: x402, network: "stellar:pubnet"}
             exp_annotations:
-              description: "The liveness series of the facilitator on stellar:pubnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime fires beside it only for the router's default network. Next: Check x402@pubnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
+              description: "The liveness series of the facilitator on stellar:pubnet has been missing for 10 minutes: the process is down, its /metrics isn't scraped, or the agent's samples don't reach the VM. uptime reads the same process from outside. Next: Check x402@pubnet on the server first, then server-silent and target-down for the agent. No data: Absence is what this rule is for. Runbook: docs/monitoring.md, facilitator-silent."
 
   - name: "a stopped search model of mainnet fires its own alert beside testnet's healthy one"
     interval: 15s

@@ -169,7 +169,12 @@ export function buildChecks(
   // facilitator are `createChecker`'s check (AD-5).
   const facilitator = verifyOnlySigner(config.signer.address);
   // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
-  const assets = createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] });
+  const assets = createAssetKinds({
+    rpc,
+    known: [getUsdcAddress(config.network)],
+    network: config.network,
+    logger,
+  });
   return {
     network: config.network,
     ...buildUpstream(config, fees, logger, facilitator, rpc, seams),

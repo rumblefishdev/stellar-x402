@@ -410,6 +410,10 @@ Labels come from closed sets; addresses are in log lines only.
   `spend_failure_ours` (warn) with the failure cause, for a failure charged to us, and
   `spend_asset_kind_unconfirmed` (warn) for a failure blamed on a token whose kind couldn't be
   read: it opens no asset breaker, since a SAC must never get one.
+- log `asset_kind_read_failed` (warn) with the network, the token and the error, for a read of a
+  token's kind that fails or takes longer than 5 s: the token is taken for an unconfirmed wasm, as
+  before. At most once per token in 15 minutes, in each process; a contract that doesn't exist
+  isn't logged, since the ledger did answer.
 - `spend_store_failures_total{op}` (`breaker`, `reserve`, `release`, `plan`: the account's plan
   read); log `spend_store_failed`. The `store-outage` alarm sums every `op`, so a failed plan read
   raises it too.
@@ -642,7 +646,12 @@ fee upstream measured is in the `verified` and `settled` lines' `upstreamMessage
 G-address `payTo` never gets this reason, and another token keeps upstream's, since its balance's
 key isn't known. Only this path reads the entry, within 3 s, so no other `/verify` costs the call;
 a read that fails or takes longer keeps upstream's reason, and is logged as
-`pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. `/settle`'s check before the claim
+`pay_to_balance_read_failed` (warn) with the network, the token and `payTo`. The token's kind is
+read first: a read of it that fails takes the token for one other than a SAC, which keeps
+upstream's reason too, and is logged as `asset_kind_read_failed` (warn), at most once per token in
+15 minutes; a later failure in that window leaves only the `verified` line, which names the token
+as `asset`. One that hangs gives `pay_to_balance_read_failed` at 3 s, whose error names both reads,
+and the kind's line at 5 s; within the kind's 15 minutes only the first. `/settle`'s check before the claim
 gives the same reason. The refusal is recorded like the others (task 0086), so once the balance
 exists the buyer signs a new payment, after the refused one's `extra.expirationLedger`. Tried on
 testnet on 2026-11-24 with a local facilitator at `MAX_FEE_STROOPS=100000`: the refusal, one
@@ -1042,6 +1051,6 @@ the network whose database it writes (the container's own; the seed refuses to r
 offer on the other Stellar network is a report line with outcome `skipped` and reason
 `other_network`. Never pass `NETWORK` to the command above: the container's own names the database
 it writes. Mainnet's catalog is seeded from mainnet's facilitator container, which has mainnet's
-`NETWORK` and database, as a step of switching mainnet on (task 0171). To seed both catalogs, run
+`NETWORK` and database: the command above with `pubnet` for `testnet` (task 0196). To seed both catalogs, run
 one network with the full hosts file, then the other with only the hosts its report names in
 `other_network` lines. A testnet reset empties testnet's catalog: run it again.

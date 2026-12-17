@@ -14,11 +14,12 @@ const URL = "https://x402-facilitator.sorobanscan.com/health";
 const PORTAL_URL = "https://x402-portal.sorobanscan.com/health";
 const HUB_URL = "https://sorobanscan.com/api/hub/me";
 
-/** Each probe's function name, URL, metric and the fields a ready answer holds. */
+/** Each probe's function name, URL, metric, the fields a ready answer holds, and its network. */
 const PROBES = [
-  ["x402-production-uptime-probe", URL, "ready", { ready: true }],
-  ["x402-production-portal-uptime-probe", PORTAL_URL, "portal_ready", { ready: true }],
-  ["x402-production-hub-uptime-probe", HUB_URL, "hub_ready", { authenticated: false }],
+  ["x402-production-uptime-probe-testnet", URL, "ready", { ready: true }, "stellar:testnet"],
+  ["x402-production-uptime-probe-pubnet", URL, "ready", { ready: true }, "stellar:pubnet"],
+  ["x402-production-portal-uptime-probe", PORTAL_URL, "portal_ready", { ready: true }, undefined],
+  ["x402-production-hub-uptime-probe", HUB_URL, "hub_ready", { authenticated: false }, undefined],
 ] as const;
 /** The sellers probe (task 0042): its own code, every 5 minutes. */
 const SELLERS = "x402-production-sellers-probe";
@@ -35,14 +36,19 @@ describe("the Uptime stack", () => {
 
   test.each(PROBES)(
     "runs %s on Node 22, arm64, reading %s for %s",
-    (name, url, metric, expected) => {
+    (name, url, metric, expected, network) => {
       expect(fn(name)).toMatchObject({
         Runtime: "nodejs22.x",
         Architectures: ["arm64"],
         Handler: "index.handler",
         Timeout: 30,
         Environment: {
-          Variables: { HEALTH_URL: url, METRIC: metric, EXPECT: JSON.stringify(expected) },
+          Variables: {
+            HEALTH_URL: url,
+            METRIC: metric,
+            EXPECT: JSON.stringify(expected),
+            ...(network && { NETWORK: network }),
+          },
         },
       });
     },
@@ -54,23 +60,7 @@ describe("the Uptime stack", () => {
       const target = targetFromEnv(env);
       expect(catalogEntry(target.metric)?.namespace).toBe("x402-watch");
     }
-    expect(probeTargets(production()).map((t) => t.metric)).toEqual([...METRICS]);
-  });
-
-  test("keeps the facilitator's probe under the ids it was deployed with", () => {
-    const ids = Object.entries(uptime.Resources)
-      .filter(([, r]) =>
-        ["AWS::Lambda::Function", "AWS::Logs::LogGroup", "AWS::Scheduler::Schedule"].includes(
-          r.Type,
-        ),
-      )
-      .map(([id]) => id.replace(/[0-9A-F]{8}$/, ""));
-    expect(ids).toEqual(expect.arrayContaining(["UptimeProbe", "UptimeProbeLogGroup"]));
-    expect(ids.some((id) => id.startsWith("UptimeProbeSchedule"))).toBe(true);
-    const facilitator = Object.entries(uptime.Resources).find(
-      ([id, r]) => r.Type === "AWS::Lambda::Function" && /^UptimeProbe[0-9A-F]{8}$/.test(id),
-    );
-    expect(facilitator?.[1].Properties["FunctionName"]).toBe("x402-production-uptime-probe");
+    expect(new Set(probeTargets(production()).map((t) => t.metric))).toEqual(new Set(METRICS));
   });
 
   test("ships only the handler and its logic, no tests", () => {

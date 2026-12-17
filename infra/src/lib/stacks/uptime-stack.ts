@@ -8,6 +8,7 @@
 // The sellers probe (task 0042) is one more function of the same kind with its own code: every 5
 // minutes it reads the sellers the MCP CLI's README promises in the testnet catalog.
 import { join } from "node:path";
+import type { StellarNetwork } from "@stellar-x402/config";
 import type { MetricName } from "@stellar-x402/metrics-catalog";
 import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -17,7 +18,7 @@ import * as scheduler from "aws-cdk-lib/aws-scheduler";
 import * as targets from "aws-cdk-lib/aws-scheduler-targets";
 import type { Construct } from "constructs";
 import type { EnvironmentConfig } from "../config.js";
-import { INFRA_ROOT, names } from "../names.js";
+import { INFRA_ROOT, names, networkSuffix } from "../names.js";
 
 /** The probe's code, plain ES modules: no bundling, so synth stays offline and fast. */
 export const UPTIME_PROBE_DIR = join(INFRA_ROOT, "lambdas", "uptime-probe");
@@ -28,19 +29,21 @@ export const PROBE_NAMESPACE = "x402-watch";
 
 /** What one probe reads and publishes: the same code, its own function (0106 decision 21). */
 export interface ProbeTarget {
-  /** Starts the construct ids; empty for the facilitator's, so its resources keep their ids. */
+  /** Starts the construct ids. */
   readonly idPrefix: string;
   readonly functionName: string;
   readonly url: string;
   readonly metric: Extract<MetricName, "ready" | "portal_ready" | "hub_ready">;
   /** The fields a ready answer's JSON body holds, each compared with `===`. */
   readonly expect: Readonly<Record<string, string | number | boolean | null>>;
+  /** Whose part of the router's `/health` it reads, and the metric's dimension. */
+  readonly network?: StellarNetwork;
   /** The task that added it, for the function's description. */
   readonly task: string;
 }
 
 /**
- * The three targets. The facilitator's and the portal backend's `/health` answer
+ * The targets. The portal backend's `/health` and each network's part of the router's answer
  * `{"ready": true}` when they can serve. The API hub's backend is read end to end through the
  * explorer's CloudFront distribution, at `/api/hub/me`: unauthenticated, it answers 200 with
  * `{"authenticated": false}`, while that distribution answers a path it doesn't route with a
@@ -49,14 +52,15 @@ export interface ProbeTarget {
 export function probeTargets(config: EnvironmentConfig): readonly ProbeTarget[] {
   const n = names(config.envName);
   return [
-    {
-      idPrefix: "",
-      functionName: n.uptimeProbe,
+    ...config.networks.map((network) => ({
+      idPrefix: networkSuffix(network),
+      functionName: `${n.uptimeProbe}-${networkSuffix(network)}`,
       url: config.uptime.url,
-      metric: "ready",
+      metric: "ready" as const,
       expect: { ready: true },
-      task: "0027",
-    },
+      network,
+      task: "0171",
+    })),
     {
       idPrefix: "Portal",
       functionName: n.portalUptimeProbe,
@@ -102,11 +106,16 @@ export class UptimeStack extends cdk.Stack {
       this.probe({
         idPrefix: t.idPrefix,
         functionName: t.functionName,
-        description: `Reads ${t.url} every minute and publishes ${t.metric} to ${PROBE_NAMESPACE} (task ${t.task})`,
+        description: `Reads ${t.url} every minute and publishes ${t.network ? `${t.network}'s ` : ""}${t.metric} to ${PROBE_NAMESPACE} (task ${t.task})`,
         code,
         // The read gives up after 10 s (probe.mjs); the rest is for the publish.
         timeout: cdk.Duration.seconds(30),
-        environment: { HEALTH_URL: t.url, METRIC: t.metric, EXPECT: JSON.stringify(t.expect) },
+        environment: {
+          HEALTH_URL: t.url,
+          METRIC: t.metric,
+          EXPECT: JSON.stringify(t.expect),
+          ...(t.network && { NETWORK: t.network }),
+        },
         // At the start of every minute: a rate counts from the schedule's creation, and a run near
         // a minute's edge can then land in the next one, leaving a minute with no point (down).
         minute: "*",
