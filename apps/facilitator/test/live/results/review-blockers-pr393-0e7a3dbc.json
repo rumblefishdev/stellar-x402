@@ -1,0 +1,185 @@
+{
+  "run": "2026-12-17T14:16:26.755Z",
+  "label": "pr393-0e7a3dbc",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "accounts": {
+    "facilitator": "GA6WT2SOLSBQ6IXB3HVUXQF3F7ASVZ4DCYH4RFECDYK2OQDB7FNYW2H3",
+    "client": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+    "seller": "GB4A4NCK2726OKL43DYIQ3YCWSMVN2JKWRURLROGGSND2KNRTFPGFOHH"
+  },
+  "cases": [
+    {
+      "name": "AddressV2 client: /verify refuses it, or /settle settles it (V1 control settles)",
+      "pass": true,
+      "controlV1": {
+        "success": true,
+        "transaction": "2dbb5d9a80cdb32e77d5a6f413c420f39552f94af0960a79f0d9d3de6b1c2daa",
+        "network": "stellar:testnet",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "amount": "300"
+      },
+      "controlMoved": {
+        "client": "-300",
+        "seller": "300"
+      },
+      "verifyV2": {
+        "isValid": true,
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE"
+      },
+      "settle1": {
+        "success": true,
+        "transaction": "b1ccf7920c4f4364658c175c1e85000f6462da407af37827bb93fe712855ac2c",
+        "network": "stellar:testnet",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "amount": "300"
+      },
+      "settle2": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_already_settled",
+        "errorMessage": "this payment's success was already answered",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "transaction": "b1ccf7920c4f4364658c175c1e85000f6462da407af37827bb93fe712855ac2c",
+        "network": "stellar:testnet"
+      },
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      },
+      "unsignedLogs": 0
+    },
+    {
+      "name": "txBadSeq then failed rebuild: a repeat after recovery settles, or the answer stops advising one",
+      "pass": true,
+      "channelBump": {
+        "hash": "78cae4a450da4b20c98339b69db7dab19a20e3e4e1b164a3ee2b62ee82bde007",
+        "status": "SUCCESS"
+      },
+      "firstSend": {
+        "status": "ERROR",
+        "hash": "82fd934dfb2c5354a684260cc83924f94dfe30738e7a7c8c427c433359b047de",
+        "error": "txFeeBumpInnerFailed"
+      },
+      "controlNewPaymentAfterRecovery": {
+        "success": true,
+        "transaction": "a3a07d6c9fce5d2b7fef9ce24053e27c02186d38d06acf7912445874eda1a598",
+        "network": "stellar:testnet",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "amount": "300"
+      },
+      "first": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "the earlier transaction can't land and nothing new was sent: repeat the same payment while the latest ledger is at most 6298687; once the network is past ledger 6298689, sign a new payment instead",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "transaction": "82fd934dfb2c5354a684260cc83924f94dfe30738e7a7c8c427c433359b047de",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6298689
+        }
+      },
+      "repeatAfterRecovery": {
+        "success": true,
+        "transaction": "9e004bc67a90bf5526bae41c39697a6b3acfe4c4dd2cc772789c8cf41fbb91fa",
+        "network": "stellar:testnet",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "amount": "300"
+      },
+      "repeatAgain": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_already_settled",
+        "errorMessage": "this payment's success was already answered",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "transaction": "9e004bc67a90bf5526bae41c39697a6b3acfe4c4dd2cc772789c8cf41fbb91fa",
+        "network": "stellar:testnet"
+      },
+      "record": {
+        "state": "success",
+        "scheme": "upto",
+        "reopened": 1,
+        "hashes": [
+          "82fd934dfb2c5354a684260cc83924f94dfe30738e7a7c8c427c433359b047de",
+          "9e004bc67a90bf5526bae41c39697a6b3acfe4c4dd2cc772789c8cf41fbb91fa"
+        ]
+      },
+      "attempts": [
+        {
+          "hash": "82fd934dfb2c5354a684260cc83924f94dfe30738e7a7c8c427c433359b047de",
+          "state": "dead",
+          "error_code": "txBadSeq"
+        },
+        {
+          "hash": "9e004bc67a90bf5526bae41c39697a6b3acfe4c4dd2cc772789c8cf41fbb91fa",
+          "state": "landed",
+          "error_code": null
+        }
+      ],
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      }
+    },
+    {
+      "name": "late resolved(A) after the reopen: B lands and the record ends as success",
+      "pass": true,
+      "racePlaced": true,
+      "poolReadsFailed": 25,
+      "first": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_expired",
+        "errorMessage": "the transaction expired without landing: repeat the same payment while the latest ledger is at most 6298693; once the network is past ledger 6298695, sign a new payment instead",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "transaction": "487328e7af5c5a7c1a8789578f054c704f821d92af65c910ecad00e0216f81ec",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6298695
+        }
+      },
+      "afterSweep": {
+        "state": "expired",
+        "scheme": "upto",
+        "errorReason": "settle_exact_stellar_transaction_expired",
+        "reopened": 0,
+        "hashes": ["487328e7af5c5a7c1a8789578f054c704f821d92af65c910ecad00e0216f81ec"]
+      },
+      "hashB": "b6f3187e6fa98d3105d6811771f75d6b34176a0d0ba366ecffa28f5e707e269a",
+      "repeat": {
+        "success": true,
+        "transaction": "b6f3187e6fa98d3105d6811771f75d6b34176a0d0ba366ecffa28f5e707e269a",
+        "network": "stellar:testnet",
+        "payer": "GBKNPZAA34Q6YR3JFNI2LAB4F764RFJ6BWMXEAG4XXO2YDWNQMAM5GLE",
+        "amount": "300"
+      },
+      "final": {
+        "state": "success",
+        "scheme": "upto",
+        "reopened": 1,
+        "hashes": [
+          "487328e7af5c5a7c1a8789578f054c704f821d92af65c910ecad00e0216f81ec",
+          "b6f3187e6fa98d3105d6811771f75d6b34176a0d0ba366ecffa28f5e707e269a"
+        ]
+      },
+      "bOnChain": "SUCCESS",
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      },
+      "logs": [
+        {
+          "event": "settlement_reopened",
+          "reason": "settle_exact_stellar_transaction_signing_failed"
+        },
+        {
+          "event": "settlement_reopened",
+          "reason": "settle_exact_stellar_transaction_expired"
+        },
+        {
+          "event": "settlement_resolved",
+          "tx": "487328e7af5c5a7c1a8789578f054c704f821d92af65c910ecad00e0216f81ec"
+        }
+      ]
+    }
+  ]
+}

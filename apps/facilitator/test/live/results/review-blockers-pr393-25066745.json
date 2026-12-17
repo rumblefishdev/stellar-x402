@@ -1,0 +1,136 @@
+{
+  "run": "2026-12-17T12:15:08.541Z",
+  "label": "pr393-25066745",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "accounts": {
+    "facilitator": "GDQDEBPNCYDFLMHTXUMVFZ5DJC3RGCOESFQSQKUGXHKDYEDFD6KO5HLL",
+    "client": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+    "seller": "GCAB6J7WTU56KJAK2K7WQHTVI74YXB4GGEBA4EGKK5TV6VZXKPDVLEO7"
+  },
+  "cases": [
+    {
+      "name": "AddressV2 client: /verify refuses it, or /settle settles it (V1 control settles)",
+      "pass": false,
+      "controlV1": {
+        "success": true,
+        "transaction": "1808ac79e66ed3df6421c2fffee75199480189f110285c6b7e0921d0f99bb5f5",
+        "network": "stellar:testnet",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "amount": "300"
+      },
+      "controlMoved": {
+        "client": "-300",
+        "seller": "300"
+      },
+      "verifyV2": {
+        "isValid": true,
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK"
+      },
+      "settle1": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "nothing was sent: repeat the same payment while the latest ledger is at most 6297184; once the network is past ledger 6297186, sign a new payment instead",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "transaction": "",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297186
+        }
+      },
+      "settle2": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "nothing was sent: repeat the same payment while the latest ledger is at most 6297184; once the network is past ledger 6297186, sign a new payment instead",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "transaction": "",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297186
+        }
+      },
+      "moved": {
+        "client": "0",
+        "seller": "0"
+      },
+      "unsignedLogs": 2
+    },
+    {
+      "name": "txBadSeq then failed rebuild: a repeat after recovery settles, or the answer stops advising one",
+      "pass": false,
+      "channelBump": {
+        "hash": "f6c8373b542a4fac8f50a74811157228654ed02cc0cff0d294cffad23be2e3c3",
+        "status": "SUCCESS"
+      },
+      "firstSend": {
+        "status": "ERROR",
+        "hash": "9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c",
+        "error": "txFeeBumpInnerFailed"
+      },
+      "controlNewPaymentAfterRecovery": {
+        "success": true,
+        "transaction": "684259f50fe308ad7885371799a9bbb3bc26dd19f88fb79682ae6a2a982f0c41",
+        "network": "stellar:testnet",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "amount": "300"
+      },
+      "first": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "the earlier transaction can't land and nothing new was sent: repeat the same payment while the latest ledger is at most 6297185; once the network is past ledger 6297187, sign a new payment instead",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "transaction": "9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297187
+        }
+      },
+      "repeatAfterRecovery": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "the earlier transaction can't land and nothing new was sent: repeat the same payment while the latest ledger is at most 6297185; once the network is past ledger 6297187, sign a new payment instead",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "transaction": "9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297187
+        }
+      },
+      "repeatAgain": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "errorMessage": "the earlier transaction can't land and nothing new was sent: repeat the same payment while the latest ledger is at most 6297185; once the network is past ledger 6297187, sign a new payment instead",
+        "payer": "GBXVZOCUEXCJX53T5F4LOMZTZRWUUHGLKA6MS2YCM7P3IGQGKOQM2EKK",
+        "transaction": "9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297187
+        }
+      },
+      "record": {
+        "state": "rejected",
+        "scheme": "upto",
+        "errorReason": "settle_exact_stellar_transaction_signing_failed",
+        "reopened": 0,
+        "hashes": ["9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c"]
+      },
+      "attempts": [
+        {
+          "hash": "9cb5d1a1932fb0cd219099bf2fc21efa5b65c0a5fcc97af0fdb15bab1dee216c",
+          "state": "sent",
+          "error_code": null
+        }
+      ],
+      "moved": {
+        "client": "0",
+        "seller": "0"
+      }
+    }
+  ],
+  "note": "late is in review-blockers-pr393-25066745-late.json: in this run the deadline passed before the reopen, so the race wasn't placed"
+}

@@ -1,0 +1,76 @@
+{
+  "run": "2026-12-17T12:27:36.619Z",
+  "label": "pr393-25066745-late",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "accounts": {
+    "facilitator": "GD24LWMFPJRFCRDCXLCU2XGCZY4N6UKTITG7YO3DIFO24YM4ZHFFZY6M",
+    "client": "GAGYUKQMFPUXDVEXF4AWXD3QDVSRGZ7DEKR32LH3TTZLW5ZISRNPRMFV",
+    "seller": "GAUD4CNA6HV4KBGYHSR3PSF6LSSQIJJDPSXIKB2GB3E36W46PSFRN7F5"
+  },
+  "cases": [
+    {
+      "name": "late resolved(A) after the reopen: B lands and the record ends as success",
+      "pass": false,
+      "racePlaced": true,
+      "poolReadsFailed": 26,
+      "first": {
+        "success": false,
+        "errorReason": "settlement_pending",
+        "payer": "GAGYUKQMFPUXDVEXF4AWXD3QDVSRGZ7DEKR32LH3TTZLW5ZISRNPRMFV",
+        "transaction": "5e091c63635863eae3effa94486a484a61e11cfd9f105c8b20bcb527b8673179",
+        "network": "stellar:testnet"
+      },
+      "afterSweep": {
+        "state": "expired",
+        "scheme": "upto",
+        "errorReason": "settle_exact_stellar_transaction_expired",
+        "reopened": 0,
+        "hashes": ["5e091c63635863eae3effa94486a484a61e11cfd9f105c8b20bcb527b8673179"]
+      },
+      "hashB": "d3657e62ecca9c210559a0cb01136e56925da2e8f0658f1a74a6db1104d102ee",
+      "repeat": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_transaction_expired",
+        "errorMessage": "the transaction expired without landing: repeat the same payment while the latest ledger is at most 6297386; once the network is past ledger 6297388, sign a new payment instead",
+        "payer": "GAGYUKQMFPUXDVEXF4AWXD3QDVSRGZ7DEKR32LH3TTZLW5ZISRNPRMFV",
+        "transaction": "d3657e62ecca9c210559a0cb01136e56925da2e8f0658f1a74a6db1104d102ee",
+        "network": "stellar:testnet",
+        "extra": {
+          "retryable": true,
+          "expirationLedger": 6297388
+        }
+      },
+      "final": {
+        "state": "expired",
+        "scheme": "upto",
+        "errorReason": "settle_exact_stellar_transaction_expired",
+        "reopened": 1,
+        "hashes": [
+          "5e091c63635863eae3effa94486a484a61e11cfd9f105c8b20bcb527b8673179",
+          "d3657e62ecca9c210559a0cb01136e56925da2e8f0658f1a74a6db1104d102ee"
+        ]
+      },
+      "bOnChain": "SUCCESS",
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      },
+      "logs": [
+        {
+          "event": "settlement_reopened",
+          "reason": "settle_exact_stellar_transaction_expired"
+        },
+        {
+          "event": "settlement_resolved",
+          "tx": "5e091c63635863eae3effa94486a484a61e11cfd9f105c8b20bcb527b8673179"
+        },
+        {
+          "event": "settlement_landed_after_expired",
+          "state": "success",
+          "tx": "d3657e62ecca9c210559a0cb01136e56925da2e8f0658f1a74a6db1104d102ee"
+        }
+      ]
+    }
+  ]
+}

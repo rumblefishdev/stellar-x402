@@ -7,8 +7,14 @@
  *
  *   #391: deadline, junk, exactbound. #393 (delegated `upto`): v2, badseq, late.
  *   CASES=deadline,junk,exactbound LABEL=… DATABASE_URL=… npx tsx test/live/review-blockers.ts
+ *   CASES=v2,badseq,late MAX_VALIDITY_LEDGERS=12 LABEL=… DATABASE_URL=… npx tsx …
  *
- * Writes `results/review-blockers-<LABEL>.json`. Use a scratch database: the cases leave records.
+ * `late` needs the envelope's ledger bound well before the deadline, so a reopen can still land:
+ * MAX_VALIDITY_LEDGERS=12 keeps the run short; with the default 66, set TIMEOUT=900. It passes
+ * only when the pool's `resolved` for the first envelope arrives after the reopen (`racePlaced`).
+ *
+ * Writes `results/review-blockers-<LABEL>.json`. Use a migrated scratch database: the cases leave
+ * records.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -50,7 +56,9 @@ const XLM = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const network = "stellar:testnet";
 const proxy = UPTO_PROXY[network]!;
-const TIMEOUT = 300;
+// The seller's maxTimeoutSeconds. `late` needs a deadline past the envelope's ledger bound
+// (MAX_VALIDITY_LEDGERS, 66 by default, about 330 s), e.g. TIMEOUT=900.
+const TIMEOUT = Number(process.env.TIMEOUT ?? 300);
 const MAX = 1000n;
 const server = new rpc.Server(RPC_URL);
 const http = new Agent({ headersTimeout: 180_000, bodyTimeout: 180_000 });
@@ -675,7 +683,7 @@ try {
     const first = await settleDelegated(e, 300n, sellerKey!);
     detail.first = first;
     // Wait for the sweep to end the record past A's bound.
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       const r = await recordOf(key);
       if (!r) throw new Error(`no record after the first /settle: ${JSON.stringify(first)}`);
       if (r && r.state !== "signed" && r.state !== "pending" && r.state !== "claimed") break;
@@ -699,10 +707,27 @@ try {
     const moved = diff(before, await balances());
     const final = await recordOf(key);
     const bOnChain = detail.hashB ? await realGet.call(server, detail.hashB as string) : undefined;
+    // The race is placed only when the pool's `resolved` for A arrives after the reopen: without
+    // it the case says nothing either way.
+    const reopenedAt = lines.findIndex(
+      (l) => l.event === "settlement_reopened" && l.settlementKey === key,
+    );
+    const racePlaced =
+      reopenedAt >= 0 &&
+      lines.some(
+        (l, i) =>
+          i > reopenedAt &&
+          l.event === "settlement_resolved" &&
+          (l.transaction === hashA || l.transaction === innerA),
+      );
     record(
       "late resolved(A) after the reopen: B lands and the record ends as success",
-      bOnChain?.status === "SUCCESS" && moved.seller === 300n && final?.state === "success",
+      racePlaced &&
+        bOnChain?.status === "SUCCESS" &&
+        moved.seller === 300n &&
+        final?.state === "success",
       {
+        racePlaced,
         ...detail,
         repeat,
         final,
