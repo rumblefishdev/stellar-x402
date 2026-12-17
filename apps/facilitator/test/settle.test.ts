@@ -1075,6 +1075,51 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     expect(await store.get(uptoKey)).toMatchObject({ state: "expired", reopened: 0 });
   });
 
+  // The nonce read is what keeps a reopen from settling twice: a read that fails or hangs never
+  // reopens, and the payment stays as it was until a read answers (review of #393, decision 2).
+  it.each([
+    [
+      "fails",
+      async () => {
+        throw new RpcUnavailableError("every RPC endpoint failed");
+      },
+      SETTLE_REASONS.rpcUnavailable,
+    ],
+    ["hangs", () => new Promise<never>(() => {}), SETTLE_REASONS.timeout],
+  ] as const)(
+    "doesn't reopen an expired payment while the checks' nonce read %s, and does once it answers",
+    async (_name, nonceRead, reason) => {
+      let reading = true;
+      let expiredOnce = false;
+      // The checks before the reopen read the nonce: the first settlement's run reads none.
+      const check: Check = async (p, r, trace, phase) =>
+        reading && phase === "settle" && expiredOnce
+          ? nonceRead()
+          : delegatedPassing(p, r, trace, phase);
+      const behaviour: Behaviour = async (opts) => {
+        const hash = expiredOnce ? HASH : "ab".repeat(32);
+        const status = expiredOnce ? "success" : "expired";
+        expiredOnce = true;
+        await opts.onSigned?.(hash, BOUNDS);
+        return result(status, hash);
+      };
+      const { settle, store, submit } = setup(behaviour, {
+        check,
+        budgetMs: BUDGET_MS,
+        ...delegatedDeps(),
+      });
+      await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      const blind = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(blind.response).toMatchObject({ success: false, errorReason: reason });
+      expect(submit).toHaveBeenCalledOnce();
+      expect(await store.get(uptoKey)).toMatchObject({ state: "expired", reopened: 0 });
+      reading = false;
+      const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+      expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+    },
+  );
+
   it("records the owner's zero as settled, signing and sending nothing", async () => {
     const signAuthEntry = signing();
     const { settle, submit } = setup(landing(), {
