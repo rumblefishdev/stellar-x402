@@ -9,6 +9,7 @@ import {
   StrKey,
   TransactionBuilder,
   hash,
+  nativeToScVal,
   xdr,
   type Transaction,
 } from "@stellar/stellar-sdk";
@@ -403,6 +404,149 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     expect(error).toBeInstanceOf(AuthEntryRefusedError);
     expect((error as Error).message).toContain(message);
     expect(fake.signs).toEqual([]);
+  });
+
+  // The check beside the fee account's key, rule by rule: a mutation of any one of them fails one
+  // of these (review of #393, decision 11).
+  /** The fee account's entry at 300 with argument `index` of `settle_upto` replaced by `value`. */
+  const withArg = (index: number, value: xdr.ScVal) => () => {
+    const entry = receiverEntry(proxy, terms, 300n);
+    const fn = entry.rootInvocation().function().contractFn();
+    const args = [...fn.args()];
+    args[index] = value;
+    fn.args(args);
+    return entry;
+  };
+  const addressVal = (a: string) => new Address(a).toScVal();
+  it.each([
+    ["argument 0, the token", 0, addressVal(StrKey.encodeContract(Buffer.alloc(32, 8)))],
+    ["argument 1, the payer", 1, addressVal(OTHER.publicKey())],
+    ["argument 3, the receiver authorizer", 3, addressVal(OTHER.publicKey())],
+    ["argument 4, the maximum", 4, nativeToScVal(999n, { type: "i128" })],
+    ["argument 7, valid-after", 7, nativeToScVal(0n, { type: "u64" })],
+    ["argument 8, the deadline", 8, nativeToScVal(3n, { type: "u64" })],
+    ["argument 9, the allowance's expiry", 9, nativeToScVal(1_061, { type: "u32" })],
+  ])("refuses an entry whose %s isn't the client's", async (_name, index, value) => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const error = await failure(signer.signAuthEntry(withArg(index, value)(), opts()));
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain(`argument ${index} isn't the client's`);
+    expect(fake.signs).toEqual([]);
+  });
+
+  const nineArgs = () => {
+    const entry = receiverEntry(proxy, terms, 300n);
+    const fn = entry.rootInvocation().function().contractFn();
+    fn.args(fn.args().slice(0, 9));
+    return entry;
+  };
+  it.each([
+    ["a settle_upto with 9 arguments", nineArgs, 1_050, "doesn't take 10 arguments"],
+    [
+      "an actual amount that isn't i128",
+      withArg(5, nativeToScVal(300n, { type: "u64" })),
+      1_050,
+      "amounts aren't i128",
+    ],
+    [
+      "a negative actual amount",
+      () => receiverEntry(proxy, terms, -1n),
+      1_050,
+      "isn't from 0 to the client's maximum",
+    ],
+    ["an expiry of 0", () => receiverEntry(proxy, terms, 300n), 0, "isn't a ledger"],
+    [
+      "an expiry that isn't a whole ledger",
+      () => receiverEntry(proxy, terms, 300n),
+      1_050.5,
+      "isn't a ledger",
+    ],
+  ])("refuses %s", async (_name, entry, expiry, message) => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const error = await failure(signer.signAuthEntry(entry(), opts(expiry)));
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain(message);
+    expect(fake.signs).toEqual([]);
+  });
+
+  it("signs the actual amount at the client's maximum, and at 0", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    await signer.signAuthEntry(receiverEntry(proxy, terms, terms.maxAmount), opts());
+    await signer.signAuthEntry(receiverEntry(proxy, terms, 0n), opts());
+    expect(fake.signs).toHaveLength(2);
+  });
+
+  /** The client's entry with its root's invocation changed by `change`. */
+  const clientWith =
+    (change: (root: xdr.SorobanAuthorizedInvocation) => void) =>
+    (): xdr.SorobanAuthorizationEntry => {
+      const entry = opts().clientEntry;
+      change(entry.rootInvocation());
+      return entry;
+    };
+  it.each([
+    [
+      "isn't settle_upto",
+      clientWith((root) => root.function().contractFn().functionName("settle_exact")),
+    ],
+    [
+      "is on another contract",
+      clientWith((root) =>
+        root
+          .function()
+          .contractFn()
+          .contractAddress(new Address(StrKey.encodeContract(Buffer.alloc(32, 6))).toScAddress()),
+      ),
+    ],
+    [
+      "has 6 arguments",
+      clientWith((root) => {
+        const fn = root.function().contractFn();
+        fn.args(fn.args().slice(0, 6));
+      }),
+    ],
+    [
+      "approves with 3 arguments",
+      clientWith((root) => {
+        const fn = root.subInvocations()[0]!.function().contractFn();
+        fn.args(fn.args().slice(0, 3));
+      }),
+    ],
+    ["has no approve", clientWith((root) => root.subInvocations([]))],
+    [
+      "is a source-account entry",
+      () =>
+        new xdr.SorobanAuthorizationEntry({
+          credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+          rootInvocation: clientInvocation(proxy, terms),
+        }),
+    ],
+  ])("refuses to sign when the client's entry %s", async (_name, clientEntry) => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const error = await failure(
+      signer.signAuthEntry(receiverEntry(proxy, terms, 300n), {
+        ...opts(),
+        clientEntry: clientEntry(),
+      }),
+    );
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain(
+      "client's entry isn't an address entry of settle_upto on the UptoProxy",
+    );
+    expect(fake.signs).toEqual([]);
+  });
+
+  it("gives each entry a random nonce, so no two consents share one", () => {
+    const nonces = new Set(
+      Array.from({ length: 8 }, () =>
+        receiverEntry(proxy, terms, 300n).credentials().address().nonce().toString(),
+      ),
+    );
+    expect(nonces.size).toBe(8);
   });
 
   // The network is the signer's own, pinned at startup, not the caller's (review of #393,
