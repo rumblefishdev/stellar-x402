@@ -559,7 +559,8 @@ function decodeEntry(value: unknown): xdr.SorobanAuthorizationEntry | undefined 
   }
 }
 
-function addressCredentials(
+/** An entry's address credentials, `Address` or `AddressV2` (CAP-71), or `undefined`. */
+export function addressCredentials(
   entry: xdr.SorobanAuthorizationEntry,
 ): xdr.SorobanAddressCredentials | undefined {
   const credentials = entry.credentials();

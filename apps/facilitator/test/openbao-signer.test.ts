@@ -272,20 +272,22 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     deadline: 2n,
     allowanceExpirationLedger: 1_060,
   };
-  const clientEntry = () =>
-    new xdr.SorobanAuthorizationEntry({
-      credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-        new xdr.SorobanAddressCredentials({
-          address: new Address(client.publicKey()).toScAddress(),
-          nonce: xdr.Int64.fromString("42"),
-          signatureExpirationLedger: 1_060,
-          signature: xdr.ScVal.scvVoid(),
-        }),
-      ),
+  const clientEntry = (v2 = false) => {
+    const credentials = new xdr.SorobanAddressCredentials({
+      address: new Address(client.publicKey()).toScAddress(),
+      nonce: xdr.Int64.fromString("42"),
+      signatureExpirationLedger: 1_060,
+      signature: xdr.ScVal.scvVoid(),
+    });
+    return new xdr.SorobanAuthorizationEntry({
+      credentials: v2
+        ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials)
+        : xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
       rootInvocation: clientInvocation(proxy, terms),
     });
-  const opts = (expirationLedger = 1_050) => ({
-    clientEntry: clientEntry(),
+  };
+  const opts = (expirationLedger = 1_050, v2 = false) => ({
+    clientEntry: clientEntry(v2),
     expirationLedger,
     networkPassphrase: Networks.TESTNET,
   });
@@ -308,6 +310,30 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     );
     expect(fake.signs.map((s) => s.input)).toEqual([hash(preimage.toXDR())]);
     expect(signer.state()).toBe("ok");
+  });
+
+  // `/verify` accepts a client entry with `AddressV2` credentials (CAP-71), so the signer must too:
+  // otherwise a payment that passed `/verify` could never settle (review of #393, decision 4).
+  it("signs for a client entry with AddressV2 credentials", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const signed = await signer.signAuthEntry(
+      receiverEntry(proxy, terms, 300n, 9n),
+      opts(1_050, true),
+    );
+    expect(signed.credentials().address().signatureExpirationLedger()).toBe(1_050);
+    expect(fake.signs).toHaveLength(1);
+  });
+
+  it("refuses an expiry after a V2 client entry's", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const error = await failure(
+      signer.signAuthEntry(receiverEntry(proxy, terms, 300n), opts(1_061, true)),
+    );
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain("is after the client's 1060");
+    expect(fake.signs).toEqual([]);
   });
 
   const transfer = () => {
