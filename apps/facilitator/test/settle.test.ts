@@ -464,8 +464,14 @@ const uptoSim = (amount: bigint) =>
     stateChanges: settlementChanges(uptoTerms(), uptoProxy, amount),
   }) as unknown as rpc.Api.SimulateTransactionSuccessResponse;
 
+/**
+ * A clock that runs, set 10 minutes before the fixture's deadline: the retry advice reads the
+ * deadline against it (second review of #391).
+ */
+const UPTO_CLOCK_SHIFT = Date.now() - (Number(uptoTerms().deadline) - 600) * 1000;
 const uptoDeps = {
   upto: { proxy: uptoProxy, receiverAuthorizers: [feeAccount], maxFeeStroops: 500_000n },
+  now: () => Date.now() - UPTO_CLOCK_SHIFT,
 };
 
 describe("createSettler, upto (0015 slice 3)", () => {
@@ -708,6 +714,37 @@ describe("createSettler, upto (0015 slice 3)", () => {
       errorReason: reason,
       hashes: [],
     });
+  });
+
+  it.each([
+    [
+      "past the proxy's deadline",
+      60,
+      /^the payment's deadline 1700000300 has passed: sign a new payment/,
+    ],
+    [
+      "too close to the deadline to settle by",
+      -5,
+      /^nothing was sent, and the payment's deadline 1700000300 is too close to settle by here/,
+    ],
+  ])("doesn't advise a repeat %s (second review of #391)", async (_, afterDeadline, message) => {
+    const { settle } = setup(
+      async () => {
+        throw Object.assign(new NoChannelsError("x"), { attempts: [] });
+      },
+      {
+        check: uptoPassing,
+        ...uptoDeps,
+        now: () => (Number(uptoTerms().deadline) + afterDeadline) * 1000,
+      },
+    );
+    const answer = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(answer.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.noChannels,
+      extra: { retryable: false, expirationLedger: EXPIRATION },
+    });
+    expect(answer.response.errorMessage).toMatch(message);
   });
 
   it.each([SETTLE_REASONS.spendLimitPayer, SETTLE_REASONS.breakerOpenPayer])(
