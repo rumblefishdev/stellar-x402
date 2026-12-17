@@ -996,6 +996,12 @@ the reason `resource_not_public`. That is not an error in the request: the servi
 isn't listed. A malformed URL is `invalid_resource_url`. The rule applies to writes from this
 version on: a local catalog written before it keeps its old entries until `docker compose down -v`.
 
+A listing never holds a buyer's value from the URL (task 0112): the path values a seller's 402
+echoes (`info.input.pathParams`) are dropped, and a URL without a matching `routeTemplate` whose
+path holds an e-mail address is not listed, with the reason `email_in_url`; the payment settles. A
+seller with such a route lists it by declaring its template (`/screen/email/:email`). What the
+facilitator keeps of a paid URL, and for how long, is in task 0112.
+
 | Setting              | Default  | Meaning                                                                             |
 | -------------------- | -------- | ----------------------------------------------------------------------------------- |
 | `CATALOG_LIST_LOCAL` | `false`  | `true` lists those URLs too, for a local run or the e2e gate; testnet only          |

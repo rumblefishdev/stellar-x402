@@ -5,7 +5,8 @@
   resource URLs and empty fields), 2026-10-26 (task 0054: resource hosts) and 2026-10-28 (task
   0063: listings from the seller's own 402, entry limits), 2026-11-10 (task 0130: a wrong type
   in an optional field), 2026-11-20 (task 0155: the operator's seed), 2026-11-20 (task 0085:
-  the seller-fetch reasons) and 2026-11-27 (task 0068: the buyer held to the listing)
+  the seller-fetch reasons), 2026-11-27 (task 0068: the buyer held to the listing) and
+  2026-12-17 (task 0112: no client values in a listing or an attempt)
 
 ## Context
 
@@ -91,6 +92,14 @@ settlement.
     makes the seller's 402 unreadable, as upstream's schema does (task 0130).
   - An empty `description` or `mimeType` counts as absent: upstream's resource server sends both
     as `|| ""` when a route sets none (task 0053).
+  - A listing keeps no path values: `info.input.pathParams` is dropped, and so is `pathParams` from
+    the schema's `required`, so the listing still passes its own schema (task 0112). The template
+    and the schema name the parameters.
+  - A URL without a valid template whose path holds an e-mail address, `%40` read as `@`, is not
+    listed (`email_in_url`, task 0112); the payment settles. `/@user`, `/pkg@1.2.3` and
+    `/pkg@latest` are not addresses. A template lists the same route.
+  - An offer is listed with the fields of upstream's `PaymentRequirements` schema only: a client's
+    requirements pass on as sent, and x402 v1's `resource` field holds the client's URL (task 0112).
 - **SSRF safety.**
   - `iconUrl` must be absolute https, with no IP literals and no loopback, private or special-use
     hosts.
@@ -146,7 +155,10 @@ settlement.
   (the payment's copy or the seller's 402), the outcome and reason, the size of a field over a
   limit and a content hash. Once the copy is compared with the stored listing, the row also
   keeps the copy and the seller's 402 as answered, so what a payer sent can be compared with
-  what the seller says. Rows are pruned after 30 days.
+  what the seller says. Rows are pruned after 7 days (30 before task 0112).
+  - A row keeps no client value (task 0112): the URL only while the attempt has no key yet, and
+    then without its query or fragment; the seller's 402 with the listing's URL and without path
+    values; a URL in its detail cut to its host.
   - The header never changes the response body or status.
 - **`GET /discovery/resources`.**
   - It uses the upstream discovery list types.
@@ -235,6 +247,9 @@ settlement.
   the e2e gate lists as is, but local tests would fill our public testnet catalog. Rejected.
 - **Store such entries and hide them from `/discovery/resources`.** Rows nobody reads, counted by
   every page, and a non-standard parameter to show them. Rejected.
+- **A list of removed URLs that a payment can't relist** (task 0112). It would close the one case
+  the e-mail rule leaves, an ID in a URL without a template, at the cost of a table and a check on
+  every listing. Not until a removed URL comes back.
 
 ## Consequences
 
@@ -256,13 +271,18 @@ settlement.
   holds the seller to what the agent saw, not the agent to the catalog. Proof of the account is not
   required for a listing: none of the 10 Stellar accounts in the largest public catalog could show
   one through `stellar.toml` (SEP-1) on 2026-10-29, so it would empty the Stellar catalog.
-- A listing keeps the path values the seller's 402 carries (`info.input.pathParams`). 173 of 198
-  hosts measured on 2026-11-04 echo the client's value there, an e-mail on two of them, so that
-  value is public until the next check, and each payment with another value is a differing copy: a
-  row, and a check at most once a minute. Most catalogs checked store these values too.
+- A listing keeps no path values (task 0112; until then it kept those of the seller's 402). 173 of
+  198 hosts measured on 2026-11-04 echo the client's value there, an e-mail on two of them, so the
+  last payer's value was public until the next check, and each payment with another value was a
+  differing copy: a row, and a check at most once a minute. A buyer learns the parameters from the
+  template and the schema, and reads the live 402 before paying, so it loses only an example
+  value. Most catalogs checked store these values.
 - A URL without a valid template stays a listing of its own, as the spec says (`bazaar.md:543,579`),
   so a value in it is public: 33 of 104,924 such URLs in the largest public catalog hold an
-  identifier-like value, 2 an e-mail (2026-11-04).
+  identifier-like value, 2 an e-mail (2026-11-04). Only an e-mail is refused (task 0112): no rule
+  tells an ID number from a product number, and refusing every number would empty listings such as
+  `/v1/blocks/123`. An ID is removed on request ([runbook](../runbook.md#a-clients-data-on-request)),
+  and comes back with its next payment.
 - Other parts of a 402 can vary per call or repeat a client's value: 55 of 613 hosts answer the same
   request differently, mostly in `extra` (0 of 4 hosts offering Stellar), and 5 fields on 508 hosts
   repeat a value in the description, schema or example output. The copy then differs on each

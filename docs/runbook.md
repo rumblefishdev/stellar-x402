@@ -1693,6 +1693,59 @@ at 50 XLM are the starting figures. A typical pubnet settlement is charged 12,20
 day, the float falls to its alarm in about 3 days; every raised plan's budget that `global` must
 hold raises the float with it (step 2).
 
+## A client's data on request
+
+A client's e-mail or ID number can reach the facilitator in a paid URL. What each place keeps, and
+for how long, is task 0112's decision: a final settlement record keeps the client's payload for a
+day and its listing URL for 31 days, a listing attempt keeps no client value past its key and is
+pruned after 7 days, a log line keeps a URL's host only, and a listing keeps no path values and
+never an untemplated URL with an e-mail. So most requests find nothing; this removes what is left
+before its time, on each network's database.
+
+1. **The forms of the value.** A URL carries an e-mail as `jan@example.com` or
+   `jan%40example.com`; give every form, and no value short enough to match other rows (a bare
+   number of 4 digits matches prices and ledgers).
+2. **Count first,** for testnet; for mainnet put `pubnet` in testnet's place:
+
+   ```sh
+   FORMS='{jan@example.com,jan%40example.com}'
+   cd /srv/x402/testnet
+   sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet psql -U postgres -d x402 \
+     -v ON_ERROR_STOP=1 -v forms="${FORMS:?}" <<'SQL'
+   SELECT 'catalog', count(*) FROM catalog t WHERE EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0)
+   UNION ALL SELECT 'catalog_attempts', count(*) FROM catalog_attempts t WHERE EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0)
+   UNION ALL SELECT 'settlements', count(*) FROM settlements t WHERE EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0);
+   SQL
+   ```
+
+3. **Remove,** in one transaction. A listing and its search card go, the card by its foreign
+   key's `ON DELETE CASCADE`. A settlement record stays, as the payment happened and its hashes
+   are on chain, but loses the client's payload and listing URL as the pruner would clear them. A
+   record that isn't final yet keeps its payload until it is; the pruner clears it a day after.
+
+   ```sh
+   sudo FACILITATOR_IMAGE=unused docker compose exec -T postgres-testnet psql -U postgres -d x402 \
+     -v ON_ERROR_STOP=1 -v forms="${FORMS:?}" <<'SQL'
+   BEGIN;
+   DELETE FROM catalog t WHERE EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0);
+   DELETE FROM catalog_attempts t WHERE EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0);
+   UPDATE settlements t SET client_data_cleared = true, payment_payload = '{}', listing_method = NULL, listing_url = NULL,
+       payment_requirements = (SELECT jsonb_object_agg(k, v) FROM jsonb_each(t.payment_requirements) e(k, v) WHERE k IN ('scheme', 'network', 'asset', 'amount', 'payTo'))
+     WHERE state IN ('success', 'failed', 'rejected', 'expired')
+       AND EXISTS (SELECT 1 FROM unnest(:'forms'::text[]) f WHERE position(lower(f) IN lower(t::text)) > 0);
+   COMMIT;
+   SQL
+   ```
+
+   Then run step 2 again: every count but a record not yet final is 0. `client-data.test.ts`
+   runs these statements.
+
+4. **What stays, and say so in the answer.** Database backups keep it until they expire (14
+   days, pgBackRest). A log line from before task 0112 may hold the full URL until it expires (30
+   days, ADR 0011). The payer's account and the amount are on Stellar for good. A URL without a
+   template that holds an ID number, not an e-mail, is listed again by its next payment: if that
+   happens, it is the case for a list of removed URLs (task 0112, ADR 0008).
+
 ## The CloudWatch agent
 
 The only process on the server that talks to AWS (0027, its server-side spine): it ships the

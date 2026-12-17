@@ -32,6 +32,8 @@ function replacerFor(redact: (text: string) => string) {
     const original = this[key];
     if (original instanceof Error) return redactedError(original, redact);
     if (typeof value === "bigint") return value.toString();
+    // A field's URL can hold a client's e-mail or id (0112): the log keeps its host.
+    if (typeof value === "string") return redact(value);
     return value;
   };
 }

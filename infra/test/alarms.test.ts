@@ -86,8 +86,8 @@ describe("every alarm reads a series the catalog declares (AD-1)", () => {
 });
 
 describe("the Alarms template", () => {
-  test("has every alarm of the list once per network, 112 with two networks", () => {
-    expect(alarms).toHaveLength(112);
+  test("has every alarm of the list once per network, 114 with two networks", () => {
+    expect(alarms).toHaveLength(114);
     expect(new Set(byName.keys()).size).toBe(alarms.length);
   });
 

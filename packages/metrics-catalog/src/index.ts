@@ -324,6 +324,8 @@ export const CATALOG = [
         "rate_limits",
         "catalog_attempts",
         "settlements_refused",
+        "settlements_payload",
+        "settlements_listing",
         "other",
       ],
     },

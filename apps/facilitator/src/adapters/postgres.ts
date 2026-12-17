@@ -715,6 +715,38 @@ export class PostgresSettlementStore implements SettlementStore {
     return rowCount ?? 0;
   }
 
+  /** `updated_at` and `version` stay, so no compare-and-set sees the clearing. */
+  async clearPayloads(before: number, limit: number): Promise<number> {
+    const { rowCount } = await this.pool.query(
+      `WITH batch AS MATERIALIZED (
+         SELECT key FROM settlements
+         WHERE state IN ('success', 'failed', 'rejected', 'expired')
+           AND NOT client_data_cleared AND updated_at < $1
+         ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       UPDATE settlements s
+       SET client_data_cleared = true, payment_payload = '{}'::jsonb,
+           payment_requirements = (
+             SELECT coalesce(jsonb_object_agg(k, v), '{}') FROM jsonb_each(s.payment_requirements) e(k, v)
+             WHERE k IN ('scheme', 'network', 'asset', 'amount', 'payTo'))
+       FROM batch b WHERE s.key = b.key`,
+      [before, limit],
+    );
+    return rowCount ?? 0;
+  }
+
+  async clearListings(before: number, limit: number): Promise<number> {
+    const { rowCount } = await this.pool.query(
+      `WITH batch AS MATERIALIZED (
+         SELECT key FROM settlements
+         WHERE listing_url IS NOT NULL AND created_at < $1
+         ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+       UPDATE settlements s SET listing_method = NULL, listing_url = NULL
+       FROM batch b WHERE s.key = b.key`,
+      [before, limit],
+    );
+    return rowCount ?? 0;
+  }
+
   async listNonFinal(network: StellarNetwork): Promise<SettlementRecord[]> {
     const { rows } = await this.pool.query<SettlementRow>(
       `${SELECT_RECORD} WHERE s.network = $1 AND s.state IN (${NON_FINAL_SQL})

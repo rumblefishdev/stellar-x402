@@ -77,7 +77,10 @@ This task holds what comes between that payment and the first seller's key, and 
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
 8. 19 more channels: with one, payments settle one after another.
 9. A deploy shown refused for an image our workflow didn't sign.
-10. Done on 2026-12-17: rumblefishdev/soroban-infrastructure#30 is merged, so that repository's
+10. Task 0112 deployed on mainnet, its `prune-failed` rule on the monitoring VM, and the hub's
+    privacy policy stating what the facilitator keeps: a seller's buyers send their URLs, an
+    e-mail or ID number among them, from the first seller on.
+11. Done on 2026-12-17: rumblefishdev/soroban-infrastructure#30 is merged, so that repository's
     `main` routes the address to the router, as Cloudflare's dashboard already did.
 
 ### The tunnel and the portal leave testnet's network

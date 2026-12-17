@@ -77,7 +77,7 @@ describe("pruner", () => {
     expect(await long.used("global", 30 * DAY, NOW)).toBe(1n);
   });
 
-  it("prunes listing attempts older than 30 days (0063 row 23)", async () => {
+  it("prunes listing attempts older than 7 days (0063 row 23, 0112)", async () => {
     const { catalogAttempts } = db.stores();
     const attempt = (at: number) =>
       catalogAttempts.record({
@@ -88,11 +88,11 @@ describe("pruner", () => {
         stage: "payment",
         outcome: "unchanged",
       });
-    await attempt(NOW - 30 * DAY - 1);
-    await attempt(NOW - 30 * DAY);
+    await attempt(NOW - 7 * DAY - 1);
+    await attempt(NOW - 7 * DAY);
     await createPruner(deps({ catalogAttempts })).runOnce();
     const { rows } = await db.pool.query("SELECT at FROM catalog_attempts");
-    expect(rows).toEqual([{ at: String(NOW - 30 * DAY) }]);
+    expect(rows).toEqual([{ at: String(NOW - 7 * DAY) }]);
   });
 
   const refusedAt = (nonce: string, createdAt: number) => ({
@@ -121,7 +121,7 @@ describe("pruner", () => {
     expect(await nonces()).toEqual(["2", "3"]);
   });
 
-  it("keeps a success settlement's listing through a prune run (0154)", async () => {
+  it("clears a success settlement's listing past the search's window, and keeps the settlement (0112)", async () => {
     const { settlements } = db.stores();
     const paid = refusedAt("1", NOW - 365 * DAY);
     await settlements.claim({
@@ -138,8 +138,8 @@ describe("pruner", () => {
       {
         nonce: "1",
         state: "success",
-        listing_method: "GET",
-        listing_url: "https://seller.example.com/data",
+        listing_method: null,
+        listing_url: null,
       },
     ]);
   });

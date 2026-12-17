@@ -1628,6 +1628,7 @@ describe("PostgreSQL stores", () => {
           "0020_catalog_search_vector",
           "0021_catalog_search_host",
           "0022_catalog_curation",
+          "0023_client_data",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1669,6 +1670,7 @@ describe("PostgreSQL stores", () => {
         "0020_catalog_search_vector",
         "0021_catalog_search_host",
         "0022_catalog_curation",
+        "0023_client_data",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",
