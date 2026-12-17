@@ -62,6 +62,7 @@ import { createRecords } from "../src/settlement/records.js";
 import { SETTLE_REASONS, UPTO_SETTLE_REASONS } from "../src/settlement/reasons.js";
 import {
   LeaseLostError,
+  OutOfTimeError,
   PayerNotAuthorizedError,
   REFUSAL_HORIZON_LEDGERS,
   UPTO_NOT_SETTLED_REASON,
@@ -607,6 +608,34 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       uptoEntry(nonce, delegatedTerms(), true).toXDR("base64"),
     );
   });
+
+  // The link's read is bounded by the call's budget, as the record's lookup is, so a store that
+  // fails or hangs is the route's 500 in time, with nothing checked or recorded (review of #393,
+  // decision 8).
+  it.each([
+    ["fails", () => Promise.reject(new Error("store down")), "store down"],
+    ["hangs", () => new Promise<never>(() => {}), OutOfTimeError],
+  ] as const)(
+    "throws, for the route's 500, within the budget when the link's read %s",
+    async (_name, linkOf, error) => {
+      const check = vi.fn(delegatedPassing);
+      const deps = delegatedDeps();
+      const { settle, store, submit } = setup(landing(), {
+        check,
+        ...deps,
+        upto: { ...deps.upto, payToOwners: { linkOf } },
+        budgetMs: BUDGET_MS,
+      });
+      const started = Date.now();
+      await expect(
+        settle(delegatedPayload(nonce), delegated(300n), undefined, owner),
+      ).rejects.toThrow(error);
+      expect(Date.now() - started).toBeLessThan(BUDGET_MS + 500);
+      expect(check).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(await store.get(uptoKey)).toBeUndefined();
+    },
+  );
 
   it("refuses a payTo nobody linked, even for a registered key", async () => {
     const { settle, submit } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
