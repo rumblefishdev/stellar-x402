@@ -501,10 +501,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
     }
     const retryable = left === undefined || left >= SETTLE_MIN_VALIDITY_LEDGERS;
     const then = `once the network is past ledger ${expiration}, sign a new payment instead`;
-    // A self-managed `upto` bound is the seller's entry: the same one would be refused again
-    // (review of #391). Delegated, the fee account signs a new one itself.
+    // A self-managed `upto` bound may be the seller's entry: the same one would be refused again
+    // (review of #391), after a bound that came too close or an envelope that missed it (review of
+    // #393). A new seller entry is the same payment (slice 3 decision 10), so signing it again is
+    // always safe. Delegated, the fee account signs a new one itself.
     const repeat =
-      response.errorReason === UPTO_SETTLE_REASONS.ledgerBound && sellerSigns
+      (response.errorReason === UPTO_SETTLE_REASONS.ledgerBound || expiredUnlanded) && sellerSigns
         ? "sign the receiver authorization again with a later expiry and repeat the payment"
         : "repeat the same payment";
     return withExtra(
