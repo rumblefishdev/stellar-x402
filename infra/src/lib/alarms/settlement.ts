@@ -315,6 +315,19 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
+    // The pruner also clears a client's data from settlement records (0112): a failure that lasts
+    // keeps it past the time the privacy policy promises, with nothing else to show it.
+    f.event("prune-failed", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "store_prune_failures_total" },
+      description: {
+        what: `The pruner on ${network} failed to delete or clear old rows: spend reservations, rate-limit windows, listing attempts, refused settlements, or a client's data in settlement records (0112). Those rows stay until a tick succeeds, so a failure that repeats keeps a client's data past its 24 hours or 31 days.`,
+        next: `Read store_prune_failed in /x402/${c.envName}/app with Logs Insights for the table and the error, then the database (store-outage).`,
+        noData: SILENT_EVENT,
+      },
+    });
+
     f.event("signer-failures", {
       group: "facilitator",
       network,
