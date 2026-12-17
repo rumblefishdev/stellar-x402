@@ -25,17 +25,11 @@ export interface FakeNetworkSettings {
   rpcUrl: string;
   /** The latest closed ledger; default 1000. */
   latestLedger: number;
-  /** The seconds between two of Horizon's ledgers; default 5. */
-  ledgerSeconds: number;
   /**
    * The auth entries the recording simulation answers with, made from the simulated call and a
    * nonce not used before; default `honestEntries`.
    */
   authEntries: (call: xdr.InvokeContractArgs, nonce: bigint) => xdr.SorobanAuthorizationEntry[];
-  /** What the asset contract refuses the transfer with, its diagnostic event's data; default none. */
-  refusal?: xdr.ScVal[];
-  /** The Soroban data a simulation answers with; default empty. */
-  sorobanData: xdr.SorobanTransactionData;
 }
 
 export interface NetworkRequest {
@@ -66,9 +60,7 @@ export function fakeNetwork(settings: Partial<FakeNetworkSettings> = {}): FakeNe
     network: "stellar:testnet",
     rpcUrl: DEFAULT_TESTNET_RPC_URL,
     latestLedger: 1000,
-    ledgerSeconds: 5,
     authEntries: honestEntries,
-    sorobanData: new SorobanDataBuilder().build(),
     ...settings,
     requests: [],
     fetch: async (input, init) => {
@@ -163,13 +155,6 @@ function contractCall(transaction: Transaction) {
 
 /** Without entries a simulation records the ones needed; with them it checks and returns them. */
 function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint) {
-  if (state.refusal) {
-    return {
-      latestLedger: state.latestLedger,
-      error: "HostError: Error(Contract, #0)",
-      events: [diagnosticError(state.refusal).toXDR("base64")],
-    };
-  }
   const given = authEntriesOf(transaction);
   const entries =
     given.length > 0
@@ -178,7 +163,7 @@ function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint)
   return {
     latestLedger: state.latestLedger,
     minResourceFee: "100",
-    transactionData: state.sorobanData.toXDR("base64"),
+    transactionData: new SorobanDataBuilder().build().toXDR("base64"),
     results: [
       {
         auth: entries.map((entry) => entry.toXDR("base64")),
@@ -186,25 +171,6 @@ function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint)
       },
     ],
   };
-}
-
-/** The event an RPC answers beside a refused simulation's error. */
-function diagnosticError(data: xdr.ScVal[]): xdr.DiagnosticEvent {
-  return new xdr.DiagnosticEvent({
-    inSuccessfulContractCall: false,
-    event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
-      contractId: null,
-      type: xdr.ContractEventType.diagnostic(),
-      body: new xdr.ContractEventBody(
-        0,
-        new xdr.ContractEventV0({
-          topics: [xdr.ScVal.scvSymbol("error")],
-          data: xdr.ScVal.scvVec(data),
-        }),
-      ),
-    }),
-  });
 }
 
 /** The Stellar SDK decodes the ledger's header and meta: zeros of these lengths are both, empty. */
@@ -219,12 +185,12 @@ function latestLedger(state: FakeNetwork) {
   };
 }
 
-/** Horizon's newest ledgers, newest first. */
+/** Horizon's newest ledgers, newest first, 5 seconds apart. */
 function ledgersPage(state: FakeNetwork, limit: number) {
   const newest = Date.parse("2026-01-01T00:00:00Z");
   const records = Array.from({ length: limit }, (_, age) => ({
     sequence: state.latestLedger - age,
-    closed_at: new Date(newest - age * state.ledgerSeconds * 1000).toISOString(),
+    closed_at: new Date(newest - age * 5000).toISOString(),
     _links: {},
   }));
   return { _links: {}, _embedded: { records } };

@@ -2,8 +2,7 @@
 import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Keypair } from "@stellar/stellar-sdk";
-import { createEd25519Signer, type ClientStellarSigner } from "@x402/stellar";
+import type { SchemeNetworkClient } from "@x402/core/types";
 import { fork } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,20 +13,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countDaily, refundDaily } from "../src/daily.js";
 import { createServer } from "../src/server.js";
 import {
-  BUYER,
-  BUYER_KEY,
   fakeRpc,
-  fakeSimulation,
+  fakeScheme,
+  fakeSigner,
+  signedPayload,
   tooLittle,
-  slowSimulation,
+  slowScheme,
   startFakeSeller,
   USDC,
   type FakeSeller,
 } from "./fake-seller.js";
 
-/** Two buyers; the daily database keys their spending apart. */
-const BUYER_SIGNER = createEd25519Signer(BUYER_KEY.secret(), "stellar:testnet");
-const OTHER_SIGNER = createEd25519Signer(Keypair.random().secret(), "stellar:testnet");
+/** Two buyers' public addresses; the daily database keys their spending apart. */
+const BUYER = "GBUYERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const OTHER_BUYER = "GOTHERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 let seller: FakeSeller;
 let dir: string;
@@ -42,17 +41,12 @@ let clock: Date;
  * The seller asks 10,000 a call: the daily budget of 25,000 fits two calls.
  */
 async function startProcess({
-  simulate = fakeSimulation(),
+  scheme = fakeScheme(),
   daily = 25_000n,
-  signer = BUYER_SIGNER,
+  payer = BUYER,
   timeoutMs = 5_000,
-}: {
-  simulate?: () => Promise<unknown>;
-  daily?: bigint;
-  signer?: ClientStellarSigner;
-  timeoutMs?: number;
-} = {}) {
-  fakes.simulate = simulate;
+}: { scheme?: SchemeNetworkClient; daily?: bigint; payer?: string; timeoutMs?: number } = {}) {
+  fakes.scheme = scheme;
   fakes.rpc = fakeRpc("stellar:testnet");
   const server = createServer({
     discoveryUrl: "http://unused",
@@ -61,7 +55,7 @@ async function startProcess({
     allowInsecureLocal: true,
     log: (message) => logs.push(message),
     payment: {
-      signer,
+      signer: fakeSigner(payer),
       network: "stellar:testnet",
       assets: { [USDC]: { maxPerCall: 20_000n, daily } },
       dailyDir: state,
@@ -151,10 +145,10 @@ describe("daily budget", () => {
     expect(await first()).toBe("paid");
     expect(await first()).toBe("paid");
     expect(await first()).toBe("over_budget");
-    const other = await startProcess({ signer: OTHER_SIGNER });
+    const other = await startProcess({ payer: OTHER_BUYER });
     expect(await other()).toBe("paid");
     expect(spent()).toBe(20_000n);
-    expect(spent("2026-10-13", OTHER_SIGNER.address)).toBe(10_000n);
+    expect(spent("2026-10-13", OTHER_BUYER)).toBe(10_000n);
   });
 
   it("says the daily budget is the one exceeded", async () => {
@@ -176,7 +170,7 @@ describe("daily budget", () => {
   });
 
   it("gives the amount back when signing fails", async () => {
-    const call = await startProcess({ simulate: fakeSimulation(1) });
+    const call = await startProcess({ scheme: fakeScheme(1) });
     expect(await call()).toBe("insufficient_funds");
     expect(rows("SELECT amount FROM spent ORDER BY rowid")).toEqual([
       { amount: 10000 },
@@ -188,10 +182,13 @@ describe("daily budget", () => {
 
   it("gives the amount back to the day it was counted on, after midnight too", async () => {
     const call = await startProcess({
-      async simulate() {
-        // Counted at 23:59 on the 13th; signing fails once the clock has passed midnight.
-        clock = new Date("2026-10-14T00:00:01Z");
-        throw tooLittle();
+      scheme: {
+        scheme: "exact",
+        async createPaymentPayload() {
+          // Counted at 23:59 on the 13th; signing fails once the clock has passed midnight.
+          clock = new Date("2026-10-14T00:00:01Z");
+          throw tooLittle();
+        },
       },
     });
     expect(await call()).toBe("insufficient_funds");
@@ -200,7 +197,7 @@ describe("daily budget", () => {
   });
 
   it("gives the amount back when signing runs past the call's deadline", async () => {
-    const call = await startProcess({ simulate: slowSimulation(1_000), timeoutMs: 300 });
+    const call = await startProcess({ scheme: slowScheme(1_000), timeoutMs: 300 });
     expect(await call()).toBe("upstream_error");
     expect(seller.payments).toHaveLength(0);
     expect(spent()).toBe(0n);
@@ -210,11 +207,11 @@ describe("daily budget", () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
     const call = await startProcess({
-      signer: {
-        address: BUYER,
+      scheme: {
+        scheme: "exact",
         // Signed just as the deadline passes: the paid request is the first to see it gone.
-        signAuthEntry(...args) {
-          const signed = BUYER_SIGNER.signAuthEntry(...args);
+        createPaymentPayload(x402Version) {
+          const signed = Promise.resolve({ x402Version, payload: signedPayload() });
           deadline.abort();
           return signed;
         },
@@ -246,15 +243,17 @@ describe("daily budget", () => {
       db.exec(sql);
       db.close();
     };
-    const call = await startProcess({
-      async simulate() {
+    const failing: SchemeNetworkClient = {
+      scheme: "exact",
+      async createPaymentPayload() {
         // The amount is counted by now; from here on the refund's insert fails.
         failRefunds(
           "CREATE TRIGGER no_refund BEFORE INSERT ON spent WHEN NEW.amount < 0 BEGIN SELECT RAISE(ABORT, 'disk full'); END",
         );
         throw tooLittle();
       },
-    });
+    };
+    const call = await startProcess({ scheme: failing });
     try {
       expect(await call()).toBe("insufficient_funds");
     } finally {

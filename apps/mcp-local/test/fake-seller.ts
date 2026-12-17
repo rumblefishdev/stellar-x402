@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { SchemeNetworkClient } from "@x402/core/types";
 import {
   decodePaymentSignatureHeader,
   encodePaymentRequiredHeader,
@@ -13,7 +14,6 @@ import {
   Keypair,
   Networks,
   Operation,
-  SorobanDataBuilder,
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
@@ -25,10 +25,9 @@ import { InsufficientBalanceError, TrustlineMissingError } from "@x402/stellar";
  */
 
 export const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
-/** The buyer's and the seller's accounts, from fixed seeds. */
-export const BUYER_KEY = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1));
-export const BUYER = BUYER_KEY.publicKey();
-export const PAY_TO = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 2)).publicKey();
+/** The buyer's and the seller's accounts: an address's shape, no key behind either. */
+export const BUYER = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
+export const PAY_TO = "GASELLERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export interface FakeSeller {
   url: string;
@@ -213,7 +212,7 @@ export async function startFakeSeller(): Promise<FakeSeller> {
 }
 
 /**
- * What `@x402/stellar` 2.31 throws when the asset contract refuses the simulation, with the RPC's
+ * What `ExactStellarScheme` 2.31 throws when the asset contract refuses the simulation, with the RPC's
  * text as measured on testnet: `#13` for an account without a USDC trustline, the payer's or the
  * seller's, and `#10` for a payer with a trustline and too little USDC.
  */
@@ -225,6 +224,12 @@ export const noTrustline = (account: string, asset = USDC) =>
   );
 export const tooLittle = () =>
   new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
+
+/** A buyer's signer whose key is never asked: the fake scheme signs. */
+export const fakeSigner = (address: string) => ({
+  address,
+  signAuthEntry: () => Promise.reject(new Error("no key here")),
+});
 
 /** The latest ledger the fake RPC answers at first, read before each payment is signed. */
 export const LATEST = 1000;
@@ -299,7 +304,7 @@ export function fakeChain(): FakeChain {
 export const fakeRpc = fakeChain().rpc;
 
 /**
- * A transaction as a buyer sends one: a transfer with the buyer's auth entry, carrying
+ * A transaction as `ExactStellarScheme` signs one: a transfer with the buyer's auth entry, carrying
  * `nonce` and expiring in `expirationLedger`. Not signed: nothing here checks a signature.
  */
 export function signedPayload(
@@ -342,22 +347,32 @@ export function signedPayload(
   return { transaction: tx.toXDR() };
 }
 
-/** A dry run of a payment: it would succeed, after the first `failures` calls threw `error`. */
-export function fakeSimulation(failures = 0, error: Error = tooLittle()): () => Promise<unknown> {
+/**
+ * Stands in for `ExactStellarScheme`: "signs" without a key or an RPC, each payment with the next
+ * nonce; the first `failures` calls throw `error`.
+ */
+export function fakeScheme(failures = 0, error: Error = tooLittle()): SchemeNetworkClient {
   let calls = 0;
-  return async () => {
-    calls += 1;
-    if (calls <= failures) throw error;
-    return { transactionData: new SorobanDataBuilder() };
+  return {
+    scheme: "exact",
+    async createPaymentPayload(x402Version) {
+      calls += 1;
+      if (calls <= failures) throw error;
+      return { x402Version, payload: signedPayload(String(calls)) };
+    },
   };
 }
 
-/** A dry run on a slow RPC: the first call takes `delayMs`. */
-export function slowSimulation(delayMs: number): () => Promise<unknown> {
+/** Stands in for `ExactStellarScheme` whose RPC is slow: the first call takes `delayMs` to sign. */
+export function slowScheme(delayMs: number): SchemeNetworkClient {
+  const scheme = fakeScheme();
   let calls = 0;
-  return async () => {
-    calls += 1;
-    if (calls === 1) await new Promise((done) => setTimeout(done, delayMs));
-    return { transactionData: new SorobanDataBuilder() };
+  return {
+    scheme: "exact",
+    async createPaymentPayload(...args) {
+      calls += 1;
+      if (calls === 1) await new Promise((done) => setTimeout(done, delayMs));
+      return scheme.createPaymentPayload(...args);
+    },
   };
 }
