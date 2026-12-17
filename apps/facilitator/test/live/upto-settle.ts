@@ -20,7 +20,8 @@
  *    stranger's key at the ceiling are refused `settle_upto_stellar_caller_not_payto_owner`, and
  *    the seller's key then settles the same entry at 300: the facilitator signs the fee account's
  *    entry, the client's balance falls by 300 and the seller's rises by 300. A repeat is
- *    `…_already_settled`.
+ *    `…_already_settled`. The run unlinks the payTo and revokes its three keys at the end, also
+ *    after a failure, so the database it outlives keeps none of them.
  *
  * Env: DATABASE_URL, a migrated PostgreSQL (`pnpm migrate`), required. The search model is built
  * first (`pnpm --filter @stellar-x402/search-model build`). Every account is a fresh
@@ -292,6 +293,9 @@ function record(name: string, pass: boolean, detail: Record<string, unknown>) {
   log(`${pass ? "PASS" : "FAIL"} ${name}: ${JSON.stringify(detail, bigints)}`);
   cases.push({ name, pass, ...detail });
 }
+/** What the run leaves in the database, undone in reverse at the end, whatever happened. */
+const undo: string[][] = [];
+
 const refusedWith = (answer: SettleResponse, reason: string) =>
   !answer.success && answer.errorReason === reason;
 
@@ -386,10 +390,16 @@ try {
   log("7: facilitator-delegated, only the payTo's owner sets the amount");
   // Names new each run: the database outlives it, and an owner has one active key.
   const run = randomBytes(4).toString("hex");
-  const sellerKey = await issue(`seller-${run}`);
-  const clientKey = await issue(`client-${run}`);
-  const strangerKey = await issue(`stranger-${run}`);
+  const issued = async (name: string) => {
+    const key = await issue(name);
+    undo.push(["revoke", name]);
+    return key;
+  };
+  const sellerKey = await issued(`seller-${run}`);
+  const clientKey = await issued(`client-${run}`);
+  const strangerKey = await issued(`stranger-${run}`);
   await keys("link", `seller-${run}`, seller.publicKey());
+  undo.push(["unlink", seller.publicKey()]);
   const t7 = await termsNow({ receiverAuthorizer: facilitator.publicKey() });
   const e7 = await clientEntry(t7);
   const only = { authorization: e7.toXDR("base64") };
@@ -462,6 +472,15 @@ try {
   log(`${passed} of ${cases.length} passed`);
   if (passed !== cases.length) process.exitCode = 1;
 } finally {
+  // A failed undo is logged, not thrown: the rest still runs, and the run's own result stands.
+  for (const argv of undo.reverse()) {
+    try {
+      await keys(...argv);
+    } catch (error) {
+      log(`keys ${argv.join(" ")} failed: ${String(error)}`);
+      process.exitCode = 1;
+    }
+  }
   await facilitatorServer.close();
   await searchModel.stop();
   openbao.close();
