@@ -2,7 +2,8 @@
 id: "0181"
 title: "Bind the example seller the MCP e2e starts to 127.0.0.1"
 type: BUG
-status: backlog
+status: active
+owner: akot
 related_adr: []
 related_tasks: ["0175"]
 tags: [mcp, tests, priority-low, effort-small, dev-tools]
@@ -12,6 +13,10 @@ history:
     status: backlog
     who: bstruzyk
     note: "Spawned from 0175 future work (decision 6)."
+  - date: "2026-12-17"
+    status: active
+    who: akot
+    note: "Started."
 ---
 
 # Bind the example seller the MCP e2e starts to 127.0.0.1
