@@ -189,8 +189,9 @@ them is 0038's question.
 
 ### Left to do
 
-Parts 2 to 4 and the e2e fix are done (PR #361), and parts 5 and 6 here. Left is the copy of
-`openapi.json` in sorobanscan-api-portal. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
+Parts 2 to 4 and the e2e fix are done (PR #361), and parts 5 and 6 (PR #396). Left is the copy of
+`openapi.json` in sorobanscan-api-portal, in review as rumblefishdev/sorobanscan-api-portal#17;
+once it is merged, this task closes. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
 network, and already waits for this task.
 
 ## Acceptance Criteria
