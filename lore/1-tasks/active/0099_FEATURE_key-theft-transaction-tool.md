@@ -151,6 +151,28 @@ Decided by okarcz on 2026-12-16, before any code.
     the testnet rehearsal of both modes, its timings, the runbook's steps, ADR 0013's wording and
     0036 decision 15's exception.
 
+## Decisions (the CLI, step 3)
+
+Decided by okarcz on 2026-12-17, before any code.
+
+27. **A pure plan and a thin runner.** `planMove` takes the loaded accounts, the keys and the env
+    and returns the mode, the channels to move, the lost ones, the failed checks and the builder's
+    arguments, from plain data. A runner with injected ports (RPC, Transit, stdin, sleep) loads,
+    prints, waits and sends; a few runner tests use fakes, the rules are the plan's tests.
+28. **The mode reads the balance and the signers.** Intact only if the fee account exists, its
+    balance above its reserve pays the create and the fee, and the old key alone still meets its
+    high threshold (a thief may add a signer without draining). Otherwise fallback, with the merge
+    only if the old key can still sign it. A channel is lost if it is missing or the old key isn't
+    its only signer with enough weight.
+29. **The fallback wait polls every ledger, with no timeout.** The CLI reads the new account about
+    every 5 seconds, prints a line every 30 and goes on once it exists with at least the refill.
+    Ctrl-C is safe there: nothing is signed yet.
+30. **The check after reads the chain.** Each moved channel passes `checkChannel` for the new key,
+    the old fee account is gone and the new one has only the new key, so the old key can authorize
+    nothing. The old key signs nothing else (decision 15's one exception); decision 8's "a
+    transaction signed by the old key is refused" is checked this way, and by hand in the
+    rehearsal.
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
