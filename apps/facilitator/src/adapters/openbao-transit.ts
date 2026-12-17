@@ -1,4 +1,4 @@
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { Agent, request } from "undici";
 
 /**
@@ -42,45 +42,54 @@ export interface OpenBaoClient {
     payload: unknown,
     headers?: Record<string, string>,
   ): Promise<Record<string, unknown>>;
+  /** GETs `path`, with the same errors as {@link OpenBaoClient.post}. */
+  get(path: string, headers?: Record<string, string>): Promise<Record<string, unknown>>;
   /** Closes the connection, so a one-off process can exit. */
   close(): Promise<void>;
 }
 
 export function openBaoClient(socketPath: string): OpenBaoClient {
   const dispatcher = new Agent({ connect: { socketPath } });
+  async function send(
+    method: "GET" | "POST",
+    path: string,
+    payload: unknown,
+    headers: Record<string, string>,
+  ): Promise<Record<string, unknown>> {
+    let res: Awaited<ReturnType<typeof request>>;
+    let text: string;
+    try {
+      // The host names nothing: the socket is the address.
+      res = await request(`http://openbao${path}`, {
+        method,
+        dispatcher,
+        headers: { "content-type": "application/json", ...headers },
+        ...(method === "POST" && { body: JSON.stringify(payload) }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      text = await res.body.text();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "TimeoutError")
+        throw new SignerError(
+          "timeout",
+          `OpenBao didn't answer ${path} within ${REQUEST_TIMEOUT_MS} ms`,
+        );
+      // No socket (ENOENT), nobody listening (ECONNREFUSED), or the connection dropped.
+      const code = (error as NodeJS.ErrnoException).code ?? (error as Error).name;
+      throw new SignerError("unreachable", `OpenBao can't be reached (${code})`, {
+        cause: error,
+      });
+    }
+    if (res.statusCode === 200) return JSON.parse(text) as Record<string, unknown>;
+    const said = `OpenBao answered ${res.statusCode} on ${path}: ${text.slice(0, 200)}`;
+    if (res.statusCode === 503) throw new SignerError("sealed", said);
+    if (res.statusCode === 403) throw new SignerError("denied", said);
+    if (res.statusCode < 500) throw new SignerError("refused", said);
+    throw new SignerError("error", said);
+  }
   return {
-    async post(path, payload, headers = {}) {
-      let res: Awaited<ReturnType<typeof request>>;
-      let text: string;
-      try {
-        // The host names nothing: the socket is the address.
-        res = await request(`http://openbao${path}`, {
-          method: "POST",
-          dispatcher,
-          headers: { "content-type": "application/json", ...headers },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        text = await res.body.text();
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "TimeoutError")
-          throw new SignerError(
-            "timeout",
-            `OpenBao didn't answer ${path} within ${REQUEST_TIMEOUT_MS} ms`,
-          );
-        // No socket (ENOENT), nobody listening (ECONNREFUSED), or the connection dropped.
-        const code = (error as NodeJS.ErrnoException).code ?? (error as Error).name;
-        throw new SignerError("unreachable", `OpenBao can't be reached (${code})`, {
-          cause: error,
-        });
-      }
-      if (res.statusCode === 200) return JSON.parse(text) as Record<string, unknown>;
-      const said = `OpenBao answered ${res.statusCode} on ${path}: ${text.slice(0, 200)}`;
-      if (res.statusCode === 503) throw new SignerError("sealed", said);
-      if (res.statusCode === 403) throw new SignerError("denied", said);
-      if (res.statusCode < 500) throw new SignerError("refused", said);
-      throw new SignerError("error", said);
-    },
+    post: (path, payload, headers = {}) => send("POST", path, payload, headers),
+    get: (path, headers = {}) => send("GET", path, undefined, headers),
     close: () => dispatcher.close(),
   };
 }
@@ -116,4 +125,29 @@ export async function transitSignature(
   if (!Keypair.fromPublicKey(address).verify(hash, bytes))
     throw new SignerError("address_mismatch", `OpenBao signed with a key other than ${address}'s`);
   return bytes;
+}
+
+/**
+ * The account of Transit key `key` at `keyVersion`: its ed25519 public key, read with `token`
+ * (`transit/keys/<key>`). The key move CLI names the new key and reads its address here, so no
+ * address is typed by hand (task 0099); every signature is still checked against it.
+ */
+export async function transitPublicKey(
+  client: OpenBaoClient,
+  key: string,
+  keyVersion: number,
+  token: string,
+): Promise<string> {
+  const answer = await client.get(`/v1/transit/keys/${key}`, { "X-Vault-Token": token });
+  const data = answer.data as
+    { type?: unknown; keys?: Record<string, { public_key?: unknown } | undefined> } | undefined;
+  if (data?.type !== "ed25519")
+    throw new SignerError("error", `Transit key ${key} isn't an ed25519 key`);
+  const publicKey = data.keys?.[String(keyVersion)]?.public_key;
+  if (typeof publicKey !== "string")
+    throw new SignerError("error", `Transit key ${key} has no version ${keyVersion}`);
+  const raw = Buffer.from(publicKey, "base64");
+  if (raw.length !== 32)
+    throw new SignerError("error", `Transit key ${key}'s public key isn't 32 bytes`);
+  return StrKey.encodeEd25519PublicKey(raw);
 }

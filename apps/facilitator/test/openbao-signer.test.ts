@@ -86,7 +86,9 @@ describe("openBaoSigner", () => {
     const tx = transaction();
     const signed = await sign(signer, tx);
 
-    expect(fake.signs).toEqual([{ token: "s.token-1", input: tx.hash(), keyVersion: 1 }]);
+    expect(fake.signs).toEqual([
+      { name: "stellar-testnet", token: "s.token-1", input: tx.hash(), keyVersion: 1 },
+    ]);
     expect(signed.signatures).toHaveLength(1);
     expect(KEY.verify(tx.hash(), signed.signatures[0]!.signature())).toBe(true);
     expect(signer.address).toBe(KEY.publicKey());
