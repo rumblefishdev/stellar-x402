@@ -217,8 +217,11 @@ Every budget sums the fees of one rolling window, `SPEND_WINDOW_MS` (24 h). A kn
 configured SAC: USDC on its network. Every other token, a self-issued SAC as much as a wasm token,
 is an other asset: anyone can mint one, so it gets the low tier. This limits spend, not acceptance:
 any SEP-41 token still settles. The payer, `payTo`, asset and tier budgets are for a settlement
-without an API key, every testnet one; a settlement with a key counts in its account, `free` and
-`global` instead ("Accounts and plans" below).
+without an API key, every testnet one but a facilitator-delegated `upto` one; a settlement with a
+key counts in its account, `free` and `global` instead ("Accounts and plans" below). With
+`UPTO_VERIFY` on, testnet has such settlements too, so there as on pubnet the spend rows are kept
+for a month, for the account's quota, and `SPEND_FREE_STROOPS` must be at most
+`SPEND_GLOBAL_STROOPS`.
 
 | Setting                         | Default     | XLM | Budget                                                                                                |
 | ------------------------------- | ----------- | --- | ----------------------------------------------------------------------------------------------------- |

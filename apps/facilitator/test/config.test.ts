@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans } from "@stellar-x402/api-keys";
+import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   type Config,
   ConfigError,
+  accountsSpend,
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
@@ -505,6 +507,24 @@ describe("parseConfig", () => {
     // Testnet reserves nothing against `free`, so a `global` lowered below it still starts.
     const testnet = parseConfig({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" });
     expect(testnet.spend).toMatchObject({ globalStroops: 250_000n, freeStroops: 250_000_000n });
+  });
+
+  // A facilitator-delegated `upto` settlement needs its seller's key on testnet too, so its
+  // account's `free` counts in `global` there (review of #393, decision 10).
+  it("keeps free within global on testnet too while UPTO_VERIFY is on", () => {
+    const upto = { ...minimal, UPTO_VERIFY: "true", SPEND_GLOBAL_STROOPS: "250000000" };
+    expect(problems({ ...upto, SPEND_FREE_STROOPS: "250000001" })).toEqual([
+      freeAboveGlobal("250000000"),
+    ]);
+    expect(() => parseConfig({ ...upto, SPEND_FREE_STROOPS: "250000000" })).not.toThrow();
+  });
+
+  it.each([
+    ["testnet", STELLAR_NETWORKS.testnet, false, false],
+    ["testnet with UPTO_VERIFY", STELLAR_NETWORKS.testnet, true, true],
+    ["pubnet", STELLAR_NETWORKS.pubnet, false, true],
+  ])("tells whether a settlement on %s can count in an account", (_name, network, upto, can) => {
+    expect(accountsSpend(network, upto)).toBe(can);
   });
 
   it("reads the account plans the portal reads too, refusing bad text without echoing it (0107)", () => {
