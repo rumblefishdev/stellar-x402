@@ -102,7 +102,10 @@ one without the lease, answers with a 503. `/supported` has no limit.
 A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:pubnet` must
 carry an API key (ADR 0007's amendment of 2026-11-03, task 0105). A request for any other network
 needs none, and its `Authorization` header is not read at all, so testnet answers a caller with a
-key, without one and with a made-up one alike. The rule follows the network the request names,
+key, without one and with a made-up one alike. One exception: with `UPTO_VERIFY` on, a `/settle`
+of a facilitator-delegated `upto` payment needs a key on testnet too, and gets 401
+`missing_api_key` without one, since only the payTo's owner may set its amount (ADR 0018 decision
+6, "Facilitator-delegated mode" below). Its `/verify` stays keyless. The rule follows the network the request names,
 not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
@@ -798,7 +801,9 @@ record that ended `expired` (`settle_exact_stellar_transaction_expired`), or wit
 reopens, reopens on the same payment once every attempt it sent is `dead`, keeping the old hashes.
 A hash alone doesn't stop it, as it does for `exact`: once no envelope can land, the client's nonce
 decides, read before the reopen and checked again on chain, so the payment can't settle twice. The answer says to repeat the same payment while the client's entry is valid
-(`extra.retryable`). The checks run first, and their strict read of the client's nonce refuses
+(`extra.retryable`); self-managed, it asks the seller to sign its entry again with a later expiry
+first, since the bound may have been the seller's own expiry, and a new seller entry is the same
+payment. The checks run first, and their strict read of the client's nonce refuses
 the reopen if another transaction used it. Reconcile gives a reopened `claimed` record the same
 grace as a new claim, so a sweep doesn't end it while the call signs.
 
@@ -840,7 +845,7 @@ unlocks one response.
 | `settle_exact_stellar_fee_bump_signing_failed`       | an earlier hash, if any | the facilitator's key couldn't sign the fee bump                                                                                                                                                 | repeat the same payment while `extra.retryable` (see below)                                               |
 | `settle_exact_stellar_fee_exceeds_maximum`           | an earlier hash, if any | the network fee rose above the facilitator's ceiling                                                                                                                                             | after `extra.expirationLedger` (see below), sign a new payment                                            |
 | `settle_exact_stellar_signature_expiration_too_soon` | an earlier hash, if any | the auth expires before the pool could land it                                                                                                                                                   | sign a new payment with a longer `maxTimeoutSeconds`, as below                                            |
-| `settle_upto_stellar_signature_expiration_too_soon`  | an earlier hash, if any | `upto`: the transaction's bound came within 2 ledgers while the call waited; nothing new was sent                                                                                                | the seller signs its entry again with a later expiry and repeats the same payment while `extra.retryable` |
+| `settle_upto_stellar_signature_expiration_too_soon`  | an earlier hash, if any | `upto`: the transaction's bound came within 2 ledgers while the call waited; nothing new was sent                                                                                                | repeat while `extra.retryable`; self-managed, the seller first signs its entry again, later expiry        |
 | `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: no key, or the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                              | the payTo's owner settles with its own key                                                                |
 | `settle_upto_stellar_receiver_entry_refused`         | —                       | `upto`, facilitator-delegated: the fee account's signer refused its entry's shape, a bug of ours or an attack; nothing was sent, and it never reopens                                            | sign a new payment; report it, as `upto_receiver_entry_refused_total` counts it                           |
 | `settle_exact_stellar_simulation_failed`             | an earlier hash, if any | the settlement's simulation failed, e.g. the payer's balance                                                                                                                                     | check the payer, then sign a new payment as below                                                         |
@@ -863,7 +868,7 @@ unlocks one response.
 | `settle_exact_stellar_refused`                       | —                       | the spend check failed with an error of ours                                                                                                                                                     | sign a new payment as below, and tell us                                                                  |
 | `settle_exact_stellar_transaction_failed`            | the hash                | included in a ledger, but failed                                                                                                                                                                 | sign a new payment after `extra.expirationLedger` (see below)                                             |
 | `settle_exact_stellar_transaction_submission_failed` | the hash                | refused by the network before inclusion                                                                                                                                                          | sign a new payment after `extra.expirationLedger` (see below)                                             |
-| `settle_exact_stellar_transaction_expired`           | the hash                | not included before its ledger bound, the payer's auth expiry; before 0073, its 60 s time bound; `upto`: the earlier entry's expiry, capped at `MAX_VALIDITY_LEDGERS`, or the payment's deadline | sign a new payment                                                                                        |
+| `settle_exact_stellar_transaction_expired`           | the hash                | not included before its ledger bound, the payer's auth expiry; before 0073, its 60 s time bound; `upto`: the earlier entry's expiry, capped at `MAX_VALIDITY_LEDGERS`, or the payment's deadline | `exact`: sign a new payment; `upto`: repeat while `extra.retryable` (self-managed: new seller entry)      |
 | `invalid_exact_stellar_*`, `invalid_network`         | —                       | the `/verify` checks, rerun by `/settle`, refused the payment                                                                                                                                    | fix the problem; for `invalid_exact_stellar_payload_fee_exceeds_maximum`, see notes below                 |
 | `invalid_upto_stellar_*`, before the claim           | —                       | `upto`: the checks refused the payment; nothing was recorded                                                                                                                                     | the seller's own entry or amount: fix it and repeat; `…_expired` or the client's signature: a new payment |
 | `invalid_upto_stellar_payload_nonce_used`            | the stored hash, if any | `upto`: this entry already settled here, at another amount, or its nonce is used on chain                                                                                                        | don't settle it again: the payment is spent                                                               |
@@ -936,7 +941,9 @@ answers carry `extra`:
   that ledger has closed, then sign a new payment.
 - `retryable: false` once the expiration ledger has closed: sign a new payment.
 
-The same answer with a `transaction` (an earlier hash) is never reopened: see "Ended" below. Each
+For `exact`, the same answer with a `transaction` (an earlier hash) is never reopened: see "Ended"
+below. An `upto` one reopens once every attempt it sent is `dead`, with the advice above ("An
+envelope that missed its bound reopens"). Each
 reopen is logged as `settlement_reopened` with the earlier reason and counted in
 `settlement_reopened_total` by that `reason`; the record's `reopened` column counts them. While a
 deploy replaces a release from before task 0073, the old process answers these reasons without
@@ -951,8 +958,8 @@ the lease was found lost right after the hash was stored, and that envelope was 
 envelope was sent and refused with `txBadSeq` and the lease went before its rebuild.
 
 **Ended** (task 0082). Every other answer that ended a payment says when a new signature is safe:
-the refusals after the claim, `…_transaction_failed`, `…_transaction_submission_failed` and a
-"nothing sent" reason with a `transaction`. The payer's auth entry can still land in a new envelope until its expiration ledger, by whoever holds the payment: a failed
+the refusals after the claim, `…_transaction_failed`, `…_transaction_submission_failed` and, for
+`exact`, a "nothing sent" reason with a `transaction`. The payer's auth entry can still land in a new envelope until its expiration ledger, by whoever holds the payment: a failed
 or refused transaction doesn't use its nonce. So these answers carry `extra.retryable: false` and
 `extra.expirationLedger`, and `errorMessage` names that ledger:
 
@@ -965,8 +972,9 @@ network's latest ledger is at least `expirationLedger`. A repeat gets the same a
 from the ledger of that moment.
 
 A record claimed before task 0073 answers every reason without `extra`, as "sign a new payment".
-For a record claimed since, `…_transaction_expired` comes only after the expiry, so it says nothing
-more. While a deploy replaces a release from before task 0082, and after a rollback to one, these
+For an `exact` record claimed since, `…_transaction_expired` comes only after the expiry, so it says
+nothing more. An `upto` one can come earlier, at the transaction's bound (`MAX_VALIDITY_LEDGERS`
+or the payment's deadline), and reopens: it answers `retryable: true` with the advice to repeat. While a deploy replaces a release from before task 0082, and after a rollback to one, these
 reasons are answered without `extra` too: the wait still holds, and the client reads the expiry from
 the auth entry it signed.
 
