@@ -384,9 +384,22 @@ export function createReconciler(deps: ReconcilerDeps) {
   const resolved = async (result: SubmitResult): Promise<void> => {
     if (!result.hash || result.status === "pending") return;
     // A rewrap's hash is someone else's, not stored yet: the record has ours (0087).
-    const record = await store.findByHash(result.rewrap?.of ?? result.hash);
+    const ours = result.rewrap?.of ?? result.hash;
+    const record = await store.findByHash(ours);
     if (!record) return;
     const fields = resultUpdate(result);
+    // An envelope already `dead` that didn't land is an earlier claim's: the record may have
+    // reopened since, and a new envelope may be on its way. Ending the record here would close
+    // that claim, and the new envelope's success would be answered `expired` (review of #393,
+    // decision 6). Only the attempt is written. A `success` or `failed` still ends the record:
+    // the old envelope landed after all, and its nonce is spent.
+    if (result.status !== "success" && result.status !== "failed") {
+      const attempt = (await store.attempts(record.key)).find((a) => a.hash === ours);
+      if (attempt?.state === "dead") {
+        await store.markAttempts(record.key, fields.attempts, now());
+        return;
+      }
+    }
     const { record: finished, won } = await records.finish(
       record.key,
       result.status === "success"
