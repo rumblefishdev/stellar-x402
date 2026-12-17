@@ -299,6 +299,16 @@ export const CATALOG = [
     scope: "network",
     sets: PLAIN,
   },
+  // The fee account's signer refused an `upto` entry's shape (0015, review of #393 decision 3): a
+  // bug of ours or an attack, never OpenBao being down.
+  {
+    namespace: FAC,
+    name: "upto_receiver_entry_refused_total",
+    kind: "counter",
+    unit: "Count",
+    scope: "network",
+    sets: PLAIN,
+  },
   // The lease is one network's channel set (lease.ts, `leaseName(network)`).
   {
     namespace: FAC,

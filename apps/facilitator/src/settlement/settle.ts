@@ -59,7 +59,7 @@ import {
   reasonAfterFailure,
   reopenReasonsFor,
 } from "./reasons.js";
-import { receiverEntry, type AuthEntrySigner } from "./receiver-entry.js";
+import { AuthEntryRefusedError, receiverEntry, type AuthEntrySigner } from "./receiver-entry.js";
 import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
   PAY_TO_BALANCE_MISSING,
@@ -980,6 +980,17 @@ export function createSettler(deps: SettlerDeps): Settle & {
               networkPassphrase: passphrase,
             });
           } catch (error) {
+            // A refused shape isn't the signer failing: it ends the payment with its own reason.
+            if (error instanceof AuthEntryRefusedError) {
+              logger.error("upto_receiver_entry_refused", {
+                network,
+                payer: verified.payer,
+                nonce: verified.nonce,
+                error,
+              });
+              metrics.increment("upto_receiver_entry_refused_total");
+              throw error;
+            }
             logger.error("upto_receiver_entry_unsigned", {
               network,
               payer: verified.payer,
@@ -1729,6 +1740,7 @@ export function reasonFor(error: unknown, scheme: "exact" | "upto" = "exact"): s
   if (error instanceof RpcTimeoutError || error instanceof RpcUnavailableError)
     return SETTLE_REASONS.rpcUnavailable;
   if (error instanceof SourceAccountAuthError) return SETTLE_REASONS.unsupportedCredential;
+  if (error instanceof AuthEntryRefusedError) return UPTO_SETTLE_REASONS.receiverEntryRefused;
   return SETTLE_REASONS.unexpected;
 }
 

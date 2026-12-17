@@ -5,7 +5,11 @@ import { getNetworkPassphrase } from "@x402/stellar";
 import { Agent, request } from "undici";
 import type { Logger } from "../logger.js";
 import type { NetworkMetrics } from "../metrics.js";
-import { receiverEntryProblem, type AuthEntrySigner } from "../settlement/receiver-entry.js";
+import {
+  AuthEntryRefusedError,
+  receiverEntryProblem,
+  type AuthEntrySigner,
+} from "../settlement/receiver-entry.js";
 
 /**
  * The facilitator key held in OpenBao's Transit engine (ADR 0013, task 0036): the signer sends a
@@ -85,10 +89,7 @@ interface OpenBaoSignerOptions {
   checkRetryMs?: number;
 }
 
-/** An entry {@link OpenBaoSigner.signAuthEntry} refused to sign; nothing was sent to OpenBao. */
-export class AuthEntryRefusedError extends Error {
-  override readonly name = "AuthEntryRefusedError";
-}
+export { AuthEntryRefusedError };
 
 export interface OpenBaoSigner extends TransactionSigner, AuthEntrySigner {
   state(): SignerState;

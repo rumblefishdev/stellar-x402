@@ -4,6 +4,15 @@ import { settleArgs } from "./simulate-upto.js";
 import { addressCredentials, type UptoTerms } from "./verify-upto.js";
 
 /**
+ * An entry {@link AuthEntrySigner.signAuthEntry} refused to sign; nothing was sent to the key. Only
+ * a bug of ours or an attack builds one, so `/settle` ends the payment with its own final reason,
+ * never a retryable signing failure (review of #393, decision 3).
+ */
+export class AuthEntryRefusedError extends Error {
+  override readonly name = "AuthEntryRefusedError";
+}
+
+/**
  * Signs the fee account's authorization of one `settle_upto` call (ADR 0017 decision 1): the
  * facilitator's consent in facilitator-delegated mode. Takes the unsigned entry, not a hash, so
  * the signer checks what it signs ({@link receiverEntryProblem}) and builds the preimage itself.
