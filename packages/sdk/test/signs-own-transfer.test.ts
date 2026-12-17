@@ -351,6 +351,31 @@ describe("a buyer whose RPC answers with another entry", () => {
   });
 });
 
+describe("a buyer whose transfer the RPC says would fail", () => {
+  const noTrustline = nativeToScVal("trustline entry is missing for account");
+  const outOfRange = nativeToScVal("resulting balance is not within the allowed range");
+  it.each([
+    ["payer_trustline_missing", [noTrustline, address(BUYER.publicKey())]],
+    ["payto_trustline_missing", [noTrustline, address(SELLER)]],
+    ["insufficient_funds", [outOfRange, amount(0n), amount(-1n), amount(10n ** 18n)]],
+    ["payment_failed", [nativeToScVal("something else")]],
+  ])("signs nothing: %s", async (code, refusal) => {
+    const network = connect({ refusal });
+    const shop = seller();
+    const signer = buyerSigner();
+    // The day holds exactly one payment, so the refused one must be given back.
+    const assets = { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 10_000n } };
+    const pay = createPayingFetch(config(shop, signer, { assets, budget: memoryBudget() }));
+    const error = await failure(pay(SHOP));
+    expect([error.code, error.paid]).toEqual([code, "none"]);
+    expect(signer.signAuthEntry).not.toHaveBeenCalled();
+    expectNothingLeft(network, shop);
+
+    network.refusal = undefined;
+    expect((await pay(SHOP)).payment).toBeDefined();
+  });
+});
+
 describe.each([
   {
     own: "stellar:testnet" as Network,

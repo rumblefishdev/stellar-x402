@@ -30,6 +30,8 @@ export interface FakeNetworkSettings {
    * nonce not used before; default `honestEntries`.
    */
   authEntries: (call: xdr.InvokeContractArgs, nonce: bigint) => xdr.SorobanAuthorizationEntry[];
+  /** What the asset contract refuses the transfer with, its diagnostic event's data; default none. */
+  refusal?: xdr.ScVal[];
 }
 
 export interface NetworkRequest {
@@ -155,6 +157,13 @@ function contractCall(transaction: Transaction) {
 
 /** Without entries a simulation records the ones needed; with them it checks and returns them. */
 function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint) {
+  if (state.refusal) {
+    return {
+      latestLedger: state.latestLedger,
+      error: "HostError: Error(Contract, #0)",
+      events: [diagnosticError(state.refusal).toXDR("base64")],
+    };
+  }
   const given = authEntriesOf(transaction);
   const entries =
     given.length > 0
@@ -171,6 +180,25 @@ function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint)
       },
     ],
   };
+}
+
+/** The event an RPC answers beside a refused simulation's error. */
+function diagnosticError(data: xdr.ScVal[]): xdr.DiagnosticEvent {
+  return new xdr.DiagnosticEvent({
+    inSuccessfulContractCall: false,
+    event: new xdr.ContractEvent({
+      ext: new xdr.ExtensionPoint(0),
+      contractId: null,
+      type: xdr.ContractEventType.diagnostic(),
+      body: new xdr.ContractEventBody(
+        0,
+        new xdr.ContractEventV0({
+          topics: [xdr.ScVal.scvSymbol("error")],
+          data: xdr.ScVal.scvVec(data),
+        }),
+      ),
+    }),
+  });
 }
 
 /** The Stellar SDK decodes the ledger's header and meta: zeros of these lengths are both, empty. */
