@@ -535,7 +535,10 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
   const delegatedDeps = (
     signAuthEntry: AuthEntrySigner["signAuthEntry"] = signing(),
     maxValidityLedgers = 66,
-  ) => ({ upto: { ...uptoDeps.upto, signer: { signAuthEntry }, maxValidityLedgers } });
+  ) => ({
+    upto: { ...uptoDeps.upto, signer: { signAuthEntry }, maxValidityLedgers },
+    now: uptoDeps.now,
+  });
   const owner = { owner: SELLER_OWNER };
 
   it.each([
@@ -755,8 +758,8 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       check: delegatedPassing,
       budgetMs: 600_000,
       ledgerMs: 1_000,
-      now: () => before,
       ...delegatedDeps(signing(), 3),
+      now: () => before,
     });
     await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
     const { deadline, maxLedger } = submit.mock.calls[0]![1]!;
