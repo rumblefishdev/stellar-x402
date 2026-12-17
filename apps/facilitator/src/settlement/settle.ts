@@ -71,7 +71,7 @@ import {
   type VerifyTrace,
 } from "./verify.js";
 import { SETTLE_MIN_VALIDITY_LEDGERS } from "./validity.js";
-import { uptoIdentityOf, type VerifiedUpto } from "./verify-upto.js";
+import { countingOwner, uptoIdentityOf, type VerifiedUpto } from "./verify-upto.js";
 
 export { SETTLE_MIN_VALIDITY_LEDGERS };
 
@@ -1148,10 +1148,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
         // Bounded as the record's lookup below: a store that fails or doesn't answer within the
         // budget is a 500, and nothing is recorded (review of #393, decision 8).
         const link = await bounded(deps.upto.payToOwners.linkOf(requirements.payTo), left());
-        // An operator's link nobody proved counts on testnet only, however it got into the
-        // table (slice 4 decision 2: mainnet never gets a link nobody proved).
-        const unproved = link?.proof === "operator" && network !== "stellar:testnet";
-        const owner = unproved ? undefined : link?.owner;
+        // An operator's link nobody proved counts on testnet only (slice 4 decision 2).
+        const owner = countingOwner(link, network);
+        const unproved = link !== undefined && owner === undefined;
         if (caller === undefined || owner === undefined || owner !== caller.owner) {
           logger.info("settlement_refused_not_payto_owner", {
             network,

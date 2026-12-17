@@ -769,7 +769,11 @@ slice 4) settles the same way, with three differences:
   API key on testnet too, for these payments only (`admit`: 401 `missing_api_key` without one),
   and the key's owner must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
   client with its own key included, is refused `settle_upto_stellar_caller_not_payto_owner` before
-  the record lookup, and nothing is recorded, so the seller's own call settles after it.
+  the record lookup, and nothing is recorded, so the seller's own call settles after it. `/verify`
+  needs no key, but refuses an offer whose `payTo` has no link that counts here (none, or an
+  operator's link off testnet) with `invalid_upto_stellar_payto_not_linked`, so a seller can't
+  serve a payment it could never settle: link first, then serve. A link store that doesn't answer
+  is a 503.
 - **No `receiverAuthorization` in the payload**: one that is there is refused
   (`invalid_upto_stellar_payload_receiver_authorization`). The checks' simulation is `/verify`'s,
   enforcing from the fee account with a source-account entry, at the actual amount.

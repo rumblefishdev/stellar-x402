@@ -10,7 +10,9 @@ import {
 } from "@stellar/stellar-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
+import type { PayToOwnerStore } from "@stellar-x402/api-keys";
 import { buildUptoChecks } from "../src/main.js";
+import { StoreUnavailableError } from "../src/settlement/refusals.js";
 import { UPTO_PROXY, clientInvocation, type UptoTerms } from "../src/settlement/verify-upto.js";
 import { signerEnv } from "./fake-openbao.js";
 import { accountEntry, xlmChanges } from "./upto-ledger.js";
@@ -63,7 +65,11 @@ const signed = (t: UptoTerms) =>
     Networks.TESTNET,
   );
 
-function setup(t: UptoTerms, auth: xdr.SorobanAuthorizationEntry[] = []) {
+function setup(
+  t: UptoTerms,
+  auth: xdr.SorobanAuthorizationEntry[] = [],
+  linkOf: PayToOwnerStore["linkOf"] = async () => undefined,
+) {
   const simulateTransaction = vi.fn<
     (
       tx: Transaction,
@@ -94,11 +100,37 @@ function setup(t: UptoTerms, auth: xdr.SorobanAuthorizationEntry[] = []) {
     { inclusionFee: 100 },
     { kind: async () => "sac", confirmed: () => true, missing: () => false },
     { warn: vi.fn() },
+    { linkOf },
   );
   return { deps, simulateTransaction };
 }
 
 describe("buildUptoChecks", () => {
+  // `/verify`'s link check reads through `countingOwner`, bounded as the record lookup is (review
+  // of #393, decision 1).
+  it("reads the payTo's owner link through the store, by countingOwner's rule", async () => {
+    const linkOf = vi.fn<PayToOwnerStore["linkOf"]>(async (payTo) => ({
+      payTo,
+      owner: "operator:seller",
+      proof: "operator",
+      linkedAt: 0,
+    }));
+    const { deps } = setup(terms(config.signer.address), [], linkOf);
+    // Testnet, the only network with UPTO_VERIFY: an operator's link counts.
+    const payTo = Keypair.random().publicKey();
+    await expect(deps.payToOwner(payTo)).resolves.toBe("operator:seller");
+    expect(linkOf).toHaveBeenCalledWith(payTo);
+  });
+
+  it("gives no verdict when the link store fails: StoreUnavailableError, the route's 503", async () => {
+    const { deps } = setup(terms(config.signer.address), [], async () => {
+      throw new Error("store down");
+    });
+    await expect(deps.payToOwner(Keypair.random().publicKey())).rejects.toBeInstanceOf(
+      StoreUnavailableError,
+    );
+  });
+
   it("treats the fee account as the receiver authorizer", () => {
     const { deps } = setup(terms(config.signer.address));
     expect(deps.receiverAuthorizers).toEqual([config.signer.address]);
