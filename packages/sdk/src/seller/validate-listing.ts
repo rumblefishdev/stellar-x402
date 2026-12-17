@@ -26,6 +26,7 @@ export type ListingRefusal =
   | "invalid_info"
   | "invalid_resource_url"
   | "resource_not_public"
+  | "email_in_url"
   | "too_large"
   | "schema_too_complex"
   | "internal_error";
