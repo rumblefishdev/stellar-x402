@@ -710,6 +710,79 @@ describe("createSettler, upto (0015 slice 3)", () => {
     });
   });
 
+  it.each([SETTLE_REASONS.spendLimitPayer, SETTLE_REASONS.breakerOpenPayer])(
+    "reopens a payment %s refused after the claim, unlike exact (second review of #391)",
+    async (reason) => {
+      // The seller has served by now: a budget or a breaker that frees up must not leave it
+      // unpaid while the client's entry is still valid.
+      const { settle, store, hooks, submit } = setup(landing(), {
+        check: uptoPassing,
+        ...uptoDeps,
+      });
+      hooks.beforeSubmit.mockResolvedValueOnce({ allow: false, errorReason: reason });
+      const first = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+      expect(first.response).toMatchObject({
+        errorReason: reason,
+        extra: { retryable: true, expirationLedger: EXPIRATION },
+      });
+      expect(first.response.errorMessage).toMatch(/^nothing was sent: repeat the same payment/);
+      expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+      const second = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+      expect(second.response).toMatchObject({ success: true, amount: "300" });
+      expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+      expect(submit).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("reopens a payment whose pool simulation failed once the client's balance is back (second review of #391)", async () => {
+    // Another payment drained the client's balance while this one waited, then the client
+    // topped up: the repeat simulates again and settles.
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new SimulationError("HostError: Error(Contract, #10)"), {
+          attempts: [],
+        });
+      }
+      return landing()(opts);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    const failed = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(failed.response).toMatchObject({
+      errorReason: UPTO_SETTLE_REASONS.simulation,
+      extra: { retryable: true },
+    });
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
+    const settled = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(settled.response).toMatchObject({ success: true, amount: "300" });
+  });
+
+  it("never reopens an upto payment whose nonce another transaction used (second review of #391)", async () => {
+    // Nothing can settle it: the answer gives no advice to repeat (0141).
+    const nonceUsed = vi.fn(async () => true);
+    const { settle, submit } = setup(
+      async () => {
+        throw Object.assign(new SimulationError("HostError: Error(Auth, ExistingValue)"), {
+          attempts: [],
+        });
+      },
+      { check: uptoPassing, ...uptoDeps, nonceUsed },
+    );
+    const used = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(used.response).toEqual({
+      success: false,
+      errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      payer: uptoClient,
+      network,
+      transaction: "",
+    });
+    expect((await settle(uptoPayload(nonce, 300n), uptoRequirements(300n))).response).toMatchObject(
+      { errorReason: NONCE_CONSUMED_SETTLE_REASON },
+    );
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
   it("reopens a bound that came too close once the seller signs its entry again (decision 10)", async () => {
     let first = true;
     const behaviour: Behaviour = async (opts) => {

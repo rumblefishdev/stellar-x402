@@ -54,8 +54,10 @@ import {
   SETTLE_REASONS,
   UNSENT,
   UNSENT_REASONS,
+  UPTO_REOPEN,
   UPTO_SETTLE_REASONS,
   reasonAfterFailure,
+  reopenReasonsFor,
 } from "./reasons.js";
 import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
@@ -408,14 +410,21 @@ export function createSettler(deps: SettlerDeps): Settle & {
   const withRetry = async (
     settled: Settled,
     validOnce: () => Promise<Validity | undefined>,
+    scheme: string,
   ): Promise<Settled> => {
     const { response } = settled;
     if (response.success || settled.claimedBefore0073) return settled;
     const advice = ADVICE.get(response.errorReason ?? "");
     if (advice === "none") return settled;
+    // `upto` reopens after any ending that sent nothing (second review of #391, decision 5).
+    const reopens =
+      advice === "repeat" ||
+      (scheme === "upto" &&
+        settled.key !== undefined &&
+        UPTO_REOPEN.has(response.errorReason ?? ""));
     // A hash means an envelope was sent, so the record doesn't reopen.
     const unsent =
-      (advice === "repeat" || settled.reopenRefused || settled.repeatable) && !response.transaction;
+      (reopens || settled.reopenRefused || settled.repeatable) && !response.transaction;
     // Without a record (`key`), only an unsent answer advises anything.
     if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
@@ -1181,7 +1190,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       const reopened =
         reopening &&
         (await bounded(
-          store.reopen(key, fingerprint, UNSENT_REASONS, startedAt),
+          store.reopen(key, fingerprint, reopenReasonsFor(requirements.scheme), startedAt),
           Math.max(left(), storeGraceMs),
         ));
       if (reopened && "busy" in reopened) return { claimed: false, busy: reopened.busy };
@@ -1372,6 +1381,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     const settled = await withRetry(
       await settle(payload, requirements, signal, caller, validOnce),
       validOnce,
+      requirements.scheme,
     );
     const { response } = settled;
     // `result` is the only dimension; `reason` and `replay` are log fields of the line.
@@ -1456,7 +1466,9 @@ function reopenable(record: SettlementRecord, fingerprint: string): boolean {
     record.state === "rejected" &&
     record.fingerprint === fingerprint &&
     record.hashes.length === 0 &&
-    UNSENT.has(record.errorReason ?? "")
+    (record.paymentRequirements.scheme === "upto" ? UPTO_REOPEN : UNSENT).has(
+      record.errorReason ?? "",
+    )
   );
 }
 

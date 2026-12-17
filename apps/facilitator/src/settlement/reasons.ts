@@ -205,6 +205,42 @@ export const UNSENT_REASONS: readonly string[] = [
 export const UNSENT = new Set(UNSENT_REASONS);
 
 /**
+ * The reasons an `upto` record reopens with, when it has no hash (second review of #391, decision
+ * 5): every ending after the claim where nothing was sent, not only {@link UNSENT_REASONS}. The
+ * seller has served by then, and the client's entry stays valid until its allowance ends, so a
+ * refusal of the facilitator's own (a spend budget, a breaker, the fee ceiling, a record write) or
+ * of the pool's simulation (a client's balance moved out, then back) must not close the payment
+ * for good. A reopen runs the checks and the simulation again before anything is sent. A nonce
+ * used elsewhere never reopens: nothing can settle it.
+ */
+export const UPTO_REOPEN_REASONS: readonly string[] = [
+  ...UNSENT_REASONS,
+  SETTLE_REASONS.spendLimitPayer,
+  SETTLE_REASONS.spendLimitPayTo,
+  SETTLE_REASONS.spendLimitAsset,
+  SETTLE_REASONS.spendLimitOther,
+  SETTLE_REASONS.spendLimitGlobal,
+  SETTLE_REASONS.spendLimitAccount,
+  SETTLE_REASONS.spendLimitFree,
+  SETTLE_REASONS.quotaExhausted,
+  SETTLE_REASONS.breakerOpenPayer,
+  SETTLE_REASONS.breakerOpenPayTo,
+  SETTLE_REASONS.breakerOpenAsset,
+  SETTLE_REASONS.refused,
+  SETTLE_REASONS.recordWrite,
+  SETTLE_REASONS.payerNotAuthorized,
+  SETTLE_REASONS.unexpected,
+  UPTO_SETTLE_REASONS.simulation,
+  UPTO_SETTLE_REASONS.balanceChanges,
+  UPTO_SETTLE_REASONS.fee,
+];
+export const UPTO_REOPEN = new Set(UPTO_REOPEN_REASONS);
+
+/** The reasons a record of `scheme` reopens with, when it has no hash. */
+export const reopenReasonsFor = (scheme: string): readonly string[] =>
+  scheme === "upto" ? UPTO_REOPEN_REASONS : UNSENT_REASONS;
+
+/**
  * What a failed `/settle` answer about a record tells the client to do, by its reason. A reason not
  * in the table ended a payment whose auth entry can still land until its expiration ledger, in a
  * new envelope, as our failed or refused transaction spent no nonce: "sign a new payment" once that
