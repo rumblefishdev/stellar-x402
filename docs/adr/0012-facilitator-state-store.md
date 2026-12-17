@@ -14,7 +14,8 @@
   role also reads each account's plan and payment times) and 2026-11-26 (task 0155: each
   network's catalog holds only that network's listings) and 2026-12-04 (task 0126: a process and
   a PostgreSQL server per network, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-14
-  (task 0126: issued API keys move to pubnet's registry)
+  (task 0126: issued API keys move to pubnet's registry) and 2026-12-17 (task 0112: the pruner
+  clears a client's data from settlement records)
 
 ## Context
 
@@ -244,6 +245,9 @@ moves back there.
   - Every process runs a pruner (task 0050):
     - spend reservations go after twice the window or 7 days, whichever is longer;
     - rate-limit windows go one window after they end;
+    - a final settlement record loses the client's payload, and its requirements all but five
+      fields, a day after it ended, and its listing URL 31 days after it was claimed; the record
+      stays, and so do its fingerprint and hashes (task 0112);
     - deletes run in batches, 1 s per table each minute, and skip locked rows.
   - A migration that rewrites these tables while they hold weeks of traffic is online. The
     one-transaction runner hit the 10 s statement timeout at about 200 000 reservations

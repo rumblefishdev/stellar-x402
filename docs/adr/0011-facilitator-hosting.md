@@ -29,7 +29,8 @@
   own image as a one-off container beside Postgres, and the WAL alarms watch its push; both
   run as uid 5432, since 999 is the server's `pcp`) and 2026-12-08 (task 0117: the RPC URL list
   moves into the repo as a plain list per network, and only an RPC provider's API key stays a
-  credential) and 2026-12-15 (task 0171: each alarm judges one network alone)
+  credential) and 2026-12-15 (task 0171: each alarm judges one network alone) and 2026-12-17
+  (task 0112: a URL in an app line keeps its host only)
 - Revised: 2026-10-13. ECS Fargate became the company Hetzner server (task 0039); the first
   version is in git history and task 0014. 2026-10-21: the key moved to OpenBao (ADR 0013), and
   deploys, reboots, backups, alarms and downtime were worked out in the PR #24 review.
@@ -683,7 +684,9 @@ One request or one stop must never outlast the layer in front of it:
     turned into metrics. Both use the Standard class and keep 30 days: a label that isn't a
     dimension lives only as a field in the metric line, read with Logs Insights, and the weekly
     fee review reads a week of it (0027 decision 18). Every line ships, the client IP in
-    `rate_limited` too; that and the retention are looked at again before mainnet (0038).
+    `rate_limited` too; that and the retention are looked at again before mainnet (0038). A URL in
+    any field of an app line keeps only its host: a client's URL can hold an e-mail or ID number
+    (task 0112).
   - The files rotate with `logrotate` on its own timer, every 10 minutes past 100 MB with 10
     kept, since they share a disk with ClickHouse, using `copytruncate`, as the units hold the
     files open. Since 2026-11-20 each also rotates daily, empty or not, and none is kept past 30

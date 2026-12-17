@@ -5,8 +5,8 @@ type: FEATURE
 status: active
 owner: akot
 milestone: 1
-related_adr: ["0008", "0011"]
-related_tasks: ["0063", "0038"]
+related_adr: ["0008", "0011", "0012"]
+related_tasks: ["0063", "0038", "0191"]
 tags: [facilitator, bazaar, privacy, before-pubnet, priority-medium, effort-medium]
 links:
   - ../../../docs/adr/0008-bazaar-catalog-integrity.md
@@ -67,10 +67,121 @@ Decided in this task, not before:
 - Questions for a lawyer: who is the controller of a self-hosted facilitator, whether the seller
   shares that role, and the legal basis.
 
+## Decision
+
+What each place keeps of a client's URL. A day is past every reader of a final record's payload:
+the sweep that catalogs a success whose final write threw reads it back within minutes
+(`reconcile.ts`, `runLostHooks`), a reopen ends with the payment's expiry, at most about 10 minutes
+(`MAX_VALIDITY_LEDGERS`), and replay compares the fingerprint, not the payload.
+
+| Place | Keeps | For how long |
+|---|---|---|
+| Public listing | the URL with its template, no path values; an untemplated URL with an e-mail in its path is not listed (`email_in_url`); offers cut to upstream's schema | until removed |
+| `settlements.payment_payload` | the whole payload, then `{}` | a day after the record is final |
+| `settlements.payment_requirements` | the whole requirements, then `scheme`, `network`, `asset`, `amount`, `payTo` | a day after the record is final |
+| `settlements.listing_url`, `listing_method` | the listing's URL (an untemplated one is the client's), then nothing | 31 days from the claim: the search counts payers over 30 (ADR 0014) |
+| Settlement fingerprint, hashes, payer | as they are | as the record: they hold no URL, and with the payload gone a guessed e-mail can't be checked against the fingerprint |
+| `catalog_attempts` | the URL only while the attempt has no key, without query or fragment; the seller's answer with the listing's URL and no path values; a URL in `detail` as its host | 7 days, was 30 |
+| Logs in CloudWatch | a URL in any field as its host | 30 days (ADR 0011) |
+| Database backups | what the database held | 14 days (pgBackRest), unchanged |
+| Stellar | payer, amount | always, outside our reach |
+
+- **Removal on request:** the runbook's SQL ("A client's data on request"), on each network. No
+  list of removed URLs at the start: after the e-mail rule only an ID number in an untemplated URL
+  comes back with its next payment. The list comes when one does (ADR 0008, Alternatives).
+- **A failed prune** fires `prune-failed`: the counter had no alarm, and a pruner that keeps
+  failing keeps a client's data past these times.
+- **Privacy policy:** a section in the API hub's policy, which already covers the 30 days of logs
+  (ADR 0011). The hub publishes it; the text below is ours.
+
+### Questions for the lawyer
+
+1. Who is the controller of the data in a paid URL: Rumble Fish as the facilitator's operator, the
+   seller, or both (art. 26)? A self-hosted facilitator: its operator alone?
+2. Our legal basis for the day of payload and the 31 days of listing URL: legitimate interest
+   (art. 6(1)(f)), or performance of the payment for the seller?
+3. Does any law (AML, MiCA, tax) require keeping more of a payment than the chain and the record
+   without its payload: payer, amount, asset, `payTo`, hashes, times?
+4. Art. 14: the client never talks to us. Is the hub's policy, linked from the seller's docs,
+   enough, or must the seller tell its clients?
+5. A public catalog: is listing a seller's route, without any client's value, outside all this?
+
+The clearing is irreversible, so an answer to 3 that asks for longer changes `PAYLOAD_HORIZON_MS`
+before the first seller's key on mainnet (0191).
+
+### The privacy policy's section (draft for the hub)
+
+> **x402 facilitator.** When you pay for an API through our facilitator, the paid address reaches
+> us, and it can hold your e-mail or another identifier. We keep the full payment request for one
+> day after the payment ends, to finish it and its catalog entry, then only the asset, amount and
+> recipient. The address the catalog would list is kept 31 days, for the search's 30-day count.
+> The public catalog lists a seller's route, never a buyer's value from the address. Our logs keep
+> the address's host only, for 30 days; database backups are kept 14 days. Your Stellar account and
+> the amount are on the public Stellar ledger, which nobody can erase. To remove your data sooner,
+> write to [contact].
+
 ## Acceptance Criteria
 
-- [ ] A written decision, per place in the table: what it keeps and for how long
-- [ ] Given a URL with a query, when its settlement and cataloging are finished, then the kept data
-      matches that decision
-- [ ] The facilitator has a privacy policy that states what it keeps
-- [ ] The lawyer's answers are recorded
+- [x] A written decision, per place in the table: what it keeps and for how long
+- [x] Given a URL with a query, when its settlement and cataloging are finished, then the kept data
+      matches that decision (`apps/facilitator/test/client-data.test.ts`)
+- [ ] The facilitator has a privacy policy that states what it keeps (the draft above, for the hub)
+- [ ] The lawyer's answers are recorded (questions above, not sent yet)
+
+## Implementation Notes
+
+- One pull request: the decision, the code, the tests, the runbook and the alarm.
+- `pruner.ts`: two more tables, `settlements_payload` (a day) and `settlements_listing` (31 days),
+  in the pruner's batches of 1,000 under its 1 s budget, skipping locked rows; `catalog_attempts`
+  at 7 days. Neither clear moves `version` or `updated_at`.
+- Migration `0023_client_data`: a `client_data_cleared` column and two partial indexes; stored
+  listings lose path values and the schema's demand for them; listings with an e-mail in the URL
+  go; attempts with a key lose their URL. Attempts older than 7 days go at the first prune.
+- `logger.ts`: every string field passes `redactUrls`, not only errors.
+- `cataloger.ts`: the attempt row without client values; the URL without its query.
+- `packages/bazaar`: `email_in_url`, no `pathParams`, offers cut by `PaymentRequirementsV2Schema`.
+- `infra`: the `prune-failed` check of `x402-event`; `deploy/metrics/rules` regenerated.
+- Measured locally on PostgreSQL 18, 600,000 records, 4.5 GB: the indexes build in 0.3-0.65 s,
+  the first batch of 1,000 clears in 330-380 ms and the next in 30-40 ms, and an idle tick takes
+  0.02 ms against a 4.2 s sequential scan without the index.
+
+## Design Decisions
+
+### From Plan
+
+1. **Clear at +24 h, not at the final write.** The sweep after a failed final write reads the
+   payload back to catalog the success; cleared, that listing would be lost.
+2. **The payload goes whole, the transaction too.** Kept beside the fingerprint, the signed
+   transaction lets anyone with the record confirm a guessed e-mail: the fingerprint is an unsalted
+   hash of the payload and requirements.
+3. **No path values in a listing** (overturns 0063 row 44). The template and the schema name the
+   parameters; the value was the last payer's, public until the next check.
+4. **An untemplated URL with an e-mail is not listed** (narrows 0063 row 41). An ID number has no
+   rule that wouldn't refuse product numbers, so it stays, removable on request.
+5. **`catalog_attempts` keeps no client value, for 7 days** (overturns 0063 row 43's "as it is").
+
+### Emerged
+
+6. **A column marks a cleared record, not `payment_payload <> '{}'`.** A partial index on the
+   payload reads every payload while it is built: 3.8 s against the 1 s migration limit at 600,000
+   rows; the boolean's builds in 0.3-0.65 s.
+7. **Offers are cut to upstream's schema.** The attempt's copy held the client's URL in an x402 v1
+   `resource` field inside the requirements, which pass on as the client sent them.
+8. **`discoveryInfo` keeps the path values in memory.** The check asks the seller with the URL the
+   client paid for; nothing stores it.
+9. **The migration also drops `pathParams` from a stored schema's `required`,** so a stored listing
+   passes its own schema, as a new one does.
+10. **The clearing merges before the lawyer's answer.** Testnet needs nothing kept, and mainnet has
+    only our own payment (0171); 0191 holds the first seller's key until 0112 is deployed.
+11. **A `prune-failed` alarm** (not in the plan): without it a failing clear was silent.
+
+## Issues Encountered
+
+- **Modified tests:** `pruner.test.ts` now expects a success's listing URL cleared past 31 days
+  and attempts pruned at 7 days; `cataloger.test.ts` (0063 row 23) expects no URL on a templated
+  attempt; `postgres.test.ts` lists `0023_client_data`. All intentional.
+- Two timing tests, `migrate.test.ts` (an index build past the pool's statement timeout) and
+  `settle.test.ts` (a reopened claim not yet signed), failed once each right after a full run under
+  load, and passed 3 of 3 and 6 of 6 alone. Not seen without load.
+- Not measured on testnet's database: count `settlements` there, read-only, before the deploy, to
+  check the index build stays under the migration's 1 s.
