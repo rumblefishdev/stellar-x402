@@ -187,10 +187,10 @@ What each party must trust:
   `maxFeeStroops` (250,000 by default, ADR 0007). At verify it refuses an
   `allowance_expiration_ledger` beyond the payment window and a `signatureExpirationLedger` that
   differs from it (README, Verify step 2); at settle, in self-managed mode, it refuses a server
-  entry whose `signatureExpirationLedger` is past the client's. Like the client rule, that check
-  lives only in the spec until the facilitator's `upto` settlement (task 0015) implements it. The second check is the only bound on the signature
-  nonce's rent, so it is required, not defence in depth; the facilitator's `/verify` for `upto` is task 0015, and until
-  then the rule is enforced only by the e2e suite's `checkClientAuth`. The contract refuses an
+  entry whose `signatureExpirationLedger` is past the client's (README, Settle step 3, task 0015).
+  The second check is the only bound on the signature nonce's rent, so it is required, not defence
+  in depth; the facilitator's `/verify` and `/settle` for `upto` enforce both, as the e2e suite's
+  `checkClientAuth` does. The contract refuses an
   expiry more than 17,280 ledgers (about a day) ahead, so even a facilitator that skips the check
   pays at most about 25,000 stroops of it (ADR 0010, D11). The proxy's own extension
   is capped at 720 ledgers per settlement, about 149,000 stroops on testnet (ADR 0010, D10).
@@ -210,7 +210,8 @@ What each party must trust:
   proxy's extension, the total goes over the default ceiling, and a valid payment is refused
   before sending. Measured on testnet: 330,032 stroops for a SAC instance extended by 54,689
   ledgers, the proxy and code by 720, and an expiry at the cap. Up to about 480,000 is possible for
-  a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling for it. A busy token
+  a SAC instance close to expiry (extrapolated). `upto` has its own ceiling for it,
+  `UPTO_MAX_FEE_STROOPS` (500,000 by default, task 0015). A busy token
   rarely charges it: USDC's instance was prepaid for months on 2026-12-08, and anyone's transfer tops it up, so
   no keeper extends it (0176). A settlement that pays it can cost several times a normal one; the
   [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case. Pubnet's rent
