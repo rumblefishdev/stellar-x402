@@ -176,6 +176,12 @@ export const UPTO_SETTLE_REASONS = {
    * record: only the seller may set the amount the facilitator signs for.
    */
   notPayToOwner: "settle_upto_stellar_caller_not_payto_owner",
+  /**
+   * The fee account's signer refused its entry's shape (ADR 0017 decision 1): a bug of ours or an
+   * attack, never a passing failure, so it is final and doesn't reopen (review of #393, decision
+   * 3).
+   */
+  receiverEntryRefused: "settle_upto_stellar_receiver_entry_refused",
 } as const;
 
 /**
@@ -268,6 +274,8 @@ export const ADVICE = new Map<string, "repeat" | "none">([
   [SETTLE_REASONS.expired, "none"],
   [NONCE_CONSUMED_REASON, "none"],
   [SETTLE_REASONS.nonceConsumedElsewhere, "none"],
+  // A repeat is refused the same way: nothing can settle it here.
+  [UPTO_SETTLE_REASONS.receiverEntryRefused, "none"],
 ]);
 
 /**

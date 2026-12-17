@@ -783,7 +783,10 @@ slice 4) settles the same way, with three differences:
   sub-invocations, the client's signed terms as its arguments at an actual amount from 0 to the
   maximum, expiring no later than the client's. The entry and the transaction share one bound, `min(client's expiry, latest +
 MAX_VALIDITY_LEDGERS)` from a fresh ledger read. A signer failure is
-  `settle_exact_stellar_transaction_signing_failed` and a bound with fewer than 2 ledgers left
+  `settle_exact_stellar_transaction_signing_failed`. An entry the signer refuses is
+  `settle_upto_stellar_receiver_entry_refused`, final: only a bug of ours or an attack builds one, so
+  it doesn't reopen and counts in `upto_receiver_entry_refused_total`. A bound with fewer than 2
+  ledgers left
   `settle_upto_stellar_signature_expiration_too_soon`; nothing was sent for either, so the same
   payment reopens. A zero amount signs nothing.
 
@@ -836,6 +839,7 @@ unlocks one response.
 | `settle_exact_stellar_signature_expiration_too_soon` | an earlier hash, if any | the auth expires before the pool could land it                                                                                                                                                   | sign a new payment with a longer `maxTimeoutSeconds`, as below                                            |
 | `settle_upto_stellar_signature_expiration_too_soon`  | an earlier hash, if any | `upto`: the transaction's bound came within 2 ledgers while the call waited; nothing new was sent                                                                                                | the seller signs its entry again with a later expiry and repeats the same payment while `extra.retryable` |
 | `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: no key, or the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                              | the payTo's owner settles with its own key                                                                |
+| `settle_upto_stellar_receiver_entry_refused`         | —                       | `upto`, facilitator-delegated: the fee account's signer refused its entry's shape, a bug of ours or an attack; nothing was sent, and it never reopens                                            | sign a new payment; report it, as `upto_receiver_entry_refused_total` counts it                           |
 | `settle_exact_stellar_simulation_failed`             | an earlier hash, if any | the settlement's simulation failed, e.g. the payer's balance                                                                                                                                     | check the payer, then sign a new payment as below                                                         |
 | `settle_exact_stellar_unexpected_balance_changes`    | an earlier hash, if any | the transaction moves something other than the one payment                                                                                                                                       | refuse: the payment is malformed; any corrected one as below                                              |
 | `settle_exact_stellar_payer_not_authorized`          | an earlier hash, if any | the payment's auth was never used by the token: its `transfer` doesn't require the payer's signature                                                                                             | sign a new payment in another asset, as below                                                             |

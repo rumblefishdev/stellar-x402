@@ -84,6 +84,7 @@ import {
   type Check,
 } from "../src/settlement/verify.js";
 import {
+  AuthEntryRefusedError,
   receiverEntry,
   receiverEntryProblem,
   type AuthEntrySigner,
@@ -752,6 +753,37 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
     expect(again.response).toMatchObject({ success: true, transaction: HASH });
     expect(signAuthEntry).toHaveBeenCalledTimes(2);
+  });
+
+  // A refused shape is a bug of ours or an attack: its own final reason and metric, never the
+  // retryable signing failure OpenBao being down gives (review of #393, decision 3).
+  it("ends the payment for good when the signer refuses the entry's shape", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValue(new AuthEntryRefusedError("refused to sign the entry: x"));
+    const { settle, store, submit, metrics } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const first = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(first.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+      transaction: "",
+    });
+    expect(first.response.extra?.retryable).toBeUndefined();
+    expect(metrics.value("upto_receiver_entry_refused_total")).toBe(1);
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+    });
+    // A repeat gets the same answer: the record doesn't reopen, and nothing is signed again.
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+    });
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(await store.get(uptoKey)).toMatchObject({ reopened: 0 });
   });
 
   it("sends nothing when fewer than 2 ledgers are left of the bound", async () => {
