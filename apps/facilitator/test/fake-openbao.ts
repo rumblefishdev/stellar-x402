@@ -13,9 +13,11 @@ import type { Keypair } from "@stellar/stellar-sdk";
 export interface FakeOpenBao {
   socketPath: string;
   logins: number;
-  signs: { token: string | undefined; input: Buffer; keyVersion: unknown }[];
-  /** What signs: the configured key, or another one. */
+  signs: { name: string; token: string | undefined; input: Buffer; keyVersion: unknown }[];
+  /** What signs as `stellar-testnet`: the configured key, or another one. */
   key: Keypair;
+  /** More Transit keys by name, such as the key move's new key (0099). */
+  more: Map<string, Keypair>;
   /** A status for every request, e.g. 503 when sealed. */
   status?: number;
   /** A status for logins only. */
@@ -28,7 +30,7 @@ export interface FakeOpenBao {
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
   let text = "";
   for await (const chunk of req) text += chunk;
-  return JSON.parse(text) as Record<string, unknown>;
+  return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }
 
 export async function fakeOpenBao(key: Keypair): Promise<FakeOpenBao> {
@@ -38,6 +40,7 @@ export async function fakeOpenBao(key: Keypair): Promise<FakeOpenBao> {
     logins: 0,
     signs: [],
     key,
+    more: new Map(),
     close() {
       server.close();
       rmSync(dir, { recursive: true, force: true });
@@ -59,14 +62,23 @@ export async function fakeOpenBao(key: Keypair): Promise<FakeOpenBao> {
         auth: { client_token: `s.token-${fake.logins}`, lease_duration: 3_600 },
       });
     }
-    if (req.url === "/v1/transit/sign/stellar-testnet") {
+    const keyOf = (name: string) => (name === "stellar-testnet" ? fake.key : fake.more.get(name));
+    const read = /^\/v1\/transit\/keys\/([^/]+)$/.exec(req.url ?? "");
+    if (req.method === "GET" && read && keyOf(read[1]!)) {
+      const publicKey = keyOf(read[1]!)!.rawPublicKey().toString("base64");
+      return answer(200, { data: { type: "ed25519", keys: { "1": { public_key: publicKey } } } });
+    }
+    const sign = /^\/v1\/transit\/sign\/([^/]+)$/.exec(req.url ?? "");
+    const signing = sign && keyOf(sign[1]!);
+    if (req.method === "POST" && signing) {
       const input = Buffer.from(json.input as string, "base64");
       fake.signs.push({
+        name: sign[1]!,
         token: req.headers["x-vault-token"] as string | undefined,
         input,
         keyVersion: json.key_version,
       });
-      const signature = fake.key.sign(input).toString("base64");
+      const signature = signing.sign(input).toString("base64");
       return answer(200, { data: { key_version: 1, signature: `vault:v1:${signature}` } });
     }
     answer(404, { errors: ["no handler"] });

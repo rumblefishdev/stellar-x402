@@ -12,6 +12,7 @@ import {
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
+  parseMoveKeyConfig,
   parseSeedConfig,
 } from "../src/config.js";
 import { signerEnv } from "./fake-openbao.js";
@@ -628,6 +629,40 @@ describe("parseSeedConfig (0126)", () => {
 
   it("refuses to run without NETWORK, so no run writes a network nobody named", () => {
     expect(() => parseSeedConfig({ DATABASE_URL: "postgres://db/x402" })).toThrow(/NETWORK/);
+  });
+});
+
+describe("parseMoveKeyConfig (0099)", () => {
+  const fee = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).publicKey();
+  const channel = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey();
+  const env = {
+    NETWORK: "stellar:testnet",
+    RPC_URLS: "https://rpc.example",
+    FACILITATOR_ADDRESS: fee,
+    OPENBAO_SOCKET: "/run/openbao/testnet.sock",
+    OPENBAO_KEY: "stellar-testnet",
+    OPENBAO_KEY_VERSION: "1",
+    CHANNELS: channel,
+  };
+
+  it("reads only what the move needs: no database and no AppRole", () => {
+    expect(parseMoveKeyConfig(env)).toEqual({
+      network: "stellar:testnet",
+      rpcUrls: ["https://rpc.example"],
+      facilitatorAddress: fee,
+      openBao: { socketPath: "/run/openbao/testnet.sock", key: "stellar-testnet", keyVersion: 1 },
+      channels: [channel],
+    });
+  });
+
+  it("refuses to run without NETWORK, so a move names its network", () => {
+    expect(() => parseMoveKeyConfig({ ...env, NETWORK: undefined })).toThrow(/NETWORK/);
+  });
+
+  it("checks the channels as the service does", () => {
+    expect(() => parseMoveKeyConfig({ ...env, CHANNELS: `${channel},${channel}` })).toThrow(
+      /must not repeat a channel/,
+    );
   });
 });
 

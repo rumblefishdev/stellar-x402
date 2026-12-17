@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   openBaoClient,
   SignerError,
+  transitPublicKey,
   transitSignature,
   type OpenBaoClient,
   type TransitKey,
@@ -51,7 +52,9 @@ describe("transitSignature", () => {
     const signature = await transitSignature(client, signer(), HASH);
 
     expect(KEY.verify(HASH, signature)).toBe(true);
-    expect(fake.signs).toEqual([{ token: "s.root", input: HASH, keyVersion: 1 }]);
+    expect(fake.signs).toEqual([
+      { name: "stellar-testnet", token: "s.root", input: HASH, keyVersion: 1 },
+    ]);
   });
 
   it("signs with each token it's given, on one client (the move signs with two keys)", async () => {
@@ -108,6 +111,44 @@ describe("transitSignature", () => {
 
     expect(await failure(transitSignature(client, signer(), HASH))).toMatchObject({
       reason: "unreachable",
+    });
+  });
+});
+
+describe("transitPublicKey", () => {
+  it("reads a Transit key's account with the given token", async () => {
+    const { fake, client } = await started();
+    fake.more.set("stellar-testnet-2", OTHER);
+
+    expect(await transitPublicKey(client, "stellar-testnet-2", 1, "s.root")).toBe(
+      OTHER.publicKey(),
+    );
+    expect(await transitPublicKey(client, "stellar-testnet", 1, "s.root")).toBe(KEY.publicKey());
+  });
+
+  it("refuses a key version the key doesn't have", async () => {
+    const { client } = await started();
+
+    expect(await failure(transitPublicKey(client, "stellar-testnet", 2, "s.root"))).toMatchObject({
+      reason: "error",
+      message: expect.stringContaining("no version 2"),
+    });
+  });
+
+  it("names a key OpenBao doesn't have as refused", async () => {
+    const { client } = await started();
+
+    expect(await failure(transitPublicKey(client, "stellar-testnet-9", 1, "s.root"))).toMatchObject(
+      { reason: "refused" },
+    );
+  });
+
+  it("names a refused token as denied", async () => {
+    const { fake, client } = await started();
+    fake.status = 403;
+
+    expect(await failure(transitPublicKey(client, "stellar-testnet", 1, "s.bad"))).toMatchObject({
+      reason: "denied",
     });
   });
 });
