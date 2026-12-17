@@ -638,6 +638,44 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     },
   );
 
+  // The owner check runs before the record's lookup (slice 3 decision 2): a stranger gets no
+  // stored answer and can't reopen the payment (review of #393, decision 11).
+  it("refuses a stranger before the lookup: no stored answer, no reopen", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValueOnce(new Error("OpenBao sealed"));
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    // The owner's call ends with nothing sent, a record that reopens.
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+    const stranger = await settle(delegatedPayload(nonce), delegated(300n), undefined, {
+      owner: "operator:stranger",
+    });
+    expect(stranger.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+      transaction: "",
+    });
+    expect(stranger.response.errorMessage).not.toMatch(/repeat/);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stranger a settled payment's stored answer", async () => {
+    const { settle } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    const stranger = await settle(delegatedPayload(nonce), delegated(300n), undefined, {
+      owner: "operator:stranger",
+    });
+    expect(stranger.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+      transaction: "",
+    });
+  });
+
   it("refuses a payTo nobody linked, even for a registered key", async () => {
     const { settle, submit } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
     const elsewhere = { ...delegated(300n), payTo: Keypair.random().publicKey() };
@@ -711,6 +749,17 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     expect(call.auth[0]!.toXDR("base64")).toBe(uptoEntry(nonce, delegatedTerms()).toXDR("base64"));
     expect(call.auth[1]!.credentials().address().signatureExpirationLedger()).toBe(EXPIRATION);
     expect(submitted).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
+    // `settle_upto` at the actual amount, not the maximum, and the pool's own simulation judged by
+    // its writes at 300 (review of #393, decision 11).
+    expect(call.func.invokeContract().args()[5]!.toXDR("base64")).toBe(
+      nativeToScVal(300n, { type: "i128" }).toXDR("base64"),
+    );
+    const delegatedSim = (amount: bigint) =>
+      ({
+        stateChanges: settlementChanges(delegatedTerms(), uptoProxy, amount),
+      }) as unknown as rpc.Api.SimulateTransactionSuccessResponse;
+    expect(() => submitted!.checkSimulation!(delegatedSim(300n))).not.toThrow();
+    expect(() => submitted!.checkSimulation!(delegatedSim(UPTO_MAX))).toThrow();
     expect(hooks.beforeSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ key: uptoKey, amount: 300n, caller: owner }),
     );

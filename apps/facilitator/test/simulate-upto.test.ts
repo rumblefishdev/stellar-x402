@@ -197,6 +197,36 @@ describe("simulateUpto, facilitator-delegated", () => {
     });
   });
 
+  // Delegated has no seller entry, so a host auth error at /settle is the client's, never the
+  // seller's receiver_authorization (review of #393, decision 11).
+  it("at /settle, answers a host auth error as the client's: there is no seller entry", async () => {
+    const t = terms();
+    const { deps } = setup({
+      id: "1",
+      latestLedger: 1,
+      error: "HostError: Error(Auth, InvalidAction)",
+      events: [],
+      _parsed: true,
+    });
+    await expect(
+      simulateUpto(deps, { entry: await signed(t), terms: t, settle: { actual: 300n } }),
+    ).resolves.toMatchObject({
+      ok: false,
+      invalidReason: UPTO_SIMULATION_REASONS.missingSignature,
+    });
+  });
+
+  it("gives the pool a check that refuses a credit to payTo with no debit of the client", () => {
+    const t = terms();
+    const check = expectUptoSettlement({ proxy, passphrase }, t, 300n);
+    expect(() => check(success({ stateChanges: settlementChanges(t, proxy, 300n) }))).not.toThrow();
+    // The client's balance entry left out: payTo is paid from nowhere.
+    const noDebit = settlementChanges(t, proxy, 300n).filter((_, i) => i !== 1);
+    expect(() => check(success({ stateChanges: noDebit }))).toThrow(
+      `the balance of ${t.from} changes by 0, not -300`,
+    );
+  });
+
   it("accepts a fee between 250,000 and 500,000 stroops, and refuses one above", async () => {
     const t = terms();
     const entry = await signed(t);
