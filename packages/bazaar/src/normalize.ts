@@ -1,3 +1,4 @@
+import { PaymentRequirementsV2Schema } from "@x402/core/schemas";
 import type { PaymentRequirements } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
 import { CATALOG_KEY_VERSION } from "./limits.js";
@@ -41,7 +42,9 @@ export function normalize(
     resource: resourceUrl,
     type,
     x402Version: discovered.x402Version,
-    accepts: [requirements],
+    // Cut to the schema's fields: a client's requirements pass on as sent, and an extra field (x402
+    // v1's `resource`, 0063) can hold the client's URL (0112).
+    accepts: [offerOf(requirements)],
   };
   if (discovered.description !== undefined) resource.description = discovered.description;
   if (discovered.mimeType !== undefined) resource.mimeType = discovered.mimeType;
@@ -51,4 +54,9 @@ export function normalize(
   if (discovered.extensions !== undefined) resource.extensions = discovered.extensions;
 
   return { key, keyVersion: CATALOG_KEY_VERSION, resource };
+}
+
+function offerOf(requirements: PaymentRequirements): PaymentRequirements {
+  const parsed = PaymentRequirementsV2Schema.safeParse(requirements);
+  return parsed.success ? (parsed.data as PaymentRequirements) : requirements;
 }

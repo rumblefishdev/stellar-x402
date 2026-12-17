@@ -183,12 +183,21 @@ function run(
       ? matchRouteTemplate(rawTemplate, new URL(resourceUrl).pathname)
       : undefined;
 
+  // Without a template the URL is the listing's key and is public: one whose path holds an e-mail
+  // address is a client's, not a route (0112).
+  if (!routeTemplate && holdsEmail(new URL(resourceUrl).pathname)) {
+    return reject("email_in_url", "the URL's path holds an e-mail address and no route template");
+  }
+
   // Upstream echoes every client extension; only `bazaar` belongs in the catalog, and only with
   // the template we kept.
   const bazaarBlock: Record<string, unknown> = { ...bazaar };
   delete bazaarBlock.routeTemplate;
   if (routeTemplate) bazaarBlock.routeTemplate = routeTemplate;
-  const discovered: Record<string, unknown> = { ...extracted, extensions: { bazaar: bazaarBlock } };
+  // Upstream writes the last caller's own path values there (0112): the listing names the
+  // parameters in its template and schema, never a client's value.
+  const listed = withoutPathValues(bazaarBlock);
+  const discovered: Record<string, unknown> = { ...extracted, extensions: { bazaar: listed } };
   delete discovered.resourceUrl;
   delete discovered.routeTemplate;
   // Upstream servers send `description` and `mimeType` as `routeConfig.… || ""` (`@x402/core`
@@ -242,4 +251,44 @@ export function toExtensionResponses(result: ValidationResult): ExtensionRespons
   return result.ok
     ? { bazaar: { status: "processing" } }
     : { bazaar: { status: "rejected", rejectedReason: result.reason } };
+}
+
+/**
+ * A bazaar block without `info.input.pathParams`, and without the schema requiring it, so the
+ * listing still passes its own schema (0112).
+ */
+function withoutPathValues(block: Record<string, unknown>): Record<string, unknown> {
+  const info = block.info as { input: Record<string, unknown> };
+  if (!Object.hasOwn(info.input, "pathParams")) return block;
+  const input = { ...info.input };
+  delete input.pathParams;
+  const listed: Record<string, unknown> = { ...block, info: { ...info, input } };
+  const schema = isRecord(block.schema) ? block.schema : {};
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const inputSchema = isRecord(properties.input) ? properties.input : {};
+  if (Array.isArray(inputSchema.required) && inputSchema.required.includes("pathParams")) {
+    const required = inputSchema.required.filter((name) => name !== "pathParams");
+    listed.schema = {
+      ...schema,
+      properties: { ...properties, input: { ...inputSchema, required } },
+    };
+  }
+  return listed;
+}
+
+/**
+ * An e-mail address anywhere in a path, `%40` read as `@`: a local part, `@`, and a domain whose
+ * last label is letters. `/@user` (no local part), `/pkg@1.2.3` and `/pkg@latest` (no letter
+ * label after a dot) are not one.
+ */
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
+
+export function holdsEmail(path: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    decoded = path.replace(/%40/gi, "@");
+  }
+  return EMAIL.test(decoded);
 }
