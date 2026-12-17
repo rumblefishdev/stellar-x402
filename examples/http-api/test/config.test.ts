@@ -16,6 +16,7 @@ describe("loadConfig", () => {
       X402_API_KEY: "sx4_key",
       STELLAR_RPC_URL: "http://localhost:8000",
       PORT: "8080",
+      LISTEN_HOST: "127.0.0.1",
     };
     expect(loadConfig(env)).toEqual({
       payTo: SELLER_ADDRESS,
@@ -23,6 +24,7 @@ describe("loadConfig", () => {
       apiKey: "sx4_key",
       rpcUrl: "http://localhost:8000",
       port: 8080,
+      host: "127.0.0.1",
     });
   });
 
@@ -33,12 +35,17 @@ describe("loadConfig", () => {
       X402_API_KEY: "",
       STELLAR_RPC_URL: "",
       PORT: "",
+      LISTEN_HOST: "",
     };
     expect(loadConfig(env)).toEqual({ payTo: SELLER_ADDRESS, port: 4021 });
   });
 
   it("accepts PORT 0, which lets the system pick a free port", () => {
     expect(loadConfig({ SELLER_ADDRESS, PORT: "0" }).port).toBe(0);
+  });
+
+  it("accepts an IPv6 LISTEN_HOST", () => {
+    expect(loadConfig({ SELLER_ADDRESS, LISTEN_HOST: "::1" }).host).toBe("::1");
   });
 
   it.each([
@@ -48,6 +55,8 @@ describe("loadConfig", () => {
     [{ SELLER_ADDRESS, STELLAR_RPC_URL: "rpc" }, "STELLAR_RPC_URL must be a URL"],
     [{ SELLER_ADDRESS, PORT: "abc" }, "PORT must be a port number"],
     [{ SELLER_ADDRESS, PORT: "70000" }, "PORT must be between 0 and 65535"],
+    // A name can resolve to ::1 while the client dials 127.0.0.1.
+    [{ SELLER_ADDRESS, LISTEN_HOST: "localhost" }, "LISTEN_HOST must be an IP address"],
   ])("refuses %j", (env, message) => {
     expect(() => loadConfig(env)).toThrow(message);
   });
