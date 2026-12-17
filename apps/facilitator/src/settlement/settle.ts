@@ -778,7 +778,22 @@ export function createSettler(deps: SettlerDeps): Settle & {
         // The answer is the same fixed reason: a new payment, once this one can't land (0082); a
         // nonce another transaction used gets no advice (0141, `withRetry`).
         flagDrift(key, errorReason, "pool");
-        return await finish(key, { state: "rejected", errorReason, attempts }, call.origin, own);
+        // Past the check above, a `sent` attempt is one the network refused: the pool throws only
+        // before a new envelope is sent, and an accepted one goes on to its confirmation instead.
+        // So after a classified error, `txBadSeq` and a rebuild that failed, it can't land: `dead`,
+        // so the record may reopen. Left `sent`, the reopen (every attempt `dead`) refused it for
+        // good while each answer said repeat (review of #393, decision 5).
+        const ended = attempts.map((update) =>
+          update.state === "sent"
+            ? { ...update, state: "dead" as const, errorCode: update.errorCode ?? "txBadSeq" }
+            : update,
+        );
+        return await finish(
+          key,
+          { state: "rejected", errorReason, attempts: ended },
+          call.origin,
+          own,
+        );
       }
       const fields = resultUpdate(result);
       // Logged by the write that made the record final, as reconciliation does (0087).
