@@ -448,16 +448,31 @@ const envSchema = z
   // A free account's settlement counts in `global` too, so a larger `free` would let the free
   // accounts fill `global` and refuse the accounts the operator raised (0107 decision 5). Whether
   // `global` holds those accounts' budgets beside `free` is the operator's check when raising one
-  // (runbook, "Account plans"). Only where a key is required: elsewhere no settlement has an
-  // account, so nothing is reserved against `free`, and a lower `global` must still start.
+  // (runbook, "Account plans"). Only where a settlement can have an account (`accountsSpend`):
+  // elsewhere nothing is reserved against `free`, and a lower `global` must still start.
   .superRefine((env, ctx) => {
-    if (!requiresApiKey(env.NETWORK) || env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS) return;
+    if (
+      !accountsSpend(env.NETWORK, env.UPTO_VERIFY) ||
+      env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS
+    )
+      return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: `must be at most SPEND_GLOBAL_STROOPS (${env.SPEND_GLOBAL_STROOPS}): the free plan's settlements count in global too`,
       path: ["SPEND_FREE_STROOPS"],
     });
   });
+
+/**
+ * Whether a settlement on `network` can count in an API key holder's account (0107): where a key is
+ * required, and with `UPTO_VERIFY` too, since a facilitator-delegated `upto` settlement needs its
+ * seller's key on testnet as well (0015 slice 4 decision 4). The account's month and `free` then
+ * apply, so the pruner keeps a month of spend rows and `free` must fit in `global` (review of #393,
+ * decision 10). Whether every settlement must have an account is `requiresApiKey`'s alone.
+ */
+export function accountsSpend(network: string, uptoVerify: boolean): boolean {
+  return requiresApiKey(network) || uptoVerify;
+}
 
 /** `pnpm migrate` needs only the database. */
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });
