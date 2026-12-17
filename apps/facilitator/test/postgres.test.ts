@@ -1753,6 +1753,7 @@ describe("PostgreSQL stores", () => {
           "0024_catalog_schemes",
           "0025_payto_challenges",
           "0026_payto_proof_c_verifier",
+          "0027_client_data",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1798,6 +1799,7 @@ describe("PostgreSQL stores", () => {
         "0024_catalog_schemes",
         "0025_payto_challenges",
         "0026_payto_proof_c_verifier",
+        "0027_client_data",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",
