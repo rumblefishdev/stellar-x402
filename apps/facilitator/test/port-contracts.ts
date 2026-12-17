@@ -570,6 +570,22 @@ export function settlementStoreContract(make: Make<SettlementStore>) {
         expect(await store.get(s.key)).toMatchObject({ state: "expired", reopened: 0 });
       });
 
+      // `sent` widens which hashes may stay, never which reasons reopen: a final `upto` refusal
+      // with dead attempts stays final (review of #393, decision 11).
+      it("with sent, still refuses a rejected record whose reason isn't one that reopens", async () => {
+        const s = settlement("1");
+        await store.claim(s);
+        await store.addHash(s.key, "h1", LEASE, 1_500);
+        await store.transition(s.key, "signed", {
+          state: "rejected",
+          errorReason: "final_reason",
+          updatedAt: 2_000,
+          attempts: [{ hash: "h1", state: "dead" }],
+        });
+        expect(await store.reopen(s.key, s.fingerprint, UNSENT, 5_000, true)).toBeUndefined();
+        expect(await store.get(s.key)).toMatchObject({ state: "rejected", reopened: 0 });
+      });
+
       it("fails a writer that read the earlier claim: a versioned close, or a hash for that claim", async () => {
         const s = await rejected("1");
         const before = (await store.get(s.key))!;
