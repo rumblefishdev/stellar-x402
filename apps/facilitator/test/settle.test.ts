@@ -826,8 +826,11 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       state: "rejected",
       errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
     });
-    // A repeat gets the same answer: the record doesn't reopen, and nothing is signed again.
+    // A repeat gets the same answer: the record doesn't reopen, and nothing is signed again. The
+    // store isn't even asked to reopen it: `reopenable` keeps the final reasons out on its own.
+    const reopen = vi.spyOn(store, "reopen");
     const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(reopen).not.toHaveBeenCalled();
     expect(again.response).toMatchObject({
       errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
     });
