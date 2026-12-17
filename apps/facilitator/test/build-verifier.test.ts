@@ -203,9 +203,15 @@ describe("uptoSettlement (0015 slice 3)", () => {
     const logger = { warn: vi.fn(), info: vi.fn() };
     const rpc = buildRpc(cfg, logger, () => ({}) as unknown as SorobanRpc);
     const metrics = memoryMetrics().for({ network: cfg.network });
-    return buildChecks(cfg, rpc, feeSettings(cfg.fees), logger, metrics, {
-      makeScheme: vi.fn(),
-    });
+    return buildChecks(
+      cfg,
+      rpc,
+      feeSettings(cfg.fees),
+      logger,
+      metrics,
+      { makeScheme: vi.fn() },
+      { linkOf: async () => undefined },
+    );
   };
 
   it("gives /settle the checks' proxy and UPTO_MAX_FEE_STROOPS, not MAX_FEE_STROOPS", () => {

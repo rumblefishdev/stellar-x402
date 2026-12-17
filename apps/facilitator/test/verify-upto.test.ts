@@ -18,6 +18,7 @@ import {
   UPTO_REASONS,
   UPTO_WINDOW_MARGIN_LEDGERS,
   checkUpto,
+  countingOwner,
   clientInvocation,
   createCloseTimeReader,
   type UptoCheckDeps,
@@ -191,8 +192,16 @@ function setup(
     simulated?: UptoSimulated;
     /** The cap on a settlement's bound after the latest ledger; 66 by default. */
     maxValidityLedgers?: number;
+    /** The owner whose link to the payTo counts; one by default, `null` for none. */
+    owner?: string | null;
+    /** The link's read throws this. */
+    linkError?: Error;
   } = {},
 ) {
+  const payToOwner = vi.fn<UptoVerifyDeps["payToOwner"]>(async () => {
+    if (overrides.linkError) throw overrides.linkError;
+    return overrides.owner === null ? undefined : (overrides.owner ?? "operator:seller");
+  });
   const simulate = vi.fn<UptoVerifyDeps["simulate"]>(
     async () => overrides.simulated ?? { ok: true, minResourceFee: 22_895n },
   );
@@ -217,11 +226,12 @@ function setup(
           : (overrides.account ?? account(Keypair.fromPublicKey(address))),
       nonceUsed,
       simulate,
+      payToOwner,
     },
   };
   const check = (p: PaymentPayload, r: PaymentRequirements = requirements()) =>
     checkUpto(deps, p, r);
-  return { check, nonceUsed, latest, deps, simulate };
+  return { check, nonceUsed, latest, deps, simulate, payToOwner };
 }
 
 const refused = (invalidReason: string) =>
@@ -250,6 +260,62 @@ describe("checkUpto", () => {
     const { response, upto } = await check(payload(signed), r);
     expect(response.isValid).toBe(true);
     expect(upto?.delegated).toBe(false);
+  });
+
+  // Only the payTo's owner can settle a facilitator-delegated payment, so one with no link that
+  // counts is refused before the seller serves (review of #393, decision 1).
+  describe("the payTo's owner link (ADR 0018)", () => {
+    it("refuses a delegated payment whose payTo has no link that counts, before the simulation", async () => {
+      const { check, payToOwner, simulate } = setup({ owner: null });
+      await expect(check(payload(await entry(terms())))).resolves.toMatchObject({
+        response: refused(UPTO_REASONS.payToNotLinked),
+      });
+      expect(payToOwner).toHaveBeenCalledWith(requirements().payTo);
+      expect(simulate).not.toHaveBeenCalled();
+    });
+
+    it("doesn't read the link for a self-managed payment: the seller's own signature is the proof", async () => {
+      const { check, payToOwner } = setup({ owner: null });
+      const r = requirements({ extra: { areFeesSponsored: true, receiverAuthorizer: seller } });
+      const { response } = await check(
+        payload(await entry(terms({ receiverAuthorizer: seller }))),
+        r,
+      );
+      expect(response.isValid).toBe(true);
+      expect(payToOwner).not.toHaveBeenCalled();
+    });
+
+    it("doesn't read the link at /settle, whose owner check runs before the checks", async () => {
+      const { deps, payToOwner } = setup({ owner: null });
+      const { response } = await checkUpto(
+        deps,
+        payload(await entry(terms())),
+        requirements({ amount: "300" }),
+        "settle",
+      );
+      expect(response.isValid).toBe(true);
+      expect(payToOwner).not.toHaveBeenCalled();
+    });
+
+    it("gives no verdict when the link can't be read: the error goes to the route's 503", async () => {
+      const down = new Error("link store down");
+      const { check } = setup({ linkError: down });
+      await expect(check(payload(await entry(terms())))).rejects.toBe(down);
+    });
+  });
+
+  describe("countingOwner", () => {
+    it.each([
+      ["an operator's link on testnet", "operator", STELLAR_NETWORKS.testnet, "operator:seller"],
+      ["an operator's link on pubnet", "operator", STELLAR_NETWORKS.pubnet, undefined],
+      ["a proven link on pubnet", "sep53", STELLAR_NETWORKS.pubnet, "operator:seller"],
+    ])("judges %s", (_name, proof, net, owner) => {
+      expect(countingOwner({ owner: "operator:seller", proof }, net)).toBe(owner);
+    });
+
+    it("finds no owner without a link", () => {
+      expect(countingOwner(undefined, STELLAR_NETWORKS.testnet)).toBeUndefined();
+    });
   });
 
   describe("protocol", () => {
@@ -908,6 +974,7 @@ describe("createChecker's dispatch", () => {
           latest: async () => ({ sequence: CURRENT, closeTime: Number(NOW) }),
           ledgerCloseSeconds: async () => CLOSE_SECONDS,
           account: async (address: string) => account(Keypair.fromPublicKey(address)),
+          payToOwner: async () => "operator:seller",
           nonceUsed: async () => false,
           simulate: async () => ({ ok: true as const, minResourceFee: 22_895n }),
         },

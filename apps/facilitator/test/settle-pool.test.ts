@@ -225,6 +225,7 @@ function setup(
     upstreamLogger,
     memoryMetrics().for({ network: config.network }),
     seams ?? { makeScheme: () => ({ verify: async () => ({ isValid: true, payer }) }) },
+    { linkOf: async () => undefined },
   );
   const store = db.stores().settlements;
   const lines: string[] = [];

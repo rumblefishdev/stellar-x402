@@ -65,6 +65,8 @@ export const UPTO_REASONS = {
   expired: "invalid_upto_stellar_payload_expired",
   nonceUsed: "invalid_upto_stellar_payload_nonce_used",
   facilitatorIsPayer: "invalid_upto_stellar_payload_facilitator_is_payer",
+  /** Ours: a facilitator-delegated offer whose payTo has no link that counts (ADR 0018). */
+  payToNotLinked: "invalid_upto_stellar_payto_not_linked",
   receiverAuthorization: "invalid_upto_stellar_payload_receiver_authorization",
   invalidRecipient: "invalid_upto_stellar_payload_invalid_recipient",
   settlementExceedsAmount: "invalid_upto_stellar_payload_settlement_exceeds_amount",
@@ -97,6 +99,24 @@ export interface UptoVerifyDeps {
   nonceUsed: IsNonceUsed;
   /** The spec's §6: `settle_upto` simulated at the maximum, last, after every cheaper check. */
   simulate: (payment: UptoSimulation) => Promise<UptoSimulated>;
+  /**
+   * The owner whose link to `payTo` counts here ({@link countingOwner}), or `undefined` with none
+   * (ADR 0018). A read that fails or doesn't answer in time throws, for `/verify`'s 503.
+   */
+  payToOwner: (payTo: string) => Promise<string | undefined>;
+}
+
+/**
+ * The owner a payTo's link names, if the link counts on `network` (ADR 0018): an operator's link
+ * nobody proved counts on testnet only, however it got into the table (0015 slice 4 decision 2:
+ * mainnet never gets a link nobody proved). `/verify` and `/settle` both judge a link by it.
+ */
+export function countingOwner(
+  link: { owner: string; proof: string } | undefined,
+  network: string,
+): string | undefined {
+  if (!link || (link.proof === "operator" && network !== "stellar:testnet")) return undefined;
+  return link.owner;
 }
 
 /** What the `upto` checks need from `createChecker`'s dependencies. */
@@ -411,6 +431,18 @@ export async function checkUpto(
   }
 
   const delegated = upto.receiverAuthorizers.includes(receiverAuthorizer);
+  // Only the payTo's owner can settle a facilitator-delegated payment (ADR 0018), so one whose
+  // payTo has no link that counts would pass here, be served, and never settle: refused before
+  // the seller serves (review of #393, decision 1). `/settle` checks the caller against the link
+  // before its lookup instead.
+  if (!settling && delegated && (await upto.payToOwner(requirements.payTo)) === undefined) {
+    return refuse(
+      UPTO_REASONS.payToNotLinked,
+      payer,
+      "the offer's payTo has no owner link that counts here: link the seller's API key to it " +
+        "before serving a facilitator-delegated upto payment",
+    );
+  }
   let receiver: xdr.SorobanAuthorizationEntry | undefined;
   let maxLedger = allowance;
   if (actual !== undefined && delegated) {

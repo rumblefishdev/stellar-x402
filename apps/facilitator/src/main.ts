@@ -61,7 +61,9 @@ import { createLeaseKeeper } from "./settlement/lease.js";
 import { createChannelHolder, type ChannelHolder } from "./settlement/open-channels.js";
 import { createRecords } from "./settlement/records.js";
 import {
+  OutOfTimeError,
   SETTLE_MIN_VALIDITY_LEDGERS,
+  bounded,
   createSettler,
   type Settle,
   type SettlerDeps,
@@ -79,7 +81,11 @@ import { createAssetKinds, type AssetKinds } from "./spend/asset-kinds.js";
 import { BALANCE_STALE_ALARM_MS, createBalanceFloor } from "./spend/balance-floor.js";
 import { longestSpendWindowMs } from "./spend/limits.js";
 import { createSpendPolicy, verifyWithBreakers } from "./spend/policy.js";
-import { verifyWithRefusals } from "./settlement/refusals.js";
+import {
+  StoreUnavailableError,
+  VERIFY_STORE_TIMEOUT_MS,
+  verifyWithRefusals,
+} from "./settlement/refusals.js";
 import { start } from "./start.js";
 import {
   createChecker,
@@ -90,6 +96,7 @@ import {
 } from "./settlement/verify.js";
 import {
   UPTO_PROXY,
+  countingOwner,
   createCloseTimeReader,
   type UptoVerifyDeps,
 } from "./settlement/verify-upto.js";
@@ -171,7 +178,11 @@ export function buildChecks(
   logger: Pick<Logger, "warn" | "info">,
   metrics: NetworkMetrics,
   seams?: UpstreamSeams,
+  /** The payTo owner links (ADR 0018): required with `UPTO_VERIFY`, for `/verify`'s link check. */
+  payToOwners?: Pick<PayToOwnerStore, "linkOf">,
 ): VerifierDeps & { assets: AssetKinds } {
+  if (config.upto.verify && !payToOwners)
+    throw new Error("upto's checks need the payTo owner links (ADR 0018)");
   // Upstream knows only the facilitator key, and only in plain form; the channels and the muxed
   // facilitator are `createChecker`'s check (AD-5).
   const facilitator = verifyOnlySigner(config.signer.address);
@@ -196,7 +207,9 @@ export function buildChecks(
     logger,
     assets,
     rpc,
-    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, fees, assets, logger) }),
+    ...(config.upto.verify && {
+      upto: buildUptoChecks(config, rpc, fees, assets, logger, payToOwners!),
+    }),
   };
 }
 
@@ -211,6 +224,7 @@ export function buildUptoChecks(
   fees: Pick<FeeSettings, "inclusionFee">,
   assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">,
   logger: Pick<Logger, "warn">,
+  payToOwners: Pick<PayToOwnerStore, "linkOf">,
 ): UptoVerifyDeps {
   const proxy = UPTO_PROXY[config.network];
   if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
@@ -242,6 +256,16 @@ export function buildUptoChecks(
     account,
     nonceUsed: createNonceLookup(rpc, config.network, logger, { strict: true }),
     simulate: (payment) => simulateUpto(simulation, payment),
+    // Bounded as `/verify`'s settlement record lookup is: no answer in time is no verdict, a 503.
+    payToOwner: async (payTo) => {
+      try {
+        const link = await bounded(payToOwners.linkOf(payTo), VERIFY_STORE_TIMEOUT_MS);
+        return countingOwner(link, config.network);
+      } catch (error) {
+        const what = error instanceof OutOfTimeError ? "no answer in time" : "failed";
+        throw new StoreUnavailableError(`payTo owner link: ${what}`, { cause: error });
+      }
+    },
   };
 }
 
@@ -506,7 +530,7 @@ export function compose(
   // One fee configuration: `/verify` and `/settle` check with it, and the pool pays with it, so
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);
-  const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams);
+  const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams, stores.payToOwners);
   const signer = openBaoSigner({
     ...config.signer,
     network: config.network,
