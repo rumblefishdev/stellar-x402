@@ -242,9 +242,11 @@ above zero and an authorization of at most 300 s (`unsupported_payment`), per-ca
 (`over_price_limit`). The offer left is then counted
 against the daily budget (`over_budget`). Nothing is signed for any of them.
 
-**`unexpected_authorization` and `payment_failed`** say that no money moved, for an RPC that can be
-trusted. The RPC simulates the signed payment before the seller gets it, so one that lies can still
-submit that payment, to the same seller for the same amount.
+**A failure while signing** says that no money moved, for an RPC that can be trusted:
+`insufficient_funds`, the two trustline codes, `unexpected_authorization`, `payment_failed`, and
+`upstream_error` when signing finishes after the time limit. The RPC simulates the signed payment
+before the seller gets it, so one that lies can still submit that payment, to the same seller for
+the same amount.
 
 **`payment_rejected`** means the signed payment reached the seller and the seller, or its
 facilitator, said no. Usually nothing was settled, but the signed authorization stays valid until

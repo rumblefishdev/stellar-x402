@@ -188,13 +188,13 @@ function expectSignedTransfer(payment: PaymentPayload, terms: Offer, passphrase:
 /** The simulated call with some of its parts replaced. */
 function changedCall(
   call: xdr.InvokeContractArgs,
-  change: { contract?: string; args?: xdr.ScVal[] },
+  change: { contract?: string; functionName?: string; args?: xdr.ScVal[] },
 ): xdr.InvokeContractArgs {
   return new xdr.InvokeContractArgs({
     contractAddress: change.contract
       ? new Address(change.contract).toScAddress()
       : call.contractAddress(),
-    functionName: call.functionName(),
+    functionName: change.functionName ?? call.functionName(),
     args: change.args ?? call.args(),
   });
 }
@@ -214,6 +214,11 @@ const FOREIGN: Record<string, (call: xdr.InvokeContractArgs) => xdr.SorobanAutho
   },
   "another asset contract": (call) =>
     invocationOf(changedCall(call, { contract: USDC_PUBNET_ADDRESS })),
+  "another function": (call) => invocationOf(changedCall(call, { functionName: "burn" })),
+  "another account to take from": (call) => {
+    const [, to, units] = call.args();
+    return invocationOf(changedCall(call, { args: [address(STRANGER), to!, units!] }));
+  },
   "the right transfer with another call under it": (call) => {
     const second = changedCall(call, {
       args: [address(BUYER.publicKey()), address(STRANGER), amount(10_000n)],
