@@ -149,22 +149,26 @@ export interface VerifiedUpto {
 
 /**
  * The settlement key's parts read from an `upto` payload alone: the client's address and its
- * entry's nonce, with the entry's expiry. `undefined` when `payload.authorization` isn't one entry
- * with address credentials.
+ * entry's nonce, with the entry's expiry, and the proxy's `deadline` when the entry has
+ * `settle_upto`'s shape. `undefined` when `payload.authorization` isn't one entry with address
+ * credentials.
  */
 export function uptoIdentityOf(
   payload: PaymentPayload,
-): { payer: string; nonce: string; expiration: number } | undefined {
+): { payer: string; nonce: string; expiration: number; deadline?: bigint } | undefined {
   const entry = decodeEntry(
     (payload.payload as Record<string, unknown> | undefined)?.authorization,
   );
   const credentials = entry && addressCredentials(entry);
   if (!credentials) return undefined;
   try {
+    const payer = Address.fromScAddress(credentials.address()).toString();
+    const deadline = readTerms(entry, payer)?.deadline;
     return {
-      payer: Address.fromScAddress(credentials.address()).toString(),
+      payer,
       nonce: credentials.nonce().toString(),
       expiration: credentials.signatureExpirationLedger(),
+      ...(deadline !== undefined && { deadline }),
     };
   } catch {
     return undefined;

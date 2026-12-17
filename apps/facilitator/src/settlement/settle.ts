@@ -370,9 +370,12 @@ export function createSettler(deps: SettlerDeps): Settle & {
     requirements: PaymentRequirements,
   ): Promise<Validity | undefined> => {
     let expiration: number | undefined;
+    let deadline: bigint | undefined;
     if (requirements.scheme === "upto") {
       // The client's entry: its expiry is the allowance's (`/verify`'s rule).
-      expiration = uptoIdentityOf(payload)?.expiration;
+      const parts = uptoIdentityOf(payload);
+      expiration = parts?.expiration;
+      deadline = parts?.deadline;
     } else {
       try {
         const transaction = new Transaction(
@@ -386,14 +389,16 @@ export function createSettler(deps: SettlerDeps): Settle & {
       }
     }
     if (expiration === undefined) return undefined;
+    const withDeadline = deadline !== undefined ? { deadline } : {};
     try {
       return {
         expiration,
         left: expiration - (await bounded(deps.latestLedger(), LEDGER_READ_MS)),
+        ...withDeadline,
       };
     } catch (error) {
       logger.warn("latest_ledger_failed", { network, error });
-      return { expiration };
+      return { expiration, ...withDeadline };
     }
   };
 
@@ -429,7 +434,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     if (!unsent && settled.key === undefined) return settled;
     const valid = await validOnce();
     if (!valid) return settled;
-    const { expiration, left } = valid;
+    const { expiration, left, deadline } = valid;
     // First: a client reads the archived entries at the end of the checks' message (0066).
     const withExtra = (text: string, retryable: boolean): Settled => ({
       ...settled,
@@ -439,6 +444,23 @@ export function createSettler(deps: SettlerDeps): Settle & {
         extra: { ...response.extra, retryable, expirationLedger: expiration },
       },
     });
+    // `upto`'s proxy deadline (second review of #391): a repeat closer to it than the checks
+    // allow is refused, and past it the payment can land nowhere, so "sign a new payment" at once.
+    if (deadline !== undefined) {
+      const nowSeconds = BigInt(Math.floor(now() / 1000));
+      const minSeconds = BigInt(Math.ceil((SETTLE_MIN_VALIDITY_LEDGERS * ledgerMs) / 1000));
+      if (nowSeconds > deadline)
+        return withExtra(
+          `the payment's deadline ${deadline} has passed: sign a new payment`,
+          false,
+        );
+      if (unsent && deadline - nowSeconds < minSeconds)
+        return withExtra(
+          `nothing was sent, and the payment's deadline ${deadline} is too close to settle by ` +
+            `here, but it may still land until then: once it has passed, sign a new payment`,
+          false,
+        );
+    }
     if (!unsent) {
       return withExtra(
         left === undefined || left > 0
@@ -1410,6 +1432,11 @@ const STORE_GRACE_MS = 1_000;
 interface Validity {
   expiration: number;
   left?: number;
+  /**
+   * `upto`'s proxy `deadline`, in seconds (second review of #391): past it `settle_upto` answers
+   * `Expired`, so the payment can land nowhere, whatever ledgers its entry has left.
+   */
+  deadline?: bigint;
 }
 
 /**
