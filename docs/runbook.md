@@ -1132,9 +1132,8 @@ secret's recovery key, an AppRole logs in, and the Transit key's address is the 
 Before mainnet (first on testnet), then every quarter, and after any seal key rotation, Borg
 passphrase change or OpenBao upgrade.
 
-This drill is OpenBao's. Postgres's backups get their own before mainnet (ADR 0011: a restore
-with `pgbackrest check` and `verify`), which decrypts pgBackRest's repository with the same
-secret's `pgbackrest_cipher_pass` (pgBackRest, A restore); its steps aren't written yet.
+This drill is OpenBao's. Postgres's backups have their own
+([The database's restore drill](#the-databases-restore-drill)).
 
 It runs in Docker on the admin's machine, which stands in for ADR 0013's throwaway machine: the
 restored OpenBao has no network (its own `network_mode: none`), Borg runs in a container with no
@@ -2915,14 +2914,132 @@ down from step 1 to step 6, and anything after the last pushed segment is lost.
 6. Check the data, then start Postgres's unit, the facilitator, the portal, the push and the
    timer. Remove `$v-old` once the restored database has served for a while.
 
-**Steps 4 and 5 are the rig's so far:** production's `pgbackrest-testnet` has no `/wal-restore`
-mount (its root filesystem is read-only), and production has no service like the rig's
-`postgres-restored`, so on the server both need a Compose override of their own. A restore on
-the server, or on a new one (which sub-account's key, which path), gets its steps in 0038.
+**Steps 4 and 5 have no commands here for the live volume.** The drill below has them for a copy:
+it gives the `/wal-restore` mount on the command line. A restore into the live volume, or on a new
+server (which sub-account's key, which path), gets its steps in 0038.
 
 The restored database keeps the role password it had at the backup: the entrypoint skips its init
 on a volume that holds data. If `postgres-password.testnet` changed since, set it again
 (`ALTER ROLE postgres PASSWORD …` over the socket) before the facilitator starts.
+
+### The database's restore drill
+
+It restores a network's backup into a copy on the server and compares the copy's rows with the
+live database's. Run it on testnet first, then on mainnet: both before the first seller's key on
+mainnet, then after a new pgBackRest that needs it (Its image, below). Not during a deploy or
+around 02:30 UTC, the timer's backup.
+
+The live database keeps running, and the drill only reads it. The copy has volumes of its own, no
+network and no port, and archives no WAL. Everything the drill makes is named `x402-drill-…`.
+
+Use one `bash` shell on the server for all six steps, and paste one block at a time. **If a step
+fails or the shell is lost, go to step 6,** then start again from step 1.
+
+1. **The network and the space:**
+
+   ```sh
+   n=testnet   # then pubnet
+   dc() { sudo /usr/local/libexec/x402/x402-compose $n "$@"; }
+   live() { dc exec -T postgres-$n psql -U postgres -d x402 -XAtq -v ON_ERROR_STOP=1; }
+   copy() { sudo docker exec -i x402-drill-postgres psql -U postgres -d x402 -XAtq -v ON_ERROR_STOP=1; }
+   sudo docker ps -aq --filter name=x402-drill-; sudo docker volume ls -q --filter name=x402-drill-   # nothing
+   live <<< "SELECT pg_size_pretty(pg_database_size('x402'))"
+   df -h "$(sudo docker info --format '{{.DockerRootDir}}')"
+   ```
+
+   The copy takes the database's size and up to about 1 GB more. The disk must stay under 80%,
+   where its alarm fires.
+
+2. **A fresh backup, then the live rows.** After a fresh backup there are only a few WAL segments
+   to fetch; after last night's, up to 23 GB. Each row is saved as its table's name and a hash, so
+   no key or payment is printed. `check` comes last: it waits until the WAL that holds these rows
+   is in the repository.
+
+   ```sh
+   sudo systemctl start x402-backup-$n@$n && echo "backup ok"   # backup ok
+   d=$(umask 077; mktemp -d /tmp/x402-drill-rows.XXXXXX)
+   rows="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SELECT 'tables', tablename FROM pg_tables WHERE schemaname = 'public';
+   SELECT format('SELECT %L, md5(t::text) FROM public.%I t', tablename, tablename)
+     FROM pg_tables WHERE schemaname = 'public' \gexec
+   COMMIT;"
+   live <<< "$rows" > "$d/live" && date -u   # the time of the read
+   dc run --rm --no-deps pgbackrest-$n --stanza=$n check   # … check command end: completed successfully
+   ```
+
+3. **The restore** into two new volumes: the files, then the WAL from the backup's first segment
+   on. Its container mounts the live volume too, read-only, and writes only to the new ones.
+
+   ```sh
+   for v in x402-drill-postgres x402-drill-wal; do
+     sudo docker volume create $v && sudo /usr/local/libexec/x402/x402-pg-owner $v   # … chowning it to 5432:5432
+   done
+   dc run --rm --no-deps --name x402-drill-restore -v x402-drill-postgres:/restore -v x402-drill-wal:/wal-restore \
+     -e PGBACKREST_STANZA=$n -e PGBACKREST_PG1_PATH=/restore/18/docker --entrypoint sh pgbackrest-$n -c '
+     set -eu
+     pgbackrest restore "--recovery-option=restore_command=cp /wal-restore/%f %p"
+     first=$(sed -n "s/^START WAL LOCATION:.*(file \([0-9A-F]*\))/\1/p" /restore/18/docker/backup_label)
+     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA" | grep -oE "[0-9A-F]{24}" | sort -u | sed -n "/$first/,\$p"); do
+       pgbackrest archive-get "$f" "/wal-restore/$f"
+     done
+     echo "WAL segments: $(ls /wal-restore | wc -l)"'
+   ```
+
+   It prints `restore backup set` with today's label, and ends with `WAL segments:` and a number
+   above 0.
+
+4. **The copy starts** and replays that WAL:
+
+   ```sh
+   img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/$n/compose.yaml)
+   sudo docker run -d --name x402-drill-postgres --network none --user 5432:5432 --memory 1g \
+     --tmpfs /var/run/postgresql:uid=5432,gid=5432,mode=0700 \
+     -v x402-drill-postgres:/var/lib/postgresql -v x402-drill-wal:/wal-restore:ro \
+     "$img" postgres -c archive_mode=off
+   for i in $(seq 60); do [ "$(copy <<< 'SELECT pg_is_in_recovery()' 2> /dev/null)" = f ] && break; sleep 2; done
+   sudo docker logs --tail 5 x402-drill-postgres   # … database system is ready to accept connections
+   copy <<< "SELECT pg_last_xact_replay_timestamp()"   # within seconds of step 2's time, or later
+   ```
+
+   `cp: cannot stat` in the log is normal: that is how Postgres finds the end of the WAL. The
+   last line shows that the changes made after the backup came back too.
+
+5. **The comparison,** then the rest of the repository:
+
+   ```sh
+   copy <<< "$rows" > "$d/copy"
+   sort -o "$d/live" "$d/live"; sort -o "$d/copy" "$d/copy"
+   { comm -12 "$d/live" "$d/copy" | sed 's/|.*/ same/'
+     comm -23 "$d/live" "$d/copy" | sed 's/|.*/ only live/'
+     comm -13 "$d/live" "$d/copy" | sed 's/|.*/ only copy/'; } | sort | uniq -c
+   payments="SELECT to_timestamp(s.created_at / 1000), s.state, h.hash
+     FROM settlements s JOIN settlement_hashes h USING (key) ORDER BY s.created_at DESC LIMIT 3"
+   live <<< "$payments"; echo; copy <<< "$payments"   # the same payments twice, at least one
+   dc run --rm --no-deps pgbackrest-$n --stanza=$n verify   # nothing between command begin and command end
+   ```
+
+   - **Must be only `same`:** `tables`, `schema_migrations`, `api_keys`, `settlements` and
+     `settlement_hashes`. An empty table prints no line.
+   - **Can differ:** `leases`, which the facilitator renews every few seconds, and `rate_limits`,
+     the `spend_…` and the `catalog…` tables when a request came in after step 2's read. A changed
+     row counts once as `only live` and once as `only copy`.
+
+   A payment or a new key after step 2's read can change the first group too. Then do step 6 and
+   run the drill again. If rows are `only live` again, the backup may be losing them: keep the copy
+   and find out why. `verify` reads the whole repository, so it can take long.
+
+6. **Removal,** from any point, in any shell. It names only the drill's own objects. Docker's
+   "No such container" is normal for one that was never made or is already gone:
+
+   ```sh
+   sudo docker rm -f x402-drill-restore x402-drill-postgres
+   sudo docker volume rm -f x402-drill-postgres x402-drill-wal
+   rm -rf /tmp/x402-drill-rows.*
+   sudo docker ps -aq --filter name=x402-drill-; sudo docker volume ls -q --filter name=x402-drill-   # nothing
+   ```
+
+Record the result in the task that ran it: the date, the network, the backup's label, step 4's
+time and step 5's counts.
 
 ### A new cluster
 
@@ -3250,7 +3367,8 @@ a deploy writes `digest`; the last two until their marker exists (Opening mainne
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
 testnet's look fresh. pgBackRest's checks and its backup by hand hold for it with `pubnet` for
-`testnet`. A restore doesn't by names alone: its volume is `x402-pubnet-postgres-pubnet` (Docker
+`testnet`, and so does [the restore drill](#the-databases-restore-drill). A restore into the live
+volume doesn't by names alone: its volume is `x402-pubnet-postgres-pubnet` (Docker
 makes an empty one for a name that doesn't exist), and the portal doesn't read this database, so
 it keeps running.
 
@@ -3477,7 +3595,7 @@ units read testnet's).
   Rack B450D4U-V1L, BIOS L2.12, Ryzen 9 3900). Read again on 2026-12-14: the server can most
   likely have one, but turning it on probably means rebuilding the server the explorer shares.
   Mainnet starts without it (0100).
-- pgBackRest backups, the database's restore drill and upgrade policy.
+- The database's upgrade policy.
 - The agent's config under `cwagent`: the agent hands its `etc/` to `cwagent` at every start and
   its root wrapper translates it at the next one, so a compromised `cwagent` could make the agent
   root. A drop-in that restores a root-owned config first comes before mainnet (0038).
