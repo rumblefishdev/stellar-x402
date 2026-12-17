@@ -38,7 +38,9 @@ to what a seller can rely on. It can run beside 0191 and 0194.
    compared. Its steps are in the runbook (The database's restore drill).
    Testnet's passed on the server on 2026-12-17: backup `20261217-105903F`, the restore took 42 s and
    the copy opened in 2 s, every row was the same (327 settlements), and no WAL was missing in 14
-   days (20,646 segments). Left: `verify`, the passphrase comparison, then mainnet's.
+   days (20,646 segments). `verify` found nothing, in 19 minutes. The backup secret's passphrase opens the repository:
+   a restore of mainnet's backup away from the server used it on 2026-12-15, before mainnet had
+   tables. Left: mainnet's drill.
 2. The fee account's XLM or the daily budget: the account holds 20 XLM, while `global` allows 50 XLM
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
 3. 19 more channels: with one, payments settle one after another.
