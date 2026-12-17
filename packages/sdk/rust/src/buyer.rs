@@ -105,13 +105,17 @@ pub enum BuyerError {
     /// what an RPC returns unread would let a lying one have anything signed.
     #[error("the simulation asked for something else to be signed than the buyer's transfer")]
     UnexpectedAuthorization,
-    /// `upto` terms for more than the buyer accepts in their token, or in a token it was given no
-    /// limit for ([`Buyer::accept_up_to`]).
+    /// `upto` terms whose maximum is above the limit the buyer was given for their token
+    /// ([`Buyer::accept_up_to`]). Terms in a token it was given no limit for are not paid at all.
     #[error(
-        "the upto terms ask to authorize {max} base units of {asset}, above the buyer's limit in \
-         that token, or with no limit given for it"
+        "the upto terms ask to authorize up to {maximum} base units of {asset}, above the \
+         buyer's limit of {limit}"
     )]
-    AboveLimit { asset: String, max: u128 },
+    AboveLimit {
+        asset: String,
+        maximum: u128,
+        limit: u128,
+    },
     /// The operating system gave no random numbers for an `upto` payment's nonce and payment ID.
     #[error("no random numbers for the payment: {0}")]
     Random(String),
@@ -171,7 +175,7 @@ impl Offer {
         let required = required(payment_required)?;
         let (_, terms) = chosen(&required, limits)?;
         Ok(Self {
-            scheme: terms.scheme,
+            scheme: terms.scheme.scheme(),
             network: terms.network,
             asset: terms.asset.to_owned(),
             pay_to: terms.pay_to.to_owned(),
@@ -192,12 +196,13 @@ fn required(payment_required: &str) -> Result<Map<String, Value>, BuyerError> {
 }
 
 /// The terms a buyer pays of the ones a 402 offers: the first entry on a Stellar network that it
-/// can read and pay, in the seller's order, `exact` or, with `limits`, `upto`. When it can pay
-/// none, the error is the first such entry's.
+/// can read and pay, in the seller's order: `exact`, or `upto` in a token `limits` has a limit
+/// for. When it can pay none, the error is the first such entry's.
 ///
 /// The seller's order is the order of preference x402 gives `accepts`, and the one upstream's
-/// `x402Client` picks by. Without limits an `upto` entry is passed over unread, as it was before
-/// the buyer paid `upto`.
+/// `x402Client` picks by. An `upto` entry in a token with no limit is passed over unread, as a
+/// scheme the buyer does not pay, which is how every `upto` entry was passed over before the
+/// buyer paid `upto`.
 fn chosen<'a>(
     required: &'a Map<String, Value>,
     limits: &[Price],
@@ -205,15 +210,18 @@ fn chosen<'a>(
     let mut unread = BuyerError::NoTerms;
     let offered = required.get("accepts").and_then(Value::as_array);
     for terms in offered.into_iter().flatten() {
-        let scheme = match terms["scheme"].as_str() {
-            Some("exact") => Scheme::Exact,
-            Some("upto") if !limits.is_empty() => Scheme::Upto,
+        let Some(network) = network_of(terms) else {
+            continue;
+        };
+        let limit = match terms["scheme"].as_str() {
+            Some("exact") => None,
+            Some("upto") => match limit_for(limits, network, terms["asset"].as_str()) {
+                Some(limit) => Some(limit),
+                None => continue,
+            },
             _ => continue,
         };
-        if network_of(terms).is_none() {
-            continue;
-        }
-        match read(terms, scheme, limits) {
+        match read(terms, limit) {
             Ok(read) => return Ok((terms, read)),
             Err(error) if matches!(unread, BuyerError::NoTerms) => unread = error,
             Err(_) => {}
@@ -222,17 +230,46 @@ fn chosen<'a>(
     Err(unread)
 }
 
+/// The most the buyer authorizes with `upto` in `asset` on `network`: the last limit given for
+/// that token, or `None` when it was given none.
+fn limit_for(limits: &[Price], network: Network, asset: Option<&str>) -> Option<u128> {
+    let asset = asset?;
+    let limit = limits
+        .iter()
+        .rev()
+        .find(|limit| limit.asset_on(network) == asset);
+    limit.map(Price::amount)
+}
+
 /// The terms of one payment, as the buyer reads them.
 struct Terms<'a> {
-    scheme: Scheme,
+    scheme: Paid<'a>,
     network: Network,
     asset: &'a str,
     pay_to: &'a str,
     /// The price, or the maximum.
     amount: i128,
     max_timeout_seconds: u64,
-    /// For `upto`: the account or contract that authorizes the amount at settlement.
-    receiver_authorizer: Option<&'a str>,
+}
+
+/// The scheme of terms the buyer pays, with what `upto` adds to them.
+enum Paid<'a> {
+    Exact,
+    Upto {
+        /// The terms' `extra.receiverAuthorizer`, which authorizes the amount at settlement.
+        receiver_authorizer: &'a str,
+        /// The network's canonical UptoProxy: never one the terms name.
+        proxy: &'static str,
+    },
+}
+
+impl Paid<'_> {
+    fn scheme(&self) -> Scheme {
+        match self {
+            Self::Exact => Scheme::Exact,
+            Self::Upto { .. } => Scheme::Upto,
+        }
+    }
 }
 
 impl Buyer {
@@ -252,7 +289,9 @@ impl Buyer {
     }
 
     /// Pays `upto` terms in `max`'s token for at most `max`'s amount: the most a seller can then
-    /// settle for one request. A buyer given no such limit pays no `upto` terms at all.
+    /// settle for one request. `upto` terms in a token the buyer was given no limit for are passed
+    /// over as a scheme it does not pay, and terms above the limit are refused
+    /// ([`BuyerError::AboveLimit`]), with a later entry of the 402 paid if there is one it can pay.
     ///
     /// Once for each token the buyer pays `upto` in; for a token given twice the later limit
     /// counts. [`Price::usdc`] is the USDC of the terms' network, [`Price::token`] any token by
@@ -275,7 +314,8 @@ impl Buyer {
         self
     }
 
-    /// Fixes the clock at `unix_seconds`, so a test gets the same payment every time.
+    /// Fixes the clock of an `exact` payment at `unix_seconds`, so a test gets the same payment
+    /// every time. An `upto` payment's times are the latest ledger's, not the clock's.
     #[doc(hidden)]
     pub fn at(mut self, unix_seconds: u64) -> Self {
         self.now = Some(unix_seconds);
@@ -312,9 +352,9 @@ impl Buyer {
     /// it cannot name, a maximum above its limit) is passed over for a later one, and is the error
     /// only when no entry is left. What only the network tells, read once an entry is chosen, is
     /// the error at once: for `upto`, a `maxTimeoutSeconds` too short to settle in or longer than
-    /// an allowance lasts at the network's ledger close time. Nothing leaves the buyer's account here: the payment is a
-    /// signed authorization, and it is the seller's facilitator that settles it, once, within the
-    /// terms' `maxTimeoutSeconds`.
+    /// an allowance lasts at the network's ledger close time. Nothing leaves the buyer's account
+    /// here: the payment is a signed authorization, and it is the seller's facilitator that
+    /// settles it, once, within the terms' `maxTimeoutSeconds`.
     ///
     /// **For `exact`, whatever the seller asks is signed**: any amount, in any token, to any
     /// account. There is no limit here. Read the same header with [`Self::offer`] first and pay
@@ -324,8 +364,16 @@ impl Buyer {
         let required = required(payment_required)?;
         let (accepted, terms) = chosen(&required, &self.limits)?;
         let payload = match terms.scheme {
-            Scheme::Exact => json!({ "transaction": self.transaction(&terms).await? }),
-            Scheme::Upto => json!({ "authorization": self.authorization(&terms).await? }),
+            Paid::Exact => json!({ "transaction": self.transaction(&terms).await? }),
+            Paid::Upto {
+                receiver_authorizer,
+                proxy,
+            } => {
+                let authorization = self
+                    .authorization(&terms, receiver_authorizer, proxy)
+                    .await?;
+                json!({ "authorization": authorization })
+            }
         };
         // The payment as upstream's `x402Client` builds it: the terms it was made for, and the
         // 402's resource and extensions echoed.
@@ -414,13 +462,14 @@ impl Buyer {
     /// `maxTimeoutSeconds`; the allowance, and the signature with it, expire
     /// `ceil(maxTimeoutSeconds / ledgerCloseSeconds)` ledgers after the latest, the close time
     /// read from the network as the spec asks. The payment ID and the Soroban nonce are random.
-    async fn authorization(&self, terms: &Terms<'_>) -> Result<String, BuyerError> {
+    async fn authorization(
+        &self,
+        terms: &Terms<'_>,
+        authorizer: &str,
+        proxy: &str,
+    ) -> Result<String, BuyerError> {
         let network = terms.network;
         let rpc = self.rpc(network)?;
-        let proxy = network
-            .upto_proxy()
-            .expect("read() refuses a network without one");
-        let authorizer = terms.receiver_authorizer.expect("read() sets it for upto");
         let latest = self.ask(rpc, "getLatestLedger", Value::Null).await?;
         let ledger = sequence(&latest)?;
         // A string in the RPC's answer; a number is read too.
@@ -672,7 +721,7 @@ fn network_of(terms: &Value) -> Option<Network> {
 
 /// Upstream's `validateCreateAndSignPaymentInput`, and its refusal of terms whose fee the buyer
 /// would pay. For `upto` also what the spec asks of the terms, and the buyer's limit.
-fn read<'a>(terms: &'a Value, scheme: Scheme, limits: &[Price]) -> Result<Terms<'a>, BuyerError> {
+fn read(terms: &Value, limit: Option<u128>) -> Result<Terms<'_>, BuyerError> {
     let refuse = |why: &str| BuyerError::Terms(why.to_owned());
     let text = |field: &str| {
         terms[field]
@@ -701,29 +750,29 @@ fn read<'a>(terms: &'a Value, scheme: Scheme, limits: &[Price]) -> Result<Terms<
     sc_address(pay_to)?;
     let max_timeout_seconds = terms["maxTimeoutSeconds"].as_u64().filter(|it| *it > 0);
     let max_timeout_seconds = max_timeout_seconds.ok_or_else(|| refuse("no maxTimeoutSeconds"))?;
-    let receiver_authorizer = match scheme {
-        Scheme::Exact => None,
-        Scheme::Upto => {
+    let scheme = match limit {
+        None => Paid::Exact,
+        Some(limit) => {
             let authorizer = terms["extra"]["receiverAuthorizer"].as_str();
-            let authorizer = authorizer.ok_or_else(|| refuse("no extra.receiverAuthorizer"))?;
-            sc_address(authorizer)?;
-            if network.upto_proxy().is_none() {
-                return Err(refuse(&format!(
-                    "the upto scheme names no UptoProxy on {network}"
-                )));
-            }
-            let max = amount.unsigned_abs();
-            let limit = limits
-                .iter()
-                .rev()
-                .find(|limit| limit.asset_on(network) == asset);
-            if !limit.is_some_and(|limit| limit.amount() >= max) {
+            let receiver_authorizer =
+                authorizer.ok_or_else(|| refuse("no extra.receiverAuthorizer"))?;
+            sc_address(receiver_authorizer)?;
+            // The spec names the proxy per network, so that a seller cannot name another contract.
+            let proxy = network.upto_proxy().ok_or_else(|| {
+                refuse(&format!("the upto scheme names no UptoProxy on {network}"))
+            })?;
+            let maximum = amount.unsigned_abs();
+            if maximum > limit {
                 return Err(BuyerError::AboveLimit {
                     asset: asset.to_owned(),
-                    max,
+                    maximum,
+                    limit,
                 });
             }
-            Some(authorizer)
+            Paid::Upto {
+                receiver_authorizer,
+                proxy,
+            }
         }
     };
     Ok(Terms {
@@ -733,7 +782,6 @@ fn read<'a>(terms: &'a Value, scheme: Scheme, limits: &[Price]) -> Result<Terms<
         pay_to,
         amount,
         max_timeout_seconds,
-        receiver_authorizer,
     })
 }
 
