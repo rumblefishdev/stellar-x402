@@ -14,11 +14,8 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  AuthEntryRefusedError,
-  openBaoSigner,
-  SignerError,
-} from "../src/adapters/openbao-signer.js";
+import { AuthEntryRefusedError, openBaoSigner } from "../src/adapters/openbao-signer.js";
+import { SignerError } from "../src/adapters/openbao-transit.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { receiverEntry } from "../src/settlement/receiver-entry.js";
 import { clientInvocation, type UptoTerms } from "../src/settlement/verify-upto.js";
