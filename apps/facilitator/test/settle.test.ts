@@ -908,7 +908,7 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     });
   });
 
-  it("answers a repeat beside a reopened claim as not signed yet, without the old dead hash (review of #393)", async () => {
+  it("ends a reopened claim left unsigned at its budget, not answering pending with its old dead hash (review of #393)", async () => {
     const { settle, store } = setup(landing("expired", "ab".repeat(32)), {
       check: delegatedPassing,
       ...delegatedDeps(),
@@ -922,15 +922,20 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     expect(await store.get(uptoKey)).toMatchObject({ state: "claimed", hashes: ["ab".repeat(32)] });
     const started = Date.now();
     const repeat = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
-    // It waits for the other call's budget only, not `settleTimeoutMs` (2 s) for a hash that
-    // can't land, and names no transaction.
+    // The repeat waits for that call's budget only, not `settleTimeoutMs` (2 s) as if the dead
+    // hash were in flight, then ends the claim as one with no hash: a timeout the same payment
+    // reopens from, never `settlement_pending` on a hash that can't land.
+    expect(Date.now() - started).toBeLessThan(1_500);
     expect(repeat.response).toMatchObject({
       success: false,
-      errorReason: SETTLE_REASONS.pending,
-      errorMessage: "not signed yet: repeat the same payment",
-      transaction: "",
+      errorReason: SETTLE_REASONS.timeout,
+      errorMessage: expect.stringMatching(/^the earlier transaction can't land/),
+      extra: { retryable: true },
     });
-    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.timeout,
+    });
   });
 
   it("counts a reopened claim that ran out of budget unsigned as signed=false (review of #393)", async () => {
