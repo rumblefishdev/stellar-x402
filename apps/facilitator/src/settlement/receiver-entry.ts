@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Address, scValToBigInt, xdr } from "@stellar/stellar-sdk";
 import { settleArgs } from "./simulate-upto.js";
-import type { UptoTerms } from "./verify-upto.js";
+import { addressCredentials, type UptoTerms } from "./verify-upto.js";
 
 /**
  * Signs the fee account's authorization of one `settle_upto` call (ADR 0017 decision 1): the
@@ -63,7 +63,10 @@ function rootCall(entry: xdr.SorobanAuthorizationEntry): xdr.InvokeContractArgs 
     : undefined;
 }
 
-/** An entry's address credentials, or `undefined` for a source-account entry. */
+/**
+ * The fee account's own entry's address credentials, or `undefined` for any other kind: we build it
+ * with `Address` credentials ({@link receiverEntry}), so an `AddressV2` one isn't ours.
+ */
 function addressOf(
   entry: xdr.SorobanAuthorizationEntry,
 ): xdr.SorobanAddressCredentials | undefined {
@@ -99,7 +102,9 @@ export function receiverEntryProblem(
   if (Address.fromScAddress(call.contractAddress()).toString() !== proxy)
     return `the entry's contract isn't the UptoProxy ${proxy}`;
   if (entry.rootInvocation().subInvocations().length > 0) return "the entry has sub-invocations";
-  const client = addressOf(clientEntry);
+  // The client's entry may carry `AddressV2` credentials (CAP-71), as `/verify` accepts (review
+  // of #393, decision 4).
+  const client = addressCredentials(clientEntry);
   const clientCall = rootCall(clientEntry);
   const approve = clientEntry.rootInvocation().subInvocations()[0]?.function();
   if (

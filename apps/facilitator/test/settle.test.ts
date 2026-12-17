@@ -82,10 +82,15 @@ import {
   payerNonce,
   type Check,
 } from "../src/settlement/verify.js";
-import { receiverEntry, type AuthEntrySigner } from "../src/settlement/receiver-entry.js";
+import {
+  receiverEntry,
+  receiverEntryProblem,
+  type AuthEntrySigner,
+} from "../src/settlement/receiver-entry.js";
 import { settleArgs } from "../src/settlement/simulate-upto.js";
 import {
   UPTO_REASONS,
+  addressCredentials,
   clientInvocation,
   type UptoTerms,
   type VerifiedUpto,
@@ -375,19 +380,24 @@ const uptoTerms = (receiverAuthorizer = uptoSeller): UptoTerms => ({
   allowanceExpirationLedger: EXPIRATION,
 });
 
-/** The client's entry (unsigned: the checks are faked), with its own nonce. */
-const uptoEntry = (ofNonce: string, t = uptoTerms()) =>
-  new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(t.from).toScAddress(),
-        nonce: xdr.Int64.fromString(ofNonce),
-        signatureExpirationLedger: EXPIRATION,
-        signature: xdr.ScVal.scvVoid(),
-      }),
-    ),
+/**
+ * The client's entry (unsigned: the checks are faked), with its own nonce; `v2` gives it
+ * `AddressV2` credentials (CAP-71).
+ */
+const uptoEntry = (ofNonce: string, t = uptoTerms(), v2 = false) => {
+  const credentials = new xdr.SorobanAddressCredentials({
+    address: new Address(t.from).toScAddress(),
+    nonce: xdr.Int64.fromString(ofNonce),
+    signatureExpirationLedger: EXPIRATION,
+    signature: xdr.ScVal.scvVoid(),
+  });
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: v2
+      ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials)
+      : xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
     rootInvocation: clientInvocation(uptoProxy, t),
   });
+};
 
 /** The seller's entry for `settle_upto` with `actual`, under its own nonce. */
 const sellerEntry = (actual: bigint, t = uptoTerms(), sellerNonce = "7") =>
@@ -502,10 +512,10 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     uptoKey = `${network}:upto:${uptoClient}:${nonce}`;
   });
   const delegatedTerms = () => uptoTerms(feeAccount);
-  const delegatedPayload = (ofNonce: string): PaymentPayload => ({
+  const delegatedPayload = (ofNonce: string, v2 = false): PaymentPayload => ({
     x402Version: 2,
     accepted: uptoRequirements(UPTO_MAX, feeAccount),
-    payload: { authorization: uptoEntry(ofNonce, delegatedTerms()).toXDR("base64") },
+    payload: { authorization: uptoEntry(ofNonce, delegatedTerms(), v2).toXDR("base64") },
   });
   const delegated = (amount: bigint) => uptoRequirements(amount, feeAccount);
   /** `checkUpto`'s settle phase passing a delegated payment: no seller entry (slice 4). */
@@ -516,7 +526,7 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       entry,
       terms: delegatedTerms(),
       payer: uptoClient,
-      nonce: entry.credentials().address().nonce().toString(),
+      nonce: addressCredentials(entry)!.nonce().toString(),
       delegated: true,
       currentLedger: CURRENT,
       maxLedger: EXPIRATION,
@@ -569,6 +579,34 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       expect(own.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
     },
   );
+
+  // `/verify` accepts a client entry with `AddressV2` credentials, so `/settle` must settle one:
+  // the signer's own shape check ran on V1 only, and refused every `/settle` (review of #393,
+  // decision 4).
+  it("settles a client entry with AddressV2 credentials through the signer's shape check", async () => {
+    const signAuthEntry = vi.fn<AuthEntrySigner["signAuthEntry"]>(
+      async (entry, { clientEntry, expirationLedger }) => {
+        const problem = receiverEntryProblem(
+          feeAccount,
+          uptoProxy,
+          entry,
+          clientEntry,
+          expirationLedger,
+        );
+        if (problem) throw new Error(problem);
+        return signing()(entry, { clientEntry, expirationLedger, networkPassphrase: "" });
+      },
+    );
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce, true), delegated(300n), undefined, owner);
+    expect(answer.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit.mock.calls[0]![0].auth[0]!.toXDR("base64")).toBe(
+      uptoEntry(nonce, delegatedTerms(), true).toXDR("base64"),
+    );
+  });
 
   it("refuses a payTo nobody linked, even for a registered key", async () => {
     const { settle, submit } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
