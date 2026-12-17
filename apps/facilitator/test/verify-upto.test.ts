@@ -789,7 +789,7 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
     expect(upto?.maxLedger).toBe(CURRENT + 10);
   });
 
-  it("refuses a deadline fewer than 2 ledgers' seconds away at /settle only, before the simulation", async () => {
+  it("refuses a deadline fewer than 2 ledgers' seconds away, at /settle and /verify, before the simulation", async () => {
     // Sent that close, it would land after the deadline and fail on chain, the fee paid.
     const { deps, simulate } = setup();
     const minSeconds = BigInt(2 * CLOSE_SECONDS);
@@ -798,14 +798,16 @@ describe("checkUpto at /settle (self-managed, 0015 slice 3)", () => {
       response: refused(UPTO_REASONS.expired),
     });
     expect(simulate).not.toHaveBeenCalled();
-    // /verify comes before the seller serves, with the whole window still ahead: no margin there.
+    // /verify refuses it too: the client picks the deadline, and the seller would serve a payment
+    // /settle must refuse (second review of #391).
     await expect(
       checkUpto(
         deps,
         payload(await entry(short)),
         requirements({ extra: { areFeesSponsored: true, receiverAuthorizer: seller } }),
       ),
-    ).resolves.toMatchObject({ response: { isValid: true } });
+    ).resolves.toMatchObject({ response: refused(UPTO_REASONS.expired) });
+    expect(simulate).not.toHaveBeenCalled();
     const edge = sellerTerms({ deadline: NOW + minSeconds });
     const { response } = await settle(deps, edge, "300", receiver(edge, 300n));
     expect(response.isValid).toBe(true);
