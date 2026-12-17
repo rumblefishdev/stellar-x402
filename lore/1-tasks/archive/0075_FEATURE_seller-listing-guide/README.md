@@ -2,13 +2,14 @@
 id: "0075"
 title: "Seller guide to getting a service listed in the Bazaar"
 type: FEATURE
-status: active
+status: completed
 owner: bstruzyk
 milestone: 3
 related_adr: ["0001", "0008", "0010"]
 related_tasks: ["0063", "0085", "0102", "0163", "0094", "0164", "0107", "0190"]
 tags: [docs, bazaar, dev-tools, priority-medium, effort-small]
-links: []
+links:
+  - "https://github.com/rumblefishdev/stellar-x402/pull/392"
 history:
   - date: "2026-10-27"
     status: backlog
@@ -122,6 +123,13 @@ history:
       Criteria 1, 4 and 6 met by a timed testnet run of the guide as it stands, with its pay.ts
       and a contract payTo: the route listed 7:07 after the account was created
       (notes/R-testnet-runs.md).
+  - date: "2026-12-17"
+    status: completed
+    who: bstruzyk
+    note: >
+      PR #392 merged (21 commits), approved by akot once the review's points were fixed. The
+      seller guide in docs/developer-guide/, all six criteria met on testnet. Upstream's link to
+      it is 0190.
 ---
 
 # Seller guide to getting a service listed in the Bazaar

@@ -30,7 +30,8 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 - A key sent early is harmless: testnet doesn't read it.
 - The explorer's API: rumblefishdev/soroban-block-explorer#812 lets it send a key, off until its
   config names the key's secret (that repository's task 0698).
-- The Prices API: the same change is written, and waits for write access to its repository.
+- The Prices API: rumblefishdev/stellar-prices-api#461 does the same, off until the key's secret
+  exists (that repository's task 0368).
 
 ## Implementation
 
