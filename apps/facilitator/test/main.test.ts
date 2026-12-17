@@ -421,8 +421,7 @@ describe("main()", () => {
       });
       // Linked, the call passes the owner check and reaches the checks, which refuse the entry.
       const linked = (await (await settle(bearer)).json()) as { errorReason?: string };
-      expect(linked.errorReason).toBeDefined();
-      expect(linked.errorReason).not.toBe("settle_upto_stellar_caller_not_payto_owner");
+      expect(linked.errorReason).toBe("invalid_upto_stellar_payload_malformed");
     } finally {
       await app.close();
     }
