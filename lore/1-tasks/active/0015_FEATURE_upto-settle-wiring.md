@@ -129,6 +129,13 @@ history:
     note: >
       Adam requested changes on #391 (slice 3): three paths left a seller who served unpaid.
       Decisions on each point recorded under "Decisions (review of #391)".
+  - date: "2026-12-17"
+    status: active
+    who: okarcz
+    note: >
+      Adam requested changes on #393 (slice 4) at f07d3014: three blockers (an AddressV2 client
+      entry never signed, a txBadSeq attempt left `sent` so the payment never reopens, a late
+      `resolved` ending a reopened claim). Decisions recorded under "Decisions (review of #393)".
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -409,7 +416,8 @@ Decided by okarcz on 2026-12-16, before any code.
    transaction's `maxLedger`, passed to the pool for this call.
 8. **A sent envelope past its bound reopens only on a strict nonce read.** The facilitator reads
    the client's nonce entry; unused reopens the record and signs a new entry for the same amount,
-   and a failed read answers 503 rather than guess (ADR 0017 decision 5).
+   and a failed read answers 200 `settle_exact_stellar_rpc_unavailable`, `retryable: true`,
+   rather than guess (ADR 0017 decision 5; was "503" until the review of #393, decision 2).
 9. **A retired receiver authorizer waits** (ADR 0017 decision 6). Slice 4 signs only for the
    current fee account, so the fee account must not be rotated while facilitator-delegated `upto`
    runs: a rotation would leave payments in flight unpaid. This must be built before mainnet
@@ -501,6 +509,54 @@ blockers were checked against the code first; Adam reproduced each on testnet.
 8. **Docs:** decision 2 of the first review reads "any record"; `/verify`'s message tells the seller
    to settle at `/settle`; the README's rows and "`upto` after serving"; the stale threat-model
    text. The review's follow-ups are task 0193.
+
+## Decisions (review of #393)
+
+Decided by okarcz on 2026-12-17, on Adam's review of #393 (slice 4, at `f07d3014`). Each point was
+checked against `25066745`, after the rebase onto #391's second-review fixes. #391's findings 1–3
+and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) are fixed there.
+
+1. **`/verify` refuses a delegated payment whose payTo has no link that counts.** It reads the
+   link by the offer's payTo, with no key, and refuses before the seller serves: no link, or an
+   `operator` link off testnet (slice 4 decision 2). Without it the seller served and every
+   `/settle` answered `caller_not_payto_owner`. Rejected: only documenting that the link must
+   exist before serving.
+2. **A failed nonce read before a reopen answers 200 `rpc_unavailable`,** `retryable: true`, as the
+   code already does and as every other `/settle` refusal answers; slice 4 decision 8 is reworded.
+   Both refuse to guess, so neither settles twice. A test covers a read that fails or times out
+   before an `expired` record reopens. Rejected: a 503.
+3. **A refused entry shape is its own final reason, with a metric** (Adam's suggestion). After the
+   V2 fix (point 4) only a bug of ours or an attack reaches `AuthEntryRefusedError`, so it isn't
+   wrapped as `transaction_signing_failed` (`retryable: true`, read as OpenBao down). Rejected:
+   the shared reason with a metric only.
+4. **The client's entry may carry `AddressV2` credentials** at `/settle`, as `/verify` accepts:
+   `receiverEntryProblem` reads them as `verify-upto.ts` does. V2 cases in the signer and settler
+   tests.
+5. **A classified error writes a sent attempt `dead`.** After `txBadSeq` and a failed rebuild, the
+   last attempt stayed `sent`, so `reopen` (every attempt `dead`) refused for good while each answer
+   said `retryable: true`. The pool's classified error says the envelope won't land.
+6. **A late `resolved` for a dead attempt only marks attempts.** When the hash's attempt is already
+   `dead` and the result isn't `success` or `failed`, `resolved()` writes the attempt and leaves the
+   record, so it can't end a reopened claim whose new envelope lands. Passing the claim isn't
+   enough: the record is read after the reopen.
+7. **`replay()` and the budget answer treat a `claimed` record as unsigned,** as reconcile does:
+   a repeat beside a reopened claim doesn't wait for, or name, the old dead hash.
+8. **`linkOf` is bounded and inside the call's budget,** with tests for a lookup that fails or
+   hangs.
+9. **The signer pins the network passphrase at startup,** beside `uptoProxy`, and refuses an
+   entry for another network.
+10. **Testnet spend with delegated `upto`:** its settlements carry an account, so while delegated
+    `upto` is on, testnet keeps spend records for the longest window (the monthly quota sees the
+    month) and checks `free` ≤ `global` at startup. Rejected: documenting both as testnet limits.
+11. **Tests for the mutants that survived,** first two payTos linked to different owners and each of
+    `receiverEntryProblem`'s argument checks; then the owner check before the lookup, the delegated
+    simulation check, the client's debit, the amount argument, which `upto` rejections stay final,
+    and the rest of Adam's list. The `main.test.ts` "linked" case asserts one reason.
+12. **Docs:** the README's reopen rows (`transaction_expired`, "never reopened", "only after the
+    expiry"), the delegated `expiration_too_soon` row, "API keys on pubnet" and `openapi.json` (a
+    delegated `upto` `/settle` on testnet needs a key), the self-managed `expired` advice, the
+    fee account rotation limit in the runbook and 0171. The live script revokes its keys and
+    unlinks; the PR body gets the delegated testnet run on the final head.
 
 ## Acceptance Criteria
 
