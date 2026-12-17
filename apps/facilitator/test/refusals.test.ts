@@ -411,6 +411,26 @@ describe("verifyWithRefusals (0086)", () => {
       expect(await store.get(uptoKey())).toMatchObject({ state: "success" });
     });
 
+    it.each(["rejected", "expired"] as const)(
+      "refuses a payment whose record ended %s, as any record (review of #391, decision 2)",
+      async (state) => {
+        // Even one that may still reopen: the seller already served it, so it settles at /settle.
+        const { inner, verify, store } = setup();
+        const p = uptoPayload();
+        await claimFor(store, p);
+        await store.transition(uptoKey(), "claimed", {
+          state,
+          errorReason: "settle_exact_stellar_no_channels",
+          updatedAt: 2_000,
+        });
+        expect(await verify(p, uptoRequirements)).toMatchObject({
+          isValid: false,
+          invalidReason: "invalid_upto_stellar_payload_nonce_used",
+        });
+        expect(inner).not.toHaveBeenCalled();
+      },
+    );
+
     it("refuses a payment whose settlement is under way", async () => {
       const { inner, verify, store } = setup();
       const p = uptoPayload();

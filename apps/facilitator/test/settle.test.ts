@@ -546,9 +546,14 @@ describe("createSettler, upto (0015 slice 3)", () => {
     const { settle, submit } = setup(landing(), { check: uptoPassing, ...uptoDeps });
     await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
     const again = await settle(uptoPayload(nonce, 1000n), uptoRequirements(1000n));
-    expect(again.response).toMatchObject({
+    // No advice: neither a repeat nor a new payment settles another amount of this one.
+    expect(again.response).toEqual({
       success: false,
       errorReason: UPTO_SETTLE_REASONS.nonceUsed,
+      errorMessage: "this payer's nonce was already used for a different payment",
+      payer: uptoClient,
+      transaction: HASH,
+      network,
     });
     expect(submit).toHaveBeenCalledOnce();
   });
