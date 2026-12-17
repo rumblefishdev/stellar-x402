@@ -33,6 +33,9 @@ once 0015 lists `upto`, a `scheme=upto` query finds the entries that accept it.
   `http/search.ts`.
 - An upsert merges `accepts` by `scheme + network + asset` (`adapters/rules.ts`), so one entry can
   hold both `exact` and `upto`.
+- `pnpm seed` lists a seller's `upto` offers too, while #391 keeps `upto` payments out of the catalog
+  until this task. Mainnet's seeding of 2026-12-17 wrote none (1,553 listings, all `exact`), but a
+  later run can.
 - This touches the Discovery code, so agree with whoever owns it at the time before starting.
 
 ## Implementation
