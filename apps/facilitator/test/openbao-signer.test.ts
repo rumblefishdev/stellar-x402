@@ -405,6 +405,22 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     expect(fake.signs).toEqual([]);
   });
 
+  // The network is the signer's own, pinned at startup, not the caller's (review of #393,
+  // decision 9): a caller passing another network's passphrase gets nothing signed.
+  it("refuses an entry for another network than its own, before OpenBao", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, undefined, proxy);
+    const error = await failure(
+      signer.signAuthEntry(receiverEntry(proxy, terms, 300n), {
+        ...opts(),
+        networkPassphrase: Networks.PUBLIC,
+      }),
+    );
+    expect(error).toBeInstanceOf(AuthEntryRefusedError);
+    expect((error as Error).message).toContain("another network than stellar:testnet");
+    expect(fake.signs).toEqual([]);
+  });
+
   it("refuses every entry when it wasn't given the UptoProxy", async () => {
     const fake = await started();
     const { signer } = setup(fake);
