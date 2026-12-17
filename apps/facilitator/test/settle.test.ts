@@ -843,6 +843,42 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     });
   });
 
+  it("reopens after txBadSeq and a rebuild that failed to sign, and the repeat settles (review of #393)", async () => {
+    // The first envelope was sent and refused with `txBadSeq`; the rebuild's signing failed (OpenBao
+    // sealed), so the pool throws with that envelope as the last, `sent: "yes"`, attempt.
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (!first) return landing()(opts);
+      first = false;
+      await opts.onSigned?.("ab".repeat(32), BOUNDS);
+      throw Object.assign(new SigningError("transaction", "OpenBao is sealed"), {
+        attempts: [{ hash: "ab".repeat(32), sent: "yes" }],
+      });
+    };
+    const { settle, store, submit } = setup(behaviour, {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+    });
+    const failed = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(failed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.transactionSigning,
+      extra: { retryable: true },
+    });
+    expect((await store.attempts(uptoKey)).map((a) => [a.state, a.errorCode])).toEqual([
+      ["dead", "txBadSeq"],
+    ]);
+    // The same payment, repeated as advised, reopens and settles with a new envelope.
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "success",
+      hashes: ["ab".repeat(32), HASH],
+      reopened: 1,
+    });
+  });
+
   it("doesn't reopen an expired payment once the checks read its nonce as used", async () => {
     let used = false;
     const check: Check = async (p, r, trace, phase) =>
@@ -2334,31 +2370,6 @@ describe("createSettler", () => {
     expect((await store.attempts(key)).map((a) => [a.hash, a.state, a.errorCode])).toEqual([
       [HASH, "dead", "txBadSeq"],
     ]);
-  });
-
-  it("reopens after txBadSeq and a rebuild that failed to sign, and the repeat settles (review of #393)", async () => {
-    // The first envelope was sent and refused with `txBadSeq`; the rebuild's signing failed, so
-    // the pool throws with that envelope as the last, `sent: "yes"`, attempt.
-    const OTHER = "b".repeat(64);
-    let calls = 0;
-    const { settle, store, submit } = setup(async (opts) => {
-      calls += 1;
-      if (calls > 1) return landing("success", OTHER)(opts);
-      await opts.onSigned?.(HASH, BOUNDS);
-      throw Object.assign(new SigningError("transaction", "OpenBao is sealed"), {
-        attempts: [{ hash: HASH, sent: "yes" }],
-      });
-    });
-    expect((await settle(payload(), requirements)).response).toMatchObject({
-      success: false,
-      errorReason: SETTLE_REASONS.transactionSigning,
-    });
-    expect((await store.attempts(key)).map((a) => a.state)).toEqual(["dead"]);
-    // The same payment, repeated as advised, reopens and settles with a new envelope.
-    const repeat = await settle(payload(), requirements);
-    expect(repeat.response).toMatchObject({ success: true, transaction: OTHER });
-    expect(submit).toHaveBeenCalledTimes(2);
-    expect(await store.get(key)).toMatchObject({ state: "success", hashes: [HASH, OTHER] });
   });
 
   /** As the pool does: a hook that throws means this envelope is not sent. */
