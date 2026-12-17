@@ -2,7 +2,8 @@
 id: "0186"
 title: "Rust buyer: pay with upto, and sign the newer address credentials"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: ["0001"]
 related_tasks: ["0140", "0015", "0034", "0163"]
@@ -22,6 +23,10 @@ history:
     note: >
       Renumbered from 0182 before the merge: `develop` had given that number to the e2e suite's
       `upto` paths.
+  - date: "2026-12-17"
+    status: active
+    who: akot
+    note: "Started."
 ---
 
 # Rust buyer: pay with upto, and sign the newer address credentials
