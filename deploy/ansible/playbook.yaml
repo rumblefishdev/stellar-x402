@@ -573,13 +573,30 @@
 
     # Where the tunnel reaches the router: no facilitator joins it, so none can call the router,
     # and through it another network's facilitator, as if from outside. Made here for the same
-    # reason, and internal: the tunnel's route out is testnet's `edge`.
+    # reason, and internal: the tunnel's route out is `x402-tunnel`, below.
     - name: The tunnel's network to the router
       ansible.builtin.shell: >-
         docker network inspect x402-entry > /dev/null 2>&1 ||
         docker network create --internal --subnet 172.31.200.128/28 x402-entry
       register: entry_network
       changed_when: entry_network.stdout != ""
+
+    # The tunnel's route out, with nothing else on it. The only one made here that isn't internal.
+    - name: The tunnel's network to Cloudflare
+      ansible.builtin.shell: >-
+        docker network inspect x402-tunnel > /dev/null 2>&1 ||
+        docker network create --subnet 172.31.200.192/28 x402-tunnel
+      register: tunnel_network
+      changed_when: tunnel_network.stdout != ""
+
+    # Where the tunnel reaches the portal. Not the router's network: there the portal could call the
+    # router with a client address of its choice (ADR 0011, "The client IP").
+    - name: The tunnel's network to the portal
+      ansible.builtin.shell: >-
+        docker network inspect x402-portal > /dev/null 2>&1 ||
+        docker network create --internal --subnet 172.31.200.208/28 x402-portal
+      register: portal_network
+      changed_when: portal_network.stdout != ""
 
     # The metrics agent's network to testnet's facilitator alone (ADR 0016), made here for the
     # same reason: testnet's compose file and the agent's both take it as external, so a
