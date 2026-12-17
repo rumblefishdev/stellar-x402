@@ -704,7 +704,8 @@ seller adds `payload.receiverAuthorization`, its signed entry for exactly that c
   least 2 ledgers after the latest, the pool's floor
   (`invalid_upto_stellar_payload_receiver_authorization`). The payment's deadline must be at least
   2 ledgers' seconds away (`invalid_upto_stellar_payload_expired`): sent closer, it would land after
-  it and fail on chain with the fee paid.
+  it and fail on chain with the fee paid. `/verify` asks the same of the deadline, since the client
+  picks it: a payment `/settle` must refuse is never served.
 - **One enforcing simulation at the actual amount** with both signed entries, sourced from the fee
   account, before the claim: it checks both signatures (a `C…` client's and a `C…` seller's too),
   both nonces, writes of `from` −actual and `payTo` +actual with the allowance keeping the maximum
@@ -716,9 +717,16 @@ seller adds `payload.receiverAuthorization`, its signed entry for exactly that c
   call is checked again, and can settle the same entry until its allowance expires.
 - **One payment is the client's entry and the actual amount.** The record's fingerprint leaves out
   the seller's entry, so a seller that signs its entry again repeats the same payment: a success is
-  answered `…_already_settled`, and a record closed with nothing sent reopens, as for `exact`. Its
-  validity is the client's entry's. Another amount under the same entry is
-  `invalid_upto_stellar_payload_nonce_used`.
+  answered `…_already_settled`, and a record closed with nothing sent reopens. Its validity is the
+  client's entry's. Another amount under the same entry is
+  `invalid_upto_stellar_payload_nonce_used`. `upto`'s records have their own key,
+  `network:upto:payer:nonce`, so an `exact` payload carrying the client's nonce, signed or not,
+  can't close an `upto` payment.
+- **Any ending with nothing sent reopens,** not only `exact`'s "nothing sent" ones: a spend budget,
+  a breaker, the quota, the fee ceiling, a record write, the pool's simulation (the client moved its
+  funds out, then back) and an error of ours too. The seller has served by then, and the client's
+  entry stays valid until its allowance ends, so the repeat runs the checks and the simulation again
+  and settles once the cause is gone. A nonce another transaction used never reopens.
 - **The pool** submits `settle_upto` with both entries unchanged, under `UPTO_MAX_FEE_STROOPS` in
   place of `MAX_FEE_STROOPS`, and checks its own simulation the same way. The transaction is bounded
   by the earlier of the two entries' expiries, capped at the latest ledger plus
@@ -738,7 +746,9 @@ seller adds `payload.receiverAuthorization`, its signed entry for exactly that c
   on chain the client's nonce stays unused until its entry expires, so another facilitator could
   still settle it with a new authorization from the seller. A record whose write fails answers
   `settle_exact_stellar_record_write_failed` with "repeat the same payment": the claim has no
-  hash, so the repeat reopens it.
+  hash, so it reopens, but only once the first call's budget has ended: a repeat before then waits
+  for that call, and the first repeat after it answers `settle_exact_stellar_timeout` as it ends the
+  claim. The next one settles.
 - **`/verify` reads the record too:** a payment `/settle` has a record of, settled at 0 or any
   amount, or still settling, answers `invalid_upto_stellar_payload_nonce_used` there, so the same
   payload isn't served twice while its nonce is unused on chain. The store not answering is a 503.
@@ -786,7 +796,7 @@ unlocks one response.
 | `settle_exact_stellar_simulation_failed`             | an earlier hash, if any | the settlement's simulation failed, e.g. the payer's balance                                                                                                                                     | check the payer, then sign a new payment as below                                                         |
 | `settle_exact_stellar_unexpected_balance_changes`    | an earlier hash, if any | the transaction moves something other than the one payment                                                                                                                                       | refuse: the payment is malformed; any corrected one as below                                              |
 | `settle_exact_stellar_payer_not_authorized`          | an earlier hash, if any | the payment's auth was never used by the token: its `transfer` doesn't require the payer's signature                                                                                             | sign a new payment in another asset, as below                                                             |
-| `settle_exact_stellar_record_write_failed`           | an earlier hash, if any | a new envelope wasn't sent: its hash couldn't be stored, or the budget ran out                                                                                                                   | sign a new payment after `extra.expirationLedger` (see below)                                             |
+| `settle_exact_stellar_record_write_failed`           | an earlier hash, if any | a new envelope wasn't sent: its hash couldn't be stored, or the budget ran out; `upto`: also a zero amount whose record wasn't written                                                           | sign a new payment after `extra.expirationLedger` (see below); `upto`: repeat while `extra.retryable`     |
 | `settle_exact_stellar_spend_limit_payer`             | —                       | this payer used its fee budget for the window                                                                                                                                                    | the buyer waits, then signs a new payment as below                                                        |
 | `settle_exact_stellar_spend_limit_pay_to`            | —                       | fees of payments to this `payTo`, whoever paid, filled its budget                                                                                                                                | wait, or ask the operator for a higher limit; a new payment as below                                      |
 | `settle_exact_stellar_spend_limit_asset`             | —                       | this asset used its fee budget for the window                                                                                                                                                    | sign a new payment in another asset, as below                                                             |
@@ -805,17 +815,20 @@ unlocks one response.
 | `settle_exact_stellar_transaction_submission_failed` | the hash                | refused by the network before inclusion                                                                                                                                                          | sign a new payment after `extra.expirationLedger` (see below)                                             |
 | `settle_exact_stellar_transaction_expired`           | the hash                | not included before its ledger bound, the payer's auth expiry; before 0073, its 60 s time bound; `upto`: the earlier entry's expiry, capped at `MAX_VALIDITY_LEDGERS`, or the payment's deadline | sign a new payment                                                                                        |
 | `invalid_exact_stellar_*`, `invalid_network`         | —                       | the `/verify` checks, rerun by `/settle`, refused the payment                                                                                                                                    | fix the problem; for `invalid_exact_stellar_payload_fee_exceeds_maximum`, see notes below                 |
-| `invalid_upto_stellar_*`, before the claim           | —                       | `upto`: the checks refused the payment; nothing was recorded                                                                                                                                     | fix it (the seller's own entry: sign it again) and repeat the same payment, until its allowance expires   |
+| `invalid_upto_stellar_*`, before the claim           | —                       | `upto`: the checks refused the payment; nothing was recorded                                                                                                                                     | the seller's own entry or amount: fix it and repeat; `…_expired` or the client's signature: a new payment |
 | `invalid_upto_stellar_payload_nonce_used`            | the stored hash, if any | `upto`: this entry already settled here, at another amount, or its nonce is used on chain                                                                                                        | don't settle it again: the payment is spent                                                               |
-| `invalid_upto_stellar_*`, after the claim            | an earlier hash, if any | `upto`: the pool's own simulation refused it (`…_unexpected_balance_change`, `…_simulation_failed`, `…_fee_exceeds_maximum`); the record closes                                                  | the payment won't settle here: see "`upto` after serving" below                                           |
+| `invalid_upto_stellar_*`, after the claim            | an earlier hash, if any | `upto`: the pool's own simulation refused it (`…_unexpected_balance_change`, `…_simulation_failed`, `…_fee_exceeds_maximum`); nothing was sent                                                   | repeat the same payment while `extra.retryable`: see "`upto` after serving" below                         |
 | `unsupported_scheme`                                 | —                       | `upto` while `UPTO_VERIFY` is off, or a facilitator-delegated `upto` payment; nothing was recorded                                                                                               | settle it elsewhere                                                                                       |
 | `unexpected_settle_error`                            | an earlier hash, if any | an error of ours after the claim                                                                                                                                                                 | sign a new payment as below, and tell us                                                                  |
 
 **`upto` after serving.** An `upto` seller settles after it served, so "sign a new payment" means
-asking the client for one: the request served is unpaid. `/verify` before serving is the seller's
-protection; the answers above that end a payment come from what changed after it (the client moved
-its funds or changed its signers, the network fee rose), as for `exact`, within short windows. A
-success answers `amount`, and for 0 `transaction: ""`.
+asking the client for one: the request served is unpaid. So for `upto` every answer with no
+`transaction` reopens on a repeat of the same payment while `extra.retryable`, the spend, breaker,
+quota and fee answers above too: the seller repeats once the cause is gone, until the client's
+allowance or the payment's deadline ends. Only an envelope that was sent, a nonce another
+transaction used, or the deadline (then `retryable` is `false`) end it. `/verify` before serving
+is the seller's protection against the rest. A success answers `amount`, and for 0
+`transaction: ""`.
 
 "An earlier hash, if any": a refusal after a `txBadSeq` rebuild carries the last stored hash.
 `transaction` is the last stored hash; it may never have reached the network.
