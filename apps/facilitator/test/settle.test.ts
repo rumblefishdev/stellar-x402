@@ -1405,6 +1405,28 @@ describe("createSettler", () => {
       });
     });
 
+    it("answers its own reason when the pool's simulation failed at the bound on a used nonce (second review of #391)", async () => {
+      // A simulation that fails within 2 ledgers of the bound ends as the bound (review of #391,
+      // decision 1). The nonce is still read, or a payment that landed elsewhere would be told
+      // to pay again.
+      const nonceUsed = vi.fn(async () => true);
+      const { settle, store } = setup(
+        async () => {
+          throw new LedgerBoundError("HostError: Error(Auth, ExistingValue)");
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: "",
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
+      expect(await store.get(key)).toMatchObject({
+        state: "rejected",
+        errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      });
+    });
+
     it("doesn't read the nonce after any other refusal", async () => {
       const nonceUsed = vi.fn(async () => true);
       const { settle } = setup(
