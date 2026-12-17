@@ -103,9 +103,11 @@ export function verifyWithRefusals(verify: Verify, deps: RefusalDeps): Verify {
     return {
       isValid: false,
       invalidReason: UPTO_REASONS.nonceUsed,
+      // A record that may still reopen belongs to a request the seller already served: the seller
+      // repeats it at /settle (second review of #391).
       invalidMessage:
         `this payment was already sent to /settle here (record ${existing.state}): it pays for ` +
-        `one request only`,
+        `one request only; the seller that served it settles it at /settle`,
       payer: parts.payer,
     };
   };

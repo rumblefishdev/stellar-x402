@@ -404,7 +404,7 @@ describe("verifyWithRefusals (0086)", () => {
         invalidReason: "invalid_upto_stellar_payload_nonce_used",
         invalidMessage:
           "this payment was already sent to /settle here (record success): it pays for one " +
-          "request only",
+          "request only; the seller that served it settles it at /settle",
         payer,
       });
       expect(inner).not.toHaveBeenCalled();
