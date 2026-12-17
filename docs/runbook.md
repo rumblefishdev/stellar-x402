@@ -2933,12 +2933,14 @@ image, below) or a new passphrase. Not during a deploy or around 02:30 UTC, the 
 The live database keeps running, and the drill only reads it. The copy has volumes of its own, no
 network and no port, and archives no WAL. Everything the drill makes is named `x402-drill-…`.
 
-Use one `bash` shell on the server for all six steps, and paste one block at a time. **If a step
-fails or the shell is lost, go to step 6,** then start again from step 1.
+Use one `bash` shell on the server for all six steps, and paste one block at a time, with its `{`
+and `}`: without them `sudo` swallows the lines pasted after it. **If a step fails or the shell is
+lost, go to step 6,** then start again from step 1.
 
 1. **The network and the space:**
 
    ```sh
+   {
    n=testnet   # then pubnet
    dc() { sudo /usr/local/libexec/x402/x402-compose $n "$@"; }
    live() { dc exec -T postgres-$n psql -U postgres -d x402 -XAtq -v ON_ERROR_STOP=1; }
@@ -2946,6 +2948,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    sudo docker ps -aq --filter name=x402-drill-; sudo docker volume ls -q --filter name=x402-drill-   # nothing
    live <<< "SELECT pg_size_pretty(pg_database_size('x402'))"
    df -h "$(sudo docker info --format '{{.DockerRootDir}}')"
+   }
    ```
 
    The copy takes the database's size and up to about 1 GB more. The disk must stay under 80%,
@@ -2957,6 +2960,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    stops the copy. `check` comes last: it waits until the WAL up to there is in the repository.
 
    ```sh
+   {
    sudo systemctl start x402-backup-$n@$n && echo "backup ok"   # backup ok
    d=$(umask 077; mktemp -d /tmp/x402-drill-rows.XXXXXX)
    rows="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
@@ -2967,12 +2971,14 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    COMMIT;"
    live <<< "$rows" > "$d/live" && lsn=$(head -n 1 "$d/live") && echo "$lsn"   # such as 0/5000028
    dc run --rm --no-deps pgbackrest-$n --stanza=$n check   # … check command end: completed successfully
+   }
    ```
 
 3. **The restore** into two new volumes: the files, then the WAL from the backup's first segment
    on. Its container mounts the live volume too, read-only, and writes only to the new ones.
 
    ```sh
+   {
    for v in x402-drill-postgres x402-drill-wal; do
      sudo docker volume create $v && sudo /usr/local/libexec/x402/x402-pg-owner $v   # … chowning it to 5432:5432
    done
@@ -2983,10 +2989,11 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
        "--recovery-option=restore_command=cp /wal-restore/%f %p"
      first=$(sed -n "s/^START WAL LOCATION:.*(file \([0-9A-F]*\))/\1/p" /restore/18/docker/backup_label)
      id=$(pgbackrest repo-ls "archive/$PGBACKREST_STANZA" | sort -t- -k2n | tail -n 1)   # the current cluster
-     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA/$id" | grep -oE "[0-9A-F]{24}" | sort -u | sed -n "/$first/,\$p"); do
+     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA/$id" | grep -oE "[0-9A-F]{24}-" | tr -d - | sort -u | sed -n "/$first/,\$p"); do
        pgbackrest archive-get "$f" "/wal-restore/$f"
      done
      echo "WAL segments: $(ls /wal-restore | wc -l)"' sh "$lsn"
+   }
    ```
 
    It prints `restore backup set` with today's label, and ends with `WAL segments:` and a number
@@ -2995,6 +3002,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
 4. **The copy starts** and replays that WAL up to step 2's position:
 
    ```sh
+   {
    img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/$n/compose.yaml)
    sudo docker run -d --name x402-drill-postgres --network none --user 5432:5432 --memory 1g \
      --tmpfs /var/run/postgresql:uid=5432,gid=5432,mode=0700 \
@@ -3002,6 +3010,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
      "$img" postgres -c archive_mode=off
    time for i in $(seq 60); do [ "$(copy <<< 'SELECT pg_is_in_recovery()' 2> /dev/null)" = f ] && break; sleep 2; done
    sudo docker logs x402-drill-postgres 2>&1 | grep 'recovery stopping\|recovery ended\|ready to accept connections'
+   }
    ```
 
    It prints `recovery stopping before WAL location (LSN)` with step 2's position or one just after
@@ -3011,6 +3020,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
 5. **The comparison,** then the rest of the repository:
 
    ```sh
+   {
    copy <<< "$rows" > "$d/copy"
    sed 1d "$d/copy" | cut -d'|' -f1 | sort | uniq -c   # the rows per table; an empty one has no line
    diff <(sed 1d "$d/live" | sort) <(sed 1d "$d/copy" | sort) && echo "every row is the same"
@@ -3027,6 +3037,7 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
        last=$i
      done
      [ -n "$f" ] && [ -z "$gap" ] && echo "no WAL missing from $first to $f"'
+   }
    ```
 
    ```sh
@@ -3062,10 +3073,12 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    "No such container" is normal for one that was never made or is already gone:
 
    ```sh
+   {
    sudo docker rm -f x402-drill-restore x402-drill-postgres
    sudo docker volume rm -f x402-drill-postgres x402-drill-wal
    rm -rf /tmp/x402-drill-rows.*
    sudo docker ps -aq --filter name=x402-drill-; sudo docker volume ls -q --filter name=x402-drill-   # nothing
+   }
    ```
 
 Record the result in the task that ran it: the date, the network, the backup's label, how long
