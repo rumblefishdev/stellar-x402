@@ -1,4 +1,4 @@
-import { Address, Asset, Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Keypair, StrKey, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import type { UptoTerms } from "../src/settlement/verify-upto.js";
 
 /** Ledger entries and their changes, as the RPC returns them in `stateChanges` (task 0015). */
@@ -134,6 +134,47 @@ export function xlmChanges(t: UptoTerms, proxy: string) {
         t.token,
         allowanceKey(t.from, proxy),
         allowanceVal(0n),
+        xdr.ContractDataDurability.temporary(),
+      ),
+    ),
+  ];
+}
+
+/** A holder's XLM: an account entry for a `G…` one, the SAC's `Balance` entry for a `C…` one. */
+function holding(t: UptoTerms, holder: string, balance: bigint): xdr.LedgerEntry {
+  return StrKey.isValidContract(holder)
+    ? dataEntry(t.token, balanceKey(holder), balanceVal(balance))
+    : accountEntry(holder, balance);
+}
+
+/**
+ * The writes of an XLM settlement at `actual` with both entries (task 0015, slice 3): the two
+ * balances move by `actual`, both nonces are written, and the allowance keeps the maximum less it.
+ */
+export function settlementChanges(t: UptoTerms, proxy: string, actual: bigint) {
+  return [
+    ...(actual === 0n
+      ? []
+      : [
+          updated(holding(t, t.to, 10_000n), holding(t, t.to, 10_000n + actual)),
+          updated(holding(t, t.from, 10_000n), holding(t, t.from, 10_000n - actual)),
+        ]),
+    created(
+      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+    ),
+    created(
+      dataEntry(
+        t.receiverAuthorizer,
+        nonceKey(),
+        xdr.ScVal.scvVoid(),
+        xdr.ContractDataDurability.temporary(),
+      ),
+    ),
+    created(
+      dataEntry(
+        t.token,
+        allowanceKey(t.from, proxy),
+        allowanceVal(t.maxAmount - actual),
         xdr.ContractDataDurability.temporary(),
       ),
     ),

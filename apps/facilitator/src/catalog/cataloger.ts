@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as bazaarLib from "@stellar-x402/bazaar";
 import { isStellarNetwork, type StellarNetwork } from "@stellar-x402/config";
-import type { PaymentRequired } from "@x402/core/types";
+import type { PaymentRequired, PaymentRequirements } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
 import type { Logger } from "../logger.js";
 import type { ProcessMetrics } from "../metrics.js";
@@ -124,6 +124,14 @@ const contentHash = (resource: Omit<DiscoveryResource, "lastUpdated">) =>
   createHash("sha256")
     .update(JSON.stringify({ ...resource, lastUpdated: undefined }))
     .digest("hex");
+
+/**
+ * `upto` settlements stay out of the catalog, its listing and its header until 0178 adds the
+ * catalog's schemes column (task 0015, slice 3 decision 9). Remove this with 0178.
+ */
+function notCataloged(requirements: Pick<PaymentRequirements, "scheme">): boolean {
+  return requirements.scheme === "upto";
+}
 
 /**
  * Cataloging after a successful settlement (AD-8, AD-19, 0063), plugged in through
@@ -471,7 +479,7 @@ export function createCataloger({
 
   return {
     extensionResponses(record) {
-      if (record.state !== "success") return undefined;
+      if (record.state !== "success" || notCataloged(record.paymentRequirements)) return undefined;
       try {
         const result = bazaar.validate(record.paymentPayload, record.paymentRequirements, options);
         return result && bazaar.toExtensionResponses(result);
@@ -481,6 +489,7 @@ export function createCataloger({
       }
     },
     listingOf(payload, requirements) {
+      if (notCataloged(requirements)) return undefined;
       // The same validation and key as the catalog's entry, so the search's quality score
       // (ADR 0014) counts the payer under the listing the catalog holds. A throw reaches the
       // settlement module, which logs and counts it as a hook failure.
@@ -490,6 +499,7 @@ export function createCataloger({
       return { method, resourceUrl };
     },
     onSuccess(record, origin) {
+      if (notCataloged(record.paymentRequirements)) return Promise.resolve();
       // Never rejects: an unhandled rejection would fail `/settle`'s process.
       const done = catalog(record, origin).catch((error: unknown) =>
         console.error("catalog_internal_error", error),

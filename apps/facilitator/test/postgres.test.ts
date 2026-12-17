@@ -8,6 +8,7 @@ import {
   accountPlanStoreContract,
   accountUsageReaderContract,
   apiKeyStoreContract,
+  payToOwnerStoreContract,
   sealedKeyStoreContract,
 } from "@stellar-x402/api-keys/testing";
 import { CATALOG_KEY_VERSION, searchFields } from "@stellar-x402/bazaar";
@@ -240,6 +241,7 @@ describe("PostgreSQL stores", () => {
     return { catalog: all.catalog, cards: all.searchCards };
   });
   apiKeyStoreContract(async () => (await stores()).apiKeys);
+  payToOwnerStoreContract(async () => (await stores()).payToOwners);
   sealedKeyStoreContract(async () => ({
     registry: (await stores()).apiKeys,
     sealed: new PostgresSealedKeyStore(pool),
@@ -1518,6 +1520,24 @@ describe("PostgreSQL stores", () => {
     }
   });
 
+  // A hash written before attempts had a state (0005) has none: it may still land, so it blocks a
+  // reopen as a live attempt does (review of #393, decision 11).
+  it("never reopens an upto record over a hash with no attempt state", async () => {
+    const { settlements } = await stores();
+    const s = settlement("1");
+    await settlements.claim(s);
+    await settlements.addHash(s.key, "h1", await holdLease(settlements), 1_500);
+    await settlements.transition(s.key, "signed", {
+      state: "expired",
+      errorReason: "expired_reason",
+      updatedAt: 2_000,
+      attempts: [{ hash: "h1", state: "dead" }],
+    });
+    await pool.query("UPDATE settlement_hashes SET state = NULL WHERE key = $1", [s.key]);
+    expect(await settlements.reopen(s.key, s.fingerprint, ["unsent"], 5_000, true)).toBeUndefined();
+    expect(await settlements.get(s.key)).toMatchObject({ state: "expired", reopened: 0 });
+  });
+
   it("never reopens a record a release before 0073 inserted after the migration (0073 decision 25)", async () => {
     // During the deploy the old release still runs on the migrated schema: its inserts leave
     // `reopened` out, so they get the column's default and stay closed for good.
@@ -1628,6 +1648,7 @@ describe("PostgreSQL stores", () => {
           "0020_catalog_search_vector",
           "0021_catalog_search_host",
           "0022_catalog_curation",
+          "0023_payto_owners",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1669,6 +1690,7 @@ describe("PostgreSQL stores", () => {
         "0020_catalog_search_vector",
         "0021_catalog_search_host",
         "0022_catalog_curation",
+        "0023_payto_owners",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",

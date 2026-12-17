@@ -37,3 +37,15 @@ export function assertSealedKey(sealed: Buffer): void {
   if (!Buffer.isBuffer(sealed) || sealed.length === 0 || sealed.length > SEALED_KEY_MAX_BYTES)
     throw new RangeError(`a sealed key must be 1 to ${SEALED_KEY_MAX_BYTES} bytes`);
 }
+
+/**
+ * A Stellar account or contract address in its strkey form, as the payTo link table checks it:
+ * `G` or `C` and 55 more base32 characters. The checksum is left to the caller, who has the SDK.
+ */
+const PAY_TO = /^[GC][A-Z2-7]{55}$/;
+
+/** Rejects a payTo the link table would refuse. */
+export function assertPayTo(payTo: string): void {
+  if (!PAY_TO.test(payTo))
+    throw new RangeError("a payTo must be a G… or C… address of 56 characters");
+}

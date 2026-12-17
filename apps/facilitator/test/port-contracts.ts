@@ -520,6 +520,72 @@ export function settlementStoreContract(make: Make<SettlementStore>) {
           expect(await store.get(record.key)).toMatchObject({ state, reopened: 0 });
       });
 
+      it("with sent (upto), reopens an expired record whose attempts are all dead, keeping its hashes (0015 slice 4)", async () => {
+        const s = settlement("1");
+        await store.claim(s);
+        await store.addHash(s.key, "h1", LEASE, 1_500);
+        await store.transition(s.key, "signed", {
+          state: "expired",
+          errorReason: "expired_reason",
+          updatedAt: 2_000,
+          attempts: [{ hash: "h1", state: "dead" }],
+        });
+        // Without `sent`, as for `exact`: an expired record never reopens.
+        expect(await store.reopen(s.key, s.fingerprint, UNSENT, 5_000)).toBeUndefined();
+        const reopened = await store.reopen(s.key, s.fingerprint, UNSENT, 5_000, true);
+        expect(reopened).toMatchObject({
+          state: "claimed",
+          hashes: ["h1"],
+          reopened: 1,
+          createdAt: 5_000,
+        });
+        expect(reopened).not.toHaveProperty("errorReason");
+        // The new claim's hash comes after the old one, and an unsent close reopens again.
+        expect(await store.addHash(s.key, "h2", LEASE, 6_000)).toBe(true);
+        await store.transition(s.key, "signed", {
+          state: "rejected",
+          errorReason: "unsent_a",
+          updatedAt: 6_500,
+          attempts: [{ hash: "h2", state: "dead" }],
+        });
+        expect(await store.reopen(s.key, s.fingerprint, UNSENT, 7_000, true)).toMatchObject({
+          hashes: ["h1", "h2"],
+          reopened: 2,
+        });
+      });
+
+      it("with sent, still refuses a record with an attempt that isn't dead, or another fingerprint", async () => {
+        const s = settlement("1");
+        await store.claim(s);
+        await store.addHash(s.key, "h1", LEASE, 1_500);
+        await store.transition(s.key, "signed", {
+          state: "expired",
+          errorReason: "expired_reason",
+          updatedAt: 2_000,
+          attempts: [{ hash: "h1", state: "sent" }],
+        });
+        expect(await store.reopen(s.key, s.fingerprint, UNSENT, 5_000, true)).toBeUndefined();
+        const t = await rejected("2", "unsent_a", "h2");
+        expect(await store.reopen(t.key, "fp-other", UNSENT, 5_000, true)).toBeUndefined();
+        expect(await store.get(s.key)).toMatchObject({ state: "expired", reopened: 0 });
+      });
+
+      // `sent` widens which hashes may stay, never which reasons reopen: a final `upto` refusal
+      // with dead attempts stays final (review of #393, decision 11).
+      it("with sent, still refuses a rejected record whose reason isn't one that reopens", async () => {
+        const s = settlement("1");
+        await store.claim(s);
+        await store.addHash(s.key, "h1", LEASE, 1_500);
+        await store.transition(s.key, "signed", {
+          state: "rejected",
+          errorReason: "final_reason",
+          updatedAt: 2_000,
+          attempts: [{ hash: "h1", state: "dead" }],
+        });
+        expect(await store.reopen(s.key, s.fingerprint, UNSENT, 5_000, true)).toBeUndefined();
+        expect(await store.get(s.key)).toMatchObject({ state: "rejected", reopened: 0 });
+      });
+
       it("fails a writer that read the earlier claim: a versioned close, or a hash for that claim", async () => {
         const s = await rejected("1");
         const before = (await store.get(s.key))!;

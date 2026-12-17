@@ -1339,6 +1339,13 @@ names come with 0038.
 Not for a planned rotation while our key still works: that one keeps the accounts (ADR 0013, 0099;
 not here yet).
 
+**With facilitator-delegated `upto` on** (`UPTO_VERIFY`), a new fee account leaves the payments in
+flight unpaid: their clients signed for the old fee account as receiver authorizer, and the
+facilitator signs only for its current one (ADR 0017 decision 6 isn't built yet; 0015 slice 4
+decision 9). Don't rotate the fee account for a planned reason while delegated `upto` runs. After a
+theft there is no choice: the sellers of those payments ask their clients to pay again, after each
+payment's deadline.
+
 1. **Stop the facilitator** and note the time:
 
    ```sh
@@ -2557,7 +2564,7 @@ Then, on the server, the router answers as the facilitator does:
 ```sh
 sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
   node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
-# kinds of stellar:testnet, signers under "stellar:testnet"
+# kinds of both networks, signers under "stellar:testnet" and "stellar:pubnet"
 sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
 # both: x402-tunnel-production-cloudflared-1 and x402-router-production-router-1
 ```

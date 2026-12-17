@@ -1,6 +1,7 @@
 import {
   Account,
   Address,
+  Asset,
   Keypair,
   Networks,
   Operation,
@@ -58,9 +59,10 @@ import {
 } from "../src/settlement/nonce-used.js";
 import { createReconciler } from "../src/settlement/reconcile.js";
 import { createRecords } from "../src/settlement/records.js";
-import { SETTLE_REASONS } from "../src/settlement/reasons.js";
+import { SETTLE_REASONS, UPTO_SETTLE_REASONS } from "../src/settlement/reasons.js";
 import {
   LeaseLostError,
+  OutOfTimeError,
   PayerNotAuthorizedError,
   REFUSAL_HORIZON_LEDGERS,
   UPTO_NOT_SETTLED_REASON,
@@ -81,10 +83,25 @@ import {
   payerNonce,
   type Check,
 } from "../src/settlement/verify.js";
+import {
+  AuthEntryRefusedError,
+  receiverEntry,
+  receiverEntryProblem,
+  type AuthEntrySigner,
+} from "../src/settlement/receiver-entry.js";
+import { settleArgs } from "../src/settlement/simulate-upto.js";
+import {
+  UPTO_REASONS,
+  addressCredentials,
+  clientInvocation,
+  type UptoTerms,
+  type VerifiedUpto,
+} from "../src/settlement/verify-upto.js";
 import { createSpendPolicy } from "../src/spend/policy.js";
 import { testDatabase } from "./database.js";
 import measured from "./fixtures/nonce-consumed-elsewhere.json" with { type: "json" };
 import { holdLease } from "./port-contracts.js";
+import { settlementChanges } from "./upto-ledger.js";
 
 const network = STELLAR_NETWORKS.testnet;
 const asset = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -342,6 +359,1186 @@ const alreadySettled = {
   network,
 };
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---- `upto` (task 0015, slice 3): self-managed settlements through the same path as `exact`.
+
+const uptoProxy = StrKey.encodeContract(Buffer.alloc(32, 3));
+const uptoClient = Keypair.random().publicKey();
+const uptoSeller = Keypair.random().publicKey();
+const feeAccount = Keypair.random().publicKey();
+const UPTO_MAX = 1000n;
+/** XLM's SAC: the pool's check reads its balances from the account entries. */
+const uptoAsset = Asset.native().contractId(Networks.TESTNET);
+
+const uptoTerms = (receiverAuthorizer = uptoSeller): UptoTerms => ({
+  token: uptoAsset,
+  from: uptoClient,
+  to: payTo,
+  receiverAuthorizer,
+  maxAmount: UPTO_MAX,
+  paymentId: Buffer.alloc(32, 1),
+  validAfter: 1_699_999_990n,
+  deadline: 1_700_000_300n,
+  allowanceExpirationLedger: EXPIRATION,
+});
+
+/**
+ * The client's entry (unsigned: the checks are faked), with its own nonce; `v2` gives it
+ * `AddressV2` credentials (CAP-71).
+ */
+const uptoEntry = (ofNonce: string, t = uptoTerms(), v2 = false) => {
+  const credentials = new xdr.SorobanAddressCredentials({
+    address: new Address(t.from).toScAddress(),
+    nonce: xdr.Int64.fromString(ofNonce),
+    signatureExpirationLedger: EXPIRATION,
+    signature: xdr.ScVal.scvVoid(),
+  });
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: v2
+      ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials)
+      : xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
+    rootInvocation: clientInvocation(uptoProxy, t),
+  });
+};
+
+/** The seller's entry for `settle_upto` with `actual`, under its own nonce. */
+const sellerEntry = (actual: bigint, t = uptoTerms(), sellerNonce = "7") =>
+  new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+      new xdr.SorobanAddressCredentials({
+        address: new Address(t.receiverAuthorizer).toScAddress(),
+        nonce: xdr.Int64.fromString(sellerNonce),
+        signatureExpirationLedger: EXPIRATION,
+        signature: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({
+          contractAddress: new Address(uptoProxy).toScAddress(),
+          functionName: "settle_upto",
+          args: settleArgs(t, actual),
+        }),
+      ),
+      subInvocations: [],
+    }),
+  });
+
+const uptoRequirements = (
+  amount: bigint,
+  receiverAuthorizer = uptoSeller,
+): PaymentRequirements => ({
+  scheme: "upto",
+  network,
+  asset: uptoAsset,
+  amount: amount.toString(),
+  payTo,
+  maxTimeoutSeconds: 300,
+  extra: { areFeesSponsored: true, receiverAuthorizer },
+});
+
+const uptoPayload = (ofNonce: string, actual: bigint, sellerNonce = "7"): PaymentPayload => ({
+  x402Version: 2,
+  accepted: uptoRequirements(UPTO_MAX),
+  payload: {
+    authorization: uptoEntry(ofNonce).toXDR("base64"),
+    receiverAuthorization: sellerEntry(actual, uptoTerms(), sellerNonce).toXDR("base64"),
+  },
+});
+
+/**
+ * `checkUpto`'s settle phase passing, with what it read, bounded by `maxLedger`, the earlier of
+ * the two entries' expiries: the checks have their own tests.
+ */
+const uptoPassingUntil =
+  (maxLedger: number): Check =>
+  async (p, r, _trace, phase) => {
+    const body = p.payload as { authorization: string; receiverAuthorization: string };
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(body.authorization, "base64");
+    const upto: VerifiedUpto = {
+      entry,
+      terms: uptoTerms(),
+      payer: uptoClient,
+      nonce: entry.credentials().address().nonce().toString(),
+      delegated: false,
+      currentLedger: CURRENT,
+      maxLedger,
+      ...(phase === "settle" && {
+        actual: BigInt(r.amount),
+        receiver: xdr.SorobanAuthorizationEntry.fromXDR(body.receiverAuthorization, "base64"),
+      }),
+    };
+    return { response: { isValid: true, payer: uptoClient }, upto };
+  };
+const uptoPassing = uptoPassingUntil(EXPIRATION);
+/** The pool's simulation of the settlement at `amount`, as the RPC returns its writes. */
+const uptoSim = (amount: bigint) =>
+  ({
+    stateChanges: settlementChanges(uptoTerms(), uptoProxy, amount),
+  }) as unknown as rpc.Api.SimulateTransactionSuccessResponse;
+
+/**
+ * A clock that runs, set 10 minutes before the fixture's deadline: the retry advice reads the
+ * deadline against it (second review of #391).
+ */
+const UPTO_CLOCK_SHIFT = Date.now() - (Number(uptoTerms().deadline) - 600) * 1000;
+/** The seller that owns `payTo` (ADR 0018), and its link. */
+const SELLER_OWNER = "operator:seller";
+const payToOwners = {
+  linkOf: async (p: string) =>
+    p === payTo
+      ? { payTo, owner: SELLER_OWNER, proof: "operator" as const, linkedAt: 0 }
+      : undefined,
+};
+/** A self-managed settlement never signs: a call to this fails the test. */
+const neverSigns = {
+  signAuthEntry: vi.fn(async () => {
+    throw new Error("a self-managed settlement must not sign");
+  }),
+};
+const uptoDeps = {
+  upto: {
+    proxy: uptoProxy,
+    receiverAuthorizers: [feeAccount],
+    maxFeeStroops: 500_000n,
+    payToOwners,
+    signer: neverSigns,
+    maxValidityLedgers: 66,
+  },
+  now: () => Date.now() - UPTO_CLOCK_SHIFT,
+};
+
+describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
+  let uptoKey: SettlementKey;
+  beforeEach(() => {
+    uptoKey = `${network}:upto:${uptoClient}:${nonce}`;
+  });
+  const delegatedTerms = () => uptoTerms(feeAccount);
+  const delegatedPayload = (ofNonce: string, v2 = false): PaymentPayload => ({
+    x402Version: 2,
+    accepted: uptoRequirements(UPTO_MAX, feeAccount),
+    payload: { authorization: uptoEntry(ofNonce, delegatedTerms(), v2).toXDR("base64") },
+  });
+  const delegated = (amount: bigint) => uptoRequirements(amount, feeAccount);
+  /** `checkUpto`'s settle phase passing a delegated payment: no seller entry (slice 4). */
+  const delegatedPassing: Check = async (p, r, _trace, phase) => {
+    const body = p.payload as { authorization: string };
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(body.authorization, "base64");
+    const upto: VerifiedUpto = {
+      entry,
+      terms: delegatedTerms(),
+      payer: uptoClient,
+      nonce: addressCredentials(entry)!.nonce().toString(),
+      delegated: true,
+      currentLedger: CURRENT,
+      maxLedger: EXPIRATION,
+      ...(phase === "settle" && { actual: BigInt(r.amount) }),
+    };
+    return { response: { isValid: true, payer: uptoClient }, upto };
+  };
+  /** A signer that signs as the adapter does, as far as these tests look: the expiry is set. */
+  const signing = () =>
+    vi.fn<AuthEntrySigner["signAuthEntry"]>(async (entry, { expirationLedger }) => {
+      const signed = xdr.SorobanAuthorizationEntry.fromXDR(entry.toXDR());
+      signed.credentials().address().signatureExpirationLedger(expirationLedger);
+      signed.credentials().address().signature(xdr.ScVal.scvVec([]));
+      return signed;
+    });
+  const delegatedDeps = (
+    signAuthEntry: AuthEntrySigner["signAuthEntry"] = signing(),
+    maxValidityLedgers = 66,
+  ) => ({
+    upto: { ...uptoDeps.upto, signer: { signAuthEntry }, maxValidityLedgers },
+    now: uptoDeps.now,
+  });
+  const owner = { owner: SELLER_OWNER };
+
+  it.each([
+    ["no caller", undefined, 300n],
+    ["the client's own zero, with its own key", { owner: "discord:412345678901234567" }, 0n],
+    ["a stranger at the ceiling", { owner: "operator:stranger" }, UPTO_MAX],
+  ])(
+    "refuses %s before any check or record, so the seller's own call settles after it",
+    async (_name, caller, amount) => {
+      const check = vi.fn(delegatedPassing);
+      const signAuthEntry = signing();
+      const { settle, store, submit } = setup(landing(), {
+        check,
+        ...delegatedDeps(signAuthEntry),
+      });
+      const answer = await settle(delegatedPayload(nonce), delegated(amount), undefined, caller);
+      expect(answer.response).toMatchObject({
+        success: false,
+        errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+        transaction: "",
+      });
+      expect(check).not.toHaveBeenCalled();
+      expect(signAuthEntry).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(await store.get(uptoKey)).toBeUndefined();
+      // The payTo's owner settles the same entry at its own amount.
+      const own = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(own.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    },
+  );
+
+  // `/verify` accepts a client entry with `AddressV2` credentials, so `/settle` must settle one:
+  // the signer's own shape check ran on V1 only, and refused every `/settle` (review of #393,
+  // decision 4).
+  it("settles a client entry with AddressV2 credentials through the signer's shape check", async () => {
+    const signAuthEntry = vi.fn<AuthEntrySigner["signAuthEntry"]>(
+      async (entry, { clientEntry, expirationLedger }) => {
+        const problem = receiverEntryProblem(
+          feeAccount,
+          uptoProxy,
+          entry,
+          clientEntry,
+          expirationLedger,
+        );
+        if (problem) throw new Error(problem);
+        return signing()(entry, { clientEntry, expirationLedger, networkPassphrase: "" });
+      },
+    );
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce, true), delegated(300n), undefined, owner);
+    expect(answer.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit.mock.calls[0]![0].auth[0]!.toXDR("base64")).toBe(
+      uptoEntry(nonce, delegatedTerms(), true).toXDR("base64"),
+    );
+  });
+
+  // The link's read is bounded by the call's budget, as the record's lookup is, so a store that
+  // fails or hangs is the route's 500 in time, with nothing checked or recorded (review of #393,
+  // decision 8).
+  it.each([
+    ["fails", () => Promise.reject(new Error("store down")), "store down"],
+    ["hangs", () => new Promise<never>(() => {}), OutOfTimeError],
+  ] as const)(
+    "throws, for the route's 500, within the budget when the link's read %s",
+    async (_name, linkOf, error) => {
+      const check = vi.fn(delegatedPassing);
+      const deps = delegatedDeps();
+      const { settle, store, submit } = setup(landing(), {
+        check,
+        ...deps,
+        upto: { ...deps.upto, payToOwners: { linkOf } },
+        budgetMs: BUDGET_MS,
+      });
+      const started = Date.now();
+      await expect(
+        settle(delegatedPayload(nonce), delegated(300n), undefined, owner),
+      ).rejects.toThrow(error);
+      expect(Date.now() - started).toBeLessThan(BUDGET_MS + 500);
+      expect(check).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(await store.get(uptoKey)).toBeUndefined();
+    },
+  );
+
+  // The owner check runs before the record's lookup (slice 3 decision 2): a stranger gets no
+  // stored answer and can't reopen the payment (review of #393, decision 11).
+  it("refuses a stranger before the lookup: no stored answer, no reopen", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValueOnce(new Error("OpenBao sealed"));
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    // The owner's call ends with nothing sent, a record that reopens.
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+    const stranger = await settle(delegatedPayload(nonce), delegated(300n), undefined, {
+      owner: "operator:stranger",
+    });
+    expect(stranger.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+      transaction: "",
+    });
+    expect(stranger.response.errorMessage).not.toMatch(/repeat/);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stranger a settled payment's stored answer", async () => {
+    const { settle } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    const stranger = await settle(delegatedPayload(nonce), delegated(300n), undefined, {
+      owner: "operator:stranger",
+    });
+    expect(stranger.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+      transaction: "",
+    });
+  });
+
+  it("refuses a payTo nobody linked, even for a registered key", async () => {
+    const { settle, submit } = setup(landing(), { check: delegatedPassing, ...delegatedDeps() });
+    const elsewhere = { ...delegated(300n), payTo: Keypair.random().publicKey() };
+    const answer = await settle(delegatedPayload(nonce), elsewhere, undefined, owner);
+    expect(answer.response).toMatchObject({ errorReason: UPTO_SETTLE_REASONS.notPayToOwner });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("refuses an operator's link off testnet, however it got into the table (decision 2)", async () => {
+    const pubnet = STELLAR_NETWORKS.pubnet;
+    const check = vi.fn(delegatedPassing);
+    const { settle, submit } = setup(landing(), {
+      check,
+      ...delegatedDeps(),
+      network: pubnet,
+    });
+    const answer = await settle(
+      { ...delegatedPayload(nonce), accepted: { ...delegated(UPTO_MAX), network: pubnet } },
+      { ...delegated(300n), network: pubnet },
+      undefined,
+      owner,
+    );
+    expect(answer.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.notPayToOwner,
+      errorMessage: expect.stringContaining("counts on testnet only"),
+    });
+    expect(check).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("settles the owner's call: signs the fee account's entry after the claim and beforeSubmit", async () => {
+    const signAuthEntry = signing();
+    const { settle, store, submit, hooks } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(answer.response).toEqual({
+      success: true,
+      transaction: HASH,
+      network,
+      payer: uptoClient,
+      amount: "300",
+    });
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(hooks.beforeSubmit.mock.invocationCallOrder[0]).toBeLessThan(
+      signAuthEntry.mock.invocationCallOrder[0]!,
+    );
+    expect(signAuthEntry.mock.invocationCallOrder[0]).toBeLessThan(
+      submit.mock.invocationCallOrder[0]!,
+    );
+    // The fee account's unsigned entry for exactly this call, bounded by the client's expiry.
+    const [unsigned, opts] = signAuthEntry.mock.calls[0]!;
+    expect(Address.fromScAddress(unsigned.credentials().address().address()).toString()).toBe(
+      feeAccount,
+    );
+    expect(unsigned.rootInvocation().toXDR("base64")).toBe(
+      receiverEntry(uptoProxy, delegatedTerms(), 300n, 1n).rootInvocation().toXDR("base64"),
+    );
+    expect(opts).toMatchObject({
+      expirationLedger: EXPIRATION,
+      networkPassphrase: Networks.TESTNET,
+    });
+    expect(opts.clientEntry.toXDR("base64")).toBe(
+      uptoEntry(nonce, delegatedTerms()).toXDR("base64"),
+    );
+    // The pool gets the client's entry and the signed one, and the same bound.
+    const [call, submitted] = submit.mock.calls[0]!;
+    expect(call.auth).toHaveLength(2);
+    expect(call.auth[0]!.toXDR("base64")).toBe(uptoEntry(nonce, delegatedTerms()).toXDR("base64"));
+    expect(call.auth[1]!.credentials().address().signatureExpirationLedger()).toBe(EXPIRATION);
+    expect(submitted).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
+    // `settle_upto` at the actual amount, not the maximum, and the pool's own simulation judged by
+    // its writes at 300 (review of #393, decision 11).
+    expect(call.func.invokeContract().args()[5]!.toXDR("base64")).toBe(
+      nativeToScVal(300n, { type: "i128" }).toXDR("base64"),
+    );
+    const delegatedSim = (amount: bigint) =>
+      ({
+        stateChanges: settlementChanges(delegatedTerms(), uptoProxy, amount),
+      }) as unknown as rpc.Api.SimulateTransactionSuccessResponse;
+    expect(() => submitted!.checkSimulation!(delegatedSim(300n))).not.toThrow();
+    expect(() => submitted!.checkSimulation!(delegatedSim(UPTO_MAX))).toThrow();
+    expect(hooks.beforeSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ key: uptoKey, amount: 300n, caller: owner }),
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", hashes: [HASH] });
+  });
+
+  it("bounds the entry and the transaction by latest + MAX_VALIDITY_LEDGERS when that comes first", async () => {
+    const signAuthEntry = signing();
+    const latestLedger = vi.fn(async () => CURRENT);
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger,
+      ...delegatedDeps(signAuthEntry, 5),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(signAuthEntry.mock.calls[0]![1].expirationLedger).toBe(CURRENT + 5);
+    expect(submit.mock.calls[0]![1]).toMatchObject({ maxLedger: CURRENT + 5 });
+    expect(latestLedger).toHaveBeenCalled();
+  });
+
+  it("sends nothing when the fee account can't sign, and the same payment reopens", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValueOnce(new Error("OpenBao sealed"));
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const first = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(first.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.transactionSigning,
+      transaction: "",
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.transactionSigning,
+      hashes: [],
+    });
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH });
+    expect(signAuthEntry).toHaveBeenCalledTimes(2);
+  });
+
+  // A refused shape is a bug of ours or an attack: its own final reason and metric, never the
+  // retryable signing failure OpenBao being down gives (review of #393, decision 3).
+  it("ends the payment for good when the signer refuses the entry's shape", async () => {
+    const signAuthEntry = signing();
+    signAuthEntry.mockRejectedValue(new AuthEntryRefusedError("refused to sign the entry: x"));
+    const { settle, store, submit, metrics } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const first = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(first.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+      transaction: "",
+    });
+    expect(first.response.extra?.retryable).toBeUndefined();
+    expect(metrics.value("upto_receiver_entry_refused_total")).toBe(1);
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+    });
+    // A repeat gets the same answer: the record doesn't reopen, and nothing is signed again. The
+    // store isn't even asked to reopen it: `reopenable` keeps the final reasons out on its own.
+    const reopen = vi.spyOn(store, "reopen");
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(again.response).toMatchObject({
+      errorReason: UPTO_SETTLE_REASONS.receiverEntryRefused,
+    });
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(await store.get(uptoKey)).toMatchObject({ reopened: 0 });
+  });
+
+  it("sends nothing when fewer than 2 ledgers are left of the bound", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger: async () => EXPIRATION - 1,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(answer.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.ledgerBound,
+    });
+    expect(signAuthEntry).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  // The other side of that limit: exactly 2 ledgers left is enough (review of #393, decision 11).
+  it("signs and sends when exactly 2 ledgers are left of the bound", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger: async () => EXPIRATION - 2,
+      ...delegatedDeps(signAuthEntry),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(signAuthEntry.mock.calls[0]![1]).toMatchObject({ expirationLedger: EXPIRATION });
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("sends nothing when the ledger read before signing fails, and the same payment reopens", async () => {
+    const signAuthEntry = signing();
+    let failing = true;
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger: async () => {
+        if (failing) throw new Error("socket hang up");
+        return CURRENT;
+      },
+      ...delegatedDeps(signAuthEntry),
+    });
+    const first = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(first.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.rpcUnavailable,
+      transaction: "",
+    });
+    expect(signAuthEntry).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.rpcUnavailable,
+    });
+    failing = false;
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH });
+  });
+
+  it("sends nothing once the budget ran out while the fee account signed", async () => {
+    const signAuthEntry = signing();
+    const sign = signAuthEntry.getMockImplementation()!;
+    signAuthEntry.mockImplementationOnce(async (entry, opts) => {
+      await new Promise((resolve) => setTimeout(resolve, BUDGET_MS + 200));
+      return sign(entry, opts);
+    });
+    const { settle, store, submit } = setup(landing(), {
+      check: delegatedPassing,
+      budgetMs: BUDGET_MS,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(answer.response).toMatchObject({ success: false, transaction: "" });
+    await vi.waitFor(() => expect(signAuthEntry).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(submit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
+  });
+
+  it("stops the wait for a channel at the shared bound when it comes before the client's expiry", async () => {
+    // The settler's clock before the terms' deadline, which now bounds the wait too.
+    const before = (Number(uptoTerms().deadline) - 300) * 1000;
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      budgetMs: 600_000,
+      ledgerMs: 1_000,
+      ...delegatedDeps(signing(), 3),
+      now: () => before,
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    const { deadline, maxLedger } = submit.mock.calls[0]![1]!;
+    expect(maxLedger).toBe(CURRENT + 3);
+    // 3 ledgers to the bound at an assumed 1 s each, not the client's 12.
+    expect(deadline! - before).toBeGreaterThanOrEqual(3_000);
+    expect(deadline! - before).toBeLessThan(4_000);
+  });
+
+  it("reopens a payment whose envelope expired unlanded, signing a new entry, keeping the old hash (step 4)", async () => {
+    const signAuthEntry = signing();
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "ab".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store, submit } = setup(behaviour, {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const missed = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(missed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.expired,
+      transaction: "ab".repeat(32),
+      extra: { retryable: true, expirationLedger: EXPIRATION },
+    });
+    expect(missed.response.errorMessage).toMatch(
+      /^the transaction expired without landing: repeat the same payment/,
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "expired" });
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(signAuthEntry).toHaveBeenCalledTimes(2);
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "success",
+      hashes: ["ab".repeat(32), HASH],
+      reopened: 1,
+    });
+  });
+
+  it("reopens after txBadSeq and a rebuild that failed to sign, and the repeat settles (review of #393)", async () => {
+    // The first envelope was sent and refused with `txBadSeq`; the rebuild's signing failed (OpenBao
+    // sealed), so the pool throws with that envelope as the last, `sent: "yes"`, attempt.
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (!first) return landing()(opts);
+      first = false;
+      await opts.onSigned?.("ab".repeat(32), BOUNDS);
+      throw Object.assign(new SigningError("transaction", "OpenBao is sealed"), {
+        attempts: [{ hash: "ab".repeat(32), sent: "yes" }],
+      });
+    };
+    const { settle, store, submit } = setup(behaviour, {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+    });
+    const failed = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(failed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.transactionSigning,
+      extra: { retryable: true },
+    });
+    expect((await store.attempts(uptoKey)).map((a) => [a.state, a.errorCode])).toEqual([
+      ["dead", "txBadSeq"],
+    ]);
+    // The same payment, repeated as advised, reopens and settles with a new envelope.
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "success",
+      hashes: ["ab".repeat(32), HASH],
+      reopened: 1,
+    });
+  });
+
+  it("ends a reopened claim left unsigned at its budget, not answering pending with its old dead hash (review of #393)", async () => {
+    const { settle, store } = setup(landing("expired", "ab".repeat(32)), {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // Another call reopened it 300 ms before its budget ends and hasn't signed yet: `claimed`,
+    // keeping the dead hash of the envelope that expired.
+    const expired = (await store.get(uptoKey))!;
+    const reopenedAt = uptoDeps.now() - 5_000 + 300;
+    await store.reopen(uptoKey, expired.fingerprint, [], reopenedAt, true);
+    expect(await store.get(uptoKey)).toMatchObject({ state: "claimed", hashes: ["ab".repeat(32)] });
+    const started = Date.now();
+    const repeat = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // The repeat waits for that call's budget only, not `settleTimeoutMs` (2 s) as if the dead
+    // hash were in flight, then ends the claim as one with no hash: a timeout the same payment
+    // reopens from, never `settlement_pending` on a hash that can't land.
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect(repeat.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.timeout,
+      errorMessage: expect.stringMatching(/^the earlier transaction can't land/),
+      extra: { retryable: true },
+    });
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: SETTLE_REASONS.timeout,
+    });
+  });
+
+  it("counts a reopened claim that ran out of budget unsigned as signed=false (review of #393)", async () => {
+    const { settle, hooks, metrics } = setup(landing("expired", "ab".repeat(32)), {
+      check: delegatedPassing,
+      ...delegatedDeps(),
+      budgetMs: BUDGET_MS,
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    // The repeat reopens it, and its spend hook holds past the budget: nothing new is signed.
+    hooks.beforeSubmit.mockImplementation(() => new Promise(() => {}));
+    const repeat = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(repeat.response).toMatchObject({ errorReason: SETTLE_REASONS.timeout });
+    expect(metrics.value("settlement_budget_exhausted_total", { signed: "false" })).toBe(1);
+    expect(metrics.value("settlement_budget_exhausted_total", { signed: "true" })).toBe(0);
+  });
+
+  it("doesn't reopen an expired payment once the checks read its nonce as used", async () => {
+    let used = false;
+    const check: Check = async (p, r, trace, phase) =>
+      used
+        ? {
+            response: {
+              isValid: false,
+              invalidReason: UPTO_REASONS.nonceUsed,
+              payer: uptoClient,
+            },
+          }
+        : delegatedPassing(p, r, trace, phase);
+    const { settle, store, submit } = setup(landing("expired", "ab".repeat(32)), {
+      check,
+      ...delegatedDeps(),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    used = true;
+    const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(again.response).toMatchObject({ success: false, errorReason: UPTO_REASONS.nonceUsed });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(await store.get(uptoKey)).toMatchObject({ state: "expired", reopened: 0 });
+  });
+
+  // The nonce read is what keeps a reopen from settling twice: a read that fails or hangs never
+  // reopens, and the payment stays as it was until a read answers (review of #393, decision 2).
+  it.each([
+    [
+      "fails",
+      async () => {
+        throw new RpcUnavailableError("every RPC endpoint failed");
+      },
+      SETTLE_REASONS.rpcUnavailable,
+    ],
+    ["hangs", () => new Promise<never>(() => {}), SETTLE_REASONS.timeout],
+  ] as const)(
+    "doesn't reopen an expired payment while the checks' nonce read %s, and does once it answers",
+    async (_name, nonceRead, reason) => {
+      let reading = true;
+      let expiredOnce = false;
+      // The checks before the reopen read the nonce: the first settlement's run reads none.
+      const check: Check = async (p, r, trace, phase) =>
+        reading && phase === "settle" && expiredOnce
+          ? nonceRead()
+          : delegatedPassing(p, r, trace, phase);
+      const behaviour: Behaviour = async (opts) => {
+        const hash = expiredOnce ? HASH : "ab".repeat(32);
+        const status = expiredOnce ? "success" : "expired";
+        expiredOnce = true;
+        await opts.onSigned?.(hash, BOUNDS);
+        return result(status, hash);
+      };
+      const { settle, store, submit } = setup(behaviour, {
+        check,
+        budgetMs: BUDGET_MS,
+        ...delegatedDeps(),
+      });
+      await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      const blind = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(blind.response).toMatchObject({ success: false, errorReason: reason });
+      expect(submit).toHaveBeenCalledOnce();
+      expect(await store.get(uptoKey)).toMatchObject({ state: "expired", reopened: 0 });
+      reading = false;
+      const again = await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+      expect(again.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+      expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+    },
+  );
+
+  it("records the owner's zero as settled, signing and sending nothing", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      ...delegatedDeps(signAuthEntry),
+    });
+    const answer = await settle(delegatedPayload(nonce), delegated(0n), undefined, owner);
+    expect(answer.response).toMatchObject({ success: true, transaction: "", amount: "0" });
+    expect(signAuthEntry).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
+
+describe("createSettler, upto (0015 slice 3)", () => {
+  let uptoKey: SettlementKey;
+  beforeEach(() => {
+    uptoKey = `${network}:upto:${uptoClient}:${nonce}`;
+  });
+
+  it("settles a self-managed payment through the pool at the actual amount, under upto's ceiling", async () => {
+    const check = vi.fn(uptoPassing);
+    const { settle, store, submit, hooks } = setup(landing(), { check, ...uptoDeps });
+    const answer = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(answer.response).toEqual({
+      success: true,
+      transaction: HASH,
+      network,
+      payer: uptoClient,
+      amount: "300",
+    });
+    expect(check.mock.calls[0]![3]).toBe("settle");
+    // The client's entry and the seller's, unchanged, on settle_upto with the actual amount.
+    const [call, opts] = submit.mock.calls[0]!;
+    expect(call.auth.map((a) => a.toXDR("base64"))).toEqual([
+      uptoEntry(nonce).toXDR("base64"),
+      sellerEntry(300n).toXDR("base64"),
+    ]);
+    const invoked = call.func.invokeContract();
+    expect(Address.fromScAddress(invoked.contractAddress()).toString()).toBe(uptoProxy);
+    expect(invoked.functionName().toString()).toBe("settle_upto");
+    expect(invoked.args().map((a) => a.toXDR("base64"))).toEqual(
+      settleArgs(uptoTerms(), 300n).map((a) => a.toXDR("base64")),
+    );
+    expect(opts).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
+    // The pool's own simulation is judged by upto's writes at the actual amount, not the
+    // maximum's, nor exact's transfer event.
+    expect(() => opts!.checkSimulation!(uptoSim(300n))).not.toThrow();
+    expect(() => opts!.checkSimulation!(uptoSim(UPTO_MAX))).toThrow("allowance keeps");
+    expect(() => opts!.checkSimulation!(sim(transferEvent()))).toThrow("no state changes");
+    expect(hooks.beforeSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ key: uptoKey, amount: 300n, maxFeeStroops: 500_000n }),
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", hashes: [HASH] });
+  });
+
+  it("bounds the pool by the seller's entry when it expires before the client's", async () => {
+    const { settle, submit } = setup(landing(), {
+      check: uptoPassingUntil(EXPIRATION - 5),
+      ...uptoDeps,
+    });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(submit.mock.calls[0]![1]).toMatchObject({ maxLedger: EXPIRATION - 5 });
+  });
+
+  it("bounds the envelope and the channel wait by the proxy's deadline (review of #391)", async () => {
+    // Past the deadline settle_upto fails on chain with Expired, the fee paid: the envelope ends
+    // there, and a call still waiting for a channel then stops.
+    const deadlineMs = Number(uptoTerms().deadline) * 1000;
+    const { settle, submit } = setup(landing(), {
+      check: uptoPassing,
+      ...uptoDeps,
+      now: () => deadlineMs - 1_000,
+    });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(submit.mock.calls[0]![1]).toMatchObject({
+      maxLedger: EXPIRATION,
+      maxTime: Number(uptoTerms().deadline),
+      deadline: deadlineMs,
+    });
+  });
+
+  it("reopens a self-managed payment whose envelope expired unlanded (step 4)", async () => {
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "cd".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    const again = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(again.response).toMatchObject({ success: true, transaction: HASH });
+    expect(await store.get(uptoKey)).toMatchObject({ hashes: ["cd".repeat(32), HASH] });
+  });
+
+  it("answers a repeat with another amount upto's nonce_used, once one has settled", async () => {
+    const { settle, submit } = setup(landing(), { check: uptoPassing, ...uptoDeps });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    const again = await settle(uptoPayload(nonce, 1000n), uptoRequirements(1000n));
+    // No advice: neither a repeat nor a new payment settles another amount of this one.
+    expect(again.response).toEqual({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.nonceUsed,
+      errorMessage: "this payer's nonce was already used for a different payment",
+      payer: uptoClient,
+      transaction: HASH,
+      network,
+    });
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("answers the same payment with a re-signed seller entry as a repeat (decision 10)", async () => {
+    const { settle, submit } = setup(landing(), { check: uptoPassing, ...uptoDeps });
+    await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    const again = await settle(uptoPayload(nonce, 300n, "8"), uptoRequirements(300n));
+    expect(again.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.alreadySettled,
+      transaction: HASH,
+    });
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("records a zero amount as settled and sends nothing, with no beforeSubmit", async () => {
+    const { settle, store, submit, hooks } = setup(landing(), { check: uptoPassing, ...uptoDeps });
+    const answer = await settle(uptoPayload(nonce, 0n), uptoRequirements(0n));
+    expect(answer.response).toEqual({
+      success: true,
+      transaction: "",
+      network,
+      payer: uptoClient,
+      amount: "0",
+    });
+    expect(submit).not.toHaveBeenCalled();
+    expect(hooks.beforeSubmit).not.toHaveBeenCalled();
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", hashes: [] });
+    // The same entry at a higher amount is refused here: the record is what stops it.
+    const higher = await settle(uptoPayload(nonce, 1000n), uptoRequirements(1000n));
+    expect(higher.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.nonceUsed,
+    });
+    // The same zero again gets the success once only (AD-6).
+    const repeat = await settle(uptoPayload(nonce, 0n), uptoRequirements(0n));
+    expect(repeat.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.alreadySettled,
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("writes no row for a refusal, so the seller's corrected call settles (decision 7)", async () => {
+    let wrong = true;
+    const check: Check = async (p, r, trace, phase) =>
+      wrong
+        ? {
+            response: {
+              isValid: false,
+              invalidReason: UPTO_REASONS.settlementExceedsAmount,
+              invalidMessage: "the actual amount 1001 is above the signed maximum 1000",
+              payer: uptoClient,
+            },
+          }
+        : uptoPassing(p, r, trace, phase);
+    const { settle, store, submit } = setup(landing(), { check, ...uptoDeps });
+    const refusedAnswer = await settle(uptoPayload(nonce, 1001n), uptoRequirements(1001n));
+    expect(refusedAnswer.response).toEqual({
+      success: false,
+      errorReason: UPTO_REASONS.settlementExceedsAmount,
+      errorMessage: "the actual amount 1001 is above the signed maximum 1000",
+      payer: uptoClient,
+      transaction: "",
+      network,
+    });
+    expect(await store.get(uptoKey)).toBeUndefined();
+    wrong = false;
+    const fixed = await settle(uptoPayload(nonce, 1000n), uptoRequirements(1000n));
+    expect(fixed.response).toMatchObject({ success: true, amount: "1000" });
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("runs the checks again before a reopen, as for exact", async () => {
+    const check = vi.fn(uptoPassing);
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new NoChannelsError("x"), { attempts: [] });
+      }
+      return landing()(opts);
+    };
+    const { settle, store } = setup(behaviour, { check, ...uptoDeps });
+    const unsent = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(unsent.response).toMatchObject({ errorReason: SETTLE_REASONS.noChannels });
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
+    const reopened = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(reopened.response).toMatchObject({ success: true, amount: "300" });
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers a zero amount whose record can't be written recordWrite, and the repeat settles", async () => {
+    let clock = 1_000_000;
+    const { settle, store, hooks } = setup(landing(), {
+      check: uptoPassing,
+      ...uptoDeps,
+      budgetMs: BUDGET_MS,
+      now: () => clock,
+    });
+    const write = vi.spyOn(store, "transition").mockRejectedValue(new Error("store down"));
+    const failed = await settle(uptoPayload(nonce, 0n), uptoRequirements(0n));
+    expect(failed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.recordWrite,
+      extra: { retryable: true },
+    });
+    // Nothing was sent and the claim has no hash: the same payment reopens (review of #391).
+    expect(failed.response.errorMessage).toMatch(/^nothing was sent: repeat the same payment/);
+    expect(hooks.onSuccess).not.toHaveBeenCalled();
+    // No success without the record: the claim stays, with no hash.
+    expect(await store.get(uptoKey)).toMatchObject({ state: "claimed", hashes: [] });
+    write.mockRestore();
+    // Past the first call's budget a repeat ends the claim, and the next one reopens it.
+    clock += 10 * BUDGET_MS;
+    const ended = await settle(uptoPayload(nonce, 0n), uptoRequirements(0n));
+    expect(ended.response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
+    const settled = await settle(uptoPayload(nonce, 0n), uptoRequirements(0n));
+    expect(settled.response).toEqual({
+      success: true,
+      transaction: "",
+      network,
+      payer: uptoClient,
+      amount: "0",
+    });
+  });
+
+  it.each([
+    [
+      "the pool's check of its simulation",
+      new SimulationCheckError("x"),
+      UPTO_SETTLE_REASONS.balanceChanges,
+    ],
+    ["the pool's fee ceiling", new FeeLimitError("x"), UPTO_SETTLE_REASONS.fee],
+  ])("names a refusal by %s with upto's code, closing the record", async (_, error, reason) => {
+    const { settle, store } = setup(
+      async () => {
+        throw Object.assign(error, { attempts: [] });
+      },
+      { check: uptoPassing, ...uptoDeps },
+    );
+    const answer = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(answer.response).toMatchObject({ success: false, errorReason: reason });
+    expect(await store.get(uptoKey)).toMatchObject({
+      state: "rejected",
+      errorReason: reason,
+      hashes: [],
+    });
+  });
+
+  it.each([
+    [
+      "past the proxy's deadline",
+      60,
+      /^the payment's deadline 1700000300 has passed: sign a new payment/,
+    ],
+    [
+      "too close to the deadline to settle by",
+      -5,
+      /^nothing was sent, and the payment's deadline 1700000300 is too close to settle by here/,
+    ],
+  ])("doesn't advise a repeat %s (second review of #391)", async (_, afterDeadline, message) => {
+    const { settle } = setup(
+      async () => {
+        throw Object.assign(new NoChannelsError("x"), { attempts: [] });
+      },
+      {
+        check: uptoPassing,
+        ...uptoDeps,
+        now: () => (Number(uptoTerms().deadline) + afterDeadline) * 1000,
+      },
+    );
+    const answer = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(answer.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.noChannels,
+      extra: { retryable: false, expirationLedger: EXPIRATION },
+    });
+    expect(answer.response.errorMessage).toMatch(message);
+  });
+
+  it.each([SETTLE_REASONS.spendLimitPayer, SETTLE_REASONS.breakerOpenPayer])(
+    "reopens a payment %s refused after the claim, unlike exact (second review of #391)",
+    async (reason) => {
+      // The seller has served by now: a budget or a breaker that frees up must not leave it
+      // unpaid while the client's entry is still valid.
+      const { settle, store, hooks, submit } = setup(landing(), {
+        check: uptoPassing,
+        ...uptoDeps,
+      });
+      hooks.beforeSubmit.mockResolvedValueOnce({ allow: false, errorReason: reason });
+      const first = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+      expect(first.response).toMatchObject({
+        errorReason: reason,
+        extra: { retryable: true, expirationLedger: EXPIRATION },
+      });
+      expect(first.response.errorMessage).toMatch(/^nothing was sent: repeat the same payment/);
+      expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", reopened: 0 });
+      const second = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+      expect(second.response).toMatchObject({ success: true, amount: "300" });
+      expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+      expect(submit).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("reopens a payment whose pool simulation failed once the client's balance is back (second review of #391)", async () => {
+    // Another payment drained the client's balance while this one waited, then the client
+    // topped up: the repeat simulates again and settles.
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new SimulationError("HostError: Error(Contract, #10)"), {
+          attempts: [],
+        });
+      }
+      return landing()(opts);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    const failed = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(failed.response).toMatchObject({
+      errorReason: UPTO_SETTLE_REASONS.simulation,
+      extra: { retryable: true },
+    });
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
+    const settled = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(settled.response).toMatchObject({ success: true, amount: "300" });
+  });
+
+  it("never reopens an upto payment whose nonce another transaction used (second review of #391)", async () => {
+    // Nothing can settle it: the answer gives no advice to repeat (0141).
+    const nonceUsed = vi.fn(async () => true);
+    const { settle, submit } = setup(
+      async () => {
+        throw Object.assign(new SimulationError("HostError: Error(Auth, ExistingValue)"), {
+          attempts: [],
+        });
+      },
+      { check: uptoPassing, ...uptoDeps, nonceUsed },
+    );
+    const used = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(used.response).toEqual({
+      success: false,
+      errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      payer: uptoClient,
+      network,
+      transaction: "",
+    });
+    expect((await settle(uptoPayload(nonce, 300n), uptoRequirements(300n))).response).toMatchObject(
+      { errorReason: NONCE_CONSUMED_SETTLE_REASON },
+    );
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  // The envelope's bound may have been the seller's own expiry, so the advice asks for a new entry,
+  // not the same one, which would be refused again (review of #393, point 12).
+  it("advises a new seller entry after an envelope that expired unlanded, and the re-signed payment settles", async () => {
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      const hash = first ? "ab".repeat(32) : HASH;
+      const status = first ? "expired" : "success";
+      first = false;
+      await opts.onSigned?.(hash, BOUNDS);
+      return result(status, hash);
+    };
+    const { settle, store } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    const missed = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(missed.response).toMatchObject({
+      success: false,
+      errorReason: SETTLE_REASONS.expired,
+      extra: { retryable: true, expirationLedger: EXPIRATION },
+    });
+    expect(missed.response.errorMessage).toMatch(
+      /^the transaction expired without landing: sign the receiver authorization again with a later expiry and repeat the payment/,
+    );
+    const resigned = await settle(uptoPayload(nonce, 300n, "8"), uptoRequirements(300n));
+    expect(resigned.response).toMatchObject({ success: true, transaction: HASH, amount: "300" });
+    expect(await store.get(uptoKey)).toMatchObject({ state: "success", reopened: 1 });
+  });
+
+  it("reopens a bound that came too close once the seller signs its entry again (decision 10)", async () => {
+    let first = true;
+    const behaviour: Behaviour = async (opts) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new LedgerBoundError("x"), { attempts: [] });
+      }
+      return landing()(opts);
+    };
+    const { settle, store, submit } = setup(behaviour, { check: uptoPassing, ...uptoDeps });
+    const late = await settle(uptoPayload(nonce, 300n), uptoRequirements(300n));
+    expect(late.response).toMatchObject({
+      success: false,
+      errorReason: UPTO_SETTLE_REASONS.ledgerBound,
+      extra: { retryable: true, expirationLedger: EXPIRATION },
+    });
+    // The same seller entry would be refused again (review of #391).
+    expect(late.response.errorMessage).toMatch(
+      /^nothing was sent: sign the receiver authorization again with a later expiry and repeat the payment/,
+    );
+    expect(await store.get(uptoKey)).toMatchObject({ state: "rejected", hashes: [] });
+    // The seller's new entry, under a new nonce: the same payment, so it reopens.
+    const resigned = await settle(uptoPayload(nonce, 300n, "8"), uptoRequirements(300n));
+    expect(resigned.response).toMatchObject({ success: true, amount: "300" });
+    expect(submit.mock.calls[1]![0].auth[1]!.toXDR("base64")).toBe(
+      sellerEntry(300n, uptoTerms(), "8").toXDR("base64"),
+    );
+  });
+});
 
 describe("reasonFor", () => {
   it("names a payer whose auth was never used, behind the pool's wrapper", () => {
@@ -1008,6 +2205,28 @@ describe("createSettler", () => {
       });
     });
 
+    it("answers its own reason when the pool's simulation failed at the bound on a used nonce (second review of #391)", async () => {
+      // A simulation that fails within 2 ledgers of the bound ends as the bound (review of #391,
+      // decision 1). The nonce is still read, or a payment that landed elsewhere would be told
+      // to pay again.
+      const nonceUsed = vi.fn(async () => true);
+      const { settle, store } = setup(
+        async () => {
+          throw new LedgerBoundError("HostError: Error(Auth, ExistingValue)");
+        },
+        { nonceUsed },
+      );
+      expect((await settle(payload(), requirements)).response).toEqual({
+        ...consumed,
+        transaction: "",
+      });
+      expect(nonceUsed).toHaveBeenCalledWith(payer, nonce);
+      expect(await store.get(key)).toMatchObject({
+        state: "rejected",
+        errorReason: NONCE_CONSUMED_SETTLE_REASON,
+      });
+    });
+
     it("doesn't read the nonce after any other refusal", async () => {
       const nonceUsed = vi.fn(async () => true);
       const { settle } = setup(
@@ -1250,14 +2469,14 @@ describe("createSettler", () => {
     expect(await store.get(`${pubnet}:${payer}:${nonce}`)).toBeUndefined();
   });
 
-  it("refuses an upto payment before any check or record, until it settles upto (0015)", async () => {
+  it("refuses an upto payment before any check or record while UPTO_VERIFY is off (0015)", async () => {
     const check = vi.fn(passing);
     const { settle, store, submit, hooks, metrics } = setup(landing(), { check });
     const answer = await settle(payload(), { ...requirements, scheme: "upto" });
     expect(answer.response).toEqual({
       success: false,
       errorReason: UPTO_NOT_SETTLED_REASON,
-      errorMessage: "this facilitator doesn't settle upto payments yet",
+      errorMessage: "this facilitator doesn't settle upto payments",
       transaction: "",
       network,
     });
@@ -1390,6 +2609,10 @@ describe("createSettler", () => {
       errorReason: SETTLE_REASONS.simulation,
     });
     expect((await store.get(key))?.state).toBe("rejected");
+    // The refused envelope is dead, not `sent`: a reopen needs every attempt dead.
+    expect((await store.attempts(key)).map((a) => [a.hash, a.state, a.errorCode])).toEqual([
+      [HASH, "dead", "txBadSeq"],
+    ]);
   });
 
   /** As the pool does: a hook that throws means this envelope is not sent. */

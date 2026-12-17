@@ -98,27 +98,34 @@ afterAll(async () => {
   facilitator.close();
 });
 
-/** Starts the seller with its trustline checked on `rpcPath`; resolves once it listens. */
-async function startSeller(rpcPath: string): Promise<{ port: string; warnings: string }> {
+/**
+ * Starts the seller with its trustline checked on `rpcPath`, on 127.0.0.1 unless `listenHost` says
+ * otherwise (`null`: unset); resolves once it listens.
+ */
+async function startSeller(
+  rpcPath: string,
+  listenHost: string | null = "127.0.0.1",
+): Promise<{ host: string; port: string; warnings: string }> {
   const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     cwd: PACKAGE,
     env: {
       PATH: process.env.PATH!,
       SELLER_ADDRESS: PAY_TO,
       PORT: "0",
+      ...(listenHost !== null && { LISTEN_HOST: listenHost }),
       FACILITATOR_URL: facilitatorUrl,
       STELLAR_RPC_URL: `${facilitatorUrl}${rpcPath}`,
     },
   });
   sellers.push(child);
   let warnings = "";
-  const port = await new Promise<string>((resolve, reject) => {
+  const [host, port] = await new Promise<[string, string]>((resolve, reject) => {
     let output = "";
     child.stdout!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
-      // The same pattern as seller.ts, slash included: stdout can arrive cut mid-number.
-      const listening = /Paid weather API on http:\/\/localhost:(\d+)\//.exec(output);
-      if (listening) resolve(listening[1]!);
+      // seller.ts reads the port the same way, slash included: stdout can arrive cut mid-number.
+      const listening = /Paid weather API on http:\/\/(.+?):(\d+)\//.exec(output);
+      if (listening) resolve([listening[1]!, listening[2]!]);
     });
     child.stderr!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
@@ -126,15 +133,16 @@ async function startSeller(rpcPath: string): Promise<{ port: string; warnings: s
     });
     child.on("exit", (code) => reject(new Error(`example seller exited ${code}: ${output}`)));
   });
-  return { port, warnings };
+  return { host, port, warnings };
 }
 
 describe("src/index.ts", () => {
-  // The mcp-local e2e (apps/mcp-local/e2e/src/seller.ts) starts the seller on PORT=0 and reads the
-  // port from its start line with this pattern; this test keeps that line usable.
+  // The mcp-local e2e (apps/mcp-local/e2e/src/seller.ts) starts the seller on PORT=0 and
+  // LISTEN_HOST=127.0.0.1 and reads the port from its start line; this test keeps that line usable.
   it("names the port it bound with PORT=0, and answers a 402 there", async () => {
     // No RPC answers there: the trustline can't be checked, and the seller starts anyway.
-    const { port, warnings } = await startSeller("/no-rpc");
+    const { host, port, warnings } = await startSeller("/no-rpc");
+    expect(host).toBe("127.0.0.1");
     expect(port).not.toBe("0");
     expect(warnings).toContain("Could not check SELLER_ADDRESS's USDC trustline");
     const response = await fetch(`http://127.0.0.1:${port}/weather?city=Warsaw`);
@@ -151,6 +159,27 @@ describe("src/index.ts", () => {
     const response = await fetch(`http://127.0.0.1:${port}/weather?city=Warsaw`);
     expect(response.status).toBe(402);
   }, 30_000);
+
+  it("listens on LISTEN_HOST alone, so no one else takes its port (0181)", async () => {
+    const { port } = await startSeller("/no-rpc");
+    // On every interface, macOS lets another process bind 127.0.0.1 on the same port and hands it
+    // the client's connections (0175). Linux refuses this bind beside one on every interface too.
+    const other = createServer().listen(Number(port), "127.0.0.1");
+    const [result] = await Promise.race([
+      once(other, "error").then(([e]) => [(e as NodeJS.ErrnoException).code]),
+      once(other, "listening").then(() => ["listening"]),
+    ]);
+    await new Promise((resolve) => other.close(resolve));
+    expect(result).toBe("EADDRINUSE");
+    // Both systems: a listener on every interface would answer on ::1.
+    await expect(fetch(`http://[::1]:${port}/weather?city=Warsaw`)).rejects.toThrow();
+  }, 20_000);
+
+  it("listens on every interface with LISTEN_HOST unset (0181)", async () => {
+    // Nothing connects: the port is on every interface, where 0175's hijack can reach it.
+    const { host } = await startSeller("/no-rpc", null);
+    expect(host).toBe("localhost");
+  }, 20_000);
 
   it("stops before listening when SELLER_ADDRESS can't receive USDC", async () => {
     const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {

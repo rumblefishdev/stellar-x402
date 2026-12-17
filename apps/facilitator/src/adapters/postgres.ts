@@ -1,4 +1,8 @@
-import { PostgresAccountPlanStore, PostgresApiKeyStore } from "@stellar-x402/api-keys";
+import {
+  PostgresAccountPlanStore,
+  PostgresApiKeyStore,
+  PostgresPayToOwnerStore,
+} from "@stellar-x402/api-keys";
 import { SEARCH_MODEL_ID, type StellarNetwork } from "@stellar-x402/config";
 import pg from "pg";
 import {
@@ -90,6 +94,9 @@ export function postgresStores(
     spend: new PostgresSpendStore(pool, pools.reserve ?? pool),
     apiKeys: new PostgresApiKeyStore(pools.apiKeys ?? pool, pool),
     accountPlans: new PostgresAccountPlanStore(pools.apiKeys ?? pool),
+    // Read once per facilitator-delegated `upto` settlement, after `admit`'s registry read, so on
+    // the same pool (ADR 0018).
+    payToOwners: new PostgresPayToOwnerStore(pools.apiKeys ?? pool, pool),
   };
 }
 
@@ -610,6 +617,7 @@ export class PostgresSettlementStore implements SettlementStore {
     fingerprint: string,
     reasons: readonly string[],
     now: number,
+    sent = false,
   ): Promise<ReopenResult> {
     try {
       return await inTransaction(this.pool, async (client) => {
@@ -618,14 +626,27 @@ export class PostgresSettlementStore implements SettlementStore {
            SET state = 'claimed', error_reason = NULL, error_message = NULL,
                reopened = s.reopened + 1,
                version = s.version + 1, created_at = $4, updated_at = $4
-           WHERE s.key = $1 AND s.state = 'rejected' AND s.fingerprint = $2
-             AND s.error_reason = ANY ($3::text[]) AND s.reopened >= 0
-             AND NOT EXISTS (SELECT 1 FROM settlement_hashes h WHERE h.key = s.key)
+           WHERE s.key = $1 AND s.fingerprint = $2 AND s.reopened >= 0
+             AND ((s.state = 'rejected' AND s.error_reason = ANY ($3::text[]))
+                  OR ($5 AND s.state = 'expired'))
+             AND (NOT EXISTS (SELECT 1 FROM settlement_hashes h WHERE h.key = s.key)
+                  OR ($5 AND NOT EXISTS (
+                    SELECT 1 FROM settlement_hashes h
+                    WHERE h.key = s.key AND h.state IS DISTINCT FROM 'dead')))
            RETURNING *`,
-          [key, fingerprint, [...reasons], now],
+          [key, fingerprint, [...reasons], now, sent],
         );
         if (!rows[0]) return undefined;
-        const record = toRecord(rows[0], []);
+        // A record reopened for one of `sent` keeps its hashes: read after the update's lock.
+        const hashes = !sent
+          ? []
+          : (
+              await client.query<{ hash: string }>(
+                "SELECT hash FROM settlement_hashes WHERE key = $1 ORDER BY seq",
+                [key],
+              )
+            ).rows.map((row) => row.hash);
+        const record = toRecord(rows[0], hashes);
         const blocker = await takeInFlight(client, record);
         if (blocker !== undefined) throw new PayerBusy(blocker);
         return record;

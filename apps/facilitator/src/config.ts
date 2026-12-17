@@ -325,9 +325,9 @@ const envSchema = z
      * e2e gate. Testnet only.
      */
     /**
-     * `/verify` judges `upto` payments (task 0015), while `/settle` still refuses them. Off by
-     * default until `upto` settles end to end; testnet only, the one network with a canonical
-     * UptoProxy.
+     * `upto` payments (task 0015): `/verify` judges them, and `/settle` settles them, in both
+     * receiver authorizer modes. Off by default until `upto` settles end to end and `/supported`
+     * lists it; testnet only, the one network with a canonical UptoProxy.
      */
     UPTO_VERIFY: oneOf(["true", "false"])
       .default("false")
@@ -420,39 +420,59 @@ const envSchema = z
     path: ["BREAKER_COOLDOWN_MS"],
   })
   // A settlement reserves the fee ceiling against every budget, so a budget below it refuses
-  // every payment. The floor is not a budget: nothing is reserved against it.
+  // every payment. The floor is not a budget: nothing is reserved against it. With `upto` on, its
+  // own ceiling is the higher one (checked above), and an `upto` settlement reserves it (second
+  // review of #391).
   .superRefine((env, ctx) => {
+    const [ceilingName, ceiling] = env.UPTO_VERIFY
+      ? (["UPTO_MAX_FEE_STROOPS", env.UPTO_MAX_FEE_STROOPS] as const)
+      : (["MAX_FEE_STROOPS", env.MAX_FEE_STROOPS] as const);
     for (const name of SPEND_BUDGET_VARS) {
-      if (env[name] >= env.MAX_FEE_STROOPS) continue;
+      if (env[name] >= ceiling) continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must be at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must be at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: [name],
       });
     }
     // An account's settlement reserves it against its plan's budget too (0107). Plans that didn't
     // parse are named already, and aren't a `Map` here.
     const plans = env.ACCOUNT_PLANS instanceof Map ? [...env.ACCOUNT_PLANS.values()] : [];
-    if (plans.some((plan) => plan.dailyFeeStroops < env.MAX_FEE_STROOPS))
+    if (plans.some((plan) => plan.dailyFeeStroops < ceiling))
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must give every plan a fee budget of at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must give every plan a fee budget of at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: ["ACCOUNT_PLANS"],
       });
   })
   // A free account's settlement counts in `global` too, so a larger `free` would let the free
   // accounts fill `global` and refuse the accounts the operator raised (0107 decision 5). Whether
   // `global` holds those accounts' budgets beside `free` is the operator's check when raising one
-  // (runbook, "Account plans"). Only where a key is required: elsewhere no settlement has an
-  // account, so nothing is reserved against `free`, and a lower `global` must still start.
+  // (runbook, "Account plans"). Only where a settlement can have an account (`accountsSpend`):
+  // elsewhere nothing is reserved against `free`, and a lower `global` must still start.
   .superRefine((env, ctx) => {
-    if (!requiresApiKey(env.NETWORK) || env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS) return;
+    if (
+      !accountsSpend(env.NETWORK, env.UPTO_VERIFY) ||
+      env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS
+    )
+      return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: `must be at most SPEND_GLOBAL_STROOPS (${env.SPEND_GLOBAL_STROOPS}): the free plan's settlements count in global too`,
       path: ["SPEND_FREE_STROOPS"],
     });
   });
+
+/**
+ * Whether a settlement on `network` can count in an API key holder's account (0107): where a key is
+ * required, and with `UPTO_VERIFY` too, since a facilitator-delegated `upto` settlement needs its
+ * seller's key on testnet as well (0015 slice 4 decision 4). The account's month and `free` then
+ * apply, so the pruner keeps a month of spend rows and `free` must fit in `global` (review of #393,
+ * decision 10). Whether every settlement must have an account is `requiresApiKey`'s alone.
+ */
+export function accountsSpend(network: string, uptoVerify: boolean): boolean {
+  return requiresApiKey(network) || uptoVerify;
+}
 
 /** `pnpm migrate` needs only the database. */
 const migrateEnvSchema = z.object({ DATABASE_URL: databaseUrl });

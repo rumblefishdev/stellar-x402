@@ -63,6 +63,8 @@ Moved from 0171:
   could have added a key or raised a plan there (threat model, "Router"). Re-count the keys then.
   With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
   `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
+- Decide where a new seller gets a testnet key after the portal's move: 0194 makes testnet ask for
+  one from its own registry, and the moved portal writes to mainnet's alone.
 - Done on 2026-12-17: the mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs bring their x402 offers to mainnet: the API hub, the explorer's API and

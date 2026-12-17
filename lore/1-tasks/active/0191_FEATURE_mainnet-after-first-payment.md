@@ -57,10 +57,14 @@ mainnet before it, 0194 and 0195 are done.
 
 ### In this order
 
+The deploys wait until the code of 0194 and 0195 is done too, so that one promotion brings all of it
+(the owner, 2026-12-17). Until then nobody is told when mainnet stops; it has no seller yet.
+
 1. The tunnel and the portal leave testnet's network (below), in a pull request of its own.
 2. The alert rules on the monitoring VM, by their pin in `soroban-infrastructure`. Before the
    playbook: the old rules read both networks as one (runbook, Opening mainnet, step 7). The pin is
-   rumblefishdev/soroban-infrastructure#31, still open.
+   on that repository's `main` (#31, merged 2026-12-17) and not on the VM: any run of its playbook
+   before ours loads the new rules, and `x402-facilitator-silent` then fires for mainnet until ours.
 3. The playbook, within 10 minutes of the rules. It brings the scrape of mainnet's metrics, the check
    of the images' signature (#381) and the networks of point 1. Then the tunnel and the portal
    restart once. Before it, testnet, mainnet, the router and the portal each run a signed image: from
