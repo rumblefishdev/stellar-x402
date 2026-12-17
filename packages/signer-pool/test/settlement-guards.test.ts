@@ -430,6 +430,36 @@ describe("maxLedger", () => {
     expect(waited).toBeLessThan(60 * 6 + 30 + 30);
   }, 5_000);
 
+  it.each([
+    ["the caller's maxTime, before the ledger bound's time", 600, 60],
+    ["the ledger bound's time, before the caller's maxTime", 10, 600],
+  ])(
+    "answers pending at the earlier bound, %s, plus grace (second review of #391)",
+    async (_, ledgersLeft, maxTimeIn) => {
+      // No ledger closes, as time passes, so nothing confirms: the answer comes at the time
+      // bound the waits use, the earlier of the two.
+      const { fake, submitter } = setup();
+      fake.stalled = true;
+      const start = fake.closeTime;
+      const close = fake.getLatestLedger.bind(fake);
+      fake.getLatestLedger = async () => {
+        fake.closeTime += fake.ledgerSeconds;
+        return { sequence: fake.ledger } as rpc.Api.GetLatestLedgerResponse;
+      };
+      const res = await submitter.submit(call(), {
+        maxLedger: fake.ledger + ledgersLeft,
+        maxTime: start + maxTimeIn,
+      });
+      expect(res.status).toBe("pending");
+      const waited = fake.closeTime - start;
+      fake.getLatestLedger = close;
+      // 60 s either way: 10 ledgers at 6 s, or the maxTime.
+      expect(waited).toBeGreaterThanOrEqual(60 + 30);
+      expect(waited).toBeLessThan(60 + 30 + 30);
+    },
+    5_000,
+  );
+
   it("ends a resend's wait for a ledger-bounded envelope when the RPC stops answering (0073)", async () => {
     // TRY_AGAIN_LATER, then no ledger read ever answers: the wait for the next ledger has no
     // time bound to end it, so it ends at about when the ledger bound would pass.
@@ -740,6 +770,26 @@ describe("maxLedger", () => {
       throw new Error("rpc down");
     };
     const res = await submitter.submit(call(), { maxLedger: fake.ledger + 20 });
+    fake.getLatestLedger = close;
+    expect(res.status).toBe("pending");
+    expect(fake.sendScript.length).toBeGreaterThan(1000 - 25);
+  }, 5_000);
+
+  it("stops resending at the ledger bound's time when the RPC stops answering, with a later maxTime too (second review of #391)", async () => {
+    // upto's envelope has both bounds. The ledger bound's estimated time still ends the resends;
+    // without it the loop would send on until the maxTime.
+    const { fake, submitter } = setup();
+    fake.sendScript = Array(1000).fill("TRY_AGAIN_LATER");
+    const start = fake.closeTime;
+    const close = fake.getLatestLedger.bind(fake);
+    fake.getLatestLedger = async () => {
+      fake.closeTime += fake.ledgerSeconds;
+      throw new Error("rpc down");
+    };
+    const res = await submitter.submit(call(), {
+      maxLedger: fake.ledger + 20,
+      maxTime: start + 600,
+    });
     fake.getLatestLedger = close;
     expect(res.status).toBe("pending");
     expect(fake.sendScript.length).toBeGreaterThan(1000 - 25);
