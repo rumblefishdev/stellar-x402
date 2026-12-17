@@ -32,7 +32,8 @@ history:
     note: >
       Checked against develop: still undone and still wanted, but nothing to pay yet, since the
       catalog lists no MCP tools. Context brought up to date: 0102 and 0041 are closed, 0041 with
-      no MCP example, 0015 is still active, and the facilitator's tests already have an MCP seller.
+      no MCP example, 0015 is still active, and the facilitator's tests already have an MCP seller
+      that asks for payment, though it never takes one.
 ---
 
 # Pay for a seller's MCP tool from the MCP server: `call_paid_mcp_tool`
@@ -53,17 +54,21 @@ search result of type `mcp` is as usable as an HTTP one.
   fixed (`exact`) price does not need `upto`, so this task does not wait for it.
   `examples/mcp-metered` is still a placeholder, and no other task needs it now.
 - Upstream `@x402/mcp` 2.31.0, already in the lockfile, has a paying client
-  (`wrapMCPClientWithPayment`).
+  (`wrapMCPClientWithPayment(mcpClient, x402Client)`). Only `examples/mcp-metered` depends on it;
+  `apps/mcp-local` would add it.
 - 0137's search tool description says MCP tools are listed but not paid
   (`apps/mcp-local/src/server.ts`); this task changes that sentence.
 - 0041 closed with two HTTP examples (Prices API and SorobanScan), no paid MCP seller, so nothing
   besides this task uses a seller's MCP tool.
 - 0102 (closed) moved `call_paid_http`'s limits and error codes into `@stellar-x402/sdk`, built as
   a client made per call (`startCall` and `BuyerConfig` in `packages/sdk/src/buyer/call.ts`), which
-  `wrapMCPClientWithPayment` takes. Only `createPayingFetch` is exported from `/buyer`; 0163 exports
-  the client itself when this task starts, so the limits here are the same code.
+  `wrapMCPClientWithPayment` takes (`startCall(config).client` is an `x402Client`). `/buyer` exports
+  the paying fetch built on it, not `startCall`; 0163 exports the client itself when this task
+  starts, so the limits here are the same code.
 - The facilitator's tests already have an MCP seller (`apps/facilitator/test/mcp-seller.ts`, from
-  0063), with one tool, `weather`; the test seller below can start from it.
+  0063), with one tool, `weather`. It answers the 402 terms as upstream does, for the cataloger's
+  check, but never verifies or settles a payment, so the test seller below starts from it and adds
+  that half.
 - On 2026-12-17 the catalog listed no MCP tools on either network, so this tool would have only our
   test seller to pay. Start it when a paid MCP seller is listed or one is needed for a demo.
 
