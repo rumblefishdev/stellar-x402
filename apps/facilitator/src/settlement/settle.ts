@@ -814,7 +814,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
     if (requirements.network !== network) return undefined;
     if (requirements.scheme !== "upto") return identityOf(payload, network);
     const parts = uptoIdentityOf(payload);
-    return parts && { key: `${network}:${parts.payer}:${parts.nonce}`, ...parts };
+    return parts && { key: settlementKey(network, "upto", parts.payer, parts.nonce), ...parts };
   };
 
   /** `exact`'s part: the client's own `{func, auth}` and the one expected transfer (AD-3). */
@@ -908,6 +908,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
   const replay = async (
     existing: SettlementRecord,
     fingerprint: string,
+    scheme: string,
     signal: AbortSignal | undefined,
     startedAt: number,
   ): Promise<Settled> => {
@@ -920,9 +921,9 @@ export function createSettler(deps: SettlerDeps): Settle & {
         key,
         replay: true,
         response: failure(
-          existing.paymentRequirements.scheme === "upto"
-            ? UPTO_SETTLE_REASONS.nonceUsed
-            : SETTLE_REASONS.nonceUsed,
+          // The request's scheme, not the record's: the answer is about this call (second
+          // review of #391).
+          scheme === "upto" ? UPTO_SETTLE_REASONS.nonceUsed : SETTLE_REASONS.nonceUsed,
           existing.payer,
           "this payer's nonce was already used for a different payment",
           existing.hashes.at(-1) ?? "",
@@ -1031,7 +1032,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
     // entry's: the seller's own expiry is the checks' (decision 10). The reopened record keeps the
     // first call's payload; what is sent is this call's.
     const reopening = existing && reopenable(existing, fingerprint) ? existing : undefined;
-    if (existing && !reopening) return replay(existing, fingerprint, signal, startedAt);
+    if (existing && !reopening)
+      return replay(existing, fingerprint, requirements.scheme, signal, startedAt);
     if (reopening) {
       const valid = await validOnce();
       if (valid?.left === undefined || valid.left < SETTLE_MIN_VALIDITY_LEDGERS)
@@ -1152,7 +1154,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       };
     }
     const { payer, nonce } = prepared;
-    const key: SettlementKey = `${network}:${payer}:${nonce}`;
+    const key = settlementKey(network, prepared.scheme, payer, nonce);
     if (left() <= 0) return unclaimed();
     // The listing goes into the claim (0154), so no later write can miss it. Cataloging never
     // blocks settle (AD-8): a hook that throws only leaves the record without one.
@@ -1227,7 +1229,8 @@ export function createSettler(deps: SettlerDeps): Settle & {
       if (left() <= 0) return busy();
       claim = await claimOnce();
     }
-    if (!claim.claimed) return replay(claim.existing, fingerprint, signal, startedAt);
+    if (!claim.claimed)
+      return replay(claim.existing, fingerprint, requirements.scheme, signal, startedAt);
 
     if (prepared.sendsNothing) {
       // `upto` at 0 (decisions 4, 8): recorded as settled before the answer, so the same entry
@@ -1538,6 +1541,21 @@ export interface PayloadIdentity {
 }
 
 /**
+ * The settlement key (AD-6): `network:payer:nonce`, and `network:upto:payer:nonce` for `upto`
+ * (second review of #391, decision 2). The schemes keep apart, so a record one scheme writes, such
+ * as an `exact` refusal of a payload nobody signed, can't answer for another scheme's payment
+ * under the same nonce. The chain still keeps one nonce to one use, whatever the scheme.
+ */
+export function settlementKey(
+  network: StellarNetwork,
+  scheme: string,
+  payer: string,
+  nonce: string,
+): SettlementKey {
+  return scheme === "upto" ? `${network}:upto:${payer}:${nonce}` : `${network}:${payer}:${nonce}`;
+}
+
+/**
  * The settlement key a payload claims, read from its transaction alone: the `transfer`'s `from`
  * (what upstream names the payer) and that payer's nonce. `undefined` if it can't be read.
  */
@@ -1556,7 +1574,7 @@ export function identityOf(
     if (nonce === undefined) return undefined;
     const expiration = payerExpiration(transaction, payer);
     return {
-      key: `${network}:${payer}:${nonce}`,
+      key: settlementKey(network, "exact", payer, nonce),
       payer,
       nonce,
       ...(expiration !== undefined && { expiration }),

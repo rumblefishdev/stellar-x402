@@ -1,7 +1,7 @@
 import type { StellarNetwork } from "@stellar-x402/config";
 import type { VerifyResponse } from "@x402/core/types";
 import type { Logger } from "../logger.js";
-import type { SettlementKey, SettlementStore } from "../ports/index.js";
+import type { SettlementStore } from "../ports/index.js";
 import { UNSENT_REASONS } from "./reasons.js";
 import { isFinalRecord } from "./records.js";
 import {
@@ -11,6 +11,7 @@ import {
   bounded,
   fingerprintOf,
   identityOf,
+  settlementKey,
   type PayloadIdentity,
 } from "./settle.js";
 import type { Verify } from "./verify.js";
@@ -96,7 +97,7 @@ export function verifyWithRefusals(verify: Verify, deps: RefusalDeps): Verify {
   const verifyUpto: Verify = async (payload, requirements, trace) => {
     const parts = uptoIdentityOf(payload);
     if (!parts) return verify(payload, requirements, trace);
-    const key: SettlementKey = `${network}:${parts.payer}:${parts.nonce}`;
+    const key = settlementKey(network, "upto", parts.payer, parts.nonce);
     const existing = await stored("get", () => store.get(key));
     if (!existing) return verify(payload, requirements, trace);
     return {

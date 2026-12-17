@@ -471,7 +471,7 @@ const uptoDeps = {
 describe("createSettler, upto (0015 slice 3)", () => {
   let uptoKey: SettlementKey;
   beforeEach(() => {
-    uptoKey = `${network}:${uptoClient}:${nonce}`;
+    uptoKey = `${network}:upto:${uptoClient}:${nonce}`;
   });
 
   it("settles a self-managed payment through the pool at the actual amount, under upto's ceiling", async () => {

@@ -378,9 +378,11 @@ describe("verifyWithRefusals (0086)", () => {
         }).toXDR("base64"),
       },
     });
+    /** `upto`'s own key space (second review of #391, decision 2). */
+    const uptoKey = (): SettlementKey => `${network}:upto:${payer}:${nonce}`;
     const claimFor = (store: ReturnType<typeof setup>["store"], p: PaymentPayload) =>
       store.claim({
-        key,
+        key: uptoKey(),
         network,
         payer,
         nonce,
@@ -396,7 +398,7 @@ describe("verifyWithRefusals (0086)", () => {
       const { inner, verify, store } = setup();
       const p = uptoPayload();
       await claimFor(store, p);
-      await store.transition(key, "claimed", { state: "success", updatedAt: 2_000 });
+      await store.transition(uptoKey(), "claimed", { state: "success", updatedAt: 2_000 });
       expect(await verify(p, uptoRequirements)).toEqual({
         isValid: false,
         invalidReason: "invalid_upto_stellar_payload_nonce_used",
@@ -406,7 +408,7 @@ describe("verifyWithRefusals (0086)", () => {
         payer,
       });
       expect(inner).not.toHaveBeenCalled();
-      expect(await store.get(key)).toMatchObject({ state: "success" });
+      expect(await store.get(uptoKey())).toMatchObject({ state: "success" });
     });
 
     it("refuses a payment whose settlement is under way", async () => {
@@ -425,7 +427,22 @@ describe("verifyWithRefusals (0086)", () => {
       const p = uptoPayload();
       expect(await verify(p, uptoRequirements)).toEqual(feeRefusal);
       expect(inner).toHaveBeenCalledOnce();
-      expect(await store.get(key)).toBeUndefined();
+      expect(await store.get(uptoKey())).toBeUndefined();
+    });
+
+    it("isn't refused by an exact refusal under the same payer and nonce (second review of #391)", async () => {
+      // An unsigned `exact` payload with the client's nonce is refused, and its row is written
+      // before any signature check. Under one key it would refuse the seller's `upto` payment for
+      // good, after the seller served.
+      const { inner, verify, store } = setup();
+      expect(await verify(payload(), requirements)).toMatchObject({
+        invalidReason: feeRefusal.invalidReason,
+      });
+      expect(await store.get(key)).toMatchObject({ state: "refused" });
+
+      expect(await verify(uptoPayload(), uptoRequirements)).toEqual(feeRefusal);
+      expect(inner).toHaveBeenCalledTimes(2);
+      expect(await store.get(uptoKey())).toBeUndefined();
     });
 
     it("answers no verdict when the store doesn't answer", async () => {
