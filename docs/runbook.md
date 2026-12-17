@@ -2865,8 +2865,9 @@ There the `backups` group is already on, so expect `wal-failing` between steps 3
    ```
 
 `verify` exits 0 even when it finds errors: read its output, which lists nothing between
-`verify command begin` and `verify command end` when the repository is whole (task 0169 will check
-it weekly; until then, read it by hand). Done when `check` and `verify` pass, the folder stays near
+`verify command begin` and `verify command end` when every file it holds is sound (task 0169 will
+check it weekly; until then, read it by hand). It doesn't see a WAL segment that is gone: step 5
+of the restore drill (below) looks for those. Done when `check` and `verify` pass, the folder stays near
 empty, `wal-push` stays fresh, and the next night's timer adds a backup.
 
 ### A restore
@@ -2926,8 +2927,8 @@ on a volume that holds data. If `postgres-password.testnet` changed since, set i
 
 It restores a network's backup into a copy on the server and compares the copy's rows with the
 live database's. Run it on testnet first, then on mainnet: both before the first seller's key on
-mainnet, then after a new pgBackRest that needs it (Its image, below). Not during a deploy or
-around 02:30 UTC, the timer's backup.
+mainnet, then every quarter, and after a new Postgres image, a new pgBackRest that needs it (Its
+image, below) or a new passphrase. Not during a deploy or around 02:30 UTC, the timer's backup.
 
 The live database keeps running, and the drill only reads it. The copy has volumes of its own, no
 network and no port, and archives no WAL. Everything the drill makes is named `x402-drill-…`.
@@ -2952,18 +2953,19 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
 
 2. **A fresh backup, then the live rows.** After a fresh backup there are only a few WAL segments
    to fetch; after last night's, up to 23 GB. Each row is saved as its table's name and a hash, so
-   no key or payment is printed. `check` comes last: it waits until the WAL that holds these rows
-   is in the repository.
+   no key or payment is printed. The first line is the read's position in the WAL, where step 3
+   stops the copy. `check` comes last: it waits until the WAL up to there is in the repository.
 
    ```sh
    sudo systemctl start x402-backup-$n@$n && echo "backup ok"   # backup ok
    d=$(umask 077; mktemp -d /tmp/x402-drill-rows.XXXXXX)
    rows="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SELECT pg_current_wal_insert_lsn();
    SELECT 'tables', tablename FROM pg_tables WHERE schemaname = 'public';
    SELECT format('SELECT %L, md5(t::text) FROM public.%I t', tablename, tablename)
      FROM pg_tables WHERE schemaname = 'public' \gexec
    COMMIT;"
-   live <<< "$rows" > "$d/live" && date -u   # the time of the read
+   live <<< "$rows" > "$d/live" && lsn=$(head -n 1 "$d/live") && echo "$lsn"   # such as 0/5000028
    dc run --rm --no-deps pgbackrest-$n --stanza=$n check   # … check command end: completed successfully
    ```
 
@@ -2974,21 +2976,23 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    for v in x402-drill-postgres x402-drill-wal; do
      sudo docker volume create $v && sudo /usr/local/libexec/x402/x402-pg-owner $v   # … chowning it to 5432:5432
    done
-   dc run --rm --no-deps --name x402-drill-restore -v x402-drill-postgres:/restore -v x402-drill-wal:/wal-restore \
+   time dc run --rm --no-deps --name x402-drill-restore -v x402-drill-postgres:/restore -v x402-drill-wal:/wal-restore \
      -e PGBACKREST_STANZA=$n -e PGBACKREST_PG1_PATH=/restore/18/docker --entrypoint sh pgbackrest-$n -c '
      set -eu
-     pgbackrest restore "--recovery-option=restore_command=cp /wal-restore/%f %p"
+     pgbackrest restore --type=lsn --target="$1" --target-exclusive --target-action=promote \
+       "--recovery-option=restore_command=cp /wal-restore/%f %p"
      first=$(sed -n "s/^START WAL LOCATION:.*(file \([0-9A-F]*\))/\1/p" /restore/18/docker/backup_label)
-     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA" | grep -oE "[0-9A-F]{24}" | sort -u | sed -n "/$first/,\$p"); do
+     id=$(pgbackrest repo-ls "archive/$PGBACKREST_STANZA" | sort -t- -k2n | tail -n 1)   # the current cluster
+     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA/$id" | grep -oE "[0-9A-F]{24}" | sort -u | sed -n "/$first/,\$p"); do
        pgbackrest archive-get "$f" "/wal-restore/$f"
      done
-     echo "WAL segments: $(ls /wal-restore | wc -l)"'
+     echo "WAL segments: $(ls /wal-restore | wc -l)"' sh "$lsn"
    ```
 
    It prints `restore backup set` with today's label, and ends with `WAL segments:` and a number
-   above 0.
+   above 0. `real` is how long it took.
 
-4. **The copy starts** and replays that WAL:
+4. **The copy starts** and replays that WAL up to step 2's position:
 
    ```sh
    img=$(grep -o 'pgvector/pgvector:[^ ]*@sha256:[0-9a-f]*' /srv/x402/$n/compose.yaml)
@@ -2996,37 +3000,63 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
      --tmpfs /var/run/postgresql:uid=5432,gid=5432,mode=0700 \
      -v x402-drill-postgres:/var/lib/postgresql -v x402-drill-wal:/wal-restore:ro \
      "$img" postgres -c archive_mode=off
-   for i in $(seq 60); do [ "$(copy <<< 'SELECT pg_is_in_recovery()' 2> /dev/null)" = f ] && break; sleep 2; done
-   sudo docker logs --tail 5 x402-drill-postgres   # … database system is ready to accept connections
-   copy <<< "SELECT pg_last_xact_replay_timestamp()"   # within seconds of step 2's time, or later
+   time for i in $(seq 60); do [ "$(copy <<< 'SELECT pg_is_in_recovery()' 2> /dev/null)" = f ] && break; sleep 2; done
+   sudo docker logs x402-drill-postgres 2>&1 | grep 'recovery stopping\|recovery ended\|ready to accept connections'
    ```
 
-   `cp: cannot stat` in the log is normal: that is how Postgres finds the end of the WAL. The
-   last line shows that the changes made after the backup came back too.
+   It prints `recovery stopping before WAL location (LSN)` with step 2's position or one just after
+   it, then `ready to accept connections`. If WAL is missing on the way, the copy doesn't start:
+   `FATAL: recovery ended before configured recovery target was reached`.
 
 5. **The comparison,** then the rest of the repository:
 
    ```sh
    copy <<< "$rows" > "$d/copy"
-   sort -o "$d/live" "$d/live"; sort -o "$d/copy" "$d/copy"
-   { comm -12 "$d/live" "$d/copy" | sed 's/|.*/ same/'
-     comm -23 "$d/live" "$d/copy" | sed 's/|.*/ only live/'
-     comm -13 "$d/live" "$d/copy" | sed 's/|.*/ only copy/'; } | sort | uniq -c
-   payments="SELECT to_timestamp(s.created_at / 1000), s.state, h.hash
-     FROM settlements s JOIN settlement_hashes h USING (key) ORDER BY s.created_at DESC LIMIT 3"
-   live <<< "$payments"; echo; copy <<< "$payments"   # the same payments twice, at least one
+   sed 1d "$d/copy" | cut -d'|' -f1 | sort | uniq -c   # the rows per table; an empty one has no line
+   diff <(sed 1d "$d/live" | sort) <(sed 1d "$d/copy" | sort) && echo "every row is the same"
+   copy <<< "SELECT to_timestamp(s.created_at / 1000), s.state, h.hash
+     FROM settlements s JOIN settlement_hashes h USING (key) ORDER BY s.created_at DESC LIMIT 3"   # payments, at least one
+   dc run --rm --no-deps -e PGBACKREST_STANZA=$n --entrypoint bash pgbackrest-$n -c '
+     first=$(pgbackrest info | sed -n "/db (current)/,/db (prior)/s/.*wal start.stop: \([0-9A-F]*\).*/\1/p" | head -n 1)
+     id=$(pgbackrest repo-ls "archive/$PGBACKREST_STANZA" | sort -t- -k2n | tail -n 1)
+     last=$((16#${first:8:8} * 256 + 16#${first:16:8} - 1))   # 256 segments in each log file
+     for f in $(pgbackrest repo-ls --recurse "archive/$PGBACKREST_STANZA/$id" | grep -oE "[0-9A-F]{24}-" | tr -d - | sort -u); do
+       [[ $f < $first ]] && continue
+       i=$((16#${f:8:8} * 256 + 16#${f:16:8}))
+       [ $i -le $((last + 1)) ] || { echo "MISSING: $((i - last - 1)) before $f"; gap=1; }
+       last=$i
+     done
+     [ -n "$f" ] && [ -z "$gap" ] && echo "no WAL missing from $first to $f"'
+   ```
+
+   ```sh
    dc run --rm --no-deps pgbackrest-$n --stanza=$n verify   # nothing between command begin and command end
    ```
 
-   - **Must be only `same`:** `tables`, `schema_migrations`, `api_keys`, `settlements` and
-     `settlement_hashes`. An empty table prints no line.
-   - **Can differ:** `leases`, which the facilitator renews every few seconds, and `rate_limits`,
-     the `spend_…` and the `catalog…` tables when a request came in after step 2's read. A changed
-     row counts once as `only live` and once as `only copy`.
+   - **Every table must be the same,** `leases` and `rate_limits` too: the copy stops where the live
+     rows were read, so later traffic can't differ. A `diff` line is a table and a row's hash, `<`
+     only live, `>` only in the copy. A row written in the very instant of the read can show up:
+     do step 6 and run the drill again. If it differs again, keep the copy and find out why.
+   - **`no WAL missing`** covers every backup kept, from the oldest one on. After `MISSING`, a
+     restore from a backup before the gap can't get past it: find out why.
+   - **`verify`** checks the files that are there, never that one is gone. It can take long.
 
-   A payment or a new key after step 2's read can change the first group too. Then do step 6 and
-   run the drill again. If rows are `only live` again, the backup may be losing them: keep the copy
-   and find out why. `verify` reads the whole repository, so it can take long.
+   Then, on the admin's machine, that the backup secret holds the server's passphrase: without the
+   server, only the secret's opens the backups. Once for both networks:
+
+   ```sh
+   (
+   set -euo pipefail
+   here=$(AWS_PROFILE=soroban-admin aws secretsmanager get-secret-value --region eu-central-1 \
+     --secret-id x402/production/openbao-backup --query SecretString --output text |
+     jq -er '.pgbackrest_cipher_pass | select(. != "")' | shasum -a 256) || { echo "stopped: no passphrase in the secret"; exit 1; }
+   for n in testnet pubnet; do
+     there=$(ssh SERVER "sudo systemd-creds decrypt --name=pgbackrest-cipher.conf /srv/x402/$n/creds/pgbackrest-cipher.conf.cred - |
+       sed -n 's/^repo1-cipher-pass=//p' | sha256sum") || { echo "stopped: ssh failed"; exit 1; }
+     [ "$here" = "$there" ] && echo "$n: the same passphrase" || echo "$n: NOT the secret's passphrase"
+   done
+   )
+   ```
 
 6. **Removal,** from any point, in any shell. It names only the drill's own objects. Docker's
    "No such container" is normal for one that was never made or is already gone:
@@ -3038,8 +3068,8 @@ fails or the shell is lost, go to step 6,** then start again from step 1.
    sudo docker ps -aq --filter name=x402-drill-; sudo docker volume ls -q --filter name=x402-drill-   # nothing
    ```
 
-Record the result in the task that ran it: the date, the network, the backup's label, step 4's
-time and step 5's counts.
+Record the result in the task that ran it: the date, the network, the backup's label, how long
+steps 3 and 4 took, and step 5's results.
 
 ### A new cluster
 
