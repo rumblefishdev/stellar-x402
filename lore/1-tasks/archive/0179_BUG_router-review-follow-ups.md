@@ -2,11 +2,11 @@
 id: "0179"
 title: "Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review"
 type: BUG
-status: active
+status: completed
 owner: karolkow
 milestone: 3
 related_adr: ["0007", "0011", "0016"]
-related_tasks: ["0044", "0121", "0126", "0171"]
+related_tasks: ["0044", "0121", "0126", "0171", "0197"]
 tags: [router, facilitator, mainnet, security, docs, priority-medium, effort-medium, platform]
 links:
   - https://github.com/rumblefishdev/stellar-x402/pull/305
@@ -32,6 +32,13 @@ history:
     note: >
       Part 1 dropped: the router keeps passing a seller's API key on to testnet. Whether testnet
       takes a key is open (0171), and the threat model names the risk.
+  - date: "2026-12-17"
+    status: completed
+    who: karolkow
+    note: >
+      PRs #361 and #396 merged, and rumblefishdev/sorobanscan-api-portal#17 for the copy of
+      `openapi.json`. All nine criteria met; parts 1, 7 and 8 dropped. Follow-up: 0197, the
+      facilitator serves the document itself, so the copy goes.
 ---
 
 # Match the gate, the MCP search and the threat model to the router, and close ADR 0016's review
@@ -187,13 +194,6 @@ Oversized and unfinished bodies went into the threat model under "The router sto
 them is 0038's question.
 ```
 
-### Left to do
-
-Parts 2 to 4 and the e2e fix are done (PR #361), and parts 5 and 6 (PR #396). Left is the copy of
-`openapi.json` in sorobanscan-api-portal, in review as rumblefishdev/sorobanscan-api-portal#17;
-once it is merged, this task closes. Parts 7 and 8 drop out: 0171 already plans a readiness signal per
-network, and already waits for this task.
-
 ## Acceptance Criteria
 
 - [x] The threat model names the risk that a seller's API key reaches testnet's facilitator, and why
@@ -214,5 +214,26 @@ network, and already waits for this task.
 - [x] The e2e suite passes against the deployed address, which is the router since 2026-12-14
 - [x] ADR 0016:72-73, `m1-spine.md:208`, the facilitator README at :59
       and :84-85, and ADR 0007:186-188 describe what the router reads and counts, as the code does
-- [ ] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
+- [x] ADR 0016 says why the router lists `signers` per network. AD-13, `openapi.json` and its
       copy in sorobanscan-api-portal match the router
+
+## Design Decisions
+
+### From Plan
+
+1. **The docs follow the router, not the other way round**: its own 413 and `invalid_network` count in
+   no limiter, since a limiter needs state and ADR 0016 rules state out.
+2. **`signers` by network id**: under one `stellar:*` key a reader couldn't tell which account pays on
+   which network.
+
+### Emerged
+
+3. **Part 1 dropped, its risk accepted** (the owner, 2026-12-15): the router passes a seller's key on
+   to testnet, and the threat model names the risk.
+4. **Parts 7 and 8 dropped**: 0171 already planned a readiness signal per network and already waited
+   for this task.
+
+## Future Work
+
+- The facilitator serves its OpenAPI document, so the hub needs no copy (0197).
+- Whether the router caps its drain of an oversized body (0038).
