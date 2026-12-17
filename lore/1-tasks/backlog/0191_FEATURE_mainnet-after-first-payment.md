@@ -70,9 +70,8 @@ This task holds what comes between that payment and the first seller's key, and 
    a day, which breaks ADR 0007's `global ≤ float − alarm`.
 8. 19 more channels: with one, payments settle one after another.
 9. A deploy shown refused for an image our workflow didn't sign.
-10. rumblefishdev/soroban-infrastructure#30, merged: the tunnel's route to the router was set in
-    Cloudflare's dashboard. Until then a `terraform apply` from that repository's `main` sends the
-    address straight to testnet's facilitator, past the router, and mainnet stops taking payments.
+10. Done on 2026-12-17: rumblefishdev/soroban-infrastructure#30 is merged, so that repository's
+    `main` routes the address to the router, as Cloudflare's dashboard already did.
 
 ### The tunnel and the portal leave testnet's network
 
