@@ -295,8 +295,7 @@ describe("9. testnet's logs under /var/log/x402/testnet, the same log groups", (
 describe("10. the host probe keeps the shared names", () => {
   const probe = read("libexec/x402-host-probe");
 
-  test("the project x402-production and the certificate in /srv/x402/production", () => {
-    expect(probe).toMatch(/^: "\$\{X402_PROJECT:=x402-production\}"$/m);
+  test("the certificate in /srv/x402/production", () => {
     expect(probe).toContain(`: "\${X402_CERT:=${SHARED}/cloudwatch-agent.crt}"`);
   });
 });

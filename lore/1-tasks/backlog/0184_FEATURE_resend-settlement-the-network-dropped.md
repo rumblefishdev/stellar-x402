@@ -36,7 +36,7 @@ it once the price falls. To finish before mainnet opens to payments (0171).
   2,000 random starts needed a fifth ledger or later. Not measured on payments of ours. Dear ledgers
   come in groups, so when it happens it can take several channels at once.
 - **A higher bid doesn't replace this.** In most dear ledgers the price is above any bid we allow
-  (0010). Raising the bid with the queue, which 0010 removes, didn't cover it either: it changed only
+  (0010). Raising the bid with the queue, which 0010 removed, didn't cover it either: it changed only
   envelopes built later.
 
 ## Implementation

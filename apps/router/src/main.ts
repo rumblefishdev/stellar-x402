@@ -8,7 +8,10 @@ const NETWORKS = {
   "stellar:testnet": "http://facilitator-testnet:4021",
   "stellar:pubnet": "http://facilitator-pubnet:4021",
 };
-/** Where `/discovery/*` without a network goes and whose readiness `/health` reports. */
+/**
+ * Where `/discovery/*` without a network goes and whose readiness `/health` reports. Testnet until a
+ * later change of its own makes it pubnet (task 0171).
+ */
 const DEFAULT_NETWORK = "stellar:testnet";
 /** The port the tunnel forwards the facilitator's hostname to (ADR 0011). */
 const PORT = 4021;

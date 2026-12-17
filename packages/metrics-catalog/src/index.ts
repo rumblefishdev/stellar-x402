@@ -13,7 +13,10 @@ export type Namespace = "x402-facilitator" | "x402-host" | "x402-watch";
 export type MetricKind = "counter" | "gauge";
 /** Fixed for the metric's life: alarms omit `Unit`, and a mismatch leaves one without data. */
 export type Unit = "Count" | "Seconds" | "None" | "Percent";
-/** `network` puts `network` in every set (added by the writer); `process` never carries it. */
+/**
+ * `network` puts `network` in every set (added by the writer); `process` is written without it. In
+ * Prometheus the agent's scrape and the host probe add it after the writer, which this can't show.
+ */
 export type Scope = "network" | "process";
 
 /**
@@ -93,6 +96,8 @@ export const CATALOG = [
         "settle_exact_stellar_signature_expiration_too_soon",
         "invalid_exact_stellar_payload_fee_exceeds_maximum",
         "invalid_exact_stellar_pay_to_balance_missing",
+        "invalid_upto_stellar_payload_fee_exceeds_maximum",
+        "settle_upto_stellar_signature_expiration_too_soon",
         "other",
       ],
     },
@@ -189,7 +194,6 @@ export const CATALOG = [
         "read-retry",
         "send-retry",
         "prepared-ahead",
-        "fee-raised",
         "final",
         "refused",
         "other",
@@ -254,6 +258,7 @@ export const CATALOG = [
         "settle_exact_stellar_fee_bump_signing_failed",
         "settle_exact_stellar_facilitator_underfunded",
         "settle_exact_stellar_spend_store_unavailable",
+        "settle_upto_stellar_signature_expiration_too_soon",
         "other",
       ],
     },
@@ -816,7 +821,7 @@ export const CATALOG = [
     name: "ready",
     kind: "gauge",
     unit: "None",
-    scope: "process",
+    scope: "network",
     sets: PLAIN,
   },
   // The same probe on the portal's backend (`/health`) and on the API hub's backend through the

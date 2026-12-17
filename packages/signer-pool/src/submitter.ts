@@ -43,11 +43,6 @@ export interface SubmitterOptions {
    */
   inclusionFee: number;
   /**
-   * Raises the inclusion fee bid while calls wait for a channel (ADR-R2 in
-   * docs/x402-settlement-scaling-en.md). Off by default.
-   */
-  feeEscalation?: FeeEscalation;
-  /**
    * Upper bound on the total fee in stroops (resource fee plus inclusion fees). Simulations
    * above it are refused before signing. 0006 measured ~41,000 per settlement and 151,550 for
    * one that also paid a TTL extension.
@@ -55,7 +50,7 @@ export interface SubmitterOptions {
   maxFeeStroops?: number;
   /**
    * Time bound of a transaction submitted without `maxLedger`, in seconds from build. One with
-   * `maxLedger` has no time bound (0073).
+   * `maxLedger` has no time bound of its own (0073), only a caller's `maxTime`.
    */
   timeoutSeconds?: number;
   /**
@@ -87,22 +82,6 @@ export interface SubmitterOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * A backlog of at least one call per channel means transactions are not landing every ledger:
- * the ledgers are full and higher bids get in first. Each full round of the pool waiting
- * multiplies the base bid by `factor`, up to `max`. The bid falls back as the queue drains.
- */
-export interface FeeEscalation {
-  /** Multiplier per full round of waiting calls. Default 2. */
-  factor?: number;
-  /**
-   * Ceiling of a raised bid, in stroops. Default 1,000. A bid already above it is used as is, so
-   * the ceiling must be above the base bid for the bid to rise. A raised bid is also lowered to keep the
-   * total under `maxFeeStroops`, never below the base bid.
-   */
-  max?: number;
-}
-
 /** The contract call to submit. It has no operation source, so the channel is its caller. */
 export interface ContractCall {
   func: xdr.HostFunction;
@@ -113,8 +92,8 @@ export interface ContractCall {
 export interface SignedBounds {
   /**
    * The time bound, in Unix seconds: the envelope's `maxTime`. Unset when the call set
-   * `maxLedger`: the envelope then lives until its ledger bound, its authorization's expiry, so
-   * it can no longer land exactly when the payload can't.
+   * `maxLedger` without `maxTime`: the envelope then lives until its ledger bound, its
+   * authorization's expiry, so it can no longer land exactly when the payload can't.
    */
   maxTime?: number;
   /** The last ledger it may land in (inclusive), when the call set `maxLedger`. */
@@ -177,6 +156,20 @@ export interface SubmitOptions {
    * be refused, after a simulation.
    */
   maxLedger?: number;
+  /**
+   * Latest time it may land, in Unix seconds, carried as the envelope's `maxTime`: for a payload
+   * that can't land anywhere after a time of its own (`upto`'s deadline, task 0015), so an
+   * envelope that would arrive late is dropped by the network without a fee. With `maxLedger` it
+   * is the envelope's only time bound; without, the earlier of it and `timeoutSeconds`. A value
+   * that is not a positive integer throws a `RangeError`.
+   */
+  maxTime?: number;
+  /**
+   * The most this call's fee may be, in stroops, in place of the pool's own `maxFeeStroops`: for a
+   * scheme whose settlement may pay more rent than the pool's default allows (`upto`, task 0015).
+   * A simulation above it is refused with {@link FeeLimitError} before anything is signed.
+   */
+  maxFeeStroops?: number;
 }
 
 /** Simulation failed or needs a restore; nothing was signed or sent. */
@@ -278,7 +271,7 @@ interface Prepared {
   /** The inner transaction's hash: a fee bump someone else wraps it in carries the same (0087). */
   innerHash: string;
   txSequence: bigint;
-  /** The time bound; unset when `maxLedger` bounds the envelope instead. */
+  /** The time bound; unset when `maxLedger` alone bounds the envelope. */
   maxTime?: number;
   /** The latest ledger the simulation saw: fresh, unlike the clock after an idle stretch. */
   simLedger: number;
@@ -332,7 +325,6 @@ export class SettlementSubmitter {
   private readonly signer: TransactionSigner;
   private readonly passphrase: string;
   private readonly inclusionFee: number;
-  private readonly feeEscalation?: Required<FeeEscalation>;
   private readonly maxFee: bigint;
   private readonly timeoutSeconds: number;
   private readonly confirmGraceSeconds: number;
@@ -361,11 +353,6 @@ export class SettlementSubmitter {
     if (opts.channels.includes(opts.signer.address))
       throw new Error("the facilitator account cannot also be a channel");
     this.inclusionFee = opts.inclusionFee;
-    if (opts.feeEscalation) {
-      const { factor = 2, max = 1_000 } = opts.feeEscalation;
-      if (!(factor > 1)) throw new Error("feeEscalation.factor must be above 1");
-      this.feeEscalation = { factor, max };
-    }
     this.maxFee = BigInt(opts.maxFeeStroops ?? 250_000);
     this.timeoutSeconds = opts.timeoutSeconds ?? 60;
     this.confirmGraceSeconds = opts.confirmGraceSeconds ?? 30;
@@ -428,6 +415,8 @@ export class SettlementSubmitter {
       !(Number.isInteger(maxLedger) && maxLedger > 0 && maxLedger < 2 ** 32 - 1)
     )
       throw new RangeError(`maxLedger must be a ledger sequence, got ${maxLedger}`);
+    if (opts.maxTime !== undefined && !(Number.isSafeInteger(opts.maxTime) && opts.maxTime > 0))
+      throw new RangeError(`maxTime must be Unix seconds, got ${opts.maxTime}`);
     if (
       call.auth.some(
         (entry) =>
@@ -677,9 +666,10 @@ export class SettlementSubmitter {
    * someone waits, so on a fresh or idle submitter it reads 0 or an old ledger.
    */
   private timeBound({ maxTime, maxLedger, simLedger }: Prepared): number {
-    if (maxTime !== undefined) return maxTime;
-    const left = Math.max(0, (maxLedger ?? 0) - Math.max(this.clock.current, simLedger));
-    return Math.floor(this.now() / 1000) + left * LEDGER_SECONDS_ESTIMATE;
+    if (maxLedger === undefined) return maxTime!;
+    const left = Math.max(0, maxLedger - Math.max(this.clock.current, simLedger));
+    const ledgerAt = Math.floor(this.now() / 1000) + left * LEDGER_SECONDS_ESTIMATE;
+    return maxTime === undefined ? ledgerAt : Math.min(maxTime, ledgerAt);
   }
 
   /** Whether a call bounded by `maxLedger` has too few ledgers left after `latest` to start. */
@@ -692,15 +682,6 @@ export class SettlementSubmitter {
     return maxLedger !== undefined && latest >= maxLedger;
   }
 
-  /** The bid for the next envelope: `base`, raised while calls wait for a channel. */
-  private raise(base: number): number {
-    if (!this.feeEscalation) return base;
-    const { factor, max } = this.feeEscalation;
-    const rounds = Math.floor(this.pool.queued / this.pool.size);
-    if (rounds < 1) return base;
-    return Math.max(base, Math.min(max, Math.round(base * factor ** rounds)));
-  }
-
   /** Builds, simulates, checks and signs `call` for the sequence after `sequence`. */
   private async prepare(
     source: string,
@@ -708,14 +689,18 @@ export class SettlementSubmitter {
     call: ContractCall,
     opts: SubmitOptions,
   ): Promise<Prepared> {
-    const base = this.inclusionFee;
-    const queued = this.pool.queued;
-    let fee = this.raise(base);
+    const fee = this.inclusionFee;
     const { maxLedger } = opts;
-    // A ledger bound is the authorization's expiry: no time bound may end the envelope before it,
-    // or a payload that can still land elsewhere would be reported `expired` (0073 decision 1).
+    // A ledger bound is the authorization's expiry: no time bound of ours may end the envelope
+    // before it, or a payload that can still land elsewhere would be reported `expired` (0073
+    // decision 1). A caller's `maxTime` may: past it the payload can't land anywhere.
+    const timeout = Math.floor(this.now() / 1000) + this.timeoutSeconds;
     const maxTime =
-      maxLedger === undefined ? Math.floor(this.now() / 1000) + this.timeoutSeconds : undefined;
+      maxLedger !== undefined
+        ? opts.maxTime
+        : opts.maxTime === undefined
+          ? timeout
+          : Math.min(opts.maxTime, timeout);
     const build = (bid: number) =>
       new TransactionBuilder(new Account(source, sequence.toString()), {
         fee: String(bid),
@@ -729,12 +714,21 @@ export class SettlementSubmitter {
       })
         .addOperation(Operation.invokeHostFunction(call))
         .build();
-    let draft = build(fee);
+    const draft = build(fee);
     const txSequence = BigInt(draft.sequence);
 
     // Enforce auth, so a call missing a signed entry fails here, not on chain with the fee paid.
     const sim = await this.rpc.simulateTransaction(draft, undefined, "enforce");
-    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+    if (rpc.Api.isSimulationError(sim)) {
+      // Past the bound an entry signed to it has expired, and the host refuses it: that is the
+      // bound, not the call. Checked on the ledger the simulation saw, so no read is added
+      // (0015, review of #391).
+      if (this.tooCloseToBound(maxLedger, sim.latestLedger))
+        throw new LedgerBoundError(
+          `ledger ${sim.latestLedger + 1} leaves too few ledgers before the call's maxLedger ${maxLedger}; the simulation failed: ${sim.error}`,
+        );
+      throw new SimulationError(sim.error);
+    }
     if (rpc.Api.isSimulationRestore(sim))
       throw new SimulationError("archived entries need a restore before this call");
     if (!rpc.Api.isSimulationSuccess(sim))
@@ -754,15 +748,10 @@ export class SettlementSubmitter {
     // Under a fee bump only the bump's fee is charged (CAP-15): the resource fee plus the bid
     // for the inner operation and for the bump itself.
     const resource = BigInt(sim.minResourceFee);
-    const total = (bid: number) => resource + 2n * BigInt(bid);
-    if (fee > base && total(fee) > this.maxFee) {
-      // A raised bid must not refuse a call the base bid would carry.
-      fee = Math.max(base, Math.min(fee, Number((this.maxFee - resource) / 2n)));
-      draft = build(fee);
-    }
-    if (total(fee) > this.maxFee)
-      throw new FeeLimitError(`fee ${total(fee)} stroops is above the limit of ${this.maxFee}`);
-    if (fee > base) this.emit({ type: "fee-raised", channel: source, base, bid: fee, queued });
+    const total = resource + 2n * BigInt(fee);
+    const limit = opts.maxFeeStroops === undefined ? this.maxFee : BigInt(opts.maxFeeStroops);
+    if (total > limit)
+      throw new FeeLimitError(`fee ${total} stroops is above the limit of ${limit}`);
 
     const inner = await this.sign(rpc.assembleTransaction(draft, sim).build(), "transaction");
     if (!(inner instanceof Transaction)) throw new Error("signer returned a fee bump");
@@ -868,12 +857,12 @@ export class SettlementSubmitter {
         if (uncertain) break;
         return { ...base, status: "expired", hash };
       }
-      // A ledger bound alone, its estimated time (6 s a ledger) gone with no ledger seen past it:
+      // A ledger bound, its estimated time (6 s a ledger) gone with no ledger seen past it:
       // the RPC isn't answering, or ledgers run slower than the estimate. Stop resending either
       // way, so a down RPC can't keep the loop going, with ledgers left (0073 decision 11); an
       // envelope the network never took then ends `expired` past its bound's margin (0088).
       // Confirm by hash; `submit()` answers `pending` at `dueAt`.
-      if (maxTime === undefined && Math.floor(this.now() / 1000) > boundAt) break;
+      if (maxLedger !== undefined && Math.floor(this.now() / 1000) > boundAt) break;
     }
     if (accepted) callSafely(opts.onSent, hash);
     const dueAt = (boundAt + this.confirmGraceSeconds) * 1000;

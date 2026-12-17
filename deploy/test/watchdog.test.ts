@@ -1,5 +1,5 @@
 // The watchdog (ADR 0011, ADR 0016): one script for a network's facilitator and for the router,
-// run here with a fake `systemctl` and `docker` that record what it asks of them.
+// run here with a fake `systemctl`, `docker` and host probe that record what it asks of them.
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,11 @@ function pass(args: string[], state: { active: boolean; unhealthy: string }) {
   };
   fake("systemctl", `[ "$1" = is-active ] && exit ${state.active ? 0 : 3}\nexit 0`);
   fake("docker", `[ "$1" = ps ] && echo "${state.unhealthy}"\nexit 0`);
-  const r = spawnSync("sh", [join(DEPLOY, "libexec/x402-watchdog"), ...args], {
+  fake("x402-host-probe", "exit 1");
+  // The script calls the probe by its path on the server.
+  const script = read("libexec/x402-watchdog").replace("/usr/local/libexec/x402/", `${bin}/`);
+  writeFileSync(join(bin, "x402-watchdog"), script);
+  const r = spawnSync("sh", [join(bin, "x402-watchdog"), ...args], {
     encoding: "utf8",
     env: { PATH: `${bin}:/usr/bin:/bin` },
   });
@@ -35,9 +39,10 @@ function pass(args: string[], state: { active: boolean; unhealthy: string }) {
 }
 
 describe.each([
-  ["a network's facilitator", ["x402@testnet", "testnet", "facilitator"]],
-  ["the router", ["x402-router@production", "production", "router"]],
-])("the watchdog, for %s", (_, args) => {
+  ["testnet's facilitator", ["x402@testnet", "testnet", "facilitator"], "testnet"],
+  ["mainnet's facilitator", ["x402@pubnet", "pubnet", "facilitator"], "pubnet"],
+  ["the router", ["x402-router@production", "production", "router"], "router"],
+])("the watchdog, for %s", (_, args, counted) => {
   const [unit, dir, service] = args;
 
   test("does nothing while the unit isn't active: a deploy or an operator has it", () => {
@@ -55,12 +60,13 @@ describe.each([
     ]);
   });
 
-  test("stops an unhealthy container in 10 s and restarts its unit, past the start limit", () => {
+  test("stops an unhealthy container in 10 s, counts it and restarts its unit even when the count fails", () => {
     const r = pass(args, { active: true, unhealthy: "abc123" });
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`the ${service} is unhealthy, restarting ${unit}`);
     expect(r.calls.slice(2)).toEqual([
       "docker stop --time 10 abc123",
+      `x402-host-probe count watchdog_restarts_total ${counted}`,
       `systemctl reset-failed ${unit}`,
       `systemctl restart ${unit}`,
     ]);

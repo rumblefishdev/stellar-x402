@@ -211,6 +211,21 @@ describe("SettlementSubmitter", () => {
     expect((fake.sent[0] as FeeBumpTransaction).innerTransaction.sequence).toBe("1001");
   });
 
+  it("takes a call's own fee ceiling in place of the pool's", async () => {
+    const { fake, submitter } = setup({ maxFeeStroops: 50_000 }, 1);
+    fake.simulation = "ok";
+    fake.resourceFee = 60_000;
+    // Above the pool's 50,000 but within the call's own ceiling (task 0015, `upto`).
+    const ok = await submitter.submit(call(), { maxFeeStroops: 500_000 });
+    expect(ok.status).toBe("success");
+    // A call's ceiling may be lower than the pool's too.
+    fake.resourceFee = 40_000;
+    await expect(submitter.submit(call(), { maxFeeStroops: 30_000 })).rejects.toBeInstanceOf(
+      FeeLimitError,
+    );
+    expect(fake.calls.sendTransaction ?? 0).toBe(1);
+  });
+
   it("rejects a pool that contains the facilitator itself", () => {
     expect(
       () =>

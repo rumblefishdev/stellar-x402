@@ -23,7 +23,10 @@ export const FINAL_SETTLEMENT_STATES: readonly SettlementState[] = [
   "refused",
 ];
 
-/** `network:payer:nonce`; the nonce is the payer auth entry's int64 nonce as a decimal string (AD-6). */
+/**
+ * `network:payer:nonce`, or `network:upto:payer:nonce` for `upto` (`settlementKey`); the nonce is
+ * the payer auth entry's int64 nonce as a decimal string (AD-6).
+ */
 export type SettlementKey = `${StellarNetwork}:${string}:${string}`;
 
 export interface SettlementRecord {

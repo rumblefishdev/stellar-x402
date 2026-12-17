@@ -144,8 +144,9 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
     );
     const networksBody = Object.fromEntries(answers);
     const own = networksBody[defaultNetwork] as Record<string, unknown> | undefined;
-    // The default network's own fields on top, as one facilitator answers: the uptime probe reads
-    // `ready` and the conformance gate `commit` there. Every network's answer under `networks`.
+    // The default network's own fields on top, as one facilitator answers. Every network's answer
+    // under `networks`, where the uptime probes read `ready` and the conformance gate testnet's
+    // `commit`.
     const body = { ...own, network: defaultNetwork, networks: networksBody };
     sendJson(res, own?.ready === true ? 200 : 503, body);
   }

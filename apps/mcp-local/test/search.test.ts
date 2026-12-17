@@ -85,14 +85,15 @@ describe("search_resources: input", () => {
         cursor: "c1",
       },
     ],
-  ])("sends exactly the given inputs %j as query parameters, in one request", async (args) => {
+  ])("sends the inputs %j as query parameters, in one request", async (args) => {
     const { isError } = await call(args);
     expect(isError).toBeFalsy();
     expect(catalog.searchQueries).toHaveLength(1);
     expect(catalog.queries).toHaveLength(0);
-    // No network is added: without one the route searches both networks.
+    // Without a network the agent names, the network this server pays on, as in list_resources.
+    const sent = { network: "stellar:testnet", ...args };
     expect(Object.fromEntries(catalog.searchQueries[0]!)).toEqual(
-      Object.fromEntries(Object.entries(args).map(([k, v]) => [k, String(v)])),
+      Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, String(v)])),
     );
   });
 

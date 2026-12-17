@@ -701,7 +701,7 @@
           },
           "signers": {
             "type": "object",
-            "description": "The addresses this instance signs with, by network pattern.",
+            "description": "The addresses this instance signs with, by network id. A facilitator that runs alone, for one network, lists its address under `stellar:*`.",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -709,7 +709,8 @@
               }
             },
             "example": {
-              "stellar:*": ["GAVE5V5IOMNNBOZXGZSQOP447L2QLCG6ELIIPO6CFJLGZVY4YIK3KKRP"]
+              "stellar:testnet": ["GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP"],
+              "stellar:pubnet": ["GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK"]
             }
           }
         }

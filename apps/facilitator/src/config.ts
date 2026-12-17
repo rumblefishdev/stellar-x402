@@ -232,14 +232,9 @@ const envSchema = z
      * settlement bids it twice, so twice the bid must stay below `MAX_FEE_STROOPS`.
      */
     INCLUSION_FEE_STROOPS: feeStroops.default("1000"),
-    FEE_ESCALATION_FACTOR: z
-      .string()
-      .regex(/^\d+(\.\d+)?$/, "must be a decimal number")
-      .transform(Number)
-      // The pool refuses a factor of 1 or less at construction.
-      .refine((value) => value > 1 && value <= 100, "must be above 1 and at most 100")
-      .optional(),
-    FEE_ESCALATION_MAX_STROOPS: int(100).optional(),
+    /** The bid no longer rises with the queue (0010); refused, like `STORE`. */
+    FEE_ESCALATION_FACTOR: z.string().optional(),
+    FEE_ESCALATION_MAX_STROOPS: z.string().optional(),
 
     /**
      * Least ledgers left before the payer's auth expires (AD-22): 2 for the pool plus about 2 of
@@ -329,6 +324,20 @@ const envSchema = z
      * which the catalog refuses on every network (0054), for a facilitator run locally and the
      * e2e gate. Testnet only.
      */
+    /**
+     * `upto` payments (task 0015): `/verify` judges them, and `/settle` settles self-managed ones
+     * and still refuses facilitator-delegated ones. Off by default until `upto` settles end to end
+     * and `/supported` lists it; testnet only, the one network with a canonical UptoProxy.
+     */
+    UPTO_VERIFY: oneOf(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    /**
+     * `upto`'s own fee ceiling (task 0015, "Stacked rent"): a settlement that extends the proxy's
+     * and the token's instances costs up to about 480,000 stroops, over `MAX_FEE_STROOPS`'s
+     * default. The spend budgets still bound the total.
+     */
+    UPTO_MAX_FEE_STROOPS: feeStroops.default("500000"),
     CATALOG_LIST_LOCAL: oneOf(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
@@ -370,6 +379,16 @@ const envSchema = z
     message: "must be at least RATE_LIMIT_VERIFY",
     path: ["RATE_LIMIT_SETTLE"],
   })
+  // Only where `upto` runs: elsewhere the setting does nothing, and raising MAX_FEE_STROOPS mustn't
+  // stop the process from starting.
+  .refine((env) => !env.UPTO_VERIFY || env.UPTO_MAX_FEE_STROOPS >= env.MAX_FEE_STROOPS, {
+    message: "must be at least MAX_FEE_STROOPS",
+    path: ["UPTO_MAX_FEE_STROOPS"],
+  })
+  .refine((env) => !env.UPTO_VERIFY || env.NETWORK === STELLAR_NETWORKS.testnet, {
+    message: "is only allowed on testnet",
+    path: ["UPTO_VERIFY"],
+  })
   .refine((env) => !env.CATALOG_LIST_LOCAL || env.NETWORK === STELLAR_NETWORKS.testnet, {
     message: "is only allowed on testnet",
     path: ["CATALOG_LIST_LOCAL"],
@@ -387,29 +406,42 @@ const envSchema = z
       'is no longer read: the breakers are fixed in code, see "Breakers" in the facilitator README (task 0024)',
     path: ["BREAKER_FAILURES"],
   })
+  .refine((env) => env.FEE_ESCALATION_FACTOR === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_FACTOR"],
+  })
+  .refine((env) => env.FEE_ESCALATION_MAX_STROOPS === undefined, {
+    message: "is no longer read: the bid no longer rises with the queue (task 0010)",
+    path: ["FEE_ESCALATION_MAX_STROOPS"],
+  })
   .refine((env) => env.BREAKER_COOLDOWN_MS === undefined, {
     message:
       'is no longer read: the breakers are fixed in code, see "Breakers" in the facilitator README (task 0024)',
     path: ["BREAKER_COOLDOWN_MS"],
   })
   // A settlement reserves the fee ceiling against every budget, so a budget below it refuses
-  // every payment. The floor is not a budget: nothing is reserved against it.
+  // every payment. The floor is not a budget: nothing is reserved against it. With `upto` on, its
+  // own ceiling is the higher one (checked above), and an `upto` settlement reserves it (second
+  // review of #391).
   .superRefine((env, ctx) => {
+    const [ceilingName, ceiling] = env.UPTO_VERIFY
+      ? (["UPTO_MAX_FEE_STROOPS", env.UPTO_MAX_FEE_STROOPS] as const)
+      : (["MAX_FEE_STROOPS", env.MAX_FEE_STROOPS] as const);
     for (const name of SPEND_BUDGET_VARS) {
-      if (env[name] >= env.MAX_FEE_STROOPS) continue;
+      if (env[name] >= ceiling) continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must be at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must be at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: [name],
       });
     }
     // An account's settlement reserves it against its plan's budget too (0107). Plans that didn't
     // parse are named already, and aren't a `Map` here.
     const plans = env.ACCOUNT_PLANS instanceof Map ? [...env.ACCOUNT_PLANS.values()] : [];
-    if (plans.some((plan) => plan.dailyFeeStroops < env.MAX_FEE_STROOPS))
+    if (plans.some((plan) => plan.dailyFeeStroops < ceiling))
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `must give every plan a fee budget of at least MAX_FEE_STROOPS (${env.MAX_FEE_STROOPS}): a settlement reserves the fee ceiling`,
+        message: `must give every plan a fee budget of at least ${ceilingName} (${ceiling}): a settlement reserves the fee ceiling`,
         path: ["ACCOUNT_PLANS"],
       });
   })
@@ -425,16 +457,6 @@ const envSchema = z
       message: `must be at most SPEND_GLOBAL_STROOPS (${env.SPEND_GLOBAL_STROOPS}): the free plan's settlements count in global too`,
       path: ["SPEND_FREE_STROOPS"],
     });
-  })
-  // `/settle` spends on pubnet, so not before deciding again how far the hot key's power reaches
-  // (0048). Whatever lands narrows the message to what is still missing (0009 decision 49). Landed:
-  // spend budgets (0024); holding back a channel left open after a deploy (0090); an alarm on a
-  // failing signer (0027's `signer-failures`, one per network the alarms list); and each API key
-  // owner's settlements counted in its own account (0107), so self-payments from many cheap
-  // addresses can no longer use up a budget other sellers need (0024's residual risk).
-  .refine((env) => env.NETWORK !== STELLAR_NETWORKS.pubnet, {
-    message: "stellar:pubnet is refused until the hot key's re-check (0048) lands",
-    path: ["NETWORK"],
   });
 
 /** `pnpm migrate` needs only the database. */
@@ -482,7 +504,6 @@ export interface Config {
   fees: {
     maxFeeStroops: bigint;
     inclusionFeeStroops: bigint;
-    escalation?: { factor?: number; max?: number };
   };
   settlement: {
     minValidityLedgers: number;
@@ -514,6 +535,8 @@ export interface Config {
     balanceIntervalMs: number;
   };
   catalog: { listLocal: boolean };
+  /** `upto` (task 0015): whether `/verify` judges it, and its own fee ceiling. */
+  upto: { verify: boolean; maxFeeStroops: number };
   /** The search model container (ADR 0014). */
   searchModel: { url: string; timeoutMs: number };
 }
@@ -596,10 +619,6 @@ function parseEnv<S extends z.ZodTypeAny>(
 
 export function parseConfig(env: Record<string, string | undefined>): Config {
   const e = parseEnv(envSchema, env);
-  const escalation =
-    e.FEE_ESCALATION_FACTOR !== undefined || e.FEE_ESCALATION_MAX_STROOPS !== undefined
-      ? { factor: e.FEE_ESCALATION_FACTOR, max: e.FEE_ESCALATION_MAX_STROOPS }
-      : undefined;
   return {
     network: e.NETWORK,
     port: e.PORT,
@@ -621,7 +640,6 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     fees: {
       maxFeeStroops: e.MAX_FEE_STROOPS,
       inclusionFeeStroops: e.INCLUSION_FEE_STROOPS,
-      escalation,
     },
     settlement: {
       minValidityLedgers: e.MIN_VALIDITY_LEDGERS,
@@ -655,6 +673,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
       balanceIntervalMs: e.SPEND_BALANCE_INTERVAL_MS,
     },
     catalog: { listLocal: e.CATALOG_LIST_LOCAL },
+    upto: { verify: e.UPTO_VERIFY, maxFeeStroops: Number(e.UPTO_MAX_FEE_STROOPS) },
     searchModel: { url: e.SEARCH_MODEL_URL, timeoutMs: SEARCH_MODEL_TIMEOUT_MS },
   };
 }

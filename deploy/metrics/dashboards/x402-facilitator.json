@@ -37,7 +37,7 @@
         "definition": "label_values(settlement_outcomes_total{project=\"x402\",drill=\"\"}, network)",
         "includeAll": true,
         "multi": true,
-        "allValue": ".+",
+        "allValue": ".*",
         "current": {
           "text": "All",
           "value": "$__all"
@@ -81,7 +81,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(up{project=\"x402\",job=\"facilitator\"})",
+          "expr": "max by (network) (up{project=\"x402\",job=\"facilitator\",network=~\"$network\"})",
+          "legendFormat": "{{network}}",
           "instant": true
         }
       ],
@@ -145,7 +146,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "time() - max(facilitator_started_timestamp_seconds{project=\"x402\"})",
+          "expr": "time() - max by (network) (facilitator_started_timestamp_seconds{project=\"x402\",network=~\"$network\"})",
+          "legendFormat": "{{network}}",
           "instant": true
         }
       ],
@@ -756,7 +758,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (route) (rate(http_requests_total{project=\"x402\",drill=\"\"}[5m]))",
+          "expr": "sum by (route) (rate(http_requests_total{project=\"x402\",drill=\"\",network=~\"$network\"}[5m]))",
           "legendFormat": "{{route}}"
         }
       ],
@@ -804,7 +806,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (route, status) (rate(http_requests_total{project=\"x402\",drill=\"\",status!~\"[23]..\"}[5m]))",
+          "expr": "sum by (route, status) (rate(http_requests_total{project=\"x402\",drill=\"\",network=~\"$network\",status!~\"[23]..\"}[5m]))",
           "legendFormat": "{{route}} {{status}}"
         }
       ],
@@ -1443,7 +1445,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (outcome) (increase(catalog_attempts_total{project=\"x402\",drill=\"\"}[1h]))",
+          "expr": "sum by (outcome) (increase(catalog_attempts_total{project=\"x402\",drill=\"\",network=~\"$network\"}[1h]))",
           "legendFormat": "{{outcome}}"
         }
       ],
@@ -1491,7 +1493,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (route, status) (rate(http_requests_total{project=\"x402\",drill=\"\",route=\"/discovery\"}[5m]))",
+          "expr": "sum by (route, status) (rate(http_requests_total{project=\"x402\",drill=\"\",network=~\"$network\",route=\"/discovery\"}[5m]))",
           "legendFormat": "{{status}}"
         }
       ],
@@ -1723,8 +1725,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min(openbao_up{project=\"x402\",drill=\"\"})",
-          "legendFormat": "openbao up"
+          "expr": "min by (network) (openbao_up{project=\"x402\",drill=\"\",network=~\"$network\"})",
+          "legendFormat": "openbao up {{network}}"
         }
       ],
       "fieldConfig": {
@@ -1798,8 +1800,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "backup_age_seconds{project=\"x402\",drill=\"\"}",
-          "legendFormat": "backup"
+          "expr": "backup_age_seconds{project=\"x402\",drill=\"\",network=~\"$network\"}",
+          "legendFormat": "backup {{network}}"
         },
         {
           "refId": "C",
@@ -1807,8 +1809,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "wal_push_age_seconds{project=\"x402\",drill=\"\"}",
-          "legendFormat": "WAL push"
+          "expr": "wal_push_age_seconds{project=\"x402\",drill=\"\",network=~\"$network\"}",
+          "legendFormat": "WAL push {{network}}"
         }
       ],
       "fieldConfig": {
@@ -1945,7 +1947,7 @@
             "uid": "prometheus"
           },
           "expr": "up{project=\"x402\"}",
-          "legendFormat": "{{job}}"
+          "legendFormat": "{{job}} {{network}}"
         }
       ],
       "fieldConfig": {

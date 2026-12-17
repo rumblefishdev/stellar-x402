@@ -20,8 +20,8 @@ describe("envs/production.json", () => {
     expect(() => validateConfig(production())).not.toThrow();
   });
 
-  test("serves testnet only, for now", () => {
-    expect(production().networks).toEqual(["stellar:testnet"]);
+  test("watches both networks", () => {
+    expect(production().networks).toEqual(["stellar:testnet", "stellar:pubnet"]);
   });
 
   test("has on only the groups whose series have data: EMF errors, uptime, the sellers, the facilitator, the host, the backups, the snapshots, disk, memory, log volume, the balance, the protocol, upstream, the heartbeat (26, 37, 72, 73; 0139; 0029, 23; 0026; 0042)", () => {
@@ -83,15 +83,19 @@ describe("envs/production.json", () => {
     expect(production().alarmGroups.sellers).toBe(true);
   });
 
-  test("names the fee account /supported shows as the signer", () => {
+  test("names each network's fee account, the signer its /supported shows", () => {
     expect(production().feeAccounts).toEqual({
       "stellar:testnet": "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP",
+      "stellar:pubnet": "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK",
     });
   });
 
-  test("reads testnet's fee account through SDF's public RPC", () => {
+  test("reads each fee account through the first RPC of its facilitator's list", () => {
+    const first = (list: string) =>
+      readFileSync(join(INFRA_ROOT, "../deploy", list), "utf8").split(",")[0];
     expect(production().watch.rpcUrls).toEqual({
-      "stellar:testnet": "https://soroban-testnet.stellar.org",
+      "stellar:testnet": first("testnet/rpc-urls.testnet"),
+      "stellar:pubnet": first("pubnet/rpc-urls.pubnet"),
     });
   });
 
@@ -314,9 +318,7 @@ describe("validateConfig", () => {
     ],
     [
       "a fee account for a network not served",
-      (c) =>
-        ((m(c).feeAccounts as Record<string, string>)["stellar:pubnet"] =
-          "GCW5TAO7CB6FDNXLMZJZHQKKKGDBEAXMOGGYO2MCI2WXMKNGFWLLG7VY"),
+      (c) => (m(c).networks = ["stellar:testnet"]),
       /feeAccounts.stellar:pubnet is not in networks/,
     ],
     [
@@ -374,9 +376,7 @@ describe("validateConfig", () => {
     ],
     [
       "an RPC for a network not served",
-      (c) =>
-        ((m(c).watch.rpcUrls as Record<string, string>)["stellar:pubnet"] =
-          "https://rpc.example.com"),
+      (c) => (m(c).networks = ["stellar:testnet"]),
       /watch.rpcUrls.stellar:pubnet is not in networks/,
     ],
   ])("refuses %s", (_, change, message) => {

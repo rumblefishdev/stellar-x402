@@ -15,7 +15,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MIGRATIONS, migrate } from "../src/adapters/postgres-schema.js";
-import { ConfigError, parseConfig } from "../src/config.js";
+import { parseConfig } from "../src/config.js";
 import { apiKeyHash, newApiKey } from "@stellar-x402/api-keys";
 import { supportedResponse } from "../src/http/supported.js";
 import { jsonLogger, rpcEndpointName } from "../src/logger.js";
@@ -172,20 +172,6 @@ describe("startup with a bad config", () => {
     expect(output).toContain("DATABASE_URL must be a postgres:// URL");
     expect(output).not.toContain("secret");
   }, 20_000);
-
-  it("refuses stellar:pubnet before serving anything", async () => {
-    // `/settle` spends there: not before the hot key's reach is decided again (0048).
-    const pubnet = {
-      ...env,
-      NETWORK: "stellar:pubnet",
-      RPC_URLS: "https://rpc.example",
-    };
-    const error = await main(pubnet).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ConfigError);
-    expect((error as ConfigError).problems).toEqual([
-      "NETWORK stellar:pubnet is refused until the hot key's re-check (0048) lands",
-    ]);
-  });
 });
 
 describe("the startup channel check", () => {
@@ -630,7 +616,7 @@ describe("main()", () => {
         owner: "operator:acme",
         now: Date.now(),
       });
-      // The real verifier's answer: this process serves testnet until 0126.
+      // The real verifier's answer: this process serves testnet.
       expect(await verify({ authorization })).toEqual([
         200,
         {

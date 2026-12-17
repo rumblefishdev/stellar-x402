@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { rpc as stellarRpc } from "@stellar/stellar-sdk";
+import { Keypair, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -58,8 +58,14 @@ import {
 import { createLeaseKeeper } from "./settlement/lease.js";
 import { createChannelHolder, type ChannelHolder } from "./settlement/open-channels.js";
 import { createRecords } from "./settlement/records.js";
-import { SETTLE_MIN_VALIDITY_LEDGERS, createSettler, type Settle } from "./settlement/settle.js";
+import {
+  SETTLE_MIN_VALIDITY_LEDGERS,
+  createSettler,
+  type Settle,
+  type SettlerDeps,
+} from "./settlement/settle.js";
 import { createNonceLookup } from "./settlement/nonce-used.js";
+import { simulateUpto, type UptoSimulateDeps } from "./settlement/simulate-upto.js";
 import { createTrustlineLookup } from "./settlement/trustline.js";
 import {
   UPSTREAM_TIMEOUT_MS,
@@ -80,6 +86,11 @@ import {
   type VerifierDeps,
   type Verify,
 } from "./settlement/verify.js";
+import {
+  UPTO_PROXY,
+  createCloseTimeReader,
+  type UptoVerifyDeps,
+} from "./settlement/verify-upto.js";
 
 /** The statement timeout of the public listings' pool, against the other pools' 10 s. */
 export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
@@ -145,6 +156,13 @@ export function buildChecks(
   // Upstream knows only the facilitator key, and only in plain form; the channels and the muxed
   // facilitator are `createChecker`'s check (AD-5).
   const facilitator = verifyOnlySigner(config.signer.address);
+  // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
+  const assets = createAssetKinds({
+    rpc,
+    known: [getUsdcAddress(config.network)],
+    network: config.network,
+    logger,
+  });
   return {
     network: config.network,
     ...buildUpstream(config, fees, logger, facilitator, rpc, seams),
@@ -156,9 +174,55 @@ export function buildChecks(
     missingTrustline: createTrustlineLookup(rpc, config.network, logger),
     nonceUsed: createNonceLookup(rpc, config.network, logger),
     metrics,
-    // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
-    assets: createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] }),
+    logger,
+    assets,
     rpc,
+    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, fees, assets, logger) }),
+  };
+}
+
+/**
+ * `upto`'s checks (task 0015): the network's canonical UptoProxy, the fee account as the one
+ * receiver authorizer (ADR 0017), the ledger reads and the simulation at the maximum, straight on
+ * the RPC. The config allows `UPTO_VERIFY` only on testnet, the one network with a proxy.
+ */
+export function buildUptoChecks(
+  config: Config,
+  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
+  fees: Pick<FeeSettings, "inclusionFee">,
+  assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">,
+  logger: Pick<Logger, "warn">,
+): UptoVerifyDeps {
+  const proxy = UPTO_PROXY[config.network];
+  if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
+  const account = async (address: string) => {
+    const key = xdr.LedgerKey.account(
+      new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }),
+    );
+    const { entries } = await rpc.getLedgerEntries(key);
+    return entries[0]?.val.account();
+  };
+  const simulation: UptoSimulateDeps = {
+    proxy,
+    passphrase: getNetworkPassphrase(config.network),
+    facilitator: config.signer.address,
+    simulate: (tx, authMode) => rpc.simulateTransaction(tx, undefined, authMode),
+    sequence: async (address) => (await account(address))?.seqNum().toString(),
+    assets,
+    maxFeeStroops: config.upto.maxFeeStroops,
+    inclusionFee: fees.inclusionFee,
+  };
+  return {
+    proxy,
+    receiverAuthorizers: [config.signer.address],
+    latest: async () => {
+      const latest = await rpc.getLatestLedger();
+      return { sequence: latest.sequence, closeTime: Number(latest.closeTime) };
+    },
+    ledgerCloseSeconds: createCloseTimeReader(rpc),
+    account,
+    nonceUsed: createNonceLookup(rpc, config.network, logger, { strict: true }),
+    simulate: (payment) => simulateUpto(simulation, payment),
   };
 }
 
@@ -183,6 +247,25 @@ export function buildVerifier(
  */
 export function settleCheck(checks: VerifierDeps): Check {
   return createChecker({ ...checks, minValidityLedgers: SETTLE_MIN_VALIDITY_LEDGERS });
+}
+
+/**
+ * `/settle`'s `upto` part (task 0015, slice 3): the checks' proxy and receiver authorizers, and
+ * `UPTO_MAX_FEE_STROOPS`, never `MAX_FEE_STROOPS`, as the pool's ceiling. Nothing where the checks
+ * don't judge `upto` (`UPTO_VERIFY` off), so `/settle` refuses it there.
+ */
+export function uptoSettlement(
+  config: Pick<Config, "upto">,
+  checks: Pick<VerifierDeps, "upto">,
+): Pick<SettlerDeps, "upto"> {
+  if (!checks.upto) return {};
+  return {
+    upto: {
+      proxy: checks.upto.proxy,
+      receiverAuthorizers: checks.upto.receiverAuthorizers,
+      maxFeeStroops: BigInt(config.upto.maxFeeStroops),
+    },
+  };
 }
 
 /**
@@ -272,6 +355,7 @@ export function buildSettlement(
     logger,
     metrics,
     maxFeeStroops: config.fees.maxFeeStroops,
+    ...uptoSettlement(config, deps.checks),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
     latestLedger: deps.checks.latestLedger,
@@ -790,8 +874,9 @@ function planSetter(env: Record<string, string | undefined>): string {
  *
  * `issue` prints the new key once, through `write` (stdout) and never through the logger: only
  * its SHA-256 is stored, so a lost key is replaced, not read back. `revoke` holds from the
- * caller's next request, on every instance. `plan` takes only a plan the config names. A mistake
- * rejects with a {@link KeysError}.
+ * caller's next request, on every instance. `plan` takes only a plan the config names, and warns
+ * after the row it prints when the owner never had a key. A mistake rejects with a
+ * {@link KeysError}.
  */
 export async function keysMain(
   argv: readonly string[],
@@ -835,10 +920,20 @@ export async function keysMain(
     }
     if (parsed.command === "plan") {
       const { owner, plan, note } = parsed;
+      // Read before the plan is set, so a failed read sets nothing. A revoked key counts: the
+      // owner had one.
+      const hadKey = (await apiKeys.list()).some((key) => key.owner === owner);
       const now = Date.now();
       const setBy = planSetter(env);
       await accountPlans.setPlan({ owner, plan, now, setBy, note });
       write(planLine({ owner, plan, setAt: now, setBy, note }));
+      // A warning, not a refusal: a plan may be set before the first key. But an owner with a
+      // typo gets the plan as well, and the seller stays on `free`.
+      if (!hadKey)
+        write(
+          `warning: no API key was ever issued to ${owner}; the plan is set anyway. ` +
+            "keys list shows every owner that had one.",
+        );
       return;
     }
     const { owner } = parsed;

@@ -97,6 +97,12 @@ jobs:
           -v "$PWD/deploy/metrics/rules:/rules:ro"
           prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
           check rules /rules/x402-production.yml
+      # The agent's own config. Syntax only: the certificates it names are on the server.
+      - run: >-
+          docker run --rm --entrypoint promtool
+          -v "$PWD/deploy/metrics:/metrics:ro"
+          prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+          check config --syntax-only --agent /metrics/prometheus.yml
       # When the rules fire, not only whether they parse: a scenario fails when a change to the
       # generator makes a rule fire later, earlier, for longer or not at all. Every *.test.yml.
       - run: >-
@@ -116,19 +122,34 @@ jobs:
           toolchain: 1.97.1
           components: rustfmt, clippy
       - run: cargo fmt --manifest-path packages/sdk/rust/Cargo.toml --all --check
-      # With the axum layer and without it: the core must build alone. `--locked`: a stale
-      # Cargo.lock fails here and not only on 1.81.
+      # With the axum layer, with no feature and with the tower layer alone: the core must build
+      # without a framework, and the tower layer without axum. Then `signing` alone, `actix`
+      # alone, the two without the tower layer, and every feature. `--locked`: a stale Cargo.lock fails here and not only on 1.81.
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features tower -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features signing -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features actix -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --no-default-features --features signing,actix -- -D warnings
+      - run: cargo clippy --manifest-path packages/sdk/rust/Cargo.toml --locked --all-targets --all-features -- -D warnings
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked
       - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features tower
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features actix
+      - run: cargo test --manifest-path packages/sdk/rust/Cargo.toml --locked --all-features
+      # What a release would upload: packaged, and built from the package. Uploads nothing.
+      - run: cargo publish --dry-run --manifest-path packages/sdk/rust/Cargo.toml --locked
       # The oldest Rust the crate promises, `rust-version` in its Cargo.toml, with Cargo.lock's
-      # versions, with the layer and without it.
+      # versions: every set above without `actix`, which needs Rust 1.88 (actix-web 4.14).
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.81.0
       - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked
       - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features tower
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --features signing
+      - run: cargo +1.81.0 check --manifest-path packages/sdk/rust/Cargo.toml --locked --no-default-features --features signing
 
   contracts:
     runs-on: ubuntu-latest

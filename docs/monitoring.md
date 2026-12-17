@@ -30,11 +30,12 @@ Since 0139's switch (2026-11-25 13:43 UTC) most checks are Prometheus rules on t
 | ------------------------- | ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `emf-validation`          | `telemetry` | 2026-11-06           | `make fire-test` after each Alarms deploy (delivery test, seen): 2026-11-06 08:39:50 and 11:18:30, 2026-11-09 12:22:01 and 15:13:28 UTC, 2026-11-25 13:56:05 UTC (after the switch, seen), 2026-12-14 15:41:46 UTC (seen) |
 | `emf-parsing`             | `telemetry` | 2026-11-06           | Not fired: `AWS/Logs` takes no hand-written point ([Drills](#drills))                                                                                                                                                     |
-| `uptime`                  | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                                               |
-| `uptime-flapping`         | `uptime`    | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                                                          |
+| `uptime`                  | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:34:24, OK 13:48:24 UTC; 2026-11-25, the stop window ([Drills](#2026-11-25-the-switchs-drill)): ALARM 14:36:48 UTC                   |
+| `uptime-flapping`         | `uptime`    | Not deployed yet     | One alarm before lore 0171: 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:37:34, OK 14:08:34 UTC                                                                                                              |
 | `balance-low`             | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, a fake point ([Drills](#drills)): ALARM 11:20:10, OK 11:25:10 UTC, both seen in Slack                                                                                                                         |
 | `balance-critical`        | `watch`     | 2026-11-06 11:16 UTC | 2026-11-06, the same fake point: ALARM 11:20:35, OK 11:25:35 UTC, both seen in Slack                                                                                                                                      |
 | `watch-errors`            | `watch`     | 2026-11-06 11:16 UTC | Not fired: `AWS/Lambda` takes no hand-written point ([Drills](#drills))                                                                                                                                                   |
+| `watch-silent`            | `watch`     | Not deployed yet     | Not fired: a drill has to stop the check itself, as the 2026-11-09 one did. One per network (lore 0171)                                                                                                                   |
 | `watch-no-invocations`    | `watch`     | 2026-11-06 11:16 UTC | 2026-11-09, the stop window ([Drills](#drills)): ALARM 13:41:52, OK 13:51:52 UTC                                                                                                                                          |
 | `protocol-changed`        | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:22, OK 13:59:22 UTC                                                                                                                            |
 | `protocol-upgrade-coming` | `protocol`  | 2026-11-09 12:19 UTC | 2026-11-09, fake points for both networks ([Drills](#drills)): ALARM 13:55:15–13:55:52, OK 13:59:15–13:59:52 UTC                                                                                                          |
@@ -81,8 +82,12 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
-its log group (`log-volume-app`, `log-volume-metrics`). `http-500` and the server's alarms carry
-no network. AWS commands below use the `stellar` SSO profile (`aws sso login --profile stellar`)
+its log group (`log-volume-app`, `log-volume-metrics`). A Prometheus rule's alert has the network
+as its `network` label instead, and its text names that network's units; the server's own (disk,
+memory, snapshot, certificates) and the router's restarts carry none. The steps below write
+testnet's names: for mainnet put `pubnet` in their place (`x402@pubnet`, `/var/log/x402/pubnet`);
+its stamps are in `/var/lib/x402/last-ok/pubnet/`.
+AWS commands below use the `stellar` SSO profile (`aws sso login --profile stellar`)
 and `--region eu-central-1`.
 
 ## The alarms that are off
@@ -146,20 +151,22 @@ that changed, fix it.
 
 ## Uptime
 
-The uptime probe, a Lambda in the Uptime stack, reads
+The uptime probe, a Lambda in the Uptime stack for each network, reads
 `https://x402-facilitator.sorobanscan.com/health` through Cloudflare every minute and publishes
-`ready` (1 or 0) to `x402-watch`. Its log is `/aws/lambda/x402-production-uptime-probe`, and each
-line says what it read (`reason`).
+that network's `ready` (1 or 0) to `x402-watch`. The router answers with each network's state under
+`networks`, and the probe reads its own there, with a 200 or a 503: the status follows the default
+network. Its log is `/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line
+says what it read (`reason`).
 
 The same code runs twice more, a function and a schedule each, so that one probe failing can't
 silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
-target answers when it can serve:
+target answers when it can serve (a network's own, also in the router's 503):
 
-| Function                              | Reads                                                                                         | Ready when               | Metric         | Alarm, group                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ | -------------- | ------------------------------------- |
-| `x402-production-uptime-probe`        | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true`          | `ready`        | `uptime`, `uptime-flapping`           |
-| `x402-production-portal-uptime-probe` | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`          | `portal_ready` | `portal-uptime`, `portalUptime` (off) |
-| `x402-production-hub-uptime-probe`    | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false` | `hub_ready`    | `hub-uptime`, `hubUptime` (off)       |
+| Function                                          | Reads                                                                                         | Ready when                        | Metric                | Alarm, group                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --------------------- | ------------------------------------- |
+| `x402-production-uptime-probe-testnet`, `-pubnet` | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true` under its network | `ready`, by `network` | `uptime`, `uptime-flapping`           |
+| `x402-production-portal-uptime-probe`             | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`                   | `portal_ready`        | `portal-uptime`, `portalUptime` (off) |
+| `x402-production-hub-uptime-probe`                | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false`          | `hub_ready`           | `hub-uptime`, `hubUptime` (off)       |
 
 The hub's probe reads the whole path a member's browser takes, the distribution included. A
 status proves nothing there: the distribution answers a path it doesn't route with a redirect
@@ -173,7 +180,7 @@ topic, so they reach the same channel.
 
 ### The sellers probe
 
-A fourth function of the Uptime stack, `x402-production-sellers-probe`, has its own code
+A further function of the Uptime stack, `x402-production-sellers-probe`, has its own code
 (`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
 ([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
 two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
@@ -214,27 +221,32 @@ aws cloudwatch get-metric-statistics --region eu-central-1 --namespace x402-watc
   --start-time 2026-11-06T11:16:00Z --end-time 2026-11-07T11:16:00Z
 ```
 
-One call returns at most 1,440 points, so read a day at a time.
+One call returns at most 1,440 points, so read a day at a time. This reads testnet up to the deploy
+of the probe per network (lore 0171), when `ready` got its network; from then on add
+`--dimensions Name=network,Value=stellar:testnet`, or `stellar:pubnet`.
 
 ### uptime
 
-The facilitator was not ready to settle for 7 minutes in a row. A deploy's usual downtime stays
-under that. Missing points count as down, so a probe that stops publishing fires it too.
+One network's facilitator was not ready to settle for 7 minutes in a row; the alarm's name ends in
+the network. Both at once point at what they share: the router, the tunnel or Cloudflare. A
+deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
-   `"ready": false` points at the facilitator (no lease, or the signer or the RPC check failing).
+   `"ready": false` under the network points at its facilitator (down, shutting down or without its
+   lease), and a body without the network at a router that doesn't list it. A signer that fails
+   doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
-   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`
-   without its metric lines (The logs, above) and `facilitator.err.log`.
-3. A failed or looping `x402@testnet`: the [watchdog](runbook.md#the-watchdog) and
+   `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
+   `pubnet`'s, without its metric lines (The logs, above) and `facilitator.err.log`.
+3. A failed or looping `x402@testnet` or `x402@pubnet`: the [watchdog](runbook.md#the-watchdog) and
    [facilitator-failed](#facilitator-failed) say how it ended. The tunnel:
    `/var/log/x402/production/cloudflared.log`.
 4. If the facilitator answers ready and the probe still reads 0, read the probe's log.
 
 ### uptime-flapping
 
-The facilitator was not ready in 10 of the last 30 minutes without a 7-minute run of downtime:
-it keeps going down and coming back. Usually a crash loop that restarts fast enough to pass the
+One network's facilitator was not ready in 10 of the last 30 minutes without a 7-minute run of
+downtime: it keeps going down and coming back. Usually a crash loop that restarts fast enough to pass the
 probe now and then, a lease that moves, or a tunnel that drops.
 
 1. The restarts and how each ended: the `facilitator_failures_total` and `watchdog_restarts_total`
@@ -304,7 +316,7 @@ our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
    the listing, never had it, or keeps it on other terms. A listing is written when a payment
    settles through our facilitator, so pay each of the seller's routes once, with the MCP CLI or
    with `examples/pay-per-request` (task 0041), and read
-   `https://x402-facilitator.sorobanscan.com/discovery/resources?payTo=<payTo>`.
+   `https://x402-facilitator.sorobanscan.com/discovery/resources?network=stellar:testnet&payTo=<payTo>`.
 6. `catalog: lists N, the 402 asks M`: the seller raised its price above the listing, and the CLI
    refuses it (`price_raised`). A payment made without a listing, as in 5, has the catalog read
    the seller again (0063); check the listing's amount and `lastUpdated` afterwards.
@@ -331,8 +343,8 @@ the server is down (ADR 0013). It has three sections, run at once:
   Stellar `exact` scheme, the suite's Stellar routes and the discovery spec, task 0029),
   published as `upstream_files_changed`, the count that differ.
 
-A network a section can't read publishes nothing, so its alarms keep their state and
-`watch-errors` fires instead; the other sections still publish. The upstream section fails at most
+A network a section can't read publishes nothing, so its alarms keep their state, and
+`watch-errors` and that network's `watch-silent` fire instead; the other sections still publish. The upstream section fails at most
 once a day, which `watch-errors` can't count on its own: `upstream-silent` covers it.
 
 Its log, and a run by hand:
@@ -378,16 +390,38 @@ meanwhile; the other section still published.
 1. Read the log for `watch_section_failed`: it names the section, the network and the error.
    Endpoint URLs are left out and shown as `rpc(<network>)` or `horizon(<network>)`.
 2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
-   `infra/envs/production.json`) is down or slow. Testnet's is SDF's public one.
+   `infra/envs/production.json`) is down or slow. Each is the
+   first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
+   facilitator is probably failing over too ([rpc-on-fallback](#rpc-on-fallback)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
-   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6).
+   Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
+   funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
 4. `AccessDenied` on `PutMetricData`: the function's role changed; redeploy the Watch stack.
 5. The protocol section: `status 5xx`, a timeout or `no protocol versions` means that network's
    Horizon (`watch.protocol` in the infra config) is down or answering something else; mainnet's
-   counts too, though we don't serve it yet. Check it in a browser; it usually passes by itself.
+   counts too. Check it in a browser; it usually passes by itself.
 
 While this alarm stays in ALARM, a failure of the other section sends no new message: both share
-it. Read the log for every `watch_section_failed` until it is back to OK, not only the first one.
+it, and so do both networks. [watch-silent](#watch-silent) fires for each network on its own, but
+only after 15 minutes without a single good read. Read the log for every `watch_section_failed`
+until this alarm is back to OK, not only the first one.
+
+`Account not found` for over 15 minutes with that network's `watch-silent` quiet: root on the server
+may be writing the balance itself to hide a theft of the facilitator key
+([threat model](threat-model.md), Root on the server forges metric points).
+
+### watch-silent
+
+One network's balance (read through the RPC) or protocol (read from Horizon) was not published for
+15 minutes. That section's alarms on that network keep their last state meanwhile. Each network has
+its own alarm, so a failure on testnet doesn't hide one on mainnet. The balance and the protocol
+share it: while one of them is missing, the other's failure on that network sends nothing new.
+
+1. [watch-no-invocations](#watch-no-invocations) fires too: the check doesn't run at all. Start
+   there.
+2. Otherwise follow [watch-errors](#watch-errors), which usually fires beside it, and read the log
+   for both sections. A read that fails in only some of the runs doesn't fire this alarm, only
+   `watch-errors`.
 
 ### watch-no-invocations
 
@@ -428,13 +462,14 @@ The upstream section published nothing for two days, so `upstream-changed` sees 
 ## The facilitator
 
 Since 0139's switch the facilitator serves its metrics as Prometheus text on `/metrics`, on its
-own port (`METRICS_PORT`, 9464 in production) on the `x402-metrics-testnet` network only, and the agent on
-the server scrapes it every 15 s and sends it to the monitoring VM. Its alarms are rules there
+own port (`METRICS_PORT`, 9464 in production) on its network to the agent only
+(`x402-metrics-testnet`, `x402-metrics-pubnet`), and the agent on the server scrapes it every 15 s
+and sends it to the monitoring VM. Its alarms are rules there
 ([The Prometheus rules](#the-prometheus-rules)). Every counter is written from the start at 0, and a
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
 `event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
-`sequence-resync`, `send-retry`, `fee-raised`) are counted in `pool_events_total`, not logged, so
+`sequence-resync`, `send-retry`) are counted in `pool_events_total`, not logged, so
 the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
 Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 
@@ -444,16 +479,18 @@ sum by (type) (increase(pool_events_total{project="x402"}[1h]))
 
 ### facilitator-silent
 
-The rule `x402-facilitator-silent`: the facilitator's liveness series,
-`facilitator_started_timestamp_seconds`, has been missing for 10 minutes. The process writes it
-once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
+The rule `x402-facilitator-silent`: the liveness series of one network's facilitator,
+`facilitator_started_timestamp_seconds`, has been missing for 10 minutes, or never existed. It
+expects one for each of `networks` in `infra/envs/production.json`, whatever the others do. The
+process writes it once it has started, so this is a process that is down, a start that hangs or fails (a crash loop
 included), a `/metrics` the agent can't scrape, or an agent whose samples don't reach the VM. It
-fires beside [uptime](#uptime) when the process is down.
+names its network. [uptime](#uptime) reads the same process from outside, through the router.
 
-1. If `uptime` fires too, follow it: the process is down.
-2. If not, the facilitator runs but its series don't arrive: `target-down` for `job="facilitator"`
-   names a scrape that fails (on the server, `systemctl status x402@testnet`, and the
-   facilitator on the `x402-metrics-testnet` network); `server-silent` or `agent-behind`, the agent.
+1. On the server, `systemctl status x402@testnet`, or `x402@pubnet` for mainnet. If the process is
+   down, follow [uptime](#uptime)'s steps for that unit.
+2. If it runs, its series don't arrive: `target-down` for `job="facilitator"` names a scrape that
+   fails (the facilitator on its `x402-metrics-testnet` or `x402-metrics-pubnet` network);
+   `server-silent` or `agent-behind`, the agent.
 
 ### gauges-silent
 
@@ -619,12 +656,12 @@ so the payer's payment didn't settle and the payer has to sign a new one. One is
 mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
-2. The `fee-raised` and `send-retry` counts around that time (counts only, task 0125), and the
-   RPC ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+2. The `send-retry` count around that time (a count only, task 0125), and the RPC
+   ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
    (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
-   sum by (type) (increase(pool_events_total{project="x402",type=~"fee-raised|send-retry"}[5m]))
+   sum by (type) (increase(pool_events_total{project="x402",type="send-retry"}[5m]))
    ```
 
 ### landed-after-expired
@@ -778,7 +815,10 @@ rules on the monitoring VM, and as EMF lines in `/var/log/x402/host/metrics.log`
 stream `host` of `/x402/production/metrics` for the alarms that stay in CloudWatch. Memory and
 disk come from node_exporter for the rules, and from the CloudWatch agent for `audit-disk`. A
 failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
-rather than reading as healthy.
+rather than reading as healthy. What each network has of its own (its OpenBao socket, WAL folder,
+backup, facilitator and watchdog) carries `network` in the textfiles, and as a log field in the EMF
+lines; the snapshot, the certificates and the disk are the server's and carry none. The
+facilitator's own series get `network` from the agent's scrape target (`deploy/metrics/prometheus.yml`).
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
 (`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
@@ -792,8 +832,9 @@ the units themselves.
 
 ### openbao-down
 
-OpenBao has been down, sealed, or failing its check on testnet's socket for 3 minutes: the
-facilitator can't sign, so settlement stops. A signature that fails while OpenBao is up is
+OpenBao has been down, sealed, or failing its check on the network's socket for 3 minutes: that
+network's facilitator can't sign, so its settlement stops. One OpenBao serves every network, so
+with it down each network sends its own alert. A signature that fails while OpenBao is up is
 [signer-failures](#signer-failures)'.
 
 1. `systemctl status x402-openbao` and `/var/log/x402/openbao/openbao.log`.
@@ -896,17 +937,18 @@ fires beside it). A crash after `ready` in cycles of a minute or more never reac
 start limit, so this is what shows it. A planned stop doesn't fire it: the unit takes Compose's
 130 after a stop as a success.
 
-1. Its line in `/var/log/x402/host/metrics.log` has `result` and `exit_status`.
+1. Its line in `/var/log/x402/host/metrics.log` has `network`, `result` and `exit_status`.
 2. Then the end of `/var/log/x402/testnet/facilitator.log` and `facilitator.err.log` before it
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### watchdog-restart
 
-The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. A stopped
+The watchdog stopped an unhealthy facilitator, or the router, and restarted its unit. The alert's
+`network` is the facilitator's; with none it is the router, which serves every network. A stopped
 watchdog sends nothing here: a hung facilitator or router is then left to [uptime](#uptime).
 
-1. Which one, in `journalctl -u x402-watchdog@testnet` and `-u x402-router-watchdog@production`,
-   then that unit's log before the restart
+1. `journalctl -u x402-watchdog@testnet` for the facilitator, `-u x402-router-watchdog@production`
+   for the router, then that unit's log before the restart
    ([runbook, The watchdog](runbook.md#the-watchdog)).
 
 ### probe-silent
@@ -1020,8 +1062,8 @@ on 2026-11-23, `protocol-changed-pubnet` fired at 17:11 UTC, and since #242 both
 
 The network now runs a protocol above the version we run against: it upgraded.
 
-1. On a network we serve (testnet today), check that the facilitator still works: `/health`, and
-   a payment through `/verify` and `/settle`. On one we don't serve yet (mainnet), skip this step.
+1. On a network we serve, check that the facilitator still works: `/health`, and
+   a payment through `/verify` and `/settle`.
 2. Check that `@stellar/stellar-sdk` and the RPC support the new version (their release notes);
    upgrade the SDK if they don't.
 3. Raise `expected` for that network to the new version in a PR, and `supported` with it if it is
@@ -1052,13 +1094,18 @@ written by `make rules` in `infra/` from the same rows as the alarms
 threshold and this page's section. CloudWatch keeps only the rows that stay (below), and the
 Alarms stack builds those alone, so no check is both a rule and an alarm (`route` in `rules.ts`).
 
-- `network` is a label, not part of the name: pubnet adds alert instances, not rules.
+- `network` is a label, not part of the name: pubnet adds alert instances, not rules. Each network
+  is judged alone: its rules group by `network`, and a restart counts only for the counters of the
+  network that restarted. Scraping pubnet takes its name in three lists at once: the host probe's
+  `X402_NETWORKS`, the agent's scrape targets and infra's `networks` (`infra/test/rules.test.ts`
+  holds them equal). `deploy/metrics/rules/two-networks.test.yml` shows one network's restart and
+  faults beside the other, in `promtool`.
 - Every Event alarm is one branch of the single rule `x402-event`; its `check` label is the
   alarm's name. A branch fires on any increase in its window, or for a threshold above 1, on that
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
-  facilitator's own counters also fires on a count above 0 in a process started within the
-  window: the process reports again at its start what the last one counted, as `history-gone`
-  does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
+  facilitator's own counters also fires on a count above 0 in a process of the same network
+  started within the window: the process reports again at its start what the last one counted, as
+  `history-gone` does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
   doesn't take this, nor do `facilitator-failed` and `watchdog-restart`, the host probe's
   counters, which keep their totals across restarts.
   `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
@@ -1071,9 +1118,12 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   series goes stale, so a resolved message can mean the series stopped. The silence rules say
   which: `facilitator-silent`, `gauge-stale`, `textfile-stale` (for `probe-silent`) and
   `server-silent` (for the agent, `telemetry-silent` in CloudWatch).
-- What stays in CloudWatch, 18 alarms in production: the off-server check's (`balance-low`,
-  `balance-critical`, `watch-errors`, `watch-no-invocations`, and `protocol-changed` and
-  `protocol-upgrade-coming`, one of each for testnet and one for mainnet) and the uptime probe's (`uptime`, `uptime-flapping`), the log path's
+- What stays in CloudWatch, 27 alarms in production: the off-server check's (`balance-low` and
+  `balance-critical` and `watch-silent`, one of each per network, `watch-errors`, `watch-no-invocations`,
+  `upstream-changed`,
+  `upstream-silent`, and `protocol-changed` and `protocol-upgrade-coming`, one of each for testnet
+  and one for mainnet), the uptime probe's (`uptime`, `uptime-flapping`, one of each per network), the sellers probe's (`sellers`),
+  the log path's
   (`telemetry-silent`, `log-volume-app`, `log-volume-metrics`, `emf-validation`, `emf-parsing`, for
   the host probe's EMF lines), and `audit-disk`, `certificate` and `credentials-stale`, which must
   page when the VM can't. Besides them, `monitoring-heartbeat`, its own stack.
@@ -1085,7 +1135,9 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
 
 A facilitator gauge has had no successful read for 15 minutes, or none for a network since the
 start, while the process runs: its `_last_read_timestamp_seconds` is over 10 minutes old, or
-missing, for the rule's 5. The `gauge` label names it; find its read error in the app logs
+missing, for the rule's 5. Only a process of the same network counts as running, so a stopped
+facilitator fires [facilitator-silent](#facilitator-silent) alone. The `gauge` label names the
+gauge; find its read error in the app logs
 (`metric_issue`, `read-failed`).
 
 ### textfile-stale
@@ -1101,7 +1153,8 @@ certificate.
 
 ### target-down
 
-The agent has failed to scrape one of its targets (`job`) for 5 minutes.
+The agent has failed to scrape one of its targets (`job`, and `network` for a facilitator) for 5
+minutes.
 
 ### agent-behind
 
@@ -1130,7 +1183,9 @@ the AWS metrics the alarms read. What each one measures and where it comes from 
 set marked "only" is written for those values alone; "none" is a series with no dimension. A metric with no alarm is read in Prometheus on the VM or in the weekly review. `infra/test/alarms.test.ts` fails when the catalog gains a metric this table
 lacks. Since 0139's switch the `x402-facilitator` metrics are Prometheus series on the VM, where the
 Dimensions column's names are labels, and each field the catalog closes in `fieldValues` is one
-too, such as `settlement_outcomes_total`'s `replay`; the `x402-host` ones also still reach
+too, such as `settlement_outcomes_total`'s `replay`. The column doesn't show the `network` that
+collection adds: the agent's scrape to every `x402-facilitator` series, and the host probe to what
+each network has of its own (Host metrics). The `x402-host` ones also still reach
 CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are CloudWatch's alone.
 
 | Metric                                      | Namespace          | Kind, unit     | Dimensions                                               | Alarms                                                                                                        |
@@ -1198,12 +1253,12 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `facilitator_failures_total`                | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |
 | `mem_used_percent`                          | `x402-host`        | gauge, Percent | none                                                     | [memory](#memory), [telemetry-silent](#telemetry-silent)                                                      |
 | `disk_used_percent`                         | `x402-host`        | gauge, Percent | `path`                                                   | [audit-disk](#audit-disk), [disk](#disk), [telemetry-silent](#telemetry-silent)                               |
-| `ready`                                     | `x402-watch`       | gauge, None    | none                                                     | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
+| `ready`                                     | `x402-watch`       | gauge, None    | `network`                                                | [uptime](#uptime), [uptime-flapping](#uptime-flapping)                                                        |
 | `portal_ready`                              | `x402-watch`       | gauge, None    | none                                                     | [portal-uptime](#portal-uptime) (off)                                                                         |
 | `hub_ready`                                 | `x402-watch`       | gauge, None    | none                                                     | [hub-uptime](#hub-uptime) (off)                                                                               |
 | `sellers_ready`                             | `x402-watch`       | gauge, None    | none                                                     | [sellers](#sellers)                                                                                           |
-| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low)                                            |
-| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed)                                                                         |
+| `spendable_stroops`                         | `x402-watch`       | gauge, None    | `network`                                                | [balance-critical](#balance-critical), [balance-low](#balance-low), [watch-silent](#watch-silent)             |
+| `protocol_version`                          | `x402-watch`       | gauge, None    | `network`                                                | [protocol-changed](#protocol-changed), [watch-silent](#watch-silent)                                          |
 | `protocol_supported_version`                | `x402-watch`       | gauge, None    | `network`                                                | [protocol-upgrade-coming](#protocol-upgrade-coming)                                                           |
 | `upstream_files_changed`                    | `x402-watch`       | gauge, Count   | none                                                     | [upstream-changed](#upstream-changed), [upstream-silent](#upstream-silent)                                    |
 | `account_state_mismatches`                  | `x402-watch`       | gauge, Count   | `network`                                                | `account-state` (off)                                                                                         |
@@ -1225,8 +1280,8 @@ How an alarm was fired on purpose, so it can be done again. Times are UTC. The d
 
 - **Before:** say in `#stellar-x402-bot` that a drill is starting, so no one tops up or reads
   `balance-critical` as a theft. Check that the latest real `spendable_stroops` is above 25 XLM
-  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`
-  and `watch-no-invocations` are OK: without the check's next point both alarms stay in ALARM.
+  (250,000,000 stroops), or the next real point won't clear the alarms, and that `watch-errors`,
+  testnet's `watch-silent` and `watch-no-invocations` are OK: without the check's next point both balance alarms stay in ALARM.
   Write the fake point for `stellar:testnet` only, never for a pubnet network.
 - **How:** one fake `spendable_stroops` point of 50,000,000 stroops (5 XLM), below both
   thresholds (25 and 10 XLM), written by hand at 11:19:01 with the `stellar` SSO profile:

@@ -35,10 +35,7 @@ const minimal = {
   RPC_URLS: "https://rpc.example",
   SEARCH_MODEL_URL: "http://search-model:8080",
 };
-/** Pubnet is refused until the hot key's re-check (0048) lands; 0090, 0107 and 0027 have. */
 const pubnet = { NETWORK: "stellar:pubnet" };
-const PUBNET_REFUSED =
-  "NETWORK stellar:pubnet is refused until the hot key's re-check (0048) lands";
 /** The free plan's shared budget above `global`, whose value is `global` (0107). */
 const freeAboveGlobal = (global: string) =>
   `SPEND_FREE_STROOPS must be at most SPEND_GLOBAL_STROOPS (${global}): the free plan's settlements count in global too`;
@@ -66,7 +63,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_A, CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n, escalation: undefined },
+      fees: { maxFeeStroops: 250_000n, inclusionFeeStroops: 1_000n },
       settlement: {
         minValidityLedgers: 4,
         maxValidityLedgers: 66,
@@ -94,12 +91,12 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: false },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 
   it("maps every setting to its own field", () => {
-    // Distinct values, so two settings swapped in the mapping would fail. NETWORK can only be
-    // testnet, its default, while pubnet is refused.
+    // Distinct values, so two settings swapped in the mapping would fail.
     const config = parseConfig({
       SEARCH_MODEL_URL: "http://search-model:8080",
       NETWORK: "stellar:testnet",
@@ -111,8 +108,6 @@ describe("parseConfig", () => {
       DATABASE_URL: "postgres://db.internal/x402",
       MAX_FEE_STROOPS: "300001",
       INCLUSION_FEE_STROOPS: "201",
-      FEE_ESCALATION_FACTOR: "1.5",
-      FEE_ESCALATION_MAX_STROOPS: "1002",
       MIN_VALIDITY_LEDGERS: "13",
       MAX_VALIDITY_LEDGERS: "70",
       SETTLE_TIMEOUT_MS: "31000",
@@ -145,11 +140,7 @@ describe("parseConfig", () => {
       signer: SIGNER,
       channels: [CHANNEL_B],
       databaseUrl: "postgres://db.internal/x402",
-      fees: {
-        maxFeeStroops: 300_001n,
-        inclusionFeeStroops: 201n,
-        escalation: { factor: 1.5, max: 1002 },
-      },
+      fees: { maxFeeStroops: 300_001n, inclusionFeeStroops: 201n },
       settlement: {
         minValidityLedgers: 13,
         maxValidityLedgers: 70,
@@ -180,6 +171,7 @@ describe("parseConfig", () => {
       },
       searchModel: { url: "http://search-model:8080", timeoutMs: 2_000 },
       catalog: { listLocal: true },
+      upto: { verify: false, maxFeeStroops: 500_000 },
     });
   });
 
@@ -291,12 +283,6 @@ describe("parseConfig", () => {
     expect(problems({ ...minimal, LEASE_TTL_MS: "99999999999" })).toEqual([
       "LEASE_TTL_MS must be between 1000 and 2147483647",
     ]);
-    expect(problems({ ...minimal, FEE_ESCALATION_FACTOR: "Infinity" })).toEqual([
-      "FEE_ESCALATION_FACTOR must be a decimal number",
-    ]);
-    expect(problems({ ...minimal, FEE_ESCALATION_FACTOR: "1" })).toEqual([
-      "FEE_ESCALATION_FACTOR must be above 1 and at most 100",
-    ]);
     expect(problems({ ...minimal, INCLUSION_FEE_STROOPS: "99" })).toEqual([
       "INCLUSION_FEE_STROOPS must be at least 100",
     ]);
@@ -368,14 +354,9 @@ describe("parseConfig", () => {
 
   it("ignores a leftover CATALOG_ALLOW_HTTP: every network catalogs http now (0053)", () => {
     expect(parseConfig({ ...minimal, CATALOG_ALLOW_HTTP: "true" })).toEqual(parseConfig(minimal));
-    expect(
-      problems({
-        ...minimal,
-        ...pubnet,
-        RPC_URLS: "https://rpc.example",
-        CATALOG_ALLOW_HTTP: "true",
-      }),
-    ).toEqual([PUBNET_REFUSED]);
+    expect(parseConfig({ ...minimal, ...pubnet, CATALOG_ALLOW_HTTP: "true" })).toEqual(
+      parseConfig({ ...minimal, ...pubnet }),
+    );
   });
 
   it("lists local resource URLs on testnet only, and only when asked (0054)", () => {
@@ -390,7 +371,31 @@ describe("parseConfig", () => {
         RPC_URLS: "https://rpc.example",
         CATALOG_LIST_LOCAL: "true",
       }),
-    ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet", PUBNET_REFUSED]);
+    ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
+  });
+
+  it("judges upto at /verify on testnet only, and only when asked (0015)", () => {
+    expect(parseConfig(minimal).upto.verify).toBe(false);
+    expect(parseConfig({ ...minimal, UPTO_VERIFY: "true" }).upto.verify).toBe(true);
+    expect(problems({ ...minimal, UPTO_VERIFY: "yes" })).toEqual([
+      "UPTO_VERIFY must be one of true, false",
+    ]);
+    expect(problems({ ...minimal, ...pubnet, UPTO_VERIFY: "true" })).toEqual([
+      "UPTO_VERIFY is only allowed on testnet",
+    ]);
+  });
+
+  it("keeps upto's fee ceiling at least MAX_FEE_STROOPS only while UPTO_VERIFY is on (0015)", () => {
+    const fees = { MAX_FEE_STROOPS: "600000", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...minimal, ...fees, UPTO_VERIFY: "true" })).toEqual([
+      "UPTO_MAX_FEE_STROOPS must be at least MAX_FEE_STROOPS",
+    ]);
+    expect(
+      parseConfig({ ...minimal, ...fees, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "600000" })
+        .upto,
+    ).toEqual({ verify: true, maxFeeStroops: 600_000 });
+    // Elsewhere the setting does nothing, so raising MAX_FEE_STROOPS alone still starts.
+    expect(parseConfig({ ...minimal, MAX_FEE_STROOPS: "600000" }).upto.maxFeeStroops).toBe(500_000);
   });
 
   it("requires a postgres:// DATABASE_URL, without echoing it", () => {
@@ -409,6 +414,16 @@ describe("parseConfig", () => {
       expect(problems({ ...minimal, STORE })).toEqual([
         "STORE is no longer read: the stores are always PostgreSQL",
       ]);
+  });
+
+  it("refuses a leftover FEE_ESCALATION_FACTOR or FEE_ESCALATION_MAX_STROOPS", () => {
+    // Left set, either would look like it still raised the bid under a queue.
+    expect(
+      problems({ ...minimal, FEE_ESCALATION_FACTOR: "2", FEE_ESCALATION_MAX_STROOPS: "1000" }),
+    ).toEqual([
+      "FEE_ESCALATION_FACTOR is no longer read: the bid no longer rises with the queue (task 0010)",
+      "FEE_ESCALATION_MAX_STROOPS is no longer read: the bid no longer rises with the queue (task 0010)",
+    ]);
   });
 
   it("refuses a leftover BREAKER_FAILURES or BREAKER_COOLDOWN_MS", () => {
@@ -465,14 +480,28 @@ describe("parseConfig", () => {
     expect(() => parseConfig({ ...minimal, SPEND_FLOOR_STROOPS: "1" })).not.toThrow();
   });
 
+  it("refuses a budget or plan below UPTO_MAX_FEE_STROOPS while UPTO_VERIFY is on (second review of #391)", () => {
+    // An `upto` settlement reserves its own ceiling, the higher one, so a budget between the two
+    // would refuse every `upto` payment for good, after /verify passed it.
+    const upto = { ...minimal, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...upto, SPEND_PER_PAYER_STROOPS: "300000" })).toEqual([
+      "SPEND_PER_PAYER_STROOPS must be at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(problems({ ...upto, ACCOUNT_PLANS: "free:1000:20000000,tiny:5:499999" })).toEqual([
+      "ACCOUNT_PLANS must give every plan a fee budget of at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(() => parseConfig({ ...upto, SPEND_PER_PAYER_STROOPS: "500000" })).not.toThrow();
+    // With `upto` off, its ceiling reserves nothing.
+    expect(() => parseConfig({ ...minimal, SPEND_PER_PAYER_STROOPS: "300000" })).not.toThrow();
+  });
+
   it("keeps the free plan's shared budget within global where a key is required (0107)", () => {
-    // `global` counts the same settlements there. Pubnet is still refused, so both are named.
+    // `global` counts the same settlements there.
     const keyed = { ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" };
     expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000001" })).toEqual([
       freeAboveGlobal("500000000"),
-      PUBNET_REFUSED,
     ]);
-    expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).toEqual([PUBNET_REFUSED]);
+    expect(() => parseConfig({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).not.toThrow();
     // Testnet reserves nothing against `free`, so a `global` lowered below it still starts.
     const testnet = parseConfig({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" });
     expect(testnet.spend).toMatchObject({ globalStroops: 250_000n, freeStroops: 250_000_000n });
@@ -502,14 +531,11 @@ describe("parseConfig", () => {
     ).not.toThrow();
   });
 
-  it("refuses stellar:pubnet with nothing else wrong, until the hot key's re-check lands", () => {
-    // What has landed is no longer named (0009 decision 49): spend budgets (0024), the channel
-    // held back after a deploy (0090), each account's quota (0107) and the signer alarm (0027).
-    for (const landed of ["0024", "0090", "0107", "0027"])
-      expect(PUBNET_REFUSED).not.toContain(landed);
-    expect(problems({ ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" })).toEqual([
-      PUBNET_REFUSED,
-    ]);
+  it("starts on stellar:pubnet with testnet's defaults", () => {
+    expect(parseConfig({ ...minimal, ...pubnet })).toEqual({
+      ...parseConfig(minimal),
+      network: "stellar:pubnet",
+    });
   });
 
   it("checks RPC URLs", () => {
@@ -524,10 +550,9 @@ describe("parseConfig", () => {
     ]);
     expect(
       problems({ ...minimal, ...pubnet, RPC_URLS: "https://a.example,http://rpc:8000" }),
-    ).toEqual(["RPC_URLS must be https outside testnet", PUBNET_REFUSED]);
+    ).toEqual(["RPC_URLS must be https outside testnet"]);
     expect(problems({ ...minimal, ...pubnet, RPC_URLS: "," })).toEqual([
       "RPC_URLS must list at least one URL",
-      PUBNET_REFUSED,
     ]);
     // Testnet has no default either.
     for (const missing of [undefined, ""])
@@ -572,7 +597,7 @@ describe("parseMigrateConfig", () => {
 });
 
 describe("parseSeedConfig (0126)", () => {
-  it("takes pubnet, which the facilitator itself refuses before launch", () => {
+  it("takes pubnet", () => {
     expect(
       parseSeedConfig({ DATABASE_URL: "postgres://db/x402", NETWORK: "stellar:pubnet" }),
     ).toEqual({

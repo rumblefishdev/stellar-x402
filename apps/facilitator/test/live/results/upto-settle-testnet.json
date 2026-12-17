@@ -1,0 +1,144 @@
+{
+  "run": "2026-12-17T11:31:12.735Z",
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "ledgerCloseSeconds": 5,
+  "accounts": {
+    "facilitator": "GAY6EBMWMVKSJL2UBJMSLCTPNNQBWNQBERSIQCASSBM5YGWXEPMKRBD3",
+    "client": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+    "seller": "GCADXQKZRX6AQEB62YLFRN7C7J2YV4CIFHFYCWMTJSQOSIYAXQPDDO4H"
+  },
+  "passed": 11,
+  "total": 11,
+  "cases": [
+    {
+      "name": "verify at the maximum",
+      "pass": true,
+      "verify": {
+        "isValid": true,
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS"
+      }
+    },
+    {
+      "name": "settle 300 of 1000",
+      "pass": true,
+      "settle": {
+        "success": true,
+        "transaction": "6a9b8448a7bedcac0a612907657cf3a517ab6244c473a399674afc6cf75b5f2f",
+        "network": "stellar:testnet",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "amount": "300"
+      },
+      "moved": {
+        "client": "-300",
+        "seller": "300"
+      }
+    },
+    {
+      "name": "repeat",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "settle_exact_stellar_already_settled",
+        "errorMessage": "this payment's success was already answered",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "transaction": "6a9b8448a7bedcac0a612907657cf3a517ab6244c473a399674afc6cf75b5f2f",
+        "network": "stellar:testnet"
+      }
+    },
+    {
+      "name": "same entry at 500",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "invalid_upto_stellar_payload_nonce_used",
+        "errorMessage": "this payer's nonce was already used for a different payment",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "transaction": "6a9b8448a7bedcac0a612907657cf3a517ab6244c473a399674afc6cf75b5f2f",
+        "network": "stellar:testnet"
+      }
+    },
+    {
+      "name": "settle 0",
+      "pass": true,
+      "settle": {
+        "success": true,
+        "transaction": "",
+        "network": "stellar:testnet",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "amount": "0"
+      },
+      "moved": "0"
+    },
+    {
+      "name": "settle 1001 of 1000",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "invalid_upto_stellar_payload_settlement_exceeds_amount",
+        "errorMessage": "the actual amount 1001 is above the signed maximum 1000",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "transaction": "",
+        "network": "stellar:testnet"
+      }
+    },
+    {
+      "name": "corrected to 1000",
+      "pass": true,
+      "settle": {
+        "success": true,
+        "transaction": "d4ed8daa0f7b8583487be3c0ed35f1ddc019bfc175bec23b50e8ace7672de20e",
+        "network": "stellar:testnet",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "amount": "1000"
+      }
+    },
+    {
+      "name": "seller entry signed by a stranger",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "invalid_upto_stellar_payload_receiver_authorization",
+        "errorMessage": "the host refuses the receiver authorization: HostError: Error(Auth, InvalidAction)",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "transaction": "",
+        "network": "stellar:testnet"
+      }
+    },
+    {
+      "name": "properly signed after",
+      "pass": true,
+      "settle": {
+        "success": true,
+        "transaction": "d6f862ae14db72ea32d109deb127b4ec967f55c13c5a13ca96529877837600a3",
+        "network": "stellar:testnet",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "amount": "300"
+      }
+    },
+    {
+      "name": "seller entry with one ledger left",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "invalid_upto_stellar_payload_receiver_authorization",
+        "errorMessage": "the receiver authorization expires with ledger 6296684, fewer than 2 ledgers after the latest (6296683): sign it again with a later expiry",
+        "payer": "GDOGJIWLVKSTYIAOGMU3VU7AXNY2Q5XWT6JVZFZS7CNXPWB4FFWYQ3JS",
+        "transaction": "",
+        "network": "stellar:testnet"
+      }
+    },
+    {
+      "name": "delegated refused",
+      "pass": true,
+      "settle": {
+        "success": false,
+        "errorReason": "unsupported_scheme",
+        "errorMessage": "this facilitator doesn't settle facilitator-delegated upto payments yet",
+        "transaction": "",
+        "network": "stellar:testnet"
+      }
+    }
+  ]
+}

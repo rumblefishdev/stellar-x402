@@ -1,6 +1,7 @@
 // G-alarm-list, "Settlement": the facilitator's EMF lines (#112), which reach CloudWatch with #113.
+import type { StellarNetwork } from "@stellar-x402/config";
 import type { EnvironmentConfig } from "../config.js";
-import { facilitatorInstances, networkSuffix } from "../names.js";
+import { networkSuffix } from "../names.js";
 import type { Alarms } from "./factory.js";
 
 const SILENT_LEVEL = "Keeps its state; facilitator-silent covers a stopped process.";
@@ -13,16 +14,16 @@ const BREAKERS = [
   ["asset", "one wasm token's transfers"],
 ] as const;
 
-export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
-  const t = c.thresholds;
-
+/** What one network's facilitator answers, and its search. */
+function addAnswerAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwork): void {
   // On the first one (Karol's review of #114, point 3): `onError` takes anything unknown as ours,
   // and an Event alarm still sends one message per burst, not one per error.
   f.event("http-500", {
     group: "facilitator",
+    network,
     signal: { catalog: "http_requests_total", dims: { status: "500" } },
     description: {
-      what: "The facilitator answered with status 500, across every route and network: an error it doesn't classify, so it treats it as ours. A burst sends one message. A 503 isn't counted: verify-rpc-unavailable covers /verify's, and a lease or drain 503 on /settle is routine.",
+      what: `The facilitator on ${network} answered with status 500, on any route: an error it doesn't classify, so it treats it as ours. A burst sends one message. A 503 isn't counted: verify-rpc-unavailable covers /verify's, and a lease or drain 503 on /settle is routine.`,
       next: `Read the error lines around that time in /x402/${c.envName}/app with Logs Insights.`,
       noData: SILENT_EVENT,
     },
@@ -30,9 +31,10 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
 
   f.event("verify-rpc-unavailable", {
     group: "facilitator",
+    network,
     signal: { catalog: "http_requests_total", dims: { route: "/verify", status: "503" } },
     description: {
-      what: "/verify answered 503 rpc_unavailable: no RPC URL gave upstream's verify a verdict (each hung for 10 s or answered unexpected_verify_error), or the facilitator's ledger read failed on every URL. Sellers can't check payments, so buyers are refused. A burst sends one message.",
+      what: `/verify on ${network} answered 503 rpc_unavailable: no RPC URL gave upstream's verify a verdict (each hung for 10 s or answered unexpected_verify_error), or the facilitator's ledger read failed on every URL. Sellers can't check payments, so buyers are refused. A burst sends one message.`,
       next: `Read verify_rpc_unavailable and rpc_exhausted in /x402/${c.envName}/app with Logs Insights: rpc_exhausted names each URL and why it failed.`,
       noData: SILENT_EVENT,
     },
@@ -43,11 +45,12 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
   // alarm, so each outage of the model sends its own message.
   f.event("search-words-only", {
     group: "facilitator",
+    network,
     signal: { catalog: "search_words_only_total" },
     periods: 1,
     description: {
-      what: "A Bazaar search was answered by words alone: the search model did not give the query's vector within the timeout, failed, or is down. A model container that restarts fires it for the searches of those seconds. An outage sends one message; one after a quiet minute sends another.",
-      next: `Check the search-model container's health and logs on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
+      what: `A Bazaar search on ${network} was answered by words alone: the search model did not give the query's vector within the timeout, failed, or is down. A model container that restarts fires it for the searches of those seconds. An outage sends one message; one after a quiet minute sends another.`,
+      next: `Check the search-model container's health and logs on the server (x402-compose ${networkSuffix(network)} ps search-model, then logs search-model), then search_words_only in /x402/${c.envName}/app with Logs Insights for its cause.`,
       noData: SILENT_EVENT,
     },
   });
@@ -57,6 +60,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
   // would go unseen. Five minutes, as rpc-stalled waits, so a restart's few seconds don't fire it.
   f.level("search-model-down", {
     group: "facilitator",
+    network,
     signal: { catalog: "search_model_up" },
     statistic: "Maximum",
     periodMinutes: 1,
@@ -64,8 +68,8 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     comparison: "<",
     threshold: 1,
     description: {
-      what: "The search model has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector.",
-      next: `Check the search-model container on the server (x402-compose ${facilitatorInstances(c.networks)} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
+      what: `The search model on ${network} has not answered the facilitator's health check for 5 minutes, whether anyone searched or not: search runs on words alone and no listing gets a vector.`,
+      next: `Check the search-model container on the server (x402-compose ${networkSuffix(network)} ps search-model, then logs search-model): a restart loop, out of memory, or an image without the model.`,
       noData: "Keeps its state; facilitator-silent covers a stopped process.",
     },
   });
@@ -75,10 +79,11 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
   // measure the scan on the server and index it.
   f.event("search-slow", {
     group: "facilitator",
+    network,
     signal: { catalog: "search_slow_total" },
     periods: 1,
     description: {
-      what: "A Bazaar search by meaning took over 1 s in the database: the exact scan of every listing's vector grows with the catalog, and at 2 s searches fail with a 500. Searches still answer.",
+      what: `A Bazaar search by meaning on ${network} took over 1 s in the database: the exact scan of every listing's vector grows with the catalog, and at 2 s searches fail with a 500. Searches still answer.`,
       next: `Read search_slow in /x402/${c.envName}/app with Logs Insights for its time and hits, then measure the scan on the server and choose an index (ADR 0014, HNSW, or a cap on the nearest vectors).`,
       noData: SILENT_EVENT,
     },
@@ -88,14 +93,21 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
   // changes or the facilitator restarts (ADR 0014), so each failure is worth a message.
   f.event("search-vector-failed", {
     group: "facilitator",
+    network,
     signal: { catalog: "search_vector_failures_total" },
     periods: 1,
     description: {
-      what: "The search model, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.",
-      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${facilitatorInstances(c.networks)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${facilitatorInstances(c.networks)}.`,
+      what: `The search model on ${network}, while it answered its health check, gave no vector for a listing, or the vectors' loop could not read the cards: search by meaning leaves the listing out and answers partial. A model that is down fires search-model-down instead, and the loop resumes within 30 s of its return.`,
+      next: `Read search_vector_failed and search_vectors_read_failed in /x402/${c.envName}/app with Logs Insights for the listing and the cause, then the search-model container's health (x402-compose ${networkSuffix(network)} ps search-model). A listing that failed on its own text is tried again when its text changes or after a restart of x402@${networkSuffix(network)}.`,
       noData: SILENT_EVENT,
     },
   });
+}
+
+export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
+  const t = c.thresholds;
+
+  for (const network of c.networks) addAnswerAlarms(f, c, network);
 
   for (const network of c.networks) {
     const on = { network };
@@ -276,7 +288,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       signal: { catalog: "settlement_reconciled_total", dims: { network, state: "expired" } },
       description: {
         what: `A settlement on ${network} expired: reconciliation found no transaction of it landed by its ledger bound, so the payer's payment did not settle and the payer has to sign a new one. One is rare; several mean submissions don't land.`,
-        next: "Read reconcile_finished and the record's settlement_hashes for its attempts, then the fee-raised and send-retry counts (pool_events_total by type, in Prometheus on the monitoring VM; counts only, task 0125) and the RPC around that time.",
+        next: "Read reconcile_finished and the record's settlement_hashes for its attempts, then the send-retry count (pool_events_total by type, in Prometheus on the monitoring VM; a count only, task 0125) and the RPC around that time.",
         noData: SILENT_EVENT,
       },
     });

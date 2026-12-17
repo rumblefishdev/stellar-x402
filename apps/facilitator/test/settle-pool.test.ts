@@ -21,13 +21,20 @@ import { memoryMetrics, type ProcessMetrics } from "../src/metrics.js";
 import type { LeaseFence, SettlementStore, SpendScope } from "../src/ports/index.js";
 import { feeSettings } from "../src/settlement/fees.js";
 import { SETTLE_REASONS } from "../src/settlement/reasons.js";
-import { keyOf } from "../src/settlement/settle.js";
+import { createSettler, keyOf } from "../src/settlement/settle.js";
 import type { UpstreamSeams } from "../src/settlement/upstream.js";
 import { start } from "../src/start.js";
 import { payerScope } from "../src/spend/limits.js";
 import { BREAKERS } from "../src/spend/policy.js";
 import { testDatabase } from "./database.js";
 import { transferPayload, usedNonces } from "./payment.js";
+
+// A pass-through spy: every test settles through the real settler; one reads what
+// `buildSettlement` gave it (0015, review of #391).
+vi.mock("../src/settlement/settle.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/settlement/settle.js")>();
+  return { ...real, createSettler: vi.fn(real.createSettler) };
+});
 import { holdLease, settlement } from "./port-contracts.js";
 import { startSeller } from "./seller.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
@@ -491,6 +498,19 @@ describe("main()'s /settle wiring, with the real pool", () => {
     expect(response).toMatchObject({ success: true });
   });
 
+  it("gives /settle upto, with UPTO_MAX_FEE_STROOPS as its ceiling, while UPTO_VERIFY is on (0015)", () => {
+    // Without it, /settle would refuse every upto payment with unsupported_scheme, or settle
+    // one under MAX_FEE_STROOPS; no other test builds /settle with UPTO_VERIFY on.
+    setup({ UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
+    const given = vi.mocked(createSettler).mock.lastCall![0];
+    expect(given.upto).toMatchObject({ maxFeeStroops: 480_000n });
+    expect(given.upto?.proxy).toMatch(/^C/);
+    expect(given.maxFeeStroops).toBe(BigInt(MAX_FEE));
+
+    setup();
+    expect(vi.mocked(createSettler).mock.lastCall![0].upto).toBeUndefined();
+  });
+
   it("gives the pool the configured fee ceiling (AD-10)", async () => {
     const { settle, fake } = setup();
     // Twice the bid plus this is one stroop above the ceiling.
@@ -528,8 +548,8 @@ describe("main()'s /settle wiring, with the real pool", () => {
 describe("main()'s composition (compose)", () => {
   /**
    * The graph `main()` serves; it takes the lease as `start()` does, unless `lease: false`. With
-   * `network`, the config is parsed as testnet's and given that network after, past
-   * `parseConfig`'s refusal of pubnet (0048), as `api-key-route.test.ts` does.
+   * `network`, the config is parsed as testnet's and given that network after: `parseConfig` takes
+   * only https RPC URLs on pubnet.
    */
   async function composed(
     env: Record<string, string> = {},

@@ -20,8 +20,9 @@ on:
     branches: [deploy/production]
     # The router's own files only: every restart of the router is a moment without the address for
     # every network, so a promotion that only bumps the repo's dependencies doesn't restart it. A
-    # change to its own dependencies changes apps/router/package.json; a lockfile-only update
-    # reaches it with its next change, or by hand.
+    # change to its own dependencies changes apps/router/package.json; a lockfile-only update, or
+    # one of the shared image build alone (.github/actions/build-image), reaches it with its next
+    # change, or by hand.
     paths:
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
@@ -41,9 +42,6 @@ concurrency:
   group: deploy-router-production
   cancel-in-progress: false
 
-env:
-  IMAGE: ghcr.io/rumblefishdev/x402-router
-
 jobs:
   # The digest is this build's own: a tag can be overwritten by any workflow that may write
   # packages, so the deploy never reads one back.
@@ -53,30 +51,22 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # For the signature: it lets this job prove to Sigstore which workflow and branch it is.
+      id-token: write
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
+      # The server deploys only an image signed by this workflow file on deploy/production
+      # (deploy/libexec/x402-verify-image).
       - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        name: Build and sign the image
+        uses: ./.github/actions/build-image
         with:
-          context: .
-          file: apps/router/Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          app: router
 
   deploy:
     needs: image
@@ -95,3 +85,31 @@ jobs:
     # The environment's DEPLOY_SSH_KEY, since the called job names the environment, and the
     # repository's DEPLOY_HOST.
     secrets: inherit
+
+  # One real payment on testnet through the deployed router: the deploy waits only for an answer on
+  # `/health`, which a router that breaks `/settle` still gives. It marks no digest: the mark is the
+  # facilitator's image's, and Deploy pubnet reads it. If testnet or friendbot was down, or the
+  # facilitator was restarting, re-run this job.
+  payment:
+    needs: deploy
+    # After a rollback too: nothing else shows that the older image settles with what runs now. Its
+    # skipped image job would skip this one without a condition of its own.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+
+      - name: Pay on testnet
+        env:
+          E2E_API_KEY: ${{ secrets.E2E_API_KEY }}
+        run: pnpm --filter @stellar-x402/e2e test:testnet payments.e2e -t "verifies, settles and moves the amount"

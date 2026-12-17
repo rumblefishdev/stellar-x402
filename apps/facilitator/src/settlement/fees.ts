@@ -7,7 +7,7 @@ export interface FeeSettings {
   /** The inclusion bid both components use: `INCLUSION_FEE_STROOPS`. */
   inclusionFee: number;
   /** Options of the pool's `SettlementSubmitter`, which pays the fee. */
-  pool: Pick<SubmitterOptions, "maxFeeStroops" | "inclusionFee" | "feeEscalation">;
+  pool: Pick<SubmitterOptions, "maxFeeStroops" | "inclusionFee">;
 }
 
 /**
@@ -21,7 +21,7 @@ export function feeSettings(fees: Config["fees"]): FeeSettings {
   return {
     maxFeeStroops,
     inclusionFee,
-    pool: { maxFeeStroops, inclusionFee, feeEscalation: fees.escalation },
+    pool: { maxFeeStroops, inclusionFee },
   };
 }
 
@@ -29,8 +29,7 @@ export function feeSettings(fees: Config["fees"]): FeeSettings {
  * The inclusion fee a settlement pays at bid `bid`. The pool settles under a fee bump, where the
  * inner operation and the bump each pay the bid (CAP-15), so its total is the resource fee plus
  * twice the bid (`signer-pool`'s `FeeLimitError` check). Upstream's `ExactStellarScheme` gets it as
- * its inclusion fee, so `/verify` refuses exactly what the pool would. Fee escalation under load
- * can raise the pool's bid later; the pool checks its own total again before signing.
+ * its inclusion fee, so `/verify` refuses exactly what the pool would.
  */
 export function settlementInclusionFee(bid: number): number {
   return 2 * bid;

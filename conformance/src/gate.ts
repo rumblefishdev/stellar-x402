@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { readFacilitator } from "./facilitator.js";
 import { checkSettlement, readSettlement, type Settlement } from "./onchain.js";
 import { UPSTREAM_COMMIT, UPSTREAM_REPO, assertClean, prepare } from "./upstream.js";
 import { judge, resultsFolder, type SuiteRun } from "./verdict.js";
@@ -42,26 +43,10 @@ for (const name of ["E2E_BUYER_SECRET", "E2E_SELLER_PUBLIC"]) {
   if (!accounts[name]) throw new Error(`${name} is missing from ${envFile}`);
 }
 
-// The accounts that may pay a settlement's fee: the facilitator's own signers. Asked before any
+// Who may pay a settlement's fee, and which build answers, for the record. Asked before any
 // payment, so an unreachable facilitator stops the run with nothing spent.
-const supported = await fetch(`${facilitatorUrl}/supported`);
-if (!supported.ok) throw new Error(`GET ${facilitatorUrl}/supported answered ${supported.status}`);
-const { signers = {} } = (await supported.json()) as { signers?: Record<string, string[]> };
-const stellarSigners = Object.entries(signers)
-  .filter(([family]) => family.startsWith("stellar:"))
-  .flatMap(([, addresses]) => addresses);
-if (stellarSigners.length === 0) {
-  throw new Error(
-    `${facilitatorUrl}/supported lists no Stellar signers: ${JSON.stringify(signers)}`,
-  );
-}
-
-// Which build answers, for the record: our facilitator names its commit on /health (a public one
-// used for a dry run may not).
-const health = await fetch(`${facilitatorUrl}/health`);
-const { commit: facilitatorCommit = null } = health.ok
-  ? ((await health.json()) as { commit?: string })
-  : {};
+const { signers: stellarSigners, commit: facilitatorCommit } =
+  await readFacilitator(facilitatorUrl);
 console.log(`Facilitator commit: ${facilitatorCommit}`);
 
 // A new folder per run, gone when the gate exits, failed or not (~6 GB). In /tmp, not $TMPDIR:

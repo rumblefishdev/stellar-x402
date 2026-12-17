@@ -1,8 +1,9 @@
 # Deploys mainnet's facilitator (ADR 0016): an image deploy-production.yml built, by its digest, sent
 # by the shared deploy job (deploy-app.yml) over SSH to mainnet's deploy key's forced command
 # (deploy/pubnet/deploy.sh), which waits for the server's deploy unit. One image serves both
-# networks. Refused until task 0171 (its first job), which also adds a deploy on every promotion:
-# the code refuses stellar:pubnet at start until then. The rehearsal runs off the server
+# networks. Refused (its first job) until its key and environment exist: GitHub makes a missing
+# environment with no reviewers. Until then mainnet is deployed by hand on the server (runbook,
+# Mainnet's unit). Task 0171 adds both, and a deploy on every promotion. The rehearsal runs off the server
 # (deploy/scripts/check-pubnet-unit.sh).
 #
 # The `production-pubnet` environment holds the rules (deploy/production only) and:
@@ -30,19 +31,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Task 0171 removes this job and the deploy's `needs` (ADR 0016): until then the code refuses
-  # stellar:pubnet, and a deploy would start mainnet's database and count its facilitator's failed
-  # starts as testnet's.
+  # Goes, and the deploy then needs `paid` alone, once the `production-pubnet` environment has its
+  # reviewers (task 0171).
   refuse:
     runs-on: ubuntu-24.04
     steps:
-      - name: Refuse until task 0171
+      - name: Refuse until the environment has its reviewers
         run: |
-          echo "::error::mainnet's facilitator starts in task 0171; until then this deploy refuses"
+          echo "::error::mainnet is deployed by hand on the server until production-pubnet has its reviewers (runbook, Mainnet's unit)"
+          exit 1
+
+  # Mainnet takes only an image a testnet payment settled through: Deploy production's `payment` job
+  # marks its digest. Any workflow that may write deployments can set that mark, so the environment's
+  # reviewers stay the gate. A deploy by hand on the server skips this (runbook).
+  paid:
+    runs-on: ubuntu-24.04
+    permissions:
+      deployments: read
+    steps:
+      - name: Refuse a digest no testnet payment settled through
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/deployments"
+          for id in $(gh api --paginate "$api?environment=production&per_page=100" --jq '.[].id'); do
+            if gh api "$api/$id/statuses" --jq '.[].description' | grep -Fxq "$DIGEST paid on testnet"; then
+              exit 0
+            fi
+          done
+          echo "::error::no testnet payment settled through $DIGEST: see Deploy production's payment job"
           exit 1
 
   deploy:
-    needs: refuse
+    needs: [refuse, paid]
     # The called job's GITHUB_TOKEN can't have more than this.
     permissions:
       deployments: write

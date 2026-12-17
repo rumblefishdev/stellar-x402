@@ -7,7 +7,7 @@
   task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted), 2026-11-23
   (task 0107: each account's quota and fee budget), 2026-12-04 (task 0126: the rule in
   either network's process, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-15 (task
-  0010: a fixed fee bid)
+  0010: a fixed fee bid that does not rise with the queue)
 
 ## Context
 
@@ -53,8 +53,7 @@ It also found that two fee ceilings disagreed:
     pays any rent.
   - The bid is 1,000 stroops per operation unless `INCLUSION_FEE_STROOPS` sets another (task
     0010). The network charges the ledger's price, 100 in most ledgers, so the bid costs more only
-    when the ledgers are dear.
-  - `feeEscalation` is set by the app, and is off unless configured.
+    when the ledgers are dear. It does not rise with the pool's queue.
 - **Rate limiting.**
   - One middleware with separate budgets for `/verify`, `/settle` and `/discovery/*`; 429 when
     exceeded.
@@ -177,7 +176,8 @@ a free testnet, configurable mainnet pricing and documented caller authenticatio
   shared-budget residual stays accepted there.
 - **Mainnet ships in M2**, so none of this is in Tranche 1. `stellar:pubnet` is refused until
   0090, 0105 and 0107 land, with 0027 and 0048 from ADR 0013. _Since 2026-11-23:_ only 0048 is
-  left.
+  left. _Since 2026-12-15:_ nothing is, 0048 landed on 2026-11-26, and the refusal is gone
+  (task 0171).
 
 ## Amendment 2026-11-13 (task 0105): how a key is checked and counted
 
@@ -188,7 +188,8 @@ Task 0105 built the key on `/verify` and `/settle`. Decided by akot with it:
   in the body, so both
   routes now read the body, within the body limit, before they count the request. A client over
   its budget costs a parse of at most that limit where it cost nothing; a body that names no
-  network counts under the client's IP, as before.
+  network counts under the client's IP, as before. Behind the router (ADR 0016) a body over
+  64 KiB gets the router's own 413 and counts nowhere.
 - **A revocation holds from the next request.** The registry is read on every request that needs
   a key, one primary-key lookup, and nothing caches it: the limiter already writes to the store
   on every request, and a cache would leave a leaked key working on some instances for its
