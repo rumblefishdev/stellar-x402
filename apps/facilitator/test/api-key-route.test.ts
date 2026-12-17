@@ -462,14 +462,21 @@ describe("stellar:testnet's facilitator-delegated upto at /settle needs a key (A
       [FEE_ACCOUNT],
     );
     const seller = Keypair.random().publicKey();
+    // An `exact` body naming the fee account in its extra is still `exact`: only the scheme makes a
+    // payment delegated (review of #393, decision 11).
+    const exactNamingFeeAccount = {
+      ...upto(FEE_ACCOUNT),
+      paymentRequirements: { ...upto(FEE_ACCOUNT).paymentRequirements, scheme: "exact" },
+    };
     for (const [route, body] of [
       ["/verify", upto(FEE_ACCOUNT)],
       ["/settle", upto(seller)],
       ["/settle", payment("stellar:testnet")],
+      ["/settle", exactNamingFeeAccount],
     ] as const)
       expect((await post(route, body)).status).toBe(200);
     expect(verify).toHaveBeenCalledOnce();
-    expect(settle).toHaveBeenCalledTimes(2);
+    expect(settle).toHaveBeenCalledTimes(3);
     for (const call of settle.mock.calls) expect(call[3]).toBeUndefined();
     expect(ownerOf).not.toHaveBeenCalled();
   });

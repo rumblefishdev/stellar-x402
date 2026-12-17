@@ -854,6 +854,20 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  // The other side of that limit: exactly 2 ledgers left is enough (review of #393, decision 11).
+  it("signs and sends when exactly 2 ledgers are left of the bound", async () => {
+    const signAuthEntry = signing();
+    const { settle, submit } = setup(landing(), {
+      check: delegatedPassing,
+      latestLedger: async () => EXPIRATION - 2,
+      ...delegatedDeps(signAuthEntry),
+    });
+    await settle(delegatedPayload(nonce), delegated(300n), undefined, owner);
+    expect(signAuthEntry).toHaveBeenCalledOnce();
+    expect(signAuthEntry.mock.calls[0]![1]).toMatchObject({ expirationLedger: EXPIRATION });
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
   it("sends nothing when the ledger read before signing fails, and the same payment reopens", async () => {
     const signAuthEntry = signing();
     let failing = true;
