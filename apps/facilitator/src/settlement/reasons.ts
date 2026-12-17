@@ -230,12 +230,17 @@ export const ADVICE = new Map<string, "repeat" | "none">([
 
 /**
  * The failures another transaction's use of the payer's nonce also causes: our transaction failed
- * on chain, or the pool's simulation did (0141 decision 12).
+ * on chain, or the pool's simulation did (0141 decision 12). A simulation that fails within 2
+ * ledgers of the bound ends as the bound (review of #391, decision 1), so the bound's reasons are
+ * here too: without them a nonce used elsewhere near the bound would tell the payer to pay again
+ * (second review of #391).
  */
 const MAYBE_USED_NONCE = new Set<string>([
   SETTLE_REASONS.failed,
   SETTLE_REASONS.simulation,
+  SETTLE_REASONS.ledgerBound,
   UPTO_SETTLE_REASONS.simulation,
+  UPTO_SETTLE_REASONS.ledgerBound,
 ]);
 
 /**
