@@ -2557,7 +2557,7 @@ Then, on the server, the router answers as the facilitator does:
 ```sh
 sudo /usr/local/libexec/x402/x402-app-compose router production exec -T router \
   node -e "fetch('http://router-entry:4021/supported').then((r) => r.text()).then(console.log)"
-# kinds of stellar:testnet, signers under "stellar:testnet"
+# kinds of both networks, signers under "stellar:testnet" and "stellar:pubnet"
 sudo docker network inspect x402-entry --format '{{range .Containers}}{{.Name}} {{end}}'
 # both: x402-tunnel-production-cloudflared-1 and x402-router-production-router-1
 ```

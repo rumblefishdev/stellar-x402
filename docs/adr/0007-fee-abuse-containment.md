@@ -188,7 +188,8 @@ Task 0105 built the key on `/verify` and `/settle`. Decided by akot with it:
   in the body, so both
   routes now read the body, within the body limit, before they count the request. A client over
   its budget costs a parse of at most that limit where it cost nothing; a body that names no
-  network counts under the client's IP, as before.
+  network counts under the client's IP, as before. Behind the router (ADR 0016) a body over
+  64 KiB gets the router's own 413 and counts nowhere.
 - **A revocation holds from the next request.** The registry is read on every request that needs
   a key, one primary-key lookup, and nothing caches it: the limiter already writes to the store
   on every request, and a cache would leave a leaked key working on some instances for its
