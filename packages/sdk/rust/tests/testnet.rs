@@ -383,7 +383,7 @@ async fn stand_in(extra: Value) -> (String, Answers) {
 
 #[cfg(feature = "axum")]
 /// An account's XLM in stroops, as Horizon has it once it has seen a change from `unless`: the
-/// balance is read again for up to 30 s while it still says `unless`.
+/// balance is read again for up to 30 s while it still says `unless`, and then it panics.
 async fn stroops(account: &str, unless: Option<u128>) -> u128 {
     let url = format!("https://horizon-testnet.stellar.org/accounts/{account}");
     for _ in 0..15 {
@@ -401,7 +401,7 @@ async fn stroops(account: &str, unless: Option<u128>) -> u128 {
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
-    unless.unwrap()
+    panic!("Horizon still shows the old balance of {account} after 30 s");
 }
 
 /// A Rust buyer pays an `upto` route of a Rust seller, and our facilitator settles on testnet the
