@@ -703,6 +703,14 @@ describe("main()'s composition (compose)", () => {
     ).toBe(1);
   });
 
+  // `createApp` serves `/links/*` only with `deps.links`; every route test injects its own, so
+  // without this one a `compose()` that dropped it would ship both routes as 404s (task 0015
+  // slice 5, review of PR 1).
+  it("gives the link routes an account reader", async () => {
+    const { deps } = await composed();
+    expect(deps.links?.account).toBeTypeOf("function");
+  });
+
   it("counts in memory without opts.metrics", async () => {
     const { deps, metrics, fake } = await composed();
     const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);

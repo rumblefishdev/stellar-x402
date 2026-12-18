@@ -375,6 +375,158 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
       moved: true,
     });
     expect((await t.stores.payToOwners.linkOf(seller.publicKey()))?.owner).toBe("discord:222");
+    // Whose link the move took, for a dispute afterwards.
+    expect(t.events("link_proof").at(-1)).toMatchObject({ moved: true, previous: "discord:111" });
+  });
+
+  // Review of slice 5 PR 1, D1: the text the seller signed said the payTo had no owner, so a link
+  // written since must not move without the warning.
+  it("refuses with 409 when the payTo got an owner after the challenge, and keeps that link", async () => {
+    const t = await serve(network);
+    const seller = t.payTo();
+    const key = await t.issue("discord:222");
+    const challenge = await t.post("/links/challenge", { network, payTo: seller.publicKey() }, key);
+    expect(challenge.body.challenge as string).not.toContain("replaces");
+    await t.stores.payToOwners.link({
+      payTo: seller.publicKey(),
+      owner: "discord:111",
+      proof: "operator",
+      now: 1,
+    });
+    const proof = await t.post(
+      "/links/proof",
+      {
+        network,
+        payTo: seller.publicKey(),
+        nonce: challenge.body.nonce,
+        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+      },
+      key,
+    );
+    expect(proof).toEqual({ status: 409, body: { error: "link_owner_changed" } });
+    expect((await t.stores.payToOwners.linkOf(seller.publicKey()))?.owner).toBe("discord:111");
+    // A new challenge carries the warning, and its proof moves the link.
+    expect((await t.link(key, seller)).body).toMatchObject({ linked: true, moved: true });
+  });
+
+  it("relinks a payTo its own owner holds with no warning, and answers moved: false", async () => {
+    const t = await serve(network);
+    const seller = t.payTo();
+    await t.stores.payToOwners.link({
+      payTo: seller.publicKey(),
+      owner: "discord:111",
+      proof: "operator",
+      now: 1,
+    });
+    const key = await t.issue("discord:111");
+    const challenge = await t.post("/links/challenge", { network, payTo: seller.publicKey() }, key);
+    expect(challenge.body.challenge as string).not.toContain("replaces");
+    const proof = await t.post(
+      "/links/proof",
+      {
+        network,
+        payTo: seller.publicKey(),
+        nonce: challenge.body.nonce,
+        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+      },
+      key,
+    );
+    expect(proof.body).toMatchObject({ linked: true, moved: false });
+    expect(await t.stores.payToOwners.linkOf(seller.publicKey())).toMatchObject({
+      owner: "discord:111",
+      proof: "sep53",
+    });
+  });
+
+  it("links a challenge that expires while its account is read", async () => {
+    const t = await serve(network);
+    const key = await t.issue("discord:111");
+    const seller = t.payTo();
+    const challenge = await t.post("/links/challenge", { network, payTo: seller.publicKey() }, key);
+    t.tick(5 * 60_000 - 1);
+    const entry = t.entries.get(seller.publicKey());
+    t.account.mockImplementationOnce(async () => {
+      t.tick(1);
+      return entry;
+    });
+    const proof = await t.post(
+      "/links/proof",
+      {
+        network,
+        payTo: seller.publicKey(),
+        nonce: challenge.body.nonce,
+        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+      },
+      key,
+    );
+    expect(proof.body).toMatchObject({ linked: true });
+  });
+
+  it("logs no nonce that isn't of the issued form", async () => {
+    const t = await serve(network);
+    const key = await t.issue("discord:111");
+    const seller = t.payTo();
+    const proof = await t.post(
+      "/links/proof",
+      { network, payTo: seller.publicKey(), nonce: "x".repeat(5_000), signature: "AA==" },
+      key,
+    );
+    expect(proof).toEqual({ status: 400, body: { error: "link_challenge_unknown" } });
+    expect(t.events("link_proof")[0]).toMatchObject({ error: "link_challenge_unknown" });
+    expect(t.events("link_proof")[0].nonce).toBeUndefined();
+    expect(t.lines.join("\n")).not.toContain("xxxx");
+  });
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ["/links/challenge", "no network", { payTo: "PAYTO" }],
+    ["/links/challenge", "no payTo", { network }],
+    ["/links/challenge", "a payTo that isn't an address", { network, payTo: "GABC" }],
+    ["/links/challenge", "a network that isn't a string", { network: 1, payTo: "PAYTO" }],
+    ["/links/proof", "no nonce", { network, payTo: "PAYTO", signature: "AA==" }],
+    ["/links/proof", "no signature", { network, payTo: "PAYTO", nonce: "0".repeat(64) }],
+    ["/links/proof", "no network", { payTo: "PAYTO", nonce: "0".repeat(64), signature: "AA==" }],
+  ])("answers %s with bad_request for %s", async (path, _case, body) => {
+    const t = await serve(network);
+    const key = await t.issue("discord:111");
+    const seller = t.payTo().publicKey();
+    const filled = Object.fromEntries(
+      Object.entries(body).map(([k, v]) => [k, v === "PAYTO" ? seller : v]),
+    );
+    expect(await t.post(path, filled, key)).toEqual({
+      status: 400,
+      body: { error: "bad_request" },
+    });
+  });
+
+  it("refuses a proof for another network than its own", async () => {
+    const t = await serve(network);
+    const key = await t.issue("discord:111");
+    const seller = t.payTo();
+    expect(
+      await t.post(
+        "/links/proof",
+        {
+          network: "stellar:testnet",
+          payTo: seller.publicKey(),
+          nonce: "0".repeat(64),
+          signature: "AA==",
+        },
+        key,
+      ),
+    ).toEqual({ status: 400, body: { error: "invalid_network" } });
+  });
+
+  it("counts both routes against one RATE_LIMIT_LINKS budget per owner", async () => {
+    const t = await serve(network, { RATE_LIMIT_LINKS: "2" });
+    const key = await t.issue("discord:111");
+    const other = await t.issue("discord:222");
+    const seller = t.payTo();
+    expect((await t.link(key, seller)).status).toBe(200);
+    const third = await t.post("/links/challenge", { network, payTo: seller.publicKey() }, key);
+    expect([third.status, third.body]).toEqual([429, { error: "too_many_requests" }]);
+    // Another owner has its own budget.
+    const theirs = await t.post("/links/challenge", { network, payTo: seller.publicKey() }, other);
+    expect(theirs.status).toBe(200);
   });
 
   it("logs the owner, payTo and nonce, never the text or the signature", async () => {
