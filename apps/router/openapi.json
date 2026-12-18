@@ -777,7 +777,7 @@
             }
           },
           "400": {
-            "description": "The proof links nothing. `bad_request` or `invalid_network` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold",
+            "description": "The proof links nothing. `bad_request`, `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold",
             "content": {
               "application/json": {
                 "schema": {
@@ -785,6 +785,19 @@
                 },
                 "example": {
                   "error": "link_signature_invalid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "missing_api_key"
                 }
               }
             }
@@ -802,15 +815,15 @@
               }
             }
           },
-          "401": {
-            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+          "409": {
+            "description": "`link_owner_changed`: the payTo's owner changed since the challenge was issued, so the signed text no longer says whom the link replaces. Nothing is linked and the challenge is used up; ask for a new one",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "error": "missing_api_key"
+                  "error": "link_owner_changed"
                 }
               }
             }
