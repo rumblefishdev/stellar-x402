@@ -1,7 +1,6 @@
 import type { ServerConfig } from "./server.js";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -105,8 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
   return {
     ...config,
     payment: {
-      schemes: [{ network: PAY_NETWORK, client: new ExactStellarScheme(signer) }],
-      payer: signer.address,
+      signer,
+      network: PAY_NETWORK,
       assets: {
         [USDC_TESTNET_ADDRESS]: {
           maxPerCall: vars.STELLAR_X402_MAX_PER_CALL,

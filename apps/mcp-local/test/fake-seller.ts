@@ -7,7 +7,7 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
-import type { BuyerRpc, CheckRpc } from "@stellar-x402/sdk/buyer";
+import type { CheckRpc } from "@stellar-x402/sdk/buyer";
 import {
   Account,
   Address,
@@ -225,6 +225,12 @@ export const noTrustline = (account: string, asset = USDC) =>
 export const tooLittle = () =>
   new InsufficientBalanceError(BUYER, USDC, "HostError: Error(Contract, #10)");
 
+/** A buyer's signer whose key is never asked: the fake scheme signs. */
+export const fakeSigner = (address: string) => ({
+  address,
+  signAuthEntry: () => Promise.reject(new Error("no key here")),
+});
+
 /** The latest ledger the fake RPC answers at first, read before each payment is signed. */
 export const LATEST = 1000;
 
@@ -239,7 +245,7 @@ export interface FakeChain {
   used: Map<string, { ledger: number; hash: string }>;
   down: boolean;
   hang: boolean;
-  rpc: (network: string) => BuyerRpc & CheckRpc;
+  rpc: (network: string) => CheckRpc;
 }
 
 export function fakeChain(): FakeChain {
@@ -289,7 +295,7 @@ export function fakeChain(): FakeChain {
     used: new Map(),
     down: false,
     hang: false,
-    rpc: () => server as unknown as BuyerRpc & CheckRpc,
+    rpc: () => server as unknown as CheckRpc,
   };
   return chain;
 }

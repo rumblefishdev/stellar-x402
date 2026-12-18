@@ -249,8 +249,8 @@ try {
   let sdk: unknown;
   try {
     const response = await createPayingFetch({
-      schemes: [{ network, client: scheme() }],
-      payer: buyerPublic,
+      signer: createEd25519Signer(buyerSecret, network),
+      network,
       assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n } },
     })(sellerA.url);
     sdk = { status: response.status, payment: response.payment };
