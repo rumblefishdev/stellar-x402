@@ -28,6 +28,9 @@ function account(address: string, over: Partial<AccountView> = {}): AccountView 
     masterWeight: 1,
     thresholds: { low: 0, medium: 0, high: 0 },
     signers: new Map(),
+    subEntries: 0,
+    sponsoring: 0,
+    flags: 0,
     ...over,
   };
 }
@@ -51,6 +54,7 @@ function input(over: Partial<PlanInput> = {}): PlanInput {
     newAccount: undefined,
     channelAccounts: new Map(CH.map((ch) => [ch, channel(ch)])),
     feePerOp: 100n,
+    latestLedger: 1_000,
     ...over,
   };
 }
@@ -73,6 +77,64 @@ describe("planMove", () => {
     );
 
     expect(plan.mode).toBe("intact");
+  });
+
+  // 0099 decision 31 (Stan's review of #395): a merge the chain refuses would fail every swap with
+  // it, so the plan leaves it out and still moves the channels.
+  it.each<[string, Partial<AccountView>, string]>([
+    ["a trustline", { subEntries: 1 }, "1 trustlines, offers or data entries"],
+    ["a sponsorship", { sponsoring: 2 }, "it sponsors 2 entries"],
+    ["AUTH_IMMUTABLE", { flags: 4 }, "AUTH_IMMUTABLE"],
+    ["a sequence past the next ledger's start", { sequence: String(1_001n << 32n) }, "too far"],
+  ])("stays intact without the merge when the old fee account has %s", (_case, over, noMerge) => {
+    const plan = planMove(input({ oldFeeAccount: account(OLD, over) }));
+
+    expect(plan).toMatchObject({ mode: "intact", source: OLD, move: CH, merge: false });
+    expect(plan.noMerge).toContain(noMerge);
+    expect(plan.problems).toEqual([]);
+    // The create and two swaps per channel, no merge.
+    expect(plan.feeStroops).toBe(7n * 100n);
+  });
+
+  it("merges an old fee account whose only sub-entries are signers, and a sequence just short", () => {
+    const plan = planMove(
+      input({
+        oldFeeAccount: account(OLD, {
+          signers: new Map([[THIEF, 1]]),
+          subEntries: 1,
+          sequence: String((1_001n << 32n) - 2n),
+        }),
+      }),
+    );
+
+    expect(plan).toMatchObject({ mode: "intact", merge: true });
+    expect(plan.noMerge).toBeUndefined();
+  });
+
+  it("leaves the merge out in fallback too, when the chain would refuse it", () => {
+    const plan = planMove(
+      input({
+        oldFeeAccount: account(OLD, { balance: 2n * STROOPS_PER_XLM, subEntries: 1 }),
+      }),
+    );
+
+    expect(plan).toMatchObject({ mode: "fallback", merge: false });
+    expect(plan.noMerge).toContain("trustlines");
+    expect(plan.feeStroops).toBe(6n * 100n);
+  });
+
+  it("says a move that already landed is why there is nothing to move", () => {
+    const plan = planMove(
+      input({
+        oldFeeAccount: undefined,
+        newAccount: account(NEW, { balance: FALLBACK_REFILL_STROOPS }),
+        channelAccounts: new Map(
+          CH.map((ch) => [ch, channel(ch, { signers: new Map([[NEW, 1]]) })]),
+        ),
+      }),
+    );
+
+    expect(plan.problems.join()).toContain(`if a move already landed, ${NEW} holds what it moved`);
   });
 
   it("goes fallback, merging, when the fee account can't pay above its reserve", () => {
@@ -229,7 +291,9 @@ describe("planMove", () => {
       }),
     );
 
-    expect(plan.problems).toEqual(["nothing to move: no channel and no fee account"]);
+    expect(plan.problems).toEqual([
+      "nothing to move: no channel the old key alone signs, and no old fee account to merge",
+    ]);
   });
 
   it("stops when a key's own account is listed in CHANNELS, or the keys are the same", () => {
@@ -323,7 +387,7 @@ describe("viewOf", () => {
       seqNum: xdr.Int64.fromString("42"),
       numSubEntries: 3,
       inflationDest: null,
-      flags: 0,
+      flags: 4,
       homeDomain: "",
       thresholds: Buffer.from([1, 2, 3, 4]),
       signers: [
@@ -363,6 +427,9 @@ describe("viewOf", () => {
       sellingLiabilities: 700n,
       masterWeight: 1,
       thresholds: { low: 2, medium: 3, high: 4 },
+      subEntries: 3,
+      sponsoring: 2,
+      flags: 4,
     });
     expect([...view.signers]).toEqual([[THIEF, 5]]);
   });
