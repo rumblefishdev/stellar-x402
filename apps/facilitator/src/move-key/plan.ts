@@ -23,6 +23,12 @@ export const BASE_RESERVE_STROOPS = 5_000_000n;
 export const FALLBACK_REFILL_XLM = 100n;
 export const FALLBACK_REFILL_STROOPS = FALLBACK_REFILL_XLM * STROOPS_PER_XLM;
 
+/**
+ * The largest sequence number, which `bump_sequence` can reach. An account there sources no
+ * transaction: one takes the account's sequence plus one (decision 35, Stan's re-review of #395).
+ */
+export const MAX_SEQUENCE = 2n ** 63n - 1n;
+
 /** An account as the plan reads it. */
 export interface AccountView {
   address: string;
@@ -218,6 +224,11 @@ export function planMove(input: PlanInput): MovePlan {
   let why: string | undefined;
   if (!oldFeeAccount) why = "the old fee account is gone";
   else if (!oldKeySigns) why = "the old key alone can no longer sign the old fee account";
+  // The old key alone can bump the sequence to its maximum; intact mode would then fail on every
+  // rerun, while fallback sources the move from the new account (decision 35).
+  else if (BigInt(oldFeeAccount.sequence) === MAX_SEQUENCE)
+    why =
+      "the old fee account's sequence number is at its maximum, so it can't source a transaction";
   else if (spendable(oldFeeAccount) < startingBalance + intactFee)
     why = "the old fee account can't pay the new account and the fee above its reserve";
   // An existing new account can't be created again: it was the outside wallet's, so go on from it.
