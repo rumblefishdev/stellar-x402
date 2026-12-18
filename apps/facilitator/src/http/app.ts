@@ -27,6 +27,7 @@ import type { BalanceReader } from "../spend/balance-floor.js";
 import { admit, callerOf, delegatedUpto } from "./admit.js";
 import { discoveryResources } from "./discovery.js";
 import { EXTENSION_RESPONSES_HEADER, encodeExtensionResponses } from "./extension-responses.js";
+import { linkRoutes, type LinkDeps } from "./links.js";
 import { rateLimit, rateLimiter, type RateLimit } from "./rate-limit.js";
 import { discoverySearch } from "./search.js";
 
@@ -71,6 +72,11 @@ export interface AppDeps {
    * (ADR 0018 decision 6). Unset, no network-less key is read.
    */
   uptoReceiverAuthorizers?: readonly string[];
+  /**
+   * The account reader of the link routes (task 0015 slice 5): with it, `/links/challenge` and
+   * `/links/proof` are served; without it, as in tests that don't link, they are 404s.
+   */
+  links?: Pick<LinkDeps, "account" | "now" | "nonce">;
 }
 
 /** Seconds a client waits before it tries `/settle` again on a process that can't settle now. */
@@ -171,6 +177,7 @@ export function routeLabel(path: string): string {
   const p = path.toLowerCase().replace(/(.)\/$/, "$1");
   if (COUNTED_ROUTES.has(p)) return p;
   if (p.startsWith("/discovery/")) return "/discovery";
+  if (p.startsWith("/links/")) return "/links";
   return "other";
 }
 
@@ -220,6 +227,7 @@ export function createApp({
   signerState,
   embedder,
   uptoReceiverAuthorizers,
+  links,
 }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -384,6 +392,26 @@ export function createApp({
   app.use("/discovery", rateLimit(budget("discovery", config.http.rateLimit.discovery)));
   app.get("/discovery/resources", discoveryResources(stores.catalog, logger, metrics));
   app.get("/discovery/search", discoverySearch(stores.catalog, embedder, logger, metrics));
+  if (links) {
+    // A seller links its payTo to its key's owner (task 0015 slice 5). The key is required on
+    // every network, since its owner is what gets linked (decision 7); both routes share a budget.
+    const linked = admit({
+      json,
+      limiter: rateLimiter(budget("links", config.http.rateLimit.links)),
+      apiKeys: stores.apiKeys,
+      keyWanted: () => true,
+    });
+    const { challenge, proof } = linkRoutes({
+      ...links,
+      network: config.network,
+      domain: config.links.domain,
+      challenges: stores.payToChallenges,
+      owners: stores.payToOwners,
+      logger,
+    });
+    app.post("/links/challenge", linked, challenge);
+    app.post("/links/proof", linked, proof);
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });

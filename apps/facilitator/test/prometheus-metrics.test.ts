@@ -48,7 +48,7 @@ describe("prometheus adapter", () => {
         ).toBe(0);
     // A process-scoped counter has no network; the union of the sets' dims, `when` ignored.
     const http = [...s.keys()].filter((k) => k.startsWith("http_requests_total{"));
-    expect(http).toHaveLength(6 * 12);
+    expect(http).toHaveLength(7 * 14);
     expect(s.get('http_requests_total{route="/verify",status="503"}')).toBe(0);
     // A counter with no dims: one series per network.
     expect(s.get(`settlement_uncertain_total{network="${NET}"}`)).toBe(0);

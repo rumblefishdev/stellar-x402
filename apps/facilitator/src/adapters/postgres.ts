@@ -1,6 +1,7 @@
 import {
   PostgresAccountPlanStore,
   PostgresApiKeyStore,
+  PostgresPayToChallengeStore,
   PostgresPayToOwnerStore,
 } from "@stellar-x402/api-keys";
 import { SEARCH_MODEL_ID, type StellarNetwork } from "@stellar-x402/config";
@@ -97,6 +98,9 @@ export function postgresStores(
     // Read once per facilitator-delegated `upto` settlement, after `admit`'s registry read, so on
     // the same pool (ADR 0018).
     payToOwners: new PostgresPayToOwnerStore(pools.apiKeys ?? pool, pool),
+    // A seller's link challenges (task 0015 slice 5): few, and read right after they are written,
+    // so on the main pool.
+    payToChallenges: new PostgresPayToChallengeStore(pool),
   };
 }
 

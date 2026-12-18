@@ -20,6 +20,10 @@
       "description": "The Bazaar: the catalog of paid resources that settled through this facilitator"
     },
     {
+      "name": "links",
+      "description": "Link a payTo to your API key by proving you control it, so your key can settle facilitator-delegated `upto` payments to it"
+    },
+    {
       "name": "ops",
       "description": "What this instance supports, and whether it is up"
     }
@@ -399,6 +403,245 @@
         }
       }
     },
+    "/links/challenge": {
+      "post": {
+        "tags": ["links"],
+        "summary": "`POST /links/challenge` — ask for the text a payTo signs to link it to your key.",
+        "description": "Issues a challenge to link `payTo` to the owner of the API key the request carries (ADR 0018). The payTo signs `challenge`, exactly as given, as a SEP-53 message, and the signature goes to `POST /links/proof`. The link lets the owner's key settle facilitator-delegated `upto` payments to that payTo.\n\nThe challenge names the facilitator, the network, the payTo, the owner, a nonce and when it expires, five minutes after it is issued. When another owner holds the payTo, it says the link replaces that owner, without naming it. A new challenge for the same owner and payTo replaces the open one.\n\nOnly a `G…` payTo can link for now; a contract payTo gets `link_payto_not_supported`. Each network keeps its own links: name the network the payTo settles on.",
+        "operationId": "linkChallenge",
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkChallengeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The challenge to sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: a field is missing or isn't a string, or `payTo` isn't an address. `invalid_network`: a network this facilitator doesn't serve. `link_payto_not_supported`: a contract payTo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "missing_api_key"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 65,536 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "payload_too_large"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The key's owner is over its budget for `/links/*`: 30 requests a minute, both routes together. `Retry-After` gives the seconds until the window ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "too_many_requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error of the facilitator's. Send the same request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "internal_error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/links/proof": {
+      "post": {
+        "tags": ["links"],
+        "summary": "`POST /links/proof` — link a payTo to your key with its signature of the challenge.",
+        "description": "Links `payTo` to the owner of the API key the request carries, when `signature` is the payTo's SEP-53 signature of an open challenge issued to that owner for that payTo. The signature counts only from the payTo's master key, and only when its weight meets the account's medium threshold.\n\nThe challenge is used up, so the same proof links once. A proof may take a payTo from another owner: whoever controls the payTo decides who settles for it, and `moved` says it happened.",
+        "operationId": "linkProof",
+        "security": [
+          {
+            "api_key": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkProofRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The payTo is linked to the key's owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The proof links nothing. `bad_request`, `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "link_signature_invalid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "missing_api_key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`link_owner_mismatch`: the challenge was issued to another key's owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "link_owner_mismatch"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`link_owner_changed`: the payTo's owner changed since the challenge was issued, so the signed text no longer says whom the link replaces. Nothing is linked and the challenge is used up; ask for a new one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "link_owner_changed"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 65,536 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "payload_too_large"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The key's owner is over its budget for `/links/*`: 30 requests a minute, both routes together. `Retry-After` gives the seconds until the window ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "too_many_requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error of the facilitator's. Send the same request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "internal_error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`rpc_unavailable`: the payTo's account couldn't be read. Nothing was linked and the challenge stays open: send the same proof again after `Retry-After` (5 seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "rpc_unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/supported": {
       "get": {
         "tags": ["ops"],
@@ -447,7 +690,7 @@
       "api_key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle` for `stellar:pubnet`, and on `/settle` for a facilitator-delegated `upto` payment on any network; otherwise, for any other network, the header is not read. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
+        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle` for `stellar:pubnet`, on `/settle` for a facilitator-delegated `upto` payment on any network, and on `/links/*` on every network; otherwise, for any other network, the header is not read. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
       }
     },
     "schemas": {
@@ -912,12 +1155,103 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `no_lease` or `shutting_down`.",
+            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `no_lease`, `shutting_down`, `invalid_network`, or on `/links/*` one of its `link_*` codes.",
             "example": "bad_request"
           },
           "param": {
             "type": "string",
             "description": "The query parameter a `400` from `/discovery/resources` refuses."
+          }
+        }
+      },
+      "LinkChallengeRequest": {
+        "type": "object",
+        "required": ["network", "payTo"],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": ["stellar:testnet", "stellar:pubnet"],
+            "description": "The network the payTo settles on.",
+            "example": "stellar:pubnet"
+          },
+          "payTo": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`).",
+            "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
+          }
+        }
+      },
+      "LinkChallenge": {
+        "type": "object",
+        "required": ["nonce", "challenge", "expiresAt"],
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The challenge's nonce, 32 bytes in hex."
+          },
+          "challenge": {
+            "type": "string",
+            "description": "The text the payTo signs as a SEP-53 message, exactly as given."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the challenge stops counting, five minutes after it was issued."
+          }
+        }
+      },
+      "LinkProofRequest": {
+        "type": "object",
+        "required": ["network", "payTo", "nonce", "signature"],
+        "properties": {
+          "network": {
+            "type": "string",
+            "enum": ["stellar:testnet", "stellar:pubnet"],
+            "description": "The network the payTo settles on.",
+            "example": "stellar:pubnet"
+          },
+          "payTo": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`).",
+            "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
+          },
+          "nonce": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The challenge's nonce, 32 bytes in hex."
+          },
+          "signature": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "The payTo's SEP-53 signature of the challenge: 64 bytes in base64."
+          }
+        }
+      },
+      "LinkResult": {
+        "type": "object",
+        "required": ["linked", "payTo", "owner", "moved"],
+        "properties": {
+          "linked": {
+            "type": "boolean",
+            "const": true
+          },
+          "payTo": {
+            "type": "string",
+            "pattern": "^G[A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`).",
+            "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
+          },
+          "owner": {
+            "type": "string",
+            "description": "The key's owner the payTo is now linked to.",
+            "example": "discord:412345678901234567"
+          },
+          "moved": {
+            "type": "boolean",
+            "description": "Whether the payTo was linked to another owner before."
           }
         }
       }
