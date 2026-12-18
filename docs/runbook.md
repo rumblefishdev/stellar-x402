@@ -1542,8 +1542,8 @@ through, and the balance alarm reads OK at the off-server check's next run. Trie
 between two one-off accounts: 9,999.99999 XLM arrived. If the fee account is gone, after
 testnet's reset, Friendbot creates it again (OpenBao, step 6).
 
-**Mainnet.** XLM sent by hand from the company's exchange account, or from a wallet. Who makes it, and
-a backup person, are named before the first seller's key (ADR 0013).
+**Mainnet.** XLM sent by hand from the company's exchange account, or from a wallet. The team
+lead makes it. The alarm names the address; if the team lead hasn't answered it, send it to them. A stand-in is still to be named, before the first seller's key (ADR 0013).
 
 1. The address, read from two places. Go on only if both print the same one:
 

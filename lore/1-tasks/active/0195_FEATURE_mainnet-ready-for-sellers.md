@@ -49,8 +49,9 @@ to what a seller can rely on. It can run beside 0191 and 0194.
 ### Notes, moved from 0171
 
 - The runbook gives mainnet's commands since 2026-12-18 (Mainnet's unit, "Testnet's commands, for
-  mainnet"): a rule, the names it doesn't give, and a deploy by hand. Still to name before the first
-  seller's key: who tops up mainnet's account, with a stand-in (ADR 0013). A restore into the live
+  mainnet"): a rule, the names it doesn't give, and a deploy by hand. The team lead tops
+  up mainnet's account (agreed 2026-12-18); a stand-in is still to be named before the first seller's
+  key (ADR 0013). A restore into the live
   database has no commands for two of its steps, on either network (0038).
 - The fee account's top-up is written out (Topping up the fee account, Mainnet). Do it once for real
   with a small amount: at the default global budget the account falls from the 25 XLM alarm to
