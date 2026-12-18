@@ -129,6 +129,9 @@ describe("the RPC URL setting", () => {
     ["stellar:pubnet", "http://rpc.example.com/api-key-123"],
     ["stellar:testnet", "http://localhost:8000/api-key-123"],
     ["stellar:pubnet", "HTTP://rpc.example.com/api-key-123"],
+    ["stellar:pubnet", "https://user:api-key-123@rpc.example.com/"],
+    ["stellar:pubnet", "https://api-key-123@rpc.example.com/"],
+    ["stellar:pubnet", "api-key-123"],
   ])("on %s refuses %s without repeating it", (network, url) => {
     const env = { ...PAYING, STELLAR_X402_NETWORK: network, STELLAR_X402_RPC_URL: url };
     let message = "";
@@ -308,6 +311,7 @@ describe.each([TESTNET, PUBNET])(
       const description = (name: string) => tools.find((tool) => tool.name === name)!.description;
       expect(description("list_resources")).toContain(network);
       expect(description("search_resources")).toContain(network);
+      expect(description("get_resource")).toContain(network);
       expect(description("call_paid_http")).toContain(network);
       expect(description("call_paid_http")).not.toContain(other);
     });

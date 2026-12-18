@@ -163,6 +163,10 @@ malformed key is refused without repeating it.
   reach it; a missing USDC trustline, the payer's or the seller's,
   and a payer with too little USDC are found there (`payer_trustline_missing`,
   `payto_trustline_missing`, `insufficient_funds`).
+- **Payments also read Stellar's public Horizon** (`horizon.stellar.org`, on testnet
+  `horizon-testnet.stellar.org`), whatever the RPC: the payment library takes the network's recent
+  pace from it to turn the seller's time limit into ledgers, and assumes 5 s a ledger when it can't
+  be read.
 - **Node may print `ExperimentalWarning: SQLite is an experimental feature`** on stderr at start.
   It comes from Node's built-in `node:sqlite`, which keeps the database; it is harmless.
 - **The daily limit is per key and per directory.** Two keys sharing one directory each get the full

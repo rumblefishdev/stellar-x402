@@ -75,26 +75,6 @@ is decided with the owner (options and a recommendation) before it is built.
   catalog held 1,553 listings with one offer each, 1,552 of them in USDC, so the server pays in USDC
   only for now.
 
-## Scope the prototype leaves out
-
-- **Several assets.** The CLI hard-codes testnet USDC (`apps/mcp-local/src/config.ts`); mainnet
-  USDC has another contract, and sellers accept others (EURC, XLM).
-- **Networks.** Only `stellar:testnet` is registered and the signer is bound to it; mainnet needs a
-  configured network and passphrase. `list_resources` lists the network it pays on unless the agent names
-  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too. `search_resources`
-  does the same since 0179's part 4 (#361).
-- **RPC URL.** `@x402/stellar` 2.31 requires an RPC URL for mainnet (`getRpcUrl` throws without
-  one; testnet has a default), and the SDK's buyer refuses a mainnet config without an
-  `rpcUrl` (0183). The CLI has no setting for it. One setting must feed both the payment
-  (`createPayingFetch`'s `rpcUrl`) and `check_payment` (`checkPayment`'s `rpc`).
-- **Choosing how to pay (W349 A).** Today the library pays the first offer our filter leaves. Add
-  an optional `call_paid_http(…, pay_with: {network, asset})` the agent picks from `get_resource`;
-  without it, pay the cheapest allowed offer. Limits apply either way.
-- **Limits across assets.** Limits are per asset in atomic units; with several assets there is no
-  single "at most 10 USD a day". Decide: per-asset limits, or one limit in a reference currency.
-- **Tool descriptions:** `call_paid_http` says "on Stellar testnet"; the other two name the network
-  the server pays on.
-
 ## Must hold before real money
 
 - **Payee allowlist.** Today the agent may pay any `payTo` a catalog or a prompt brings

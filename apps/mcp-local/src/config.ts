@@ -43,9 +43,16 @@ const ENV = z.object({
   STELLAR_X402_MAX_RESPONSE_BYTES: orDefault(POSITIVE, "100000"),
   STELLAR_X402_ALLOW_INSECURE_LOCAL: optional(z.enum(["0", "1"], { message: "must be 0 or 1" })),
   STELLAR_X402_SECRET_KEY: optional(z.string()),
-  // Over http the payment library refuses to connect, but only at the first payment.
+  // The payment library refuses http, and a user name or password in the URL, but only at the first
+  // payment, with an error that quotes the URL into the log.
   STELLAR_X402_RPC_URL: optional(
-    z.string().url("must be a URL").startsWith("https://", "must start with https://"),
+    z
+      .string()
+      .url("must be a URL")
+      .regex(
+        /^https:\/\/[^/?#@]+([/?#]|$)/,
+        "must start with https:// and carry no user name or password",
+      ),
   ),
   STELLAR_X402_MAX_PER_CALL: optional(ATOMIC),
   STELLAR_X402_DAILY_BUDGET: optional(ATOMIC),
