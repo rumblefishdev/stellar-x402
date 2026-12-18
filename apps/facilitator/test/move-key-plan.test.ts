@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BASE_RESERVE_STROOPS,
   FALLBACK_REFILL_STROOPS,
+  MAX_SEQUENCE,
   STROOPS_PER_XLM,
   checkAfter,
   planMove,
@@ -109,6 +110,30 @@ describe("planMove", () => {
 
     expect(plan).toMatchObject({ mode: "intact", merge: true });
     expect(plan.noMerge).toBeUndefined();
+  });
+
+  it("goes fallback without the merge when the thief bumped the fee account's sequence to its maximum", () => {
+    const plan = planMove(
+      input({ oldFeeAccount: account(OLD, { sequence: String(MAX_SEQUENCE) }) }),
+    );
+
+    expect(plan).toMatchObject({ mode: "fallback", source: NEW, move: CH, merge: false });
+    expect(plan.why).toContain("sequence number is at its maximum");
+    expect(plan.noMerge).toContain("too far");
+    expect(plan.create).toMatchObject({ address: NEW, amountXlm: "100" });
+    expect(plan.problems).toEqual([]);
+    // Two swaps per channel, no create (the outside wallet's) and no merge.
+    expect(plan.feeStroops).toBe(6n * 100n);
+  });
+
+  it("stays intact, without the merge, one below the maximum sequence", () => {
+    const plan = planMove(
+      input({ oldFeeAccount: account(OLD, { sequence: String(MAX_SEQUENCE - 1n) }) }),
+    );
+
+    expect(plan).toMatchObject({ mode: "intact", source: OLD, merge: false });
+    expect(plan.why).toBeUndefined();
+    expect(plan.noMerge).toContain("too far");
   });
 
   it("leaves the merge out in fallback too, when the chain would refuse it", () => {
