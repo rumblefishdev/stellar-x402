@@ -25,14 +25,21 @@ const fallback = (over: Partial<MoveKeyOptions> = {}) =>
     oldKey,
     newKey,
     channels,
-    oldFeeAccountExists: true,
+    merge: true,
     networkPassphrase: PASSPHRASE,
     ...over,
   });
 
 const swapOf = (ch: string) => [
   { type: "setOptions", source: ch, signer: { ed25519PublicKey: oldKey, weight: 0 } },
-  { type: "setOptions", source: ch, signer: { ed25519PublicKey: newKey, weight: 1 } },
+  {
+    type: "setOptions",
+    source: ch,
+    signer: { ed25519PublicKey: newKey, weight: 1 },
+    lowThreshold: 0,
+    medThreshold: 0,
+    highThreshold: 0,
+  },
 ];
 
 describe("buildMoveKeyTx, intact mode", () => {
@@ -55,6 +62,26 @@ describe("buildMoveKeyTx, intact mode", () => {
     const [, remove, add] = intact().tx.operations;
     expect(remove).toMatchObject({ signer: { ed25519PublicKey: oldKey, weight: 0 } });
     expect(add).toMatchObject({ signer: { ed25519PublicKey: newKey, weight: 1 } });
+  });
+
+  // 0099 decision 31: a merge the chain would refuse fails every swap with it.
+  it("leaves the merge out when told it can't apply, and still swaps every channel", () => {
+    const { tx, signers } = intact({ merge: false });
+    expect(tx.operations).toMatchObject([
+      { type: "createAccount", destination: newKey },
+      ...swapOf(channels[0]!),
+      ...swapOf(channels[1]!),
+    ]);
+    expect(tx.operations.map((op) => op.type)).not.toContain("accountMerge");
+    expect(signers).toEqual([oldKey]);
+  });
+
+  // 0099 decision 32: a thief's higher thresholds would leave the new key below them.
+  it("sets each channel's thresholds back to 0 in the operation that adds the new key", () => {
+    const [, remove, add] = intact().tx.operations;
+    // The SDK reads an unset threshold back as null.
+    expect((remove as { highThreshold?: number | null }).highThreshold).toBeNull();
+    expect(add).toMatchObject({ lowThreshold: 0, medThreshold: 0, highThreshold: 0 });
   });
 
   it("still creates and merges when every channel was lost", () => {
@@ -86,13 +113,13 @@ describe("buildMoveKeyTx, fallback mode", () => {
   });
 
   it("leaves the merge out when the old fee account is gone", () => {
-    const { tx, signers } = fallback({ oldFeeAccountExists: false });
+    const { tx, signers } = fallback({ merge: false });
     expect(tx.operations.map((op) => op.type)).toEqual(Array(4).fill("setOptions"));
     expect(signers).toEqual([oldKey, newKey]);
   });
 
   it("refuses to build an empty transaction", () => {
-    expect(() => fallback({ channels: [], oldFeeAccountExists: false })).toThrow(/nothing/);
+    expect(() => fallback({ channels: [], merge: false })).toThrow(/nothing/);
   });
 
   it("refuses a source other than the new account", () => {

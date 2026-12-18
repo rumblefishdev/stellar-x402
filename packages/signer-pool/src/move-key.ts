@@ -7,7 +7,7 @@ import {
 
 /**
  * The new key's account in intact mode: the base reserve (0.5 XLM x 2). The merge at the end of
- * the same transaction moves the old fee account's whole balance into it (0099).
+ * the same transaction moves the old fee account's whole balance into it (0099), when it can.
  */
 export const NEW_KEY_STARTING_BALANCE = "1";
 
@@ -19,10 +19,12 @@ export const MAX_MOVE_CHANNELS = 49;
 
 /**
  * - `intact`: the old fee account can pay. It is the source, and the transaction creates the new
- *   key's account, swaps each channel's signer and merges the old fee account into the new one.
+ *   key's account, swaps each channel's signer and merges the old fee account into the new one,
+ *   unless the merge can't apply (0099 decision 31).
  * - `fallback`: the old fee account was drained or merged away. An outside wallet has already
  *   created the new key's account, which is the source; the transaction swaps each channel's
- *   signer and merges the old fee account only if it still exists (0099 decision 12).
+ *   signer and merges the old fee account only if it still exists and can be merged (0099
+ *   decisions 12 and 31).
  */
 export type MoveKeyMode = "intact" | "fallback";
 
@@ -36,8 +38,13 @@ export interface MoveKeyOptions {
   newKey: string;
   /** The channels still ours: the old key is their only signer. Lost ones are left out (decision 13). */
   channels: readonly string[];
-  /** Fallback only: whether the old fee account is still on chain, so it can be merged. */
-  oldFeeAccountExists?: boolean;
+  /**
+   * Whether the old fee account is merged into the new one: `true` by default in intact mode,
+   * `false` in fallback mode. Leave it out when the merge can't apply (a sub-entry, a
+   * sponsorship, `AUTH_IMMUTABLE`, a sequence too far): one failed operation fails the whole
+   * transaction, every channel's swap with it (0099 decision 31).
+   */
+  merge?: boolean;
   networkPassphrase: string;
   /** Inclusion fee per operation, in stroops. */
   fee?: number;
@@ -69,7 +76,7 @@ export function buildMoveKeyTx(opts: MoveKeyOptions): MoveKeyTx {
     throw new Error("a channel can't be the old or the new key's account");
   if (channels.length > MAX_MOVE_CHANNELS)
     throw new Error(`one transaction moves at most ${MAX_MOVE_CHANNELS} channels`);
-  const merge = mode === "intact" || opts.oldFeeAccountExists === true;
+  const merge = opts.merge ?? mode === "intact";
   if (channels.length === 0 && !merge) throw new Error("nothing to move");
 
   const builder = new TransactionBuilder(source, {
@@ -84,8 +91,17 @@ export function buildMoveKeyTx(opts: MoveKeyOptions): MoveKeyTx {
     builder.addOperation(
       Operation.setOptions({ source: ch, signer: { ed25519PublicKey: oldKey, weight: 0 } }),
     );
+    // The thresholds go back to setup's 0 with the new key, so a thief who raised them can't
+    // leave the channel with a signer below them; the old key's signature, checked before any
+    // operation applies (decision 10), already covers the change (decision 32).
     builder.addOperation(
-      Operation.setOptions({ source: ch, signer: { ed25519PublicKey: newKey, weight: 1 } }),
+      Operation.setOptions({
+        source: ch,
+        signer: { ed25519PublicKey: newKey, weight: 1 },
+        lowThreshold: 0,
+        medThreshold: 0,
+        highThreshold: 0,
+      }),
     );
   }
   if (merge)
