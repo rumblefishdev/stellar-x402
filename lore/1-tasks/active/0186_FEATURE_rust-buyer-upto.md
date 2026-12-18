@@ -102,14 +102,18 @@ route priced with `upto`, so that a Rust client can use every scheme a Stellar s
   22.2 predates it), no fallback. `valid_after` is the close time less 10 s, `deadline` that plus
   `maxTimeoutSeconds`, the expiry `ceil(maxTimeoutSeconds / closeSeconds)` ledgers on: a
   facilitator whose RPC is two ledgers off either way still takes it. A window over 17,280 ledgers,
-  or too short for the facilitator's two-ledger minimum after the 10 s, is refused with `Terms`.
+  or one a facilitator could find too short, is refused with `Terms`: the 10 s, two ledgers for a
+  facilitator ahead of the buyer and its two-ledger minimum, so 30 s or less at 5 s ledgers
+  (karczuRF's review of #403; the first guard left out the facilitator ahead, and signed 21-30 s).
 - Nonce and payment ID from `getrandom` 0.2 (already in `Cargo.lock` through ring), optional under
   `signing`; a failure is `BuyerError::Random`. Hidden test hook `Buyer::drawn`, as `Buyer::at`.
-- Criterion 2: `apps/facilitator/test/rust-upto-fixture.ts` builds two cases with the facilitator's
-  own `clientInvocation` and `createCloseTimeReader`, signed with `authorizeEntry`, into
-  `packages/sdk/rust/tests/fixtures/upto-client-facilitator.json`; `tests/buyer_upto.rs` compares
-  the buyer's entry byte for byte. `rust-upto-fixture.test.ts` (in `pnpm test`) fails when the
-  fixture goes stale, and runs `checkUpto` on each entry with the facilitator 2 ledgers either way.
+- Criterion 2: `apps/facilitator/test/rust-upto-fixture.ts` builds three cases with the
+  facilitator's own `clientInvocation` and `createCloseTimeReader`, signed with `authorizeEntry`,
+  into `packages/sdk/rust/tests/fixtures/upto-client-facilitator.json`; `tests/buyer_upto.rs`
+  compares the buyer's entry byte for byte. `rust-upto-fixture.test.ts` (in `pnpm test`) fails
+  when the fixture goes stale, and runs `checkUpto` on each entry with the facilitator 2 ledgers
+  either way; the third case is the shortest window the buyer signs (31 s), so that check runs on
+  the boundary.
 - Criterion 3, the first kind stays (README "Signing"): both kinds are valid and our facilitator
   takes both, so neither trigger has happened; `AddressV2` puts the address in the signed data,
   which the buyer's trees already do (`approve`'s and `transfer`'s `from`); `stellar-xdr` has the
