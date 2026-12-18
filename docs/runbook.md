@@ -1797,9 +1797,11 @@ sudo systemd-creds decrypt --name=cloudwatch-agent-key "$c/cloudwatch-agent-key.
     -addext 'extendedKeyUsage=clientAuth'   # the CSR, for the CA holder
 ```
 
-The CA holder reissues the CN (`--force`) from the CSR, and the certificate goes through a pull
-request to `deploy/production`. Once its deploy has ended, in one sitting: the key first, since
-the playbook refuses a certificate that isn't the active key's.
+The CA holder signs the CSR for the same CN (soroban-block-explorer's
+`docs/runbooks/internal-ca-and-certificates.md`, "Sign a CSR"), never with `issue-client-cert.sh`,
+which would make a second key. The certificate goes through a pull request to `deploy/production`.
+Once its deploy has ended, in one sitting: the key first, since the playbook refuses a certificate
+that isn't the active key's.
 
 ```sh
 # The first renewal only: today's key becomes its first dated version.
