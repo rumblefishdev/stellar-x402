@@ -1,12 +1,13 @@
 # stellar-x402-mcp
 
 A local MCP server (stdio) that lets an agent browse the Stellar Bazaar and pay for x402 HTTP
-resources on **Stellar testnet**, within limits you set.
+resources in USDC, within limits you set. It pays on one Stellar network, testnet or mainnet, which
+you choose in its settings; the agent cannot change it.
 
 | Tool               | What it does                                                                                                                                                                     | Needs a key |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `list_resources`   | lists catalog entries: price, asset, network, description, how to call; without a `network`, only testnet's, the one it pays on                                                  | no          |
-| `search_resources` | searches the catalog by a description of what you need, best match first, with the same fields; without a `network`, only testnet's, the one it pays on (and only for HTTP)      | no          |
+| `list_resources`   | lists catalog entries: price, asset, network, description, how to call; without a `network`, only those of the network it pays on                                                | no          |
+| `search_resources` | searches the catalog by a description of what you need, best match first, with the same fields; without a `network`, only those of the network it pays on (and only for HTTP)    | no          |
 | `get_resource`     | asks the seller without paying and returns its terms (price, time limit, input and output)                                                                                       | no          |
 | `call_paid_http`   | calls the resource, pays the 402 price within the limits and, with the `listing` the agent chose, the listing's price and `payTo`; returns the response and the transaction hash | yes         |
 | `check_payment`    | asks the network what became of a payment `call_paid_http` sent and could not confirm: settled (with its transaction), pending, not settled, or too long ago to tell             | yes         |
@@ -32,7 +33,7 @@ asks for a scheme or an asset the listing does not offer (`terms_changed`; this 
 server can't pay never reaches the check: a 402 with only such offers is `unsupported_payment`, as
 without a listing.
 
-A listing for another URL, another HTTP method or another network than testnet, not an HTTP
+A listing for another URL, another HTTP method or another network than the one this server pays on, not an HTTP
 resource, or without its `type` or `input.method` is refused as `invalid_input` without calling the
 seller, and so is any listing for a called URL the catalog could not list (a path over its length
 limit, a user name, an empty path segment or a host ending in a dot). The URL is compared as the
@@ -68,6 +69,7 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
       "command": "node",
       "args": ["/absolute/path/to/stellar-x402/apps/mcp-local/dist/index.js"],
       "env": {
+        "STELLAR_X402_NETWORK": "stellar:testnet",
         "STELLAR_X402_DISCOVERY_URL": "https://x402-facilitator.sorobanscan.com",
         "STELLAR_X402_SECRET_KEY": "S... (a testnet-only key)",
         "STELLAR_X402_MAX_PER_CALL": "10000",
@@ -77,6 +79,12 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
   }
 }
 ```
+
+To pay on mainnet, with real money, set `STELLAR_X402_NETWORK` to `stellar:pubnet`, add
+`STELLAR_X402_RPC_URL`, the `https` URL of a mainnet Soroban RPC (Stellar's documentation lists
+[providers](https://developers.stellar.org/docs/data/apis/rpc/providers)), and use a key made for this
+server alone. One server pays on one network: for both, add it twice under two names, such as
+`x402-testnet` and `x402-mainnet`, each with its own key and limits.
 
 On Linux (Claude Desktop's beta) there is no Settings → Developer: edit
 `~/.config/Claude/claude_desktop_config.json`, then quit the app fully and start it again (closing
@@ -104,16 +112,18 @@ start; the payment settings are then not used.
 
 ## Settings
 
-| Variable                            | Default                | Meaning                                                                                                                     |
-| ----------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `STELLAR_X402_DISCOVERY_URL`        | required               | base URL of a server with `GET /discovery/resources` and `GET /discovery/search`                                            |
-| `STELLAR_X402_SECRET_KEY`           | none                   | the buyer's Stellar secret key; enables `call_paid_http`                                                                    |
-| `STELLAR_X402_MAX_PER_CALL`         | required with a key    | the largest price one call may pay, in atomic units (`10000` = 0.001 USDC)                                                  |
-| `STELLAR_X402_DAILY_BUDGET`         | required with a key    | the most one key may spend in one UTC day, all its processes together, in atomic units                                      |
-| `STELLAR_X402_STATE_DIR`            | `~/.stellar-x402-mcp/` | where the daily budget keeps what was spent, the SQLite database `spent.sqlite`; an absolute path or one starting with `~/` |
-| `STELLAR_X402_TIMEOUT_MS`           | `30000`                | a tool call gives up after this long, all its requests together                                                             |
-| `STELLAR_X402_MAX_RESPONSE_BYTES`   | `100000`               | a seller response larger than this is refused (`response_too_large`)                                                        |
-| `STELLAR_X402_ALLOW_INSECURE_LOCAL` | `0`                    | `1` also allows `http` to this machine only (below) — **only** for a seller you run on it in tests                          |
+| Variable                            | Default                        | Meaning                                                                                                                         |
+| ----------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `STELLAR_X402_NETWORK`              | required                       | the one network this server pays on and lists: `stellar:testnet`, or `stellar:pubnet` for mainnet and real money                |
+| `STELLAR_X402_DISCOVERY_URL`        | required                       | base URL of a server with `GET /discovery/resources` and `GET /discovery/search`                                                |
+| `STELLAR_X402_SECRET_KEY`           | none                           | the buyer's Stellar secret key; enables `call_paid_http`                                                                        |
+| `STELLAR_X402_RPC_URL`              | required on mainnet with a key | the `https` URL of a Soroban RPC of that network, for payments and `check_payment`; on testnet, Stellar's public one by default |
+| `STELLAR_X402_MAX_PER_CALL`         | required with a key            | the largest price one call may pay, in atomic units (`10000` = 0.001 USDC)                                                      |
+| `STELLAR_X402_DAILY_BUDGET`         | required with a key            | the most one key may spend in one UTC day, all its processes together, in atomic units                                          |
+| `STELLAR_X402_STATE_DIR`            | `~/.stellar-x402-mcp/`         | where the daily budget keeps what was spent, the SQLite database `spent.sqlite`; an absolute path or one starting with `~/`     |
+| `STELLAR_X402_TIMEOUT_MS`           | `30000`                        | a tool call gives up after this long, all its requests together                                                                 |
+| `STELLAR_X402_MAX_RESPONSE_BYTES`   | `100000`                       | a seller response larger than this is refused (`response_too_large`)                                                            |
+| `STELLAR_X402_ALLOW_INSECURE_LOCAL` | `0`                            | `1` also allows `http` to this machine only (below) — **only** for a seller you run on it in tests                              |
 
 Every value is read when the server starts. An empty value means the same as an unset one (the
 default applies, a required one is missing). Numbers are plain decimal digits: no `1e3`, hex, sign or
@@ -125,12 +135,13 @@ malformed key is refused without repeating it.
 
 ## What to know
 
-- **Use a testnet-only key** that holds only what you are willing to spend. The asset paid is
-  testnet USDC; get some at <https://faucet.circle.com> (Stellar Testnet) after adding a USDC
-  trustline.
+- **Use a key made for this server alone**, holding only what you are willing to lose; a Stellar key
+  works on both networks, so do not use one key for both. The asset paid is USDC, which needs a
+  trustline on the key's account first; testnet USDC is free at <https://faucet.circle.com> (Stellar
+  Testnet).
 - **Any program running under your user can read the key**, other MCP servers in the same client
-  config included: it sits in plain text there. Keep only a small amount on it; a keychain or an
-  external signer is planned before mainnet.
+  config included: it sits in plain text there. On mainnet
+  that key spends real money, outside this server's limits too: keep only a small amount on it.
 - **Two limits, as on a payment card:** `STELLAR_X402_MAX_PER_CALL` for one payment and
   `STELLAR_X402_DAILY_BUDGET` for one day.
 - **The daily budget survives restarts and is shared.** Every process paying from the same key and
@@ -147,10 +158,15 @@ malformed key is refused without repeating it.
 - **Keep the state directory on a local disk** — not a network drive or a synced folder (iCloud,
   Dropbox). SQLite's own guidance is not to use it over a network filesystem, whose locks it cannot
   rely on.
-- **Signing needs the network:** the payment is simulated on the public Stellar testnet RPC before
-  it is signed, so the server must reach it; a missing USDC trustline, the payer's or the seller's,
+- **Signing needs the network:** the payment is simulated on the RPC of `STELLAR_X402_RPC_URL` (on
+  testnet, Stellar's public one by default) before it is signed, so the server must
+  reach it; a missing USDC trustline, the payer's or the seller's,
   and a payer with too little USDC are found there (`payer_trustline_missing`,
   `payto_trustline_missing`, `insufficient_funds`).
+- **Payments also read Stellar's public Horizon** (`horizon.stellar.org`, on testnet
+  `horizon-testnet.stellar.org`), whatever the RPC: the payment library takes the network's recent
+  pace from it to turn the seller's time limit into ledgers, and assumes 5 s a ledger when it can't
+  be read.
 - **Node may print `ExperimentalWarning: SQLite is an experimental feature`** on stderr at start.
   It comes from Node's built-in `node:sqlite`, which keeps the database; it is harmless.
 - **The daily limit is per key and per directory.** Two keys sharing one directory each get the full
@@ -220,8 +236,8 @@ validation error: …`; nothing was sent for either.
 | `response_too_large`               | a seller's body is over `STELLAR_X402_MAX_RESPONSE_BYTES` before any payment was sent                                                                                                                                                                                                                                                                                                                                                                            | no                   | no                            | no                                                                          |
 | `upstream_error`                   | `list_resources`, `search_resources`: the catalog cannot be reached, answers an error, returns a page in another shape, or not within the time limit. The seller tools, before any payment was sent: the seller cannot be reached or the time limit passes; `get_resource` gets a status other than 2xx, 402 or 404; `call_paid_http` gets an answer other than 2xx, 402 or 404; signing finishes after the time limit, so the signature is not sent             | no                   | no (given back)               | yes                                                                         |
 | `upstream_error` (`check_payment`) | the network cannot be read, or not within the time limit                                                                                                                                                                                                                                                                                                                                                                                                         | no                   | no: it counts nothing         | yes                                                                         |
-| `unsupported_payment`              | `get_resource`: a 402 without a `PAYMENT-REQUIRED` header in the x402 v2 shape. `call_paid_http`: no offer this server can pay — a network other than `stellar:testnet`, another scheme or x402 version, terms it cannot read, a price that is not a whole number above zero — or every allowed offer wants the payment valid for more than 300 s; or the payment would be valid for more than 66 ledgers past the latest one, and was not signed                | no                   | no                            | no                                                                          |
-| `asset_not_allowed`                | no testnet offer is in an allowed asset (the CLI allows testnet USDC only)                                                                                                                                                                                                                                                                                                                                                                                       | no                   | no                            | no                                                                          |
+| `unsupported_payment`              | `get_resource`: a 402 without a `PAYMENT-REQUIRED` header in the x402 v2 shape. `call_paid_http`: no offer this server can pay — a network other than the one it pays on, another scheme or x402 version, terms it cannot read, a price that is not a whole number above zero — or every allowed offer wants the payment valid for more than 300 s; or the payment would be valid for more than 66 ledgers past the latest one, and was not signed               | no                   | no                            | no                                                                          |
+| `asset_not_allowed`                | no offer on its network is in USDC, the one asset it pays in                                                                                                                                                                                                                                                                                                                                                                                                     | no                   | no                            | no                                                                          |
 | `over_price_limit`                 | every allowed offer costs more than `STELLAR_X402_MAX_PER_CALL`                                                                                                                                                                                                                                                                                                                                                                                                  | no                   | no                            | no                                                                          |
 | `payto_changed`                    | with a `listing`: an offer names another `payTo` than the listing does for its network, and no offer passed; the first of the three codes any offer had                                                                                                                                                                                                                                                                                                          | no                   | no                            | no: choose another listing                                                  |
 | `price_raised`                     | with a `listing`: an offer with the listing's `payTo`, scheme, network and asset asks more than the listed amount, no offer passed, and none had `payto_changed`                                                                                                                                                                                                                                                                                                 | no                   | no                            | no: choose another listing                                                  |
@@ -263,7 +279,7 @@ given that `payment` as it is, says `not_settled`. It reads the payer's nonce on
 | `settled`     | the payment landed in `ledger`; `transaction` is its hash, whoever sent it, or null when the RPC no longer keeps that ledger or none of its first 2,000 successful transactions carries the nonce | no           |
 | `pending`     | not landed, and it still can, up to `expirationLedger`, which has not closed; ask again after about `seconds`                                                                                     | not yet      |
 | `not_settled` | not landed, and the expiry ledger has closed: it never will                                                                                                                                       | yes          |
-| `unknown`     | so long after signing (720 ledgers on testnet, ~1 h) that a used nonce's record could be gone too                                                                                                 | ask the user |
+| `unknown`     | so long after signing (720 ledgers on testnet, ~1 h; 17,280 on mainnet, ~1 day) that a used nonce's record could be gone too                                                                      | ask the user |
 
 The purchased response is not recovered either way: a seller does not answer the same payment
 twice.

@@ -44,7 +44,10 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
   "mcp: the MCP server against the deployed catalog and a deployed seller",
   () => {
     let buyer: { publicKey: string; secret: string };
-    const base = { STELLAR_X402_DISCOVERY_URL: FACILITATOR_URL };
+    const base = {
+      STELLAR_X402_NETWORK: "stellar:testnet",
+      STELLAR_X402_DISCOVERY_URL: FACILITATOR_URL,
+    };
     // A key needs both limits. Each server gets its own state directory, so the run's spending never
     // counts against the daily budget of a real `~/.stellar-x402-mcp`; `afterAll` removes them.
     const stateDirs: string[] = [];

@@ -49,6 +49,7 @@ async function startProcess({
   fakes.scheme = scheme;
   fakes.rpc = fakeRpc("stellar:testnet");
   const server = createServer({
+    network: "stellar:testnet",
     discoveryUrl: "http://unused",
     timeoutMs,
     maxResponseBytes: 1_000,
@@ -56,7 +57,6 @@ async function startProcess({
     log: (message) => logs.push(message),
     payment: {
       signer: fakeSigner(payer),
-      network: "stellar:testnet",
       assets: { [USDC]: { maxPerCall: 20_000n, daily } },
       dailyDir: state,
       now: () => clock,

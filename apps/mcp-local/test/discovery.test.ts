@@ -26,6 +26,7 @@ async function connect() {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const log = (message: string) => logs.push(message);
   await createServer({
+    network: "stellar:testnet",
     discoveryUrl: catalog.url,
     timeoutMs: 500,
     maxResponseBytes: 1_000,
@@ -168,7 +169,13 @@ describe("createServer", () => {
     "refuses the discovery URL %j instead of using another catalog",
     (url) => {
       expect(() =>
-        createServer({ discoveryUrl: url, timeoutMs: 500, maxResponseBytes: 1_000, log: () => {} }),
+        createServer({
+          network: "stellar:testnet",
+          discoveryUrl: url,
+          timeoutMs: 500,
+          maxResponseBytes: 1_000,
+          log: () => {},
+        }),
       ).toThrow("discoveryUrl is not a URL");
     },
   );

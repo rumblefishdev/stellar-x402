@@ -1,6 +1,6 @@
 import type { ServerConfig } from "./server.js";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
-import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
+import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -28,6 +28,10 @@ const ATOMIC = z
   .transform(BigInt);
 
 const ENV = z.object({
+  // No default: the one who sets the server up says whether it spends real money.
+  STELLAR_X402_NETWORK: z.enum([STELLAR_NETWORKS.testnet, STELLAR_NETWORKS.pubnet], {
+    message: `must be ${STELLAR_NETWORKS.testnet} or ${STELLAR_NETWORKS.pubnet} (mainnet, real money)`,
+  }),
   STELLAR_X402_DISCOVERY_URL: z
     .string({ required_error: "is required" })
     .min(1, "is required")
@@ -39,6 +43,17 @@ const ENV = z.object({
   STELLAR_X402_MAX_RESPONSE_BYTES: orDefault(POSITIVE, "100000"),
   STELLAR_X402_ALLOW_INSECURE_LOCAL: optional(z.enum(["0", "1"], { message: "must be 0 or 1" })),
   STELLAR_X402_SECRET_KEY: optional(z.string()),
+  // The payment library refuses http, and a user name or password in the URL, but only at the first
+  // payment, with an error that quotes the URL into the log.
+  STELLAR_X402_RPC_URL: optional(
+    z
+      .string()
+      .url("must be a URL")
+      .regex(
+        /^https:\/\/[^/?#@]+([/?#]|$)/,
+        "must start with https:// and carry no user name or password",
+      ),
+  ),
   STELLAR_X402_MAX_PER_CALL: optional(ATOMIC),
   STELLAR_X402_DAILY_BUDGET: optional(ATOMIC),
   // An MCP client passes env values as written, with no shell to expand `~`; it is expanded here,
@@ -57,11 +72,11 @@ const ENV = z.object({
 /** Outside any project, so every Claude session of the user counts against the same day. */
 const DEFAULT_STATE_DIR = join(homedir(), ".stellar-x402-mcp");
 
-/**
- * The network this server pays on, and so the one `list_resources` lists unless the agent names
- * another (0155): the catalog holds both. A setting for it comes with mainnet (task 0044).
- */
-export const PAY_NETWORK = STELLAR_NETWORKS.testnet;
+/** The one asset paid in, by network. */
+const USDC = {
+  [STELLAR_NETWORKS.testnet]: USDC_TESTNET_ADDRESS,
+  [STELLAR_NETWORKS.pubnet]: USDC_PUBNET_ADDRESS,
+};
 
 /**
  * Reads the server's settings from environment variables, as an MCP client such as Claude Desktop
@@ -80,7 +95,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
     throw new Error(`${issue!.path.join(".")} ${issue!.message}.`);
   }
   const vars = parsed.data;
+  const network = vars.STELLAR_X402_NETWORK;
   const config: CliConfig = {
+    network,
     discoveryUrl: vars.STELLAR_X402_DISCOVERY_URL,
     timeoutMs: vars.STELLAR_X402_TIMEOUT_MS,
     maxResponseBytes: vars.STELLAR_X402_MAX_RESPONSE_BYTES,
@@ -94,9 +111,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
   if (vars.STELLAR_X402_DAILY_BUDGET === undefined) {
     throw new Error("STELLAR_X402_DAILY_BUDGET is required.");
   }
+  // Testnet has a public RPC the library falls back to; mainnet has none.
+  if (network === STELLAR_NETWORKS.pubnet && vars.STELLAR_X402_RPC_URL === undefined) {
+    throw new Error(`STELLAR_X402_RPC_URL is required on ${network}.`);
+  }
   let signer;
   try {
-    signer = createEd25519Signer(vars.STELLAR_X402_SECRET_KEY, PAY_NETWORK);
+    signer = createEd25519Signer(vars.STELLAR_X402_SECRET_KEY, network);
   } catch {
     // The library's message could quote the key, so it is not passed on.
     throw new Error("STELLAR_X402_SECRET_KEY is not a Stellar secret key.");
@@ -105,9 +126,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
     ...config,
     payment: {
       signer,
-      network: PAY_NETWORK,
+      rpcUrl: vars.STELLAR_X402_RPC_URL,
       assets: {
-        [USDC_TESTNET_ADDRESS]: {
+        [USDC[network]]: {
           maxPerCall: vars.STELLAR_X402_MAX_PER_CALL,
           daily: vars.STELLAR_X402_DAILY_BUDGET,
         },

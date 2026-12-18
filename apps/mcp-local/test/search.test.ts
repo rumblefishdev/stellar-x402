@@ -25,6 +25,7 @@ let client: Client;
 async function connect(discoveryUrl: string): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer({
+    network: "stellar:testnet",
     discoveryUrl,
     timeoutMs: 500,
     maxResponseBytes: 1_000,
