@@ -618,6 +618,29 @@ Decided by okarcz on 2026-12-18, before any code.
    operator links through the routes with an `operator:` key, so decision 1's "the `keys` script's
    steps" is dropped.
 
+## Decisions (code review of slice 5 PR 1)
+
+Decided by okarcz on 2026-12-18, on the code review of PR 1 before it was opened. Each finding was
+checked against the code first.
+
+1. **A proof moves a link only from the owner its challenge saw.** The challenge row keeps the
+   payTo's owner when it was issued (`seen_owner`), and the proof's upsert replaces a link only
+   while it still has that owner. A link written or moved since answers 409 `link_owner_changed`,
+   uses the challenge up and keeps the link, so the seller asks again and signs the warning
+   (decision 8). The same conditional upsert closes the race of two proofs for a payTo with no
+   link. Rejected: dropping the warning from the text, and accepting the race.
+2. **Mainnet's gap is written down, not filled.** A multisig seller below medium, and a C seller
+   until PR 2, can't link on mainnet, so they can't take delegated `upto` there; the README and
+   ADR 0018's Consequences say so. Rejected: counting an operator's link on pubnet (slice 4
+   decision 2).
+3. **A seller's own unlink and list are task 0198,** not this PR.
+4. **The review's patches:** a `compose()` test that the link routes are served; the owner a move
+   took in the `link_proof` log; no malformed nonce in the logs; one clock reading for the expiry
+   check and the store's, so a challenge that expires during the account read still links; the
+   OpenAPI 400 list and the README's testnet sentence; tests for a relink by the same owner,
+   `bad_request`, `invalid_network` on the proof and the shared 429; the live script drops its
+   schema.
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
