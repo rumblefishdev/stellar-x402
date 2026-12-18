@@ -1,10 +1,11 @@
 # Runbook
 
 The facilitator's `production` environment on the company Hetzner server
-([ADR 0011](adr/0011-facilitator-hosting.md)): one facilitator, today serving testnet, behind
-Cloudflare Tunnel at `https://x402-facilitator.sorobanscan.com`. Commands on the server run as an
-admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
-`infra-hetzner/ansible`). The portal's backend runs beside it, with a deploy of its own (The
+([ADR 0011](adr/0011-facilitator-hosting.md)): a facilitator for testnet and one for mainnet, behind
+one router and Cloudflare Tunnel at `https://x402-facilitator.sorobanscan.com`. The procedures write
+testnet's names; for mainnet's, see [Testnet's commands, for mainnet](#testnets-commands-for-mainnet).
+Commands on the server run as an admin with `sudo`; the admins are the explorer's
+(`soroban-block-explorer`'s `infra-hetzner/ansible`). The portal's backend runs beside it, with a deploy of its own (The
 portal's backend, below).
 
 ## What is where
@@ -1541,8 +1542,28 @@ through, and the balance alarm reads OK at the off-server check's next run. Trie
 between two one-off accounts: 9,999.99999 XLM arrived. If the fee account is gone, after
 testnet's reset, Friendbot creates it again (OpenBao, step 6).
 
-**Mainnet.** A withdrawal from the company's exchange account to the fee account. Who makes it,
-and a backup person, are named before mainnet (ADR 0013, 0026).
+**Mainnet.** XLM sent by hand from the company's exchange account, or from a wallet. The team
+lead makes it. The alarm names the address; if the team lead hasn't answered it, send it to them.
+When they are away, anyone on the team who can send XLM does it.
+
+1. The address, read from two places. Go on only if both print the same one:
+
+   ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/supported | jq -r '.signers["stellar:pubnet"][]'
+   jq -r '.feeAccounts["stellar:pubnet"]' infra/envs/production.json   # in the repo, on develop
+   ```
+
+2. Send 1 XLM to it, on the Stellar network, with no memo: the account is ours alone. An exchange
+   may have a higher minimum; then send that.
+3. Wait for it to arrive, with that address for ADDRESS, then send the rest the same way:
+
+   ```sh
+   curl -s https://horizon.stellar.org/accounts/ADDRESS |
+     jq -r '.balances[] | select(.asset_type == "native").balance'
+   ```
+
+Nothing restarts: the facilitator reads the balance by itself, and the balance alarms read OK at the
+off-server check's next run.
 
 ## After a testnet reset
 
@@ -3425,15 +3446,7 @@ a deploy writes `digest`; the last two until their marker exists (Opening mainne
 
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
-testnet's look fresh. pgBackRest's checks and its backup by hand hold for it with `pubnet` for
-`testnet`, and so does [the restore drill](#the-databases-restore-drill). A restore into the live
-volume doesn't by names alone: its volume is `x402-pubnet-postgres-pubnet` (Docker
-makes an empty one for a name that doesn't exist), and the portal doesn't read this database, so
-it keeps running.
-
-**Its rollback** is not Rollback's, which deploys testnet: it is Opening mainnet's step 6 with an
-earlier digest from `/var/log/x402/pubnet/deploy.log`, one our workflow signed (Deploy, A refused
-image). An image older than its first deploy's refuses mainnet.
+testnet's look fresh.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
@@ -3450,6 +3463,47 @@ FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
 OPENBAO_KEY_PUBNET=stellar-pubnet
 OPENBAO_KEY_VERSION_PUBNET=1
+```
+
+### Testnet's commands, for mainnet
+
+Write `pubnet` for `testnet` and `PUBNET` for `TESTNET` in a procedure's units, paths, services and
+variables: The RPC URL list, A refused image, Long migrations, The watchdog, pgBackRest, its drill
+and a restore, and [monitoring](monitoring.md)'s steps. A test holds mainnet's files to testnet's
+under that rule (`deploy/test/parity.test.ts`). What the rule doesn't give:
+
+| For                           | Testnet                                                        | Mainnet                                                       |
+| ----------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- |
+| the Compose project           | `x402-production`                                              | `x402-pubnet`                                                 |
+| the database's volume         | `x402-production-postgres-testnet`                             | `x402-pubnet-postgres-pubnet`                                 |
+| the backups' and WAL's stamps | `/var/lib/x402/last-ok/`                                       | `/var/lib/x402/last-ok/pubnet/`                               |
+| Horizon                       | `https://horizon-testnet.stellar.org`                          | `https://horizon.stellar.org`                                 |
+| the SDK's passphrase          | `Networks.TESTNET`                                             | `Networks.PUBLIC`                                             |
+| the fee account's XLM         | friendbot                                                      | Topping up the fee account, Mainnet                           |
+| a deploy or a rollback        | **Deploy production**                                          | by hand (below), until **Deploy pubnet** works                |
+| a restore's first stop        | also stops `x402-portal@production`, which reads this database | leaves the portal alone, until it moves to mainnet's database |
+
+Use the volume's name as the table has it: Docker makes an empty volume for a name that doesn't exist.
+A restore into the live database has no commands for its steps 4 and 5 on either network.
+`-e rpc_urls_override=true` replaces the hand edits of both networks' RPC lists at once, so compare
+both with the repo's first.
+
+**A restart or a deploy stops mainnet's payments while it runs,** so do it on testnet first where that
+is possible. After it, from anywhere:
+
+```sh
+curl -s https://x402-facilitator.sorobanscan.com/health | jq -c '.networks["stellar:pubnet"]'
+# {"ready":true,"signer":"ok","listed":true,"commit":"…"}
+```
+
+**A deploy or a rollback by hand.** A rollback takes an earlier digest from the log; a new image takes
+one that settled a payment on testnet (Opening mainnet, step 6, has that check). The server refuses a
+digest our workflow didn't sign (Deploy, A refused image), and an image older than mainnet's first
+deploy refuses to serve mainnet.
+
+```sh
+sudo grep 'deployed sha256:' /var/log/x402/pubnet/deploy.log | tail -n 5   # the last one runs now
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
 ```
 
 ### Opening mainnet
