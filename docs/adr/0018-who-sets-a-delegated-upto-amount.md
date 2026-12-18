@@ -93,11 +93,19 @@
   result. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
   a server key that can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our
   flow.
-- **A multisig G seller whose master key is below medium** can't use SEP-53; it proves through
-  its `home_domain`, which can create a link but not take one over. If its linked owner leaves,
-  the link stays until the seller gives the master key medium weight for a SEP-53 proof or an
-  operator unlinks it by hand: the "first owner must release" case below, accepted for these
-  sellers only.
+- **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove
+  through its `home_domain`, which can create a link but not take one over. If its linked owner
+  leaves, the link stays until the seller gives the master key medium weight for a SEP-53 proof or
+  an operator unlinks it by hand: the "first owner must release" case below, accepted for these
+  sellers only. **Until that proof is built** (task 0015 slice 5 decision 4), such a seller, and a
+  C seller until its proof exists, can't link on mainnet at all, since an operator's link counts
+  on testnet only: it can't take facilitator-delegated `upto` payments there, and self-managed
+  `upto` stays open to it.
+- **A link whose owner changed since its challenge isn't moved** (code review of task 0015 slice 5
+  PR 1): the proof links only while the payTo has the owner it had when the challenge was issued,
+  so the signed text is always right about whom it replaces (decision 5).
+- **A seller can't unlink or list its own links** through the routes; the operator does it on
+  testnet. Task 0198 adds both.
 - **Testnet exercises the check too,** before mainnet opens and after (decision 6).
 
 ## Alternatives considered
