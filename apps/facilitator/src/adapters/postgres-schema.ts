@@ -500,7 +500,9 @@ CREATE INDEX catalog_schemes ON catalog USING gin (schemes);
     // reads any link that isn't `operator`. `payto_challenges` holds each open challenge: one per
     // owner and payTo (slice 5 decision 6), deleted when a proof uses it, and expired rows when
     // the next challenge is issued, so no pruning job. `nonce` is 32 random bytes in hex and sits
-    // in `text`, the exact text the payTo signs. The CHECKs repeat the adapter's. A small table
+    // in `text`, the exact text the payTo signs. `seen_owner` is the payTo's owner when the
+    // challenge was issued (NULL for none): a proof links only while it still is, so a move never
+    // happens without the warning the text carried. The CHECKs repeat the adapter's. A small table
     // and a new one, so one transaction.
     name: "0025_payto_challenges",
     sql: `
@@ -514,6 +516,8 @@ CREATE TABLE payto_challenges (
   pay_to text NOT NULL CHECK (pay_to ~ '^[GC][A-Z2-7]{55}$'),
   text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 1024),
   expires_at bigint NOT NULL CHECK (expires_at >= 0),
+  seen_owner text
+    CHECK (seen_owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(seen_owner) <= 128),
   UNIQUE (owner, pay_to)
 );
 CREATE INDEX payto_challenges_expires_at ON payto_challenges (expires_at);
