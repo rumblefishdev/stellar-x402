@@ -23,7 +23,7 @@ A payment is verified before the route answers and settled only after it; a requ
 `city` gets `400` and is not charged.
 
 ```bash
-SELLER_ADDRESS=G... pnpm --filter @stellar-x402/example-http-api dev
+SELLER_ADDRESS=G... X402_API_KEY=x402_... pnpm --filter @stellar-x402/example-http-api dev
 curl -i "http://localhost:4021/weather?city=Warsaw"   # 402 with the PAYMENT-REQUIRED header
 ```
 

@@ -63,7 +63,7 @@ export function assetScope(asset: string): SpendScope {
  * - With an account (a key's settlement, 0107): its month's payments, its day's fees, `free` on
  *   the free plan, and global. Never the payer, payTo, asset or tier scopes: another key's
  *   payments could fill those for this one.
- * - Without (testnet): payer, payTo, asset, `tier:other` for another token, and global.
+ * - Without, which neither Stellar network settles since task 0194: payer, payTo, asset, `tier:other` for another token, and global.
  */
 export function spendLimits(
   ctx: { payer: string; payTo: string; asset: string; account?: AccountBudget },

@@ -240,7 +240,7 @@ longer read; a leftover one refuses to start, like `STORE`.
 
 ### Accounts and plans
 
-On a network that requires an API key (pubnet), a settlement counts in its caller's account, the
+On testnet and pubnet, which require an API key, a settlement counts in its caller's account, the
 key's owner, and not in the payer, `payTo`, asset or tier budgets: another caller's payments could
 fill those for this one (task 0107, [ADR 0007](../../docs/adr/0007-fee-abuse-containment.md)'s
 amendment of 2026-11-23). Its limits, narrowest first:
@@ -280,8 +280,8 @@ amendment of 2026-11-23). Its limits, narrowest first:
 - **`global` holds `free` and every raised account's fee budget** (0107 decision 5): then no
   account, attacked or with a leaked key, takes more than its own budget for 24 h from the others,
   and `global` is a backstop that doesn't fill. The config checks only that `SPEND_FREE_STROOPS`
-  is at most `SPEND_GLOBAL_STROOPS`, and only on a network that requires a key, the one network
-  where anything counts in `free`; the rest is the operator's check when granting a plan
+  is at most `SPEND_GLOBAL_STROOPS`, and only on a network that requires a key, where
+  settlements count in `free`; the rest is the operator's check when granting a plan
   ([runbook](../../docs/runbook.md), "Account plans"). At the defaults `global` keeps 25 XLM per
   24 h beside `free`: ten `basic` accounts, or two `pro` and two `basic`.
 - **Whoever's request sends the payment pays for it.** A reopened payment (a repeat after a
@@ -291,7 +291,7 @@ amendment of 2026-11-23). Its limits, narrowest first:
   was reopened. A spend refusal, quota included, doesn't reopen.
 - **The plan is read with each settlement**, from the registry's pool. A read that fails refuses
   as the store does, `settle_exact_stellar_spend_store_unavailable`, and is counted under `op`
-  `plan`. A pubnet settlement with no caller is refused with `settle_exact_stellar_refused`,
+  `plan`. A settlement with no caller is refused with `settle_exact_stellar_refused`,
   logged as `spend_caller_missing` (error): only `/settle` settles, and it always passes the
   caller, so only a bug can send one.
 - **The count runs under `global`'s lock**, so it is every reserve's wait. Measured with 100,000
@@ -335,13 +335,13 @@ The policy is fixed in code (`src/spend/policy.ts`), not config.
 payment is ended and nothing was sent. A spend reason names the narrowest budget that is full,
 never an address or an amount, and only the monthly quota a reset time. What to do:
 
-- `…_quota_exhausted` (pubnet): your account has used its plan's payments this month.
+- `…_quota_exhausted`: your account has used its plan's payments this month.
   `errorMessage` says how many and until when, and `extra.resetsAt` is that instant, the next
   month's start (`2026-12-01T00:00:00Z`). Your account settles again from then, or once the
   operator raises its plan: write to us. A buyer then signs a new payment, as below.
-- `…_spend_limit_account` (pubnet): your account's fee budget for the last 24 h is used up: its
+- `…_spend_limit_account`: your account's fee budget for the last 24 h is used up: its
   payments cost more than usual, which a buyer's wallet can cause. It frees up as the 24 h roll.
-- `…_spend_limit_free` (pubnet): every account on the free plan together has used the free
+- `…_spend_limit_free`: every account on the free plan together has used the free
   plan's budget for the last 24 h. An account on a raised plan still settles.
 - `…_spend_limit_payer`: that buyer has used its budget for the window. Ask it to pay again later.
 - `…_spend_limit_pay_to`: your `payTo`'s budget in this asset is full. It counts the fees of
@@ -837,7 +837,7 @@ unlocks one response.
 | `settle_exact_stellar_fee_exceeds_maximum`           | an earlier hash, if any | the network fee rose above the facilitator's ceiling                                                                                                                                             | after `extra.expirationLedger` (see below), sign a new payment                                            |
 | `settle_exact_stellar_signature_expiration_too_soon` | an earlier hash, if any | the auth expires before the pool could land it                                                                                                                                                   | sign a new payment with a longer `maxTimeoutSeconds`, as below                                            |
 | `settle_upto_stellar_signature_expiration_too_soon`  | an earlier hash, if any | `upto`: the transaction's bound came within 2 ledgers while the call waited; nothing new was sent                                                                                                | repeat while `extra.retryable`; self-managed, the seller first signs its entry again, later expiry        |
-| `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: no key, or the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                              | the payTo's owner settles with its own key                                                                |
+| `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                                         | the payTo's owner settles with its own key                                                                |
 | `settle_upto_stellar_receiver_entry_refused`         | —                       | `upto`, facilitator-delegated: the fee account's signer refused its entry's shape, a bug of ours or an attack; nothing was sent, and it never reopens                                            | sign a new payment; report it, as `upto_receiver_entry_refused_total` counts it                           |
 | `settle_exact_stellar_simulation_failed`             | an earlier hash, if any | the settlement's simulation failed, e.g. the payer's balance                                                                                                                                     | check the payer, then sign a new payment as below                                                         |
 | `settle_exact_stellar_unexpected_balance_changes`    | an earlier hash, if any | the transaction moves something other than the one payment                                                                                                                                       | refuse: the payment is malformed; any corrected one as below                                              |
@@ -848,9 +848,9 @@ unlocks one response.
 | `settle_exact_stellar_spend_limit_asset`             | —                       | this asset used its fee budget for the window                                                                                                                                                    | sign a new payment in another asset, as below                                                             |
 | `settle_exact_stellar_spend_limit_other`             | —                       | all tokens but the known ones used their shared fee budget                                                                                                                                       | sign a new payment in a known asset (USDC), as below                                                      |
 | `settle_exact_stellar_spend_limit_global`            | —                       | the facilitator used its fee budget for the window                                                                                                                                               | wait, or use another facilitator; a new payment as below                                                  |
-| `settle_exact_stellar_quota_exhausted`               | —                       | your account used its plan's payments this month (pubnet); `extra.resetsAt` is when it resets                                                                                                    | from `extra.resetsAt`, or once the operator raises your plan, a new payment as below                      |
-| `settle_exact_stellar_spend_limit_account`           | —                       | your account's fees used its plan's fee budget for the last 24 h (pubnet)                                                                                                                        | wait for the 24 h to roll; a new payment as below                                                         |
-| `settle_exact_stellar_spend_limit_free`              | —                       | the free plan's accounts together used their shared fee budget for the last 24 h (pubnet)                                                                                                        | wait, or ask the operator for a higher plan; a new payment as below                                       |
+| `settle_exact_stellar_quota_exhausted`               | —                       | your account used its plan's payments this month; `extra.resetsAt` is when it resets                                                                                                             | from `extra.resetsAt`, or once the operator raises your plan, a new payment as below                      |
+| `settle_exact_stellar_spend_limit_account`           | —                       | your account's fees used its plan's fee budget for the last 24 h                                                                                                                                 | wait for the 24 h to roll; a new payment as below                                                         |
+| `settle_exact_stellar_spend_limit_free`              | —                       | the free plan's accounts together used their shared fee budget for the last 24 h                                                                                                                 | wait, or ask the operator for a higher plan; a new payment as below                                       |
 | `settle_exact_stellar_breaker_open_payer`            | —                       | this payer's settlements failed on chain too often                                                                                                                                               | the buyer waits, then signs a new payment as below                                                        |
 | `settle_exact_stellar_breaker_open_pay_to`           | —                       | settlements to this `payTo` failed on chain too often                                                                                                                                            | wait, and check what fails with the operator                                                              |
 | `settle_exact_stellar_breaker_open_asset`            | —                       | this token's settlements failed on chain too often                                                                                                                                               | sign a new payment in another asset, as below                                                             |

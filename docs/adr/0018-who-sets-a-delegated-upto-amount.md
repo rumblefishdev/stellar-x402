@@ -17,8 +17,8 @@
 - An API key (0105) says only who calls. On pubnet every `/verify` and `/settle` needs one
   (`apps/facilitator/src/http/admit.ts:40`); its owner is a registry name such as `discord:<id>`
   or `operator:<name>`, one active key per owner (`api_keys_one_active`), with no link to a
-  Stellar account. Anyone can get a key through the portal (0106), a client too. Testnet reads no
-  key.
+  Stellar account. Anyone can get a key through the portal (0106), a client too. Testnet read no
+  key until 2026-12-15 (ADR 0007).
 - A `stellar.toml` proves only that its writer controls the domain. For a G account the chain
   closes the loop: only the account's key can set its `home_domain`. A C (contract) account has no
   ledger entry and no `home_domain`; only its own `__check_auth` can speak for it.

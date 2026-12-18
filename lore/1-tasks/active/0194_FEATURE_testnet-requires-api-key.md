@@ -48,4 +48,4 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 ## Acceptance Criteria
 
 - [ ] Both APIs send a key on testnet, and a payment through each settles
-- [ ] Testnet requires an API key, and ADR 0007 says so and that each network has keys of its own
+- [ ] Testnet requires an API key, and ADR 0007 says so and that each network has a registry of its own

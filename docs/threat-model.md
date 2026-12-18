@@ -203,7 +203,7 @@ What each party must trust:
   from its own account (0107). On pubnet such a USDC payment has a fee of about 443,000 stroops
   and is charged about 382,000 (measured 2026-11-05 and 2026-11-23), where a typical settlement
   is charged 12,203, so rotating C-address `payTo`s can't make us pay a new USDC balance's rent.
-  Rent under the ceiling is still ours to pay. On pubnet each account's settlements also count in
+  Rent under the ceiling is still ours to pay. Each account's settlements also count in
   its plan's fee budget per 24 hours, and the free accounts' together in `free`, whatever the rent.
 - **Residual risk:** Rent depends on the entry's size and the length of the extension, so there
   is no fixed bound. When the token extends its own instance in the same settlement as the
@@ -680,7 +680,7 @@ covered here.
 
 - **Attack:** A client past its rate budget keeps sending. Before 0105 it got its 429 without the
   body being read; now `/verify` and `/settle` read the body first, since it names the network,
-  so each request costs a read and a JSON parse of at most 64 KiB. On pubnet a caller past its
+  so each request costs a read and a JSON parse of at most 64 KiB. A caller past its
   owner's budget costs a read of the key registry too: only the read names the owner, so it comes
   before the count.
 - **Mitigation:** The body limit bounds each request's cost, and a client over budget is still
@@ -815,8 +815,11 @@ plaintext.
 - **Attack:** A seller's client sends its key on every `/verify` and `/settle`, whatever the network
   (`createAuthHeaders` in `@x402/core` isn't told the network). Whoever runs code in testnet's
   container could collect the keys and use them on mainnet.
-- **Mitigation:** Each network has keys of its own (decided 2026-12-15, task 0171): a testnet key
-  isn't valid on mainnet, so only a seller that sends its mainnet key to testnet is exposed. With `exact`, a key moves no funds: it spends its owner's budgets, and is revoked
+- **Mitigation:** Each network has a registry of its own, so a key issued for testnet alone isn't
+  valid on mainnet. Two kinds of seller are exposed: one that sends its mainnet key to testnet, and
+  one whose key is copied to mainnet's registry when the portal opens there (decided 2026-12-18,
+  task 0196), until it takes a new one. With `exact`, a key moves no funds: it spends its
+  owner's budgets, and is revoked
   as in "A key leaks". Testnet's container is read-only, has no capabilities and doesn't run as
   root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
   network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be

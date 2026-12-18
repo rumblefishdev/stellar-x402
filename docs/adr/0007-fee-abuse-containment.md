@@ -66,7 +66,7 @@ It also found that two fee ceilings disagreed:
 - **Spend budgets** (as amended on 2026-10-30, below).
   - Before `submit()`, `/settle` reserves the fee against a global rolling budget and against
     per-payer, per-`payTo` and per-asset budgets. When over budget it returns `success: false` and
-    submits nothing. _Since 2026-11-23:_ a settlement with an API key (pubnet) reserves against
+    submits nothing. _Since 2026-11-23:_ a settlement with an API key reserves against
     its account's budgets, the free plan's shared one and the global one instead (below).
   - Breakers per payer, per `payTo` and per wasm asset open after repeated on-chain failures
     attributed to them.
@@ -216,8 +216,8 @@ stellar-prices-api's plans. Decided by akot with it:
   settlement counts in its caller's account (the key's owner), in `free` while that account is on
   the free plan, and in `global`. It no longer counts in the payer, `payTo`, asset or tier
   budgets, which another caller's payments could fill for it; those stay for settlements without
-  a key, every testnet one. The breakers are unchanged on both networks. A pubnet settlement
-  without a caller is refused: it would count in no account.
+  a key, every testnet one _(until 2026-12-15, the last amendment)_. The breakers are unchanged
+  on both networks. A pubnet settlement without a caller is refused: it would count in no account.
 - **An account has a plan.** A plan is a number of payments a calendar month in UTC and a fee
   budget per 24 hours: `free` 1,000 and 2 XLM, `basic` 10,000 and 2.5 XLM, `pro` 100,000 and
   10 XLM, all config. A payment is a settlement the network charged a fee for, a failed one too,
@@ -253,6 +253,21 @@ stellar-prices-api's plans. Decided by akot with it:
   Charging past the quota (task 0108) is the fix for the second; until then the operator raises
   a plan by hand.
 
+## Amendment 2026-12-15 (task 0171): testnet requires an API key too
+
+- **Testnet's `/verify` and `/settle` need an API key, as pubnet's do.** A seller meets the key and
+  its quota on testnet, not first on mainnet, and both networks run the same path. It replaces
+  "Testnet ignores a key" in the amendment of 2026-11-03.
+- **Testnet stays free**, within the free plan: 1,000 payments a month, the same as pubnet's.
+- **Each network has a registry of its own,** so neither facilitator needs the other's database (ADR
+  0016). A key issued for testnet alone spends nothing on mainnet. The keys issued before the portal
+  opens on mainnet are copied there (task 0196), so those work on both.
+- **There is no transition period.** The requirement starts once the sellers the team runs send a
+  testnet key; until then it isn't deployed.
+- **The payer, `payTo`, asset and tier budgets bound no payment any more**, since they are for a
+  settlement without a key. The shared-budget residual accepted on testnet goes with them: there
+  too, it moves to the free tier.
+
 ## References
 
 - [M1 architecture spine](../architecture/m1-spine.md): AD-9, AD-10, AD-11, AD-18, AD-21
@@ -260,17 +275,3 @@ stellar-prices-api's plans. Decided by akot with it:
   [Scaling x402 settlement on Stellar](../x402-settlement-scaling-en.md) (ADR-R2, ADR-R6)
 - [`scheme_exact_stellar.md`](https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_stellar.md)
   (fee rules)
-
-## Amendment 2026-12-15 (task 0171): testnet requires an API key too
-
-- **Testnet's `/verify` and `/settle` need an API key, as pubnet's do.** A seller meets the key and
-  its quota on testnet, not first on mainnet, and both networks run the same path. It replaces
-  "Testnet ignores a key" in the amendment of 2026-11-03.
-- **Testnet stays free**, within the free plan: 1,000 payments a month, the same as pubnet's.
-- **Each network has keys of its own.** A key read on testnet spends nothing on mainnet, and neither
-  facilitator needs the other's database (ADR 0016).
-- **There is no transition period.** The requirement starts once the sellers the team runs send a
-  testnet key; until then it isn't deployed.
-- **The payer, `payTo`, asset and tier budgets bound no payment any more**, since they are for a
-  settlement without a key. The shared-budget residual accepted on testnet goes with them: there
-  too, it moves to the free tier.

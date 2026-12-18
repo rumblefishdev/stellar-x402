@@ -307,7 +307,7 @@ const envFields = z.object({
   /**
    * Every account on the free plan together (0107): many Discord accounts use up only this, not
    * the room `global` keeps for the accounts the operator raised. Only a settlement with an API
-   * key counts in it, so only on pubnet.
+   * key counts in it.
    */
   SPEND_FREE_STROOPS: spendStroops.default("250000000"),
   /** `<name>:<payments a month>:<fee stroops per 24 h>`, comma-separated, with `free`. */

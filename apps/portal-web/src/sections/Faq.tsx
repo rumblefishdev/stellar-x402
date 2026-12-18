@@ -19,7 +19,7 @@ const QUESTIONS: [question: string, answer: string][] = [
   ],
   [
     "How do I get an API key?",
-    "Sign in with Discord and the key is issued immediately. The same key works on mainnet and testnet. Buyers never need one: the key belongs to the server that calls the facilitator.",
+    "Sign in with Discord and the key is issued immediately. Mainnet and testnet each ask for a key. Buyers never need one: the key belongs to the server that calls the facilitator.",
   ],
   [
     "Do buyers need XLM?",

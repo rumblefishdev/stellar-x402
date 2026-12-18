@@ -1,7 +1,7 @@
 // The facilitator the x402 e2e suite starts, standing in for the one under test (ADR 0009). It
 // answers the suite's /health and /close itself and forwards the payment calls to
-// GATE_FACILITATOR_URL, with GATE_API_KEY as their API key when it is set. The suite copies only this folder into its checkout, so it uses
-// Node built-ins only.
+// GATE_FACILITATOR_URL, with GATE_API_KEY as their API key when it is set. The suite copies only
+// this folder into its checkout, so it uses Node built-ins only.
 import { createServer } from "node:http";
 import { text } from "node:stream/consumers";
 

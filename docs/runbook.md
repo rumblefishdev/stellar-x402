@@ -1654,7 +1654,7 @@ hand.
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
    plan is the same command. A plan holds on one network only, and the hub's tab reads testnet's
-   database until the portal serves mainnet (0171).
+   database until the portal serves mainnet (0196).
 
    `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
    owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
@@ -1842,7 +1842,7 @@ pin.
 ## The portal's backend
 
 The backend of x402's API keys (`apps/portal`, task 0106): it issues, shows and revokes a seller's
-pubnet key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
+testnet key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
 `https://sorobanscan.com/api`) signs members in with Discord and shows them an x402 tab. Its
 backend calls this one server to server, at `https://x402-portal.sorobanscan.com/api/hub/v1/`,
 with a token on each call that lives 60 seconds and names one account and one act (`read`,
@@ -1856,8 +1856,8 @@ through its tunnel. It has its own image, deploy key, workflow and digest files,
 restarts the facilitator, and a facilitator deploy never restarts it.
 
 It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
-it issues so that the hub can show the key again. Until pubnet has a database (0126) both are
-testnet's, where no request reads a key: the keys it issues today are for testing the hub's tab.
+it issues so that the hub can show the key again. Until the portal opens on mainnet (0196) both
+are testnet's. The facilitator asks for these keys there, so sellers pay with them.
 
 ```sh
 systemctl status x402-portal@production
@@ -2426,7 +2426,7 @@ A member presses "Get API Key" in the hub's x402 tab:
 
 Show is a call with a `reveal` token: the copy is opened and the key answered (`hub_key_revealed`).
 Regenerate is one with a `revoke` token: the key is marked revoked and its copy deleted in one
-transaction (`hub_key_revoked`), and on pubnet the facilitator refuses it from its next request
+transaction (`hub_key_revoked`), and the facilitator refuses it from its next request
 (0105); no new key until the next calendar month (UTC). The `jti` ties one call across both logs:
 the hub's names the account, this one the key. The account of a `key_id`:
 
