@@ -1,10 +1,11 @@
 import {
   buildMoveKeyTx,
+  cannotLand,
   checkChannel,
   readAccountEntry,
   type SorobanRpc,
 } from "@stellar-x402/signer-pool";
-import { Account, type Transaction } from "@stellar/stellar-sdk";
+import { Account, type Transaction, type xdr } from "@stellar/stellar-sdk";
 import { getNetworkPassphrase } from "@x402/stellar";
 import type { TransitKey } from "../adapters/openbao-transit.js";
 import type { MoveKeyConfig } from "../config.js";
@@ -42,9 +43,17 @@ export const TX_TIMEOUT_SECONDS = 120;
 export const RESULT_POLL_MS = 1_000;
 /** The builder's inclusion fee per operation, unless `--fee` sets another. */
 export const DEFAULT_FEE_PER_OP = 100n;
+/**
+ * How long past the time bound, on the local clock, the result is read through RPC errors or an
+ * RPC whose ledgers don't reach the bound, before saying the outcome is unknown.
+ */
+export const UNKNOWN_AFTER_MS = 10 * 60_000;
 
 export interface MoveKeyPorts {
-  rpc: Pick<SorobanRpc, "getLedgerEntries" | "sendTransaction" | "getTransaction">;
+  rpc: Pick<
+    SorobanRpc,
+    "getLedgerEntries" | "sendTransaction" | "getTransaction" | "getLatestLedger"
+  >;
   transit: {
     /** The address of a Transit key's version 1, read with the root token. */
     publicKey(key: string, token: string): Promise<string>;
@@ -125,12 +134,13 @@ export async function runMoveKey(
     };
   };
   const planned = async () => {
-    const loaded = await load();
+    const [loaded, latest] = await Promise.all([load(), ports.rpc.getLatestLedger()]);
     const plan = planMove({
       oldKey,
       newKey,
       channels: config.channels,
       feePerOp: args.feePerOp,
+      latestLedger: latest.sequence,
       ...loaded,
     });
     return { loaded, plan };
@@ -173,7 +183,7 @@ export async function runMoveKey(
     oldKey,
     newKey,
     channels: plan.move,
-    oldFeeAccountExists: plan.merge,
+    merge: plan.merge,
     networkPassphrase,
     fee: Number(args.feePerOp),
     timeoutSeconds: TX_TIMEOUT_SECONDS,
@@ -198,12 +208,21 @@ export async function runMoveKey(
     tx.addSignature(signer, signature.toString("base64"));
     write(`signed by ${signer}`);
   }
-  await submit(tx, ports);
+  const ledger = await submit(tx, ports);
 
-  const after = await load();
+  // The move landed: a failed read from here on must not read as a failed move.
+  let after: Awaited<ReturnType<typeof load>>;
   const channelProblems = new Map<string, string | undefined>();
-  for (const channel of plan.move)
-    channelProblems.set(channel, await checkChannel(ports.rpc, channel, newKey));
+  try {
+    after = await load();
+    for (const channel of plan.move)
+      channelProblems.set(channel, await checkChannel(ports.rpc, channel, newKey));
+  } catch (error) {
+    throw new MoveKeyError(
+      `landed in ledger ${ledger}, but the check after couldn't read the chain (${messageOf(error)}); ` +
+        `don't run the move again: check that each moved channel has ${newKey} as its only signer`,
+    );
+  }
   const problems = checkAfter({
     plan,
     oldKey,
@@ -228,38 +247,87 @@ function print(plan: MovePlan, write: (line: string) => void): void {
   write(`move ${plan.move.length} channels${plan.move.length ? `: ${plan.move.join(", ")}` : ""}`);
   for (const { channel, reason, others } of plan.lost)
     write(`lost ${channel}: ${reason}${others ? ` (${others.join(", ")})` : ""}`);
-  write(`merge the old fee account: ${plan.merge ? "yes" : "no"}`);
+  write(
+    `merge the old fee account: ${plan.merge ? "yes" : "no"}` +
+      (plan.noMerge ? ` (${plan.noMerge}; what it holds stays there)` : ""),
+  );
   write(`fee ${xlm(plan.feeStroops)}`);
   if (plan.create?.has !== undefined) write(`the new account holds ${xlm(plan.create.has)}`);
 }
 
-/** Sends `tx` and waits for its result until it can no longer land. */
-async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<void> {
+/**
+ * Sends `tx` and waits for its result until it can no longer land; resolves the ledger it landed
+ * in. Whether it can still land is judged by the RPC's latest ledger close time, as the pool does
+ * (`cannotLand`), not by the local clock; an RPC error neither ends the wait nor says nothing
+ * moved (Stan's review of #395).
+ */
+async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<number> {
   const hash = tx.hash().toString("hex");
-  const sent = await ports.rpc.sendTransaction(tx);
+  const maybeSent = (why: string) =>
+    new MoveKeyError(
+      `${why}; the transaction may have reached the network: look up ${hash} ` +
+        "before running again, since a move that landed leaves nothing to move",
+    );
+  ports.write(`sending ${hash}`);
+  let sent: Awaited<ReturnType<MoveKeyPorts["rpc"]["sendTransaction"]>>;
+  try {
+    sent = await ports.rpc.sendTransaction(tx);
+  } catch (error) {
+    throw maybeSent(`the send failed (${messageOf(error)})`);
+  }
   if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER")
     throw new MoveKeyError(
       `the RPC refused the transaction (${sent.status}` +
         `${sent.errorResult ? `: ${sent.errorResult.result().switch().name}` : ""}); nothing moved`,
     );
   ports.write(`sent ${hash}`);
-  const maxTime = Number(tx.timeBounds?.maxTime ?? 0) * 1_000;
+  const maxTime = tx.timeBounds?.maxTime ? Number(tx.timeBounds.maxTime) : undefined;
+  const giveUpAt = maxTime === undefined ? undefined : maxTime * 1_000 + UNKNOWN_AFTER_MS;
   for (;;) {
-    const res = await ports.rpc.getTransaction(hash);
-    if (res.status === "SUCCESS") {
-      ports.write(`landed in ledger ${res.ledger}`);
-      return;
+    let res: Awaited<ReturnType<MoveKeyPorts["rpc"]["getTransaction"]>> | undefined;
+    try {
+      res = await ports.rpc.getTransaction(hash);
+    } catch (error) {
+      ports.write(`couldn't read the result (${messageOf(error)}); reading again`);
     }
-    if (res.status === "FAILED")
+    if (res?.status === "SUCCESS") {
+      ports.write(`landed in ledger ${res.ledger}`);
+      return res.ledger;
+    }
+    if (res?.status === "FAILED")
       throw new MoveKeyError(
-        `the transaction failed in ledger ${res.ledger}: ` +
-          `${res.resultXdr.result().switch().name}; read its result before running again`,
+        `the transaction failed in ledger ${res.ledger}: ${failedOperation(res.resultXdr)}; ` +
+          "nothing moved; read its result before running again",
       );
-    // Past its time bound, plus a few ledgers to be sure it can't land.
-    if (maxTime > 0 && ports.now() > maxTime + 3 * POLL_MS)
+    if (res?.status === "NOT_FOUND" && cannotLand(res, { maxTime }))
       throw new MoveKeyError(
-        `the transaction didn't land by ${new Date(maxTime).toISOString()}; nothing moved, run again`,
+        `the transaction didn't land by ${new Date((maxTime ?? 0) * 1_000).toISOString()}, ` +
+          `the RPC's latest ledger closed after it; nothing moved, run again`,
       );
+    if (giveUpAt !== undefined && ports.now() > giveUpAt)
+      throw maybeSent("can't tell whether it landed: the RPC doesn't reach its time bound");
     await ports.sleep(RESULT_POLL_MS);
   }
+}
+
+/**
+ * The transaction's result code and, when an operation failed, the first failing one's index and
+ * code, e.g. `txFailed: operation 7 accountMergeHasSubEntries` (Stan's review of #395).
+ */
+export function failedOperation(result: xdr.TransactionResult): string {
+  const outer = result.result();
+  const code = outer.switch().name;
+  if (code !== "txFailed") return code;
+  const results = outer.results();
+  for (let i = 0; i < results.length; i++) {
+    const op = results[i]!;
+    if (op.switch().name !== "opInner") return `${code}: operation ${i} ${op.switch().name}`;
+    const inner = (op.tr().value() as { switch(): { name: string } }).switch().name;
+    if (!inner.endsWith("Success")) return `${code}: operation ${i} ${inner}`;
+  }
+  return code;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

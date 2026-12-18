@@ -24,6 +24,8 @@ interface ChainAccount {
   high: number;
   signers: Map<string, number>;
   seq: bigint;
+  /** Trustlines, offers and data entries: an account with any can't be merged. */
+  entries: number;
 }
 
 /**
@@ -37,6 +39,16 @@ class Chain {
   sendStatus?: "ERROR";
   /** Applies nothing and never finds the transaction. */
   drops = false;
+  /** The RPC's latest ledger close time, in Unix seconds; the harness ties it to its clock. */
+  closeTime = () => Math.floor(Date.now() / 1_000);
+  /** `sendTransaction` throws after it applies (a timeout after the network took it). */
+  sendThrows = false;
+  /** How many `getTransaction` calls throw before one answers. */
+  readErrors = 0;
+  /** `getLedgerEntries` throws once this many calls have answered. */
+  entriesFailAfter = Infinity;
+  /** The failed result of the last transaction sent, when one of its operations failed. */
+  private failure?: xdr.TransactionResult;
 
   add(address: string, over: Partial<ChainAccount> = {}): void {
     this.accounts.set(address, {
@@ -45,6 +57,7 @@ class Chain {
       high: 0,
       signers: new Map(),
       seq: 7n,
+      entries: 0,
       ...over,
     });
   }
@@ -62,7 +75,7 @@ class Chain {
       accountId: Keypair.fromPublicKey(address).xdrPublicKey(),
       balance: xdr.Int64.fromString(a.balance.toString()),
       seqNum: xdr.Int64.fromString(a.seq.toString()),
-      numSubEntries: a.signers.size,
+      numSubEntries: a.signers.size + a.entries,
       inflationDest: null,
       flags: 0,
       homeDomain: "",
@@ -96,26 +109,43 @@ class Chain {
   }
 
   rpc: MoveKeyPorts["rpc"] = {
-    getLedgerEntries: (async (...keys: xdr.LedgerKey[]) => ({
+    getLatestLedger: (async () => ({
+      sequence: 100,
+    })) as unknown as MoveKeyPorts["rpc"]["getLatestLedger"],
+    getLedgerEntries: (async (...keys: xdr.LedgerKey[]) => {
+      if (this.entriesFailAfter-- <= 0) throw new Error("socket hang up");
+      return this.entries(keys);
+    }) as unknown as MoveKeyPorts["rpc"]["getLedgerEntries"],
+    sendTransaction: (async (tx: Transaction | FeeBumpTransaction) => {
+      const t = tx as Transaction;
+      this.sent.push(t);
+      if (this.sendStatus) return { status: this.sendStatus, hash: "" };
+      if (!this.drops) this.apply(t);
+      if (this.sendThrows) throw new Error("timeout of 30000ms exceeded");
+      return { status: "PENDING", hash: t.hash().toString("hex") };
+    }) as unknown as MoveKeyPorts["rpc"]["sendTransaction"],
+    getTransaction: (async () => {
+      if (this.readErrors > 0) {
+        this.readErrors--;
+        throw new Error("503 Service Unavailable");
+      }
+      if (this.drops)
+        return { status: "NOT_FOUND", latestLedger: 100, latestLedgerCloseTime: this.closeTime() };
+      if (this.failure) return { status: "FAILED", ledger: 101, resultXdr: this.failure };
+      return { status: "SUCCESS", ledger: 101 };
+    }) as unknown as MoveKeyPorts["rpc"]["getTransaction"],
+  };
+
+  private entries(keys: xdr.LedgerKey[]) {
+    return {
       latestLedger: 100,
       entries: keys.flatMap((key) => {
         const address = StrKey.encodeEd25519PublicKey(key.account().accountId().ed25519());
         const a = this.accounts.get(address);
         return a ? [{ key, val: xdr.LedgerEntryData.account(this.entryOf(address, a)) }] : [];
       }),
-    })) as unknown as MoveKeyPorts["rpc"]["getLedgerEntries"],
-    sendTransaction: (async (tx: Transaction | FeeBumpTransaction) => {
-      const t = tx as Transaction;
-      this.sent.push(t);
-      if (this.sendStatus) return { status: this.sendStatus, hash: "" };
-      if (!this.drops) this.apply(t);
-      return { status: "PENDING", hash: t.hash().toString("hex") };
-    }) as unknown as MoveKeyPorts["rpc"]["sendTransaction"],
-    getTransaction: (async () =>
-      this.drops
-        ? { status: "NOT_FOUND" }
-        : { status: "SUCCESS", ledger: 101 }) as unknown as MoveKeyPorts["rpc"]["getTransaction"],
-  };
+    };
+  }
 
   private apply(tx: Transaction): void {
     const keys = this.signedBy(tx);
@@ -123,6 +153,14 @@ class Chain {
     for (const s of sources)
       if (!this.authorized(s, keys)) throw new Error(`tx_bad_auth: ${s} not authorized`);
     this.accounts.get(tx.source)!.seq += 1n;
+    // A merge of an account with entries fails the whole transaction: nothing else applies.
+    const merging = tx.operations.findIndex(
+      (op) => op.type === "accountMerge" && this.accounts.get(op.source ?? tx.source)!.entries > 0,
+    );
+    if (merging >= 0) {
+      this.failure = failedMerge(tx.operations.length, merging);
+      return;
+    }
     for (const op of tx.operations) {
       const source = op.source ?? tx.source;
       if (op.type === "createAccount") {
@@ -134,6 +172,7 @@ class Chain {
         const a = this.accounts.get(source)!;
         if (signer.weight === 0) a.signers.delete(signer.ed25519PublicKey);
         else a.signers.set(signer.ed25519PublicKey, signer.weight);
+        if (op.highThreshold !== undefined) a.high = op.highThreshold;
       } else if (op.type === "accountMerge") {
         const from = this.accounts.get(source)!;
         this.accounts.get(op.destination)!.balance += from.balance;
@@ -141,6 +180,24 @@ class Chain {
       }
     }
   }
+}
+
+/** A `txFailed` result whose operation `failing` is a merge refused for its sub-entries. */
+function failedMerge(count: number, failing: number): xdr.TransactionResult {
+  const results = Array.from({ length: count }, (_, i) =>
+    i === failing
+      ? xdr.OperationResult.opInner(
+          xdr.OperationResultTr.accountMerge(xdr.AccountMergeResult.accountMergeHasSubEntries()),
+        )
+      : xdr.OperationResult.opInner(
+          xdr.OperationResultTr.setOptions(xdr.SetOptionsResult.setOptionsSuccess()),
+        ),
+  );
+  return new xdr.TransactionResult({
+    feeCharged: xdr.Int64.fromString("700"),
+    result: xdr.TransactionResultResult.txFailed(results),
+    ext: new xdr.TransactionResultExt(0),
+  });
 }
 
 const config: MoveKeyConfig = {
@@ -158,6 +215,7 @@ function harness(chain: Chain, token = "s.root\n") {
   let clock = Date.now();
   const sleeps: number[] = [];
   const onSleep: (() => void)[] = [];
+  chain.closeTime = () => Math.floor(clock / 1_000);
   const ports: MoveKeyPorts = {
     rpc: chain.rpc,
     transit: {
@@ -346,6 +404,116 @@ describe("runMoveKey", () => {
 
     expect((error as Error).message).toContain("didn't land");
     expect(chain.accounts.has(OLD)).toBe(true);
+  });
+
+  // Stan's review of #395, point 1 (decision 31): a thief's trustline on the old fee account.
+  it("moves the channels without the merge when the old fee account holds a trustline", async () => {
+    const chain = intactChain();
+    chain.accounts.get(OLD)!.entries = 1;
+    const { ports, lines } = harness(chain);
+
+    await runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports);
+
+    expect(lines).toContain(
+      "merge the old fee account: no (it holds 1 trustlines, offers or data entries; what it holds stays there)",
+    );
+    for (const ch of CH) expect([...chain.accounts.get(ch)!.signers]).toEqual([[NEW, 1]]);
+    expect(chain.accounts.has(OLD)).toBe(true);
+    expect(lines.at(-1)).toBe(`moved: 2 channels now sign with ${NEW} alone`);
+  });
+
+  // Point 2 (decision 32): a channel whose thresholds the thief raised with the old key's weight.
+  it("leaves a channel whose thresholds a thief raised signable by the new key alone", async () => {
+    const chain = intactChain();
+    const raised = chain.accounts.get(CH[0]!)!;
+    raised.high = 2;
+    raised.signers.set(OLD, 2);
+    const { ports, lines } = harness(chain);
+
+    await runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports);
+
+    expect(raised.high).toBe(0);
+    expect([...raised.signers]).toEqual([[NEW, 1]]);
+    expect(lines.at(-1)).toContain("moved: 2 channels");
+  });
+
+  // Point 4: which operation failed, without decoding the XDR mid-incident.
+  it("names the failing operation when the transaction fails", async () => {
+    const chain = intactChain();
+    const { ports } = harness(chain);
+    // Built from a plan that saw no entries; the thief's trustline lands before the send.
+    const send = chain.rpc.sendTransaction;
+    chain.rpc.sendTransaction = (async (tx: Transaction) => {
+      chain.accounts.get(OLD)!.entries = 1;
+      return send(tx);
+    }) as unknown as MoveKeyPorts["rpc"]["sendTransaction"];
+
+    const error = await failure(
+      runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports),
+    );
+
+    expect((error as Error).message).toContain(
+      "the transaction failed in ledger 101: txFailed: operation 5 accountMergeHasSubEntries",
+    );
+  });
+
+  // Point 3: an answer that can't say whether the move landed never says nothing moved.
+  it("says the transaction may have reached the network, with its hash, when the send throws", async () => {
+    const chain = intactChain();
+    chain.sendThrows = true;
+    const { ports, lines } = harness(chain);
+
+    const error = await failure(
+      runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports),
+    );
+
+    const hash = chain.sent[0]!.hash().toString("hex");
+    expect(lines).toContain(`sending ${hash}`);
+    expect((error as Error).message).toContain("may have reached the network");
+    expect((error as Error).message).toContain(hash);
+    expect((error as Error).message).not.toContain("nothing moved");
+  });
+
+  it("reads the result again through RPC errors, and reports the landing", async () => {
+    const chain = intactChain();
+    chain.readErrors = 3;
+    const { ports, lines } = harness(chain);
+
+    await runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports);
+
+    expect(lines.filter((l) => l.startsWith("couldn't read the result"))).toHaveLength(3);
+    expect(lines).toContain("landed in ledger 101");
+    expect(lines.at(-1)).toContain("moved: 2 channels");
+  });
+
+  it("judges the time bound by the RPC's ledger close time, not the local clock", async () => {
+    const chain = intactChain();
+    chain.drops = true;
+    const { ports } = harness(chain);
+    // The RPC lags: its ledgers stop well before the bound while the local clock runs on.
+    const frozen = Math.floor(Date.now() / 1_000);
+    chain.closeTime = () => frozen;
+
+    const error = await failure(
+      runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports),
+    );
+
+    expect((error as Error).message).toContain("can't tell whether it landed");
+    expect((error as Error).message).not.toContain("nothing moved");
+  });
+
+  it("says the move landed when the check after can't read the chain", async () => {
+    const chain = intactChain();
+    const { ports } = harness(chain);
+    // The plan's four reads (two keys, two channels) answer; the check after's first read fails.
+    chain.entriesFailAfter = 4;
+
+    const error = await failure(
+      runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports),
+    );
+
+    expect((error as Error).message).toContain("landed in ledger 101, but the check after");
+    expect((error as Error).message).toContain("don't run the move again");
   });
 
   it("refuses an empty token, the old key as the new one, and unknown arguments", async () => {

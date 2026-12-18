@@ -37,6 +37,12 @@ export interface AccountView {
   thresholds: { low: number; medium: number; high: number };
   /** Every other signer, by key (a `G…` address, or the strkey of another signer type). */
   signers: ReadonlyMap<string, number>;
+  /** Its sub-entries: signers, trustlines, offers and data entries. */
+  subEntries: number;
+  /** The entries it sponsors for other accounts. */
+  sponsoring: number;
+  /** Its account flags (`AUTH_REQUIRED` 1, `AUTH_REVOCABLE` 2, `AUTH_IMMUTABLE` 4, ...). */
+  flags: number;
 }
 
 /** Reads an account entry into the plan's terms. */
@@ -67,7 +73,30 @@ export function viewOf(entry: xdr.AccountEntry): AccountView {
     masterWeight,
     thresholds: { low, medium, high },
     signers,
+    subEntries: entry.numSubEntries(),
+    sponsoring: numSponsoring,
+    flags: entry.flags(),
   };
+}
+
+/** `AUTH_IMMUTABLE`: an account with it set can't be merged. */
+const AUTH_IMMUTABLE_FLAG = 4;
+
+/**
+ * Why the chain would refuse to merge `account` in a transaction applied after `latestLedger`, or
+ * `undefined` when it wouldn't: the four refusals of `accountMerge` the old key alone can cause
+ * (0099 decision 31, Stan's review of #395). Its signers don't count: the merge removes them.
+ */
+export function mergeBlocker(account: AccountView, latestLedger: number): string | undefined {
+  const entries = account.subEntries - account.signers.size;
+  if (entries > 0) return `it holds ${entries} trustlines, offers or data entries`;
+  if (account.sponsoring > 0) return `it sponsors ${account.sponsoring} entries`;
+  if ((account.flags & AUTH_IMMUTABLE_FLAG) !== 0) return "it has AUTH_IMMUTABLE set";
+  // The merge refuses a sequence at or past the next ledger's starting sequence; in intact mode
+  // the transaction itself raises it by one first.
+  if (BigInt(account.sequence) + 1n >= BigInt(latestLedger + 1) << 32n)
+    return "its sequence number is too far ahead";
+  return undefined;
 }
 
 function signerKey(key: xdr.SignerKey): string {
@@ -121,6 +150,8 @@ export interface PlanInput {
   channelAccounts: ReadonlyMap<string, AccountView | undefined>;
   /** Inclusion fee per operation, in stroops. */
   feePerOp: bigint;
+  /** The latest ledger the RPC knows, for the merge's sequence check. */
+  latestLedger: number;
 }
 
 export interface MovePlan {
@@ -133,6 +164,8 @@ export interface MovePlan {
   lost: { channel: string; reason: LostReason; others?: string[] }[];
   /** Whether the old fee account is merged into the new one. */
   merge: boolean;
+  /** Why the old fee account, which the old key still signs, can't be merged; absent otherwise. */
+  noMerge?: string;
   /** Why the plan is fallback, in words for the operator; absent when intact. */
   why?: string;
   /** Fallback only, while the new account lacks the refill: what the outside wallet must send. */
@@ -146,8 +179,9 @@ export interface MovePlan {
 /**
  * The move as decided: intact only if the old fee account exists, pays the create and the fee
  * above its reserve, and the old key alone can still sign it (decision 28); otherwise fallback,
- * from the new key's account, merging the old one only if the old key can still sign it. A
- * channel is lost if it is gone or the old key isn't its only signer with enough weight.
+ * from the new key's account. Either merges the old fee account only if the old key can still
+ * sign it and the chain would accept the merge (decision 31). A channel is lost if it is gone or
+ * the old key isn't its only signer with enough weight.
  */
 export function planMove(input: PlanInput): MovePlan {
   const { oldKey, newKey, oldFeeAccount, newAccount, feePerOp } = input;
@@ -175,8 +209,12 @@ export function planMove(input: PlanInput): MovePlan {
     );
 
   const oldKeySigns = oldFeeAccount !== undefined && signsAlone(oldFeeAccount, oldKey);
+  // A merge the chain refuses fails the whole transaction, every swap with it, so it is left out
+  // and the channels still move (decision 31).
+  const noMerge = oldKeySigns ? mergeBlocker(oldFeeAccount, input.latestLedger) : undefined;
+  const merge = oldKeySigns && noMerge === undefined;
   const startingBalance = BigInt(NEW_KEY_STARTING_BALANCE) * STROOPS_PER_XLM;
-  const intactFee = BigInt(move.length * 2 + 2) * feePerOp;
+  const intactFee = BigInt(move.length * 2 + 1 + (merge ? 1 : 0)) * feePerOp;
   let why: string | undefined;
   if (!oldFeeAccount) why = "the old fee account is gone";
   else if (!oldKeySigns) why = "the old key alone can no longer sign the old fee account";
@@ -191,20 +229,25 @@ export function planMove(input: PlanInput): MovePlan {
       source: oldKey,
       move,
       lost,
-      merge: true,
+      merge,
+      ...(noMerge !== undefined && { noMerge }),
       feeStroops: intactFee,
       problems,
     };
   }
 
-  const merge = oldKeySigns;
-  if (move.length === 0 && !merge) problems.push("nothing to move: no channel and no fee account");
+  if (move.length === 0 && !merge)
+    problems.push(
+      "nothing to move: no channel the old key alone signs, and no old fee account to merge" +
+        (newAccount ? `; if a move already landed, ${newKey} holds what it moved` : ""),
+    );
   const plan: MovePlan = {
     mode: "fallback",
     source: newKey,
     move,
     lost,
     merge,
+    ...(noMerge !== undefined && { noMerge }),
     why,
     feeStroops: BigInt(move.length * 2 + (merge ? 1 : 0)) * feePerOp,
     problems,
