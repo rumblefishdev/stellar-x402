@@ -2,10 +2,12 @@ import {
   MemoryAccountPlanStore,
   MemoryAccountUsage,
   MemoryKeyStore,
+  MemoryPayToChallengeStore,
   MemoryPayToOwnerStore,
   accountPlanStoreContract,
   accountUsageReaderContract,
   apiKeyStoreContract,
+  payToChallengeStoreContract,
   payToOwnerStoreContract,
   sealedKeyStoreContract,
 } from "./testing.js";
@@ -22,3 +24,7 @@ accountUsageReaderContract(() => {
   return { reader: usage, pay: async (owner, at) => usage.pay(owner, at) };
 });
 payToOwnerStoreContract(() => new MemoryPayToOwnerStore());
+payToChallengeStoreContract(() => {
+  const owners = new MemoryPayToOwnerStore();
+  return { challenges: new MemoryPayToChallengeStore(owners), owners };
+});

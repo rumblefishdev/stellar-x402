@@ -9,6 +9,7 @@ import {
   accountPlanStoreContract,
   accountUsageReaderContract,
   apiKeyStoreContract,
+  payToChallengeStoreContract,
   payToOwnerStoreContract,
   sealedKeyStoreContract,
 } from "@stellar-x402/api-keys/testing";
@@ -244,6 +245,10 @@ describe("PostgreSQL stores", () => {
   });
   apiKeyStoreContract(async () => (await stores()).apiKeys);
   payToOwnerStoreContract(async () => (await stores()).payToOwners);
+  payToChallengeStoreContract(async () => {
+    const all = await stores();
+    return { challenges: all.payToChallenges, owners: all.payToOwners };
+  });
   sealedKeyStoreContract(async () => ({
     registry: (await stores()).apiKeys,
     sealed: new PostgresSealedKeyStore(pool),
@@ -1746,6 +1751,7 @@ describe("PostgreSQL stores", () => {
           "0022_catalog_curation",
           "0023_payto_owners",
           "0024_catalog_schemes",
+          "0025_payto_challenges",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1789,6 +1795,7 @@ describe("PostgreSQL stores", () => {
         "0022_catalog_curation",
         "0023_payto_owners",
         "0024_catalog_schemes",
+        "0025_payto_challenges",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",

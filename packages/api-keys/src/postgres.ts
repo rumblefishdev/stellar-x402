@@ -1,10 +1,18 @@
 import type pg from "pg";
 import type { AccountPlanRecord, AccountPlanStore, AccountUsageReader } from "./plans.js";
-import { assertApiKey, assertApiKeyOwner, assertPayTo, assertSealedKey } from "./rules.js";
+import {
+  assertApiKey,
+  assertApiKeyOwner,
+  assertChallenge,
+  assertPayTo,
+  assertSealedKey,
+} from "./rules.js";
 import type {
   ApiKeyRecord,
   ApiKeyStore,
   OwnerKeys,
+  PayToChallenge,
+  PayToChallengeStore,
   PayToLink,
   PayToOwnerStore,
   PayToProof,
@@ -245,20 +253,28 @@ export class PostgresSealedKeyStore implements SealedKeyStore {
   }
 
   /** Runs `work` on one client between BEGIN and COMMIT, or rolls back what it did and rethrows. */
-  private async transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query("BEGIN");
-      const result = await work(client);
-      await client.query("COMMIT");
-      return result;
-    } catch (error) {
-      // A connection that is gone can't roll back; its transaction ended with it.
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+  private transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    return inTransaction(this.pool, work);
+  }
+}
+
+/** Runs `work` on one client of `pool` inside a transaction, committed when it resolves. */
+async function inTransaction<T>(
+  pool: pg.Pool,
+  work: (client: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    // A connection that is gone can't roll back; its transaction ended with it.
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -336,5 +352,89 @@ export class PostgresPayToOwnerStore implements PayToOwnerStore {
       'SELECT pay_to, owner, proof, linked_at FROM payto_owners ORDER BY pay_to COLLATE "C"',
     );
     return rows.map(toLink);
+  }
+}
+
+interface ChallengeRow {
+  nonce: string;
+  owner: string;
+  pay_to: string;
+  text: string;
+  expires_at: string;
+}
+
+const toChallenge = (row: ChallengeRow): PayToChallenge => ({
+  nonce: row.nonce,
+  owner: row.owner,
+  payTo: row.pay_to,
+  text: row.text,
+  expiresAt: Number(row.expires_at),
+});
+
+/**
+ * The link challenges on PostgreSQL, in the table the facilitator's migration
+ * `0024_payto_challenges` makes, with the links of {@link PostgresPayToOwnerStore} in
+ * `payto_owners`. Every statement runs on the primary: a challenge is read right after it is
+ * written.
+ */
+export class PostgresPayToChallengeStore implements PayToChallengeStore {
+  constructor(private readonly pool: pg.Pool) {}
+
+  async issue(challenge: PayToChallenge, now: number): Promise<void> {
+    assertChallenge(challenge);
+    await inTransaction(this.pool, async (client) => {
+      // Expired rows go here, so the table needs no pruning job (slice 5 decision 6).
+      await client.query("DELETE FROM payto_challenges WHERE expires_at <= $1", [now]);
+      await client.query(
+        `INSERT INTO payto_challenges (nonce, owner, pay_to, text, expires_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (owner, pay_to)
+         DO UPDATE SET nonce = EXCLUDED.nonce, text = EXCLUDED.text, expires_at = EXCLUDED.expires_at`,
+        [challenge.nonce, challenge.owner, challenge.payTo, challenge.text, challenge.expiresAt],
+      );
+    });
+  }
+
+  async challengeOf(nonce: string): Promise<PayToChallenge | undefined> {
+    const { rows } = await this.pool.query<ChallengeRow>(
+      "SELECT nonce, owner, pay_to, text, expires_at FROM payto_challenges WHERE nonce = $1",
+      [nonce],
+    );
+    return rows[0] && toChallenge(rows[0]);
+  }
+
+  /**
+   * The challenge's DELETE decides: of two proofs of one challenge, only the one whose DELETE
+   * returns the row links. A link that exists is locked before it is read, so the owner reported as
+   * replaced is the one replaced.
+   */
+  async prove({
+    nonce,
+    proof,
+    now,
+  }: {
+    nonce: string;
+    proof: PayToProof;
+    now: number;
+  }): Promise<{ proved: true; previous: string | undefined } | { proved: false }> {
+    return inTransaction(this.pool, async (client) => {
+      const { rows } = await client.query<{ owner: string; pay_to: string }>(
+        "DELETE FROM payto_challenges WHERE nonce = $1 AND expires_at > $2 RETURNING owner, pay_to",
+        [nonce, now],
+      );
+      const challenge = rows[0];
+      if (!challenge) return { proved: false };
+      const current = await client.query<{ owner: string }>(
+        "SELECT owner FROM payto_owners WHERE pay_to = $1 FOR UPDATE",
+        [challenge.pay_to],
+      );
+      await client.query(
+        `INSERT INTO payto_owners (pay_to, owner, proof, linked_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (pay_to)
+         DO UPDATE SET owner = EXCLUDED.owner, proof = EXCLUDED.proof, linked_at = EXCLUDED.linked_at`,
+        [challenge.pay_to, challenge.owner, proof, now],
+      );
+      return { proved: true, previous: current.rows[0]?.owner };
+    });
   }
 }
