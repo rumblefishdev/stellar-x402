@@ -108,16 +108,6 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
     texts: ["x402-production-db"],
     why: "missing, task 0171: as the portal's unit",
   },
-  {
-    file: "production/portal.compose.yaml",
-    texts: ["x402-production-edge"],
-    why: "the tunnel's network, which testnet's project makes until task 0172",
-  },
-  {
-    file: "production/tunnel.compose.yaml",
-    texts: ["x402-production-edge"],
-    why: "the tunnel's network, which testnet's project makes until task 0172",
-  },
 ];
 
 /** Not compared: what never runs on the server, and what is compared on its own below. */

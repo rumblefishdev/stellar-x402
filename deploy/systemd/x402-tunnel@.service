@@ -1,5 +1,5 @@
 # The Cloudflare Tunnel connector of the shared unit (ADR 0011): x402-tunnel@production, in its own
-# Compose project, tunnel.compose.yaml (0126), which joins testnet's `edge` network. Deploys
+# Compose project, tunnel.compose.yaml (0126), on networks the playbook makes. Deploys
 # never restart it, so it keeps forwarding while the facilitator drains, and at a reboot it stops
 # after the facilitator. The server allows outbound 7844 over UDP and TCP.
 [Unit]

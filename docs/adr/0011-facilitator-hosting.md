@@ -145,10 +145,10 @@ a whole zone, to Cloudflare on the Free plan.
   a database, a key or a channel set (AD-12, [ADR 0016](0016-a-facilitator-per-network.md)).
 - **No container publishes a port on the host,** and each network's unit has three Docker networks
   of its own, all part of its compose project (testnet's keep `production` in their names until
-  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016):
-  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. On testnet's
-    are also `cloudflared`, for its own way to Cloudflare, pgBackRest, for the Storage Box, and the
-    portal;
+  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016).
+  The tunnel and the portal, which serve the whole server, are on networks of their own (below):
+  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. pgBackRest
+    is on it too, for the Storage Box;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
     services only, and on testnet's the portal, with no route out. Only the facilitator and a network's migration
     service hold that network's database password. With a unit per network (ADR 0016), each
@@ -158,7 +158,11 @@ a whole zone, to Cloudflare on the Free plan.
     (ADR 0014), so the model reaches no database and nothing outside.
   - The facilitator never joins the ClickHouse project's `app` network, so it can't reach
     ClickHouse. OpenBao is reached over unix sockets (ADR 0013), not a network.
-  - Each network has a fixed /28 from `172.31.200.0/24`, set in the compose file, since the
+  - The playbook makes the tunnel's networks, so it starts whether or not any facilitator has (task
+    0191): `x402-tunnel`, its route out, with nothing else on it; `x402-entry`, to the router; and
+    `x402-portal`, to the portal. The last two are internal and hold only the tunnel and the one
+    service, so the portal has no route out and can't reach the router.
+  - Each network has a fixed /28 from `172.31.200.0/24`, set in the compose file or the playbook, since the
     server's Docker address pool is taken whole by that `app` network. A second pool in
     `daemon.json` would also work, but it changes Docker for every project on the server, for the
     sake of four networks.
@@ -465,7 +469,10 @@ One request or one stop must never outlast the layer in front of it:
   router passes on. No client reaches a facilitator's port, so none can forge it, and
   `X-Forwarded-For` is ignored (0023). What shares a Docker network with a facilitator, and so
   could: the router and the metrics agent, each on a network of that facilitator's own, and its
-  own project's services; for testnet also `cloudflared` and the portal, on its `edge`. Never
+  own project's services; for testnet also the portal, on its `db` (the tunnel and the portal left
+  its `edge` with task 0191). Accepted (2026-12-18): whoever runs code in the portal can already add
+  API keys to the registry and pay through the public address, so a forged client IP gives them
+  almost nothing more. Never
   another network's facilitator, and never the network where the tunnel reaches the router
   (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with

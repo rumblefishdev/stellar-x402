@@ -95,11 +95,14 @@ describe("3. the tunnel has its own compose file", () => {
     expect(name).not.toBe("x402-production");
   });
 
-  test("cloudflared joins testnet's edge network as an external network", () => {
+  test("cloudflared joins only networks the playbook makes, so it starts without testnet's project", () => {
     expect(block(tunnel(), "services")).toMatch(/^ {2}cloudflared:$/m);
     const networks = block(tunnel(), "networks");
-    expect(networks).toMatch(/^\s+external: true$/m);
-    expect(networks).toMatch(/^\s+name: x402-production-edge$/m);
+    const joined = [...networks.matchAll(/^ {4}name: (\S+)$/gm)].map((m) => m[1]!);
+    expect(joined).toEqual(["x402-tunnel", "x402-entry", "x402-portal"]);
+    expect(networks.match(/^ {4}external: true$/gm)).toHaveLength(joined.length);
+    for (const name of joined)
+      expect(PLAYBOOK, name).toMatch(new RegExp(`docker network create .*${name}$`, "m"));
   });
 
   test("testnet's compose file no longer has cloudflared or the tunnel token", () => {

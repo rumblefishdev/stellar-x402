@@ -1,5 +1,5 @@
-# The Cloudflare Tunnel connector (ADR 0011), shared by testnet's facilitator and the portal's
-# backend, so it lives with the shared unit, in a Compose project of its own (task 0126). Its unit
+# The Cloudflare Tunnel connector (ADR 0011), shared by the router and the portal's backend, so it
+# lives with the shared unit, in a Compose project of its own (task 0126). Its unit
 # is x402-tunnel@production (`deploy/systemd`), so it has no restart policy, and it publishes no
 # port. On the server this is /srv/x402/production/tunnel.compose.yaml.
 name: x402-tunnel-production
@@ -15,20 +15,24 @@ services:
     secrets:
       - tunnel-token
     networks:
-      - edge
+      - tunnel
       - entry
+      - portal
 
-# `edge` is testnet's facilitator project's network (deploy/testnet/compose.yaml), which fixes its
-# subnet: the tunnel's route out, and where it reaches portal:4022. `entry` the playbook makes: the
-# tunnel reaches router:4021 on it, and no facilitator joins it. External: this project neither
-# makes nor removes them, and cloudflared starts only once both exist.
+# The playbook makes all three, so the tunnel starts whether or not any network's project has.
+# `tunnel` is its route out, with nothing else on it. It reaches router:4021 on `entry` and
+# portal:4022 on `portal`; no facilitator joins either. External: this project neither makes nor
+# removes them.
 networks:
-  edge:
+  tunnel:
     external: true
-    name: x402-production-edge
+    name: x402-tunnel
   entry:
     external: true
     name: x402-entry
+  portal:
+    external: true
+    name: x402-portal
 
 # A bind mount outside swarm: the file keeps the owner and mode `x402-creds` gives it.
 secrets:
