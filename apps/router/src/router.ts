@@ -5,7 +5,8 @@ import { createProxyServer } from "httpxy";
 /**
  * The router (ADR 0016): one address for every network's facilitator. It sends `/verify` and
  * `/settle` to the facilitator of the network their payment requirements name, and `/discovery/*`
- * to the network the query names, or the default one. `/health` and `/supported` answer for every
+ * to the network the query names, or the default one. `/links/challenge` and `/links/proof` go to
+ * the network their body's `network` names (task 0015 slice 5). `/health` and `/supported` answer for every
  * network at once. It holds no key and no state, settles nothing and never retries: a payment
  * reaches at most one facilitator, once. A payment it can't read a network from goes to the default network's
  * facilitator, which answers it as it answers any malformed request.
@@ -113,6 +114,16 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
         if (network === undefined) return await forward(req, res, defaultNetwork, body);
         // A network no facilitator serves gets the router's own refusal, shaped as a facilitator's.
         if (!served(network)) return sendJson(res, 200, unserved(path, network));
+        return await forward(req, res, network, body);
+      }
+      if (path === "/links/challenge" || path === "/links/proof") {
+        const body = await readBody(req);
+        if (body === undefined) return sendJson(res, 413, { error: "payload_too_large" });
+        // A seller's links live in each network's own database (ADR 0018 decision 2). A body
+        // naming no network goes to the default network's facilitator, which refuses it.
+        const network = linkNetwork(body);
+        if (network === undefined) return await forward(req, res, defaultNetwork, body);
+        if (!served(network)) return sendJson(res, 400, { error: "invalid_network" });
         return await forward(req, res, network, body);
       }
       if (path.startsWith("/discovery/")) {
@@ -238,6 +249,16 @@ function paymentNetwork(body: Buffer): string | undefined {
     return typeof network === "string" ? network : undefined;
   } catch {
     // Not JSON as sent: a compressed body is one of these.
+    return undefined;
+  }
+}
+
+/** The network a link request's body names, when its bytes are JSON that names one. */
+function linkNetwork(body: Buffer): string | undefined {
+  try {
+    const network = (JSON.parse(body.toString("utf8")) as { network?: unknown })?.network;
+    return typeof network === "string" ? network : undefined;
+  } catch {
     return undefined;
   }
 }

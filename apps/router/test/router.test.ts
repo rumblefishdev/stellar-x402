@@ -438,6 +438,52 @@ describe("8. /discovery/* goes to the named network, else to the default one", (
   }
 });
 
+describe("8a. /links/* goes to the network its body names (task 0015 slice 5)", () => {
+  for (const path of ["/links/challenge", "/links/proof"]) {
+    it(`${path} naming stellar:pubnet goes to pubnet with its body and key unchanged`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+      const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+      const body = JSON.stringify({ network: PUBNET, payTo: "G".padEnd(56, "A") });
+
+      const answer = await send(router, "POST", path, body, {
+        "content-type": "application/json",
+        authorization: "Bearer k",
+      });
+
+      expect(parse(answer)).toEqual({ from: "pubnet" });
+      expect(pubnet.seen.map((s) => [s.url, s.body.toString(), s.headers.authorization])).toEqual([
+        [path, body, "Bearer k"],
+      ]);
+      expect(testnet.seen).toHaveLength(0);
+    });
+
+    it(`${path} naming no network goes to the default network`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 400, { error: "bad_request" }));
+      const pubnet = await startFake((_req, res) => json(res, 200, { from: "pubnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+      const answer = await send(router, "POST", path, "{}", { "content-type": "application/json" });
+
+      expect(answer.status).toBe(400);
+      expect(testnet.seen).toHaveLength(1);
+      expect(pubnet.seen).toHaveLength(0);
+    });
+
+    it(`${path} naming a network nobody serves gets 400 invalid_network from the router`, async () => {
+      const testnet = await startFake((_req, res) => json(res, 200, { from: "testnet" }));
+      const router = await startRouter({ [TESTNET]: testnet.url });
+      const body = JSON.stringify({ network: PUBNET });
+
+      const answer = await send(router, "POST", path, body, { "content-type": "application/json" });
+
+      expect(answer.status).toBe(400);
+      expect(parse(answer)).toEqual({ error: "invalid_network" });
+      expect(testnet.seen).toHaveLength(0);
+    });
+  }
+});
+
 describe("9. /health carries the default network's fields on top and every network under `networks`", () => {
   const ready = (network: string) => ({ ready: true, network, channels: 4 });
   type Health = Record<string, unknown> & { networks: Record<string, { ready?: unknown }> };
