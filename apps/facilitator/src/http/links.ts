@@ -39,6 +39,7 @@ export type LinkRefusal =
   | "link_challenge_expired"
   | "link_owner_mismatch"
   | "link_payto_mismatch"
+  | "link_owner_changed"
   | Sep53Refusal;
 
 const NONCE = /^[0-9a-f]{64}$/;
@@ -86,7 +87,9 @@ function payToOf(body: unknown): { payTo: string } | { refusal: LinkRefusal } {
  *   the challenge, in base64. When the challenge is open, was issued to this owner for this payTo,
  *   and the signature is the payTo's master key's with at least medium weight, the challenge is
  *   used up and the payTo linked to the owner, in place of any other (decision 8). Answers
- *   `{linked: true, payTo, owner, moved}`.
+ *   `{linked: true, payTo, owner, moved}`. When the payTo's owner changed since the challenge was
+ *   issued, its text no longer says the right thing, so nothing is linked: 409
+ *   `link_owner_changed`, and the seller asks for a new challenge.
  *
  * A refusal is a 4xx with its own `error`; an RPC that gave no answer is a 503 `rpc_unavailable`,
  * and the same proof may come again while its challenge is open. The logs carry the owner, the
@@ -120,7 +123,10 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       expiresAt,
       replacesOwner,
     });
-    await deps.challenges.issue({ nonce, owner, payTo, text: body, expiresAt }, issuedAt);
+    await deps.challenges.issue(
+      { nonce, owner, payTo, text: body, expiresAt, seenOwner: current },
+      issuedAt,
+    );
     deps.logger.info("link_challenge", { owner, payTo, nonce, replacesOwner });
     res.json({ nonce, challenge: body, expiresAt: new Date(expiresAt).toISOString() });
   };
@@ -137,16 +143,27 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     const parsed = payToOf(req.body);
     if ("refusal" in parsed) return refuse(res, parsed.refusal);
     const { payTo } = parsed;
+    // Only a nonce of the issued form reaches the logs: anything else is the caller's own text,
+    // up to the body limit.
+    const wellFormed = NONCE.test(nonce);
     const refused = (error: LinkRefusal, status = 400) => {
-      deps.logger.info("link_proof", { owner, payTo, nonce, error });
+      deps.logger.info("link_proof", {
+        owner,
+        payTo,
+        nonce: wellFormed ? nonce : undefined,
+        error,
+      });
       refuse(res, error, status);
     };
-    if (!NONCE.test(nonce)) return refused("link_challenge_unknown");
+    if (!wellFormed) return refused("link_challenge_unknown");
     const held = await deps.challenges.challengeOf(nonce);
     if (!held) return refused("link_challenge_unknown");
     if (held.owner !== owner) return refused("link_owner_mismatch", 403);
     if (held.payTo !== payTo) return refused("link_payto_mismatch");
-    if (held.expiresAt <= now()) return refused("link_challenge_expired");
+    // One instant for the expiry check and the store's: a challenge that expires during the
+    // account read still links, rather than being called unknown.
+    const at = now();
+    if (held.expiresAt <= at) return refused("link_challenge_expired");
     if (!BASE64.test(signature)) return refused("link_signature_invalid");
     let refusal: Sep53Refusal | undefined;
     try {
@@ -164,12 +181,23 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       return;
     }
     if (refusal) return refused(refusal);
-    // The challenge may have been used, replaced or expired since it was read: only the store's
-    // delete decides.
-    const outcome = await deps.challenges.prove({ nonce, proof: "sep53", now: now() });
-    if (!outcome.proved) return refused("link_challenge_unknown");
+    // The challenge may have been used or replaced since it was read, and the payTo's owner may
+    // have changed: only the store's transaction decides.
+    const outcome = await deps.challenges.prove({ nonce, proof: "sep53", now: at });
+    if (!outcome.proved)
+      return outcome.reason === "owner_changed"
+        ? refused("link_owner_changed", 409)
+        : refused("link_challenge_unknown");
     const moved = outcome.previous !== undefined && outcome.previous !== owner;
-    deps.logger.info("link_proof", { owner, payTo, nonce, linked: true, moved });
+    // Whose link a move took, for a dispute afterwards; owners are in the logs already.
+    deps.logger.info("link_proof", {
+      owner,
+      payTo,
+      nonce,
+      linked: true,
+      moved,
+      ...(moved && { previous: outcome.previous }),
+    });
     res.json({ linked: true, payTo, owner, moved });
   };
 
