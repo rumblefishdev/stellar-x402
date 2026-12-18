@@ -1,0 +1,63 @@
+{
+  "network": "stellar:testnet",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "seller": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
+  "ranAt": "2026-12-18T11:03:31.643Z",
+  "passed": true,
+  "steps": [
+    {
+      "step": "1. proof by the payTo's master key",
+      "status": 200,
+      "body": {
+        "linked": true,
+        "payTo": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
+        "owner": "operator:links-live",
+        "moved": false
+      },
+      "expected": "linked",
+      "ok": true
+    },
+    {
+      "step": "1a. the stored link",
+      "link": {
+        "payTo": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
+        "owner": "operator:links-live",
+        "proof": "sep53",
+        "linkedAt": 1797591807679
+      },
+      "ok": true
+    },
+    {
+      "step": "2. the same proof again",
+      "status": 400,
+      "body": {
+        "error": "link_challenge_unknown"
+      },
+      "expected": "link_challenge_unknown",
+      "ok": true
+    },
+    {
+      "step": "3. that owner's challenge, proved with another key",
+      "status": 403,
+      "body": {
+        "error": "link_owner_mismatch"
+      },
+      "expected": "link_owner_mismatch",
+      "ok": true
+    },
+    {
+      "step": "4a. set_options medThreshold 2",
+      "hash": "071394f451218095ffaa64ec24bedf1991a75dbd76e58ce75de0d192003bbc32",
+      "result": "SUCCESS"
+    },
+    {
+      "step": "4. a proof after the master key fell below medium",
+      "status": 400,
+      "body": {
+        "error": "link_master_key_too_weak"
+      },
+      "expected": "link_master_key_too_weak",
+      "ok": true
+    }
+  ]
+}
