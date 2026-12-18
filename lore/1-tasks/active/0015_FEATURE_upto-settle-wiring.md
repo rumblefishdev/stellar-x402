@@ -571,6 +571,54 @@ and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) ar
     fee account rotation limit in the runbook and 0171. The live script revokes its keys and
     unlinks; the PR body gets the delegated testnet run on the final head.
 
+## Decisions (slice 5, the owner proofs)
+
+Decided by okarcz on 2026-12-18, before any code.
+
+1. **G accounts first, C accounts after.** PR 1: the challenge, the SEP-53 proof and the `keys`
+   script's steps. PR 2: the verifier contract and the C account's proof. A portal page, if any,
+   comes later and apart, in Adam's lane.
+2. **The facilitator issues the challenge and checks the proof,** through two endpoints,
+   `POST /links/challenge` and `POST /links/proof`, called with the seller's API key: the key's
+   owner is the link's owner, read by the check `admit` already makes. The portal is not in the
+   path, needs no RPC, and no service vouches for an owner to another. Costs: a router rule for
+   the new paths, which take the network from the request, their own rate limit, and ADR 0018's
+   Consequences ("the portal gets a claim flow") rewritten. Checked first against the RFP, ADRs
+   0004, 0007, 0016 and 0018 and the x402 spec: none limits the facilitator to the payment
+   endpoints, and `scheme_upto_stellar.md` asks for "an authenticated caller it has registered for
+   that `payTo`". Rejected: the check in `packages/api-keys` called by the portal (the portal
+   needs an RPC, Adam's lane); the portal alone (no proven link from the operator on mainnet).
+3. **The challenge is a stored row, deleted when used,** in the same transaction that writes the
+   link, and refused once expired. A captured proof can't move a link back. Rejected: a stateless
+   HMAC challenge (a proof replays until it expires), HMAC plus a table of used nonces (two
+   mechanisms for one).
+4. **No `stellar.toml` proof in slice 5.** It covers only a multisig seller whose master key is
+   below medium; an operator's link covers those until one asks, and its owner field in the file
+   is still undesigned. ADR 0018 keeps it, marked not built. When it is built, the file comes
+   through `guardedFetch` with a size cap and a strict parse, never through the SDK's
+   `StellarToml.Resolver`, which fetches without our guard.
+5. **The challenge text says all it binds, and lives 5 minutes.** Readable lines: the purpose, the
+   facilitator's domain, the network, the payTo, the owner, the nonce, and when it was issued and
+   expires. The wallet shows everything the signature covers. Rejected: 15 minutes (a captured
+   challenge lives longer), a minimal text (more room for a phishing page).
+6. **One open challenge per owner and payTo.** The row holds the nonce, owner, payTo, the exact
+   text and its expiry; a new challenge for the same owner and payTo replaces the old one, and
+   issuing one deletes the expired rows, so no pruning job. Rejected: many open rows with a prune,
+   kept rows for audit.
+7. **Both endpoints need an API key on both networks,** whatever `/verify` and `/settle` need:
+   the key's owner is what gets linked. After 0171, testnet links only for operator keys.
+8. **A proof may move a link, and the text says so.** When the payTo has an owner, the challenge
+   adds that the link replaces the payTo's current owner, without naming it (ADR 0018 decision
+   5). Rejected: a silent move, and refusing moves (against decision 5).
+9. **PR 1's details** (Implementation checkpoint, 2026-12-18): a `C…` payTo is refused
+   `link_payto_not_supported` until PR 2; a payTo with no account is refused
+   `link_payto_not_found`; the challenge names `LINK_DOMAIN` (`x402-facilitator.sorobanscan.com`
+   by default); one error code per refusal, 403 only for another owner's challenge; the logs carry
+   the owner, payTo and nonce, never the text or the signature; `/links/*` has its own budget,
+   `RATE_LIMIT_LINKS` (30 a window per owner). The `keys` script doesn't change: on mainnet the
+   operator links through the routes with an `operator:` key, so decision 1's "the `keys` script's
+   steps" is dropped.
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
