@@ -612,15 +612,17 @@ export const CATALOG = [
       { dims: ["route", "status"], when: { route: ["/verify"], status: ["503"] } },
     ],
     values: {
-      route: ["/verify", "/settle", "/supported", "/health", "/discovery", "other"],
+      route: ["/verify", "/settle", "/supported", "/health", "/discovery", "/links", "other"],
       // What http/app.ts, admit.ts and rate-limit.ts answer (400, 413 and 415 from body-parser,
-      // 401 for a request that needs an API key and has no active one, 304 from Express's weak
-      // ETag on a repeated GET), and `aborted` for a client that left before the answer.
+      // 401 for a request that needs an API key and has no active one, 403 for a link proof of
+      // another owner's challenge, 304 from Express's weak ETag on a repeated GET), and `aborted`
+      // for a client that left before the answer.
       status: [
         "200",
         "304",
         "400",
         "401",
+        "403",
         "404",
         "413",
         "415",

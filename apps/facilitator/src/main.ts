@@ -214,6 +214,17 @@ export function buildChecks(
   };
 }
 
+/** An account's ledger entry, read from the RPC; `undefined` when the account doesn't exist. */
+export const accountReader =
+  (rpc: Pick<FallbackRpc, "getLedgerEntries">) =>
+  async (address: string): Promise<xdr.AccountEntry | undefined> => {
+    const key = xdr.LedgerKey.account(
+      new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }),
+    );
+    const { entries } = await rpc.getLedgerEntries(key);
+    return entries[0]?.val.account();
+  };
+
 /**
  * `upto`'s checks (task 0015): the network's canonical UptoProxy, the fee account as the one
  * receiver authorizer (ADR 0017), the ledger reads and the simulation at the maximum, straight on
@@ -229,13 +240,7 @@ export function buildUptoChecks(
 ): UptoVerifyDeps {
   const proxy = UPTO_PROXY[config.network];
   if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
-  const account = async (address: string) => {
-    const key = xdr.LedgerKey.account(
-      new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }),
-    );
-    const { entries } = await rpc.getLedgerEntries(key);
-    return entries[0]?.val.account();
-  };
+  const account = accountReader(rpc);
   const simulation: UptoSimulateDeps = {
     proxy,
     passphrase: getNetworkPassphrase(config.network),
@@ -653,6 +658,8 @@ export function compose(
       drain,
       signerState: signer.state,
       embedder,
+      // A seller's proof reads its payTo's master key weight (task 0015 slice 5).
+      links: { account: accountReader(rpc) },
     },
     cataloger,
     metrics: root,
