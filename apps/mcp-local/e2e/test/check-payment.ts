@@ -76,7 +76,10 @@ describe("check_payment (0043)", () => {
           const paymentPayload = decodePaymentSignatureHeader(header) as PaymentPayload;
           const response = await fetch(`${facilitator.url}/settle`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${facilitator.apiKey}`,
+            },
             body: JSON.stringify({
               x402Version: 2,
               paymentPayload,

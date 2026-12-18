@@ -6,7 +6,7 @@ export const FACILITATOR_URL = "https://x402-facilitator.sorobanscan.com";
 export interface FacilitatorOptions {
   /**
    * The API key from the portal, sent as `Authorization: Bearer` on `/verify` and `/settle` only.
-   * Pubnet requires one; testnet takes none. Read it from where you keep secrets: this library
+   * Testnet and pubnet both require one, each a key of its own. Read it from where you keep secrets: this library
    * reads no environment variable.
    */
   apiKey?: string;

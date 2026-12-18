@@ -714,7 +714,7 @@ check after start counts each retry, and this sends one message for them.
 
 A read or write to Postgres failed: a settlement record, or the spend store. Settle answers may be
 missing from the records, and the spend policy may be blind. The spend store's reads are a
-breaker's and, on pubnet, an account's plan (`op` `plan`, 0107), in the same database through the
+breaker's and an account's plan (`op` `plan`, 0107), in the same database through the
 registry's pool; a failed one refuses that settlement with
 `settle_exact_stellar_spend_store_unavailable`.
 
@@ -726,7 +726,7 @@ registry's pool; a failed one refuses that settlement with
 
 A settlement hook threw: the spend policy's fee count, failure count or breaker may have missed a
 final settlement. Breakers then count low and budgets high: a reservation it didn't commit or
-release stays counted at the fee ceiling, for 24 h in the fee budgets and, on pubnet, until the
+release stays counted at the fee ceiling, for 24 h in the fee budgets and until the
 month ends in its account's payments (0107).
 
 1. The `settlement_hook_failed` event names the hook and the error.
@@ -788,8 +788,8 @@ payments are refused for the cool-down.
 ### budget-nearing
 
 A fee budget (asset, other, free or global) passed its nearing level: at its limit, settlement for
-that scope stops until the window rolls (0024). `free` is every account on the free plan together,
-on pubnet (0107): full, it refuses each of them, while accounts on a raised plan keep settling. An
+that scope stops until the window rolls (0024). `free` is every account on the free plan together
+(0107): full, it refuses each of them, while accounts on a raised plan keep settling. An
 account's own budgets raise nothing: a full one refuses only its holder.
 
 1. The `spend_budget_nearing` event names the scope, with the used and maximum stroops.

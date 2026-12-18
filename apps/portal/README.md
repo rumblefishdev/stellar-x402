@@ -1,7 +1,7 @@
 # portal
 
-The backend of the facilitator's API keys (task 0106): the pubnet key that `/verify` and `/settle`
-require on `stellar:pubnet` (0105) is issued, shown and revoked here. There is no sign-in, no
+The backend of the facilitator's API keys (task 0106): the key that `/verify` and `/settle`
+require (0105) is issued, shown and revoked here. There is no sign-in, no
 session and no cookie. The API hub (`sorobanscan.com/api/hub`) signs members in, and calls this
 backend with a short token that names the account and the one thing it may do. No browser reaches
 it, so it sends no CORS header.
@@ -37,8 +37,7 @@ can lose that row in a race with its next payment: it then shows fewer payments 
 facilitator counts, until a later payment of the account writes the row again. What the
 facilitator refuses is unaffected: its count reads the payments themselves. It is `null` when the
 plan or the count can't be read (logged as `hub_usage_unavailable`), and the key is answered all
-the same. Until the portal reads pubnet's database (0126) it counts testnet's, where no keyed
-payment is.
+the same. Until the portal opens on mainnet (0196) it counts testnet's payments.
 
 ### Errors
 

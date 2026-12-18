@@ -24,6 +24,7 @@ import { spendHorizonMs } from "../src/pruner.js";
 import { longestSpendWindowMs } from "../src/spend/limits.js";
 import { start, type Started } from "../src/start.js";
 import { memoryMetrics } from "../src/metrics.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { hardened, ledgerEntries, rpcStub } from "./rpc-stub.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
@@ -342,7 +343,7 @@ describe("main()", () => {
       };
       const verified = await fetch(`${base}/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await registeredKey(app.stores)) },
         body: JSON.stringify({
           x402Version: 2,
           paymentPayload: {
@@ -363,10 +364,11 @@ describe("main()", () => {
       });
     } finally {
       await app.close();
+      await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
     }
   });
 
-  it("wires facilitator-delegated upto on testnet: a key at admit, its owner's link at /settle (0015 slice 4)", async () => {
+  it("wires facilitator-delegated upto on testnet: only its payTo's owner settles it (0015 slice 4)", async () => {
     const app = await main({
       ...env,
       RPC_URLS: rpc.url,
@@ -840,33 +842,61 @@ describe("main()", () => {
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
-      SPEND_WINDOW_MS: String(5 * day),
+      SPEND_WINDOW_MS: String(40 * day),
       RATE_LIMIT_WINDOW_MS: String(hour),
     });
     try {
-      // On testnet, which takes no API key, no limit sums more than SPEND_WINDOW_MS, which 0024
-      // keeps: no account month is counted (`longestSpendWindowMs`).
+      // A window longer than an account's month of 31 days, so the horizon is the config's window.
       const reserve = (id: string, at: number) =>
         app.stores.spend.reserve({
           id,
           amount: 1n,
-          limits: [{ scope: "global", maxStroops: 10n, windowMs: 5 * day }],
+          limits: [{ scope: "global", maxStroops: 10n, windowMs: 40 * day }],
           now: at,
         });
       const now = Date.now();
-      // A 5-day window keeps 10 days.
-      await reserve("old", now - 10 * day - 60_000);
-      await reserve("kept", now - 9 * day);
+      // A 40-day window keeps 80 days.
+      await reserve("old", now - 80 * day - 60_000);
+      await reserve("kept", now - 79 * day);
       // An hour's window is kept for an hour after it ends: the one before this hour stays.
       const hit = (key: string, at: number) => app.stores.rateLimits.hit(key, hour, at);
       await hit("old", now - 3 * hour);
       await hit("ended", now - hour);
       await app.pruner.runOnce();
-      // Read over 11 days, past the window, to see which reservations are still stored.
-      expect(await app.stores.spend.used("global", 11 * day, Date.now())).toBe(1n);
+      // Read over 81 days, past the window, to see which reservations are still stored.
+      expect(await app.stores.spend.used("global", 81 * day, Date.now())).toBe(1n);
       // A stored window counts on; a pruned one starts again at 1.
       expect((await hit("old", now - 3 * hour)).count).toBe(1);
       expect((await hit("ended", now - hour)).count).toBe(2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps a month of an account's reservations on testnet, which requires a key too", async () => {
+    const day = 86_400_000;
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+    });
+    try {
+      const scope = "account:operator:acme";
+      const reserve = (id: string, at: number) =>
+        app.stores.spend.reserve({
+          id,
+          amount: 1n,
+          limits: [{ scope, maxStroops: 10n, windowMs: 70 * day }],
+          now: at,
+        });
+      const now = Date.now();
+      // The default window is a day, but an account's payments count from its month's 1st.
+      await reserve("past the horizon", now - 63 * day);
+      await reserve("the month's first day", now - 31 * day);
+      await app.pruner.runOnce();
+      expect(await app.stores.spend.used(scope, 70 * day, Date.now())).toBe(1n);
     } finally {
       await app.close();
     }
@@ -1088,10 +1118,11 @@ describe("upstream's console.error in main()", () => {
     let stdout = "";
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
+    const authorization = await registeredKey(db.stores());
     const post = (port: number) =>
       fetch(`http://127.0.0.1:${port}/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...authorization },
         body: JSON.stringify(body),
       }).then((response) => response.status);
     let statuses: Promise<number[]> | undefined;
@@ -1116,6 +1147,7 @@ describe("upstream's console.error in main()", () => {
       expect(events.map((e) => e.event)).toContain(event);
     }
     for (const key of ["S3CR3T", "0TH3R"]) expect(stdout + stderr).not.toContain(key);
+    await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
   }, 20_000);
 });
 

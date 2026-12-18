@@ -15,6 +15,7 @@ import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import type { SettlementHooks } from "../src/settlement/hooks.js";
 import type { Reconciliation } from "../src/settlement/reconcile.js";
 import type { Settle } from "../src/settlement/settle.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { bazaarExtensions, depthOf } from "./payment.js";
 import { signerEnv } from "./fake-openbao.js";
@@ -51,6 +52,7 @@ describe("POST /settle", () => {
   const extensionResponses = vi.fn<SettlementHooks["extensionResponses"]>();
   let app: Started;
   let url: string;
+  let authorization: { authorization: string };
 
   beforeAll(async () => {
     const env = {
@@ -75,6 +77,7 @@ describe("POST /settle", () => {
       supported: supportedResponse(config.network, Keypair.random().publicKey()),
     });
     url = `http://127.0.0.1:${app.port}/settle`;
+    authorization = await registeredKey(db.stores());
   });
   afterAll(() => app.close());
   beforeEach(() => {
@@ -86,7 +89,7 @@ describe("POST /settle", () => {
   const post = (body: unknown) =>
     fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authorization },
       body: JSON.stringify(body),
     });
 
@@ -97,13 +100,10 @@ describe("POST /settle", () => {
 
     const response = await post(request);
     expect([response.status, await response.json()]).toEqual([200, success]);
-    // The fourth argument is the caller: none on testnet, which takes no API key (0105).
-    expect(settle).toHaveBeenCalledWith(
-      paymentPayload,
-      requirements,
-      expect.any(AbortSignal),
-      undefined,
-    );
+    // The fourth argument is the caller: the key's owner (0105).
+    expect(settle).toHaveBeenCalledWith(paymentPayload, requirements, expect.any(AbortSignal), {
+      owner: "operator:acme",
+    });
     expect(lines.map((line) => JSON.parse(line))).toContainEqual(
       expect.objectContaining({ event: "settled", settlementKey: record.key, replay: false }),
     );
@@ -133,7 +133,7 @@ describe("POST /settle", () => {
     const client = new AbortController();
     const request_ = fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authorization },
       body: JSON.stringify(request),
       signal: client.signal,
     }).catch(() => undefined);
@@ -148,7 +148,11 @@ describe("POST /settle", () => {
     settle.mockResolvedValueOnce({ response: success });
     const response = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "https://other.example" },
+      headers: {
+        "content-type": "application/json",
+        origin: "https://other.example",
+        ...authorization,
+      },
       body: JSON.stringify(request),
     });
     expect(response.status).toBe(200);
@@ -383,11 +387,12 @@ describe("POST /settle beside reconciliation (0019 decision 27)", () => {
       metrics: memoryMetrics(),
       reconciliation,
     });
+    const authorization = await registeredKey(db.stores());
     try {
       expect(reconciliation.start).toHaveBeenCalledTimes(1);
       const response = await fetch(`http://127.0.0.1:${app.port}/settle`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...authorization },
         body: JSON.stringify(request),
       });
       expect(response.status).toBe(200);
@@ -438,10 +443,11 @@ describe("POST /settle without the channel lease (0025)", () => {
       metrics: memoryMetrics(),
       lease,
     });
+    const authorization = await registeredKey(db.stores());
     const post = (path: string) =>
       fetch(`http://127.0.0.1:${app.port}${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...authorization },
         body: JSON.stringify(request),
       });
     try {

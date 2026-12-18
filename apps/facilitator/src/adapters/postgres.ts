@@ -72,7 +72,7 @@ import { PostgresSearchCardStore } from "./postgres-search-cards.js";
  * - The API key registry's `ownerOf` runs on `pools.apiKeys`: it is read before a request is let
  *   in, and a request refused for its key counts nowhere, so made-up keys can arrive without end.
  *   Its own pool keeps that queue off `/settle`'s connections and off `hit`, which every request
- *   on a network without keys still needs. A request with a real key waits in that queue too.
+ *   let in still needs. A request with a real key waits in that queue too.
  *   Its writes, the operator's and the portal's, stay on the main pool.
  * - An account's plan is read on `pools.apiKeys` too, once per keyed settlement (0107), beside
  *   the registry read that let the request in. The service never sets a plan: the operator's

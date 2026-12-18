@@ -7,8 +7,9 @@
  *
  *   FACILITATOR_URL  e.g. http://127.0.0.1:14022
  *   FEE_SOURCE       the facilitator key's account (G…), which must pay the transaction's fee
+ *   API_KEY          an active key of that facilitator
  *
- *   cd apps/facilitator && FACILITATOR_URL=… FEE_SOURCE=G… npx tsx test/live/pay-through.ts
+ *   cd apps/facilitator && FACILITATOR_URL=… FEE_SOURCE=G… API_KEY=… npx tsx test/live/pay-through.ts
  */
 import {
   FeeBumpTransaction,
@@ -27,7 +28,8 @@ const server = new rpc.Server("https://soroban-testnet.stellar.org");
 
 const url = process.env.FACILITATOR_URL;
 const feeSource = process.env.FEE_SOURCE;
-if (!url || !feeSource) throw new Error("set FACILITATOR_URL and FEE_SOURCE");
+const apiKey = process.env.API_KEY;
+if (!url || !feeSource || !apiKey) throw new Error("set FACILITATOR_URL, FEE_SOURCE and API_KEY");
 
 async function funded(): Promise<Keypair> {
   const keypair = Keypair.random();
@@ -58,7 +60,11 @@ async function post<T>(route: string): Promise<T> {
     method: "POST",
     // The units take the client's address from Cloudflare's header (CLIENT_IP: cloudflare), and
     // this request doesn't come through Cloudflare: a documentation address stands in.
-    headers: { "content-type": "application/json", "cf-connecting-ip": "192.0.2.1" },
+    headers: {
+      "content-type": "application/json",
+      "cf-connecting-ip": "192.0.2.1",
+      authorization: `Bearer ${apiKey}`,
+    },
     body: JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: requirements }),
   });
   if (response.status !== 200)

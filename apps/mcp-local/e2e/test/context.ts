@@ -23,7 +23,7 @@ const MIN_BUYER_USDC = 100_000n;
 export let keys: Keys;
 export let unfunded: Keypair;
 export let catalog: FakeCatalog;
-export let facilitator: { url: string; stop(): Promise<void> };
+export let facilitator: { url: string; apiKey: string; stop(): Promise<void> };
 export let example: ExampleSeller;
 /** The example seller's 402; the fake sellers answer copies of it, so a real key signs them. */
 export let terms: PaymentRequired;
@@ -151,7 +151,7 @@ export async function setUp(): Promise<void> {
     catalog = await startFakeCatalog(CATALOG);
     const started = await startFacilitator(database.urlFor(database.schema));
     facilitator = started;
-    example = await startExampleSeller(keys.sellerPublic, started.url);
+    example = await startExampleSeller(keys.sellerPublic, started.url, started.apiKey);
     // The fake sellers copy these terms; without them no later scenario means anything.
     const server = await startServer(base());
     const answer = await server.call("get_resource", httpArgs(weather()));

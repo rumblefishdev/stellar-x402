@@ -5,15 +5,17 @@ agents to find it in the Bazaar, this facilitator's catalog. This part takes you
 testnet account to a listed route. It covers an HTTP route; a paid MCP tool is listed the same way,
 but its server is asked with an MCP client, not the `curl` checks below.
 
-There is no sign-up. A route gets into the Bazaar when a payment for it settles: the facilitator
-then asks your server for the route's terms, unpaid, and lists what it answers. So the last step is
-one paid call of your own.
+There is no form to list a route. It gets into the Bazaar when a payment for it settles: the
+facilitator then asks your server for the route's terms, unpaid, and lists what it answers. So the
+last step is one paid call of your own.
 
-The facilitator on testnet is `https://x402-facilitator.sorobanscan.com`. It needs no API key on
-testnet.
+The facilitator on testnet is `https://x402-facilitator.sorobanscan.com`. To verify and settle
+a payment it needs an API key, on testnet too, which your server sends (step 2).
 
 ## What you need
 
+- A testnet API key of the facilitator, from [sorobanscan.com/api](https://sorobanscan.com/api/).
+  Keep it on your server, like any secret.
 - Node 22 and pnpm, for the TypeScript examples. Other languages work too: the steps that need code
   name what the code must do. In Rust, [the Rust seller's page](../guides/rust-seller.md) takes
   you to a first paid request with this project's crate; come back here from step 3 to get the
@@ -166,7 +168,7 @@ you have one: run inside a clone, it makes a second one within it.
 git clone https://github.com/rumblefishdev/stellar-x402 && cd stellar-x402
 pnpm install
 pnpm turbo run build --filter=@stellar-x402/example-http-api...
-cd examples/http-api && SELLER_ADDRESS=G... pnpm dev
+cd examples/http-api && SELLER_ADDRESS=G... X402_API_KEY=x402_... pnpm dev
 ```
 
 When `payTo` has no USDC trustline, the server stops at start and says what to add (step 1). Once
@@ -204,7 +206,9 @@ import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
 import express from "express";
 
-const facilitator = new HTTPFacilitatorClient(createFacilitatorConfig({}));
+const facilitator = new HTTPFacilitatorClient(
+  createFacilitatorConfig({ apiKey: process.env.X402_API_KEY }),
+);
 const server = new x402ResourceServer(facilitator)
   .register("stellar:testnet", new ExactStellarScheme())
   .registerExtension(bazaarResourceServerExtension);
@@ -231,8 +235,10 @@ app.use(
 );
 ```
 
-`createFacilitatorConfig` points the client at this facilitator; without the SDK, give
-`HTTPFacilitatorClient` the URL `https://x402-facilitator.sorobanscan.com` yourself.
+`createFacilitatorConfig` points the client at this facilitator and sends your key; without the SDK,
+give `HTTPFacilitatorClient` the URL `https://x402-facilitator.sorobanscan.com` and a
+`createAuthHeaders` that returns `Authorization: Bearer <key>` for `verify` and `settle`. A payment
+sent without a key isn't settled: the facilitator answers 401 `missing_api_key`.
 `registerExtension(bazaarResourceServerExtension)` is what adds the route's method to the `bazaar`
 block; without it the listing is refused as `invalid_info`.
 

@@ -28,6 +28,10 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 ## Context
 
 - A key sent early is harmless: testnet doesn't read it.
+- Decided 2026-12-15: each network has keys of its own, the free plan is the same on both, and there
+  is no transition period.
+- Facilitator-delegated `upto` already needed a key on testnet. With this rule that is no case of its
+  own, so #370 removes it from `admit`; only the payTo's owner still sets the amount.
 - The explorer's API: rumblefishdev/soroban-block-explorer#812 lets it send a key, off until its
   config names the key's secret (that repository's task 0698).
 - The Prices API: rumblefishdev/stellar-prices-api#461 does the same, off until the key's secret
@@ -44,4 +48,4 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 ## Acceptance Criteria
 
 - [ ] Both APIs send a key on testnet, and a payment through each settles
-- [ ] Testnet requires an API key, and ADR 0007 says so and that each network has keys of its own
+- [ ] Testnet requires an API key, and ADR 0007 says so and that each network has a registry of its own

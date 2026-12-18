@@ -17,8 +17,8 @@
 - An API key (0105) says only who calls. On pubnet every `/verify` and `/settle` needs one
   (`apps/facilitator/src/http/admit.ts:40`); its owner is a registry name such as `discord:<id>`
   or `operator:<name>`, one active key per owner (`api_keys_one_active`), with no link to a
-  Stellar account. Anyone can get a key through the portal (0106), a client too. Testnet reads no
-  key.
+  Stellar account. Anyone can get a key through the portal (0106), a client too. Testnet read no
+  key until 2026-12-15 (ADR 0007).
 - A `stellar.toml` proves only that its writer controls the domain. For a G account the chain
   closes the loop: only the account's key can set its `home_domain`. A C (contract) account has no
   ledger entry and no `home_domain`; only its own `__check_auth` can speak for it.
@@ -61,13 +61,10 @@
    `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
    whoever controls the domain later (re-registered after it lapsed, shared hosting, a CDN) doesn't
    control the account.
-6. **Testnet does the same for facilitator-delegated `upto`:** a key and a link. `exact` and
-   self-managed `upto` stay keyless (0105), so `admit` reads the key on testnet only for this case.
-   Sellers can try the whole flow, and the check runs for real, before mainnet. **This holds until
-   0171** moves the portal to mainnet's database: testnet's facilitator then has no portal-issued
-   keys and no claim flow, so delegated `upto` on testnet becomes keyless too, like `exact`. 0171
-   makes that change with the portal's move. On testnet the two attacks above cost only test
-   money.
+6. **Testnet does the same for facilitator-delegated `upto`:** a key and a link. Sellers can try the whole
+   flow, and the check runs for real, before mainnet. _Since 2026-12-15_ every testnet payment needs
+   a key (ADR 0007), so this is no case of its own in `admit`, and testnet keeps it after mainnet
+   opens. On testnet the two attacks above cost only test money.
 
 ## Consequences
 
