@@ -48,14 +48,13 @@ to what a seller can rely on. It can run beside 0191 and 0194.
 
 ### Notes, moved from 0171
 
-- The procedures in the runbook and `docs/monitoring.md` (deploy, rollback, the RPC list's swap,
-  backups and a restore, the watchdog, the router's check after a deploy) give testnet's
-  commands only. The runbook leaves mainnet's wallet, its backup and a restore on the server to
-  0038, which lists none of them; and who tops up mainnet's account, with a stand-in, is to be
-  named before mainnet (ADR 0013).
-- Before mainnet is switched on, its fee account's top-up is written out step by step and done
-  once for real with a small amount: the runbook has two lines on it, and at the default global
-  budget the account falls from the 25 XLM alarm to 10 XLM in about 7 hours.
+- The runbook gives mainnet's commands since 2026-12-18 (Mainnet's unit, "Testnet's commands, for
+  mainnet"): a rule, the names it doesn't give, and a deploy by hand. Still to name before the first
+  seller's key: who tops up mainnet's account, with a stand-in (ADR 0013). A restore into the live
+  database has no commands for two of its steps, on either network (0038).
+- The fee account's top-up is written out (Topping up the fee account, Mainnet). Do it once for real
+  with a small amount: at the default global budget the account falls from the 25 XLM alarm to
+  10 XLM in about 7 hours.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The
