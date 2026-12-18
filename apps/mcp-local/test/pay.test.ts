@@ -61,8 +61,6 @@ async function connect(
   fakes.rpc = chain.rpc("stellar:testnet");
   const payment: PaymentConfig = {
     signer: fakeSigner(BUYER),
-    // Testnet, as the CLI sets it.
-    network: "stellar:testnet",
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
@@ -70,7 +68,13 @@ async function connect(
     ...overrides,
   };
   const log = (message: string) => logs.push(message);
-  const config = { discoveryUrl: "http://unused", timeoutMs, maxResponseBytes: 1_000, log };
+  const config = {
+    network: "stellar:testnet" as const,
+    discoveryUrl: "http://unused",
+    timeoutMs,
+    maxResponseBytes: 1_000,
+    log,
+  };
   await connectTo(createServer({ ...config, allowInsecureLocal, payment }));
 }
 
@@ -717,7 +721,12 @@ describe("get_resource", () => {
 describe("default settings", () => {
   it("refuses http and local sellers unless allowInsecureLocal is set", async () => {
     await client.close();
-    const config = { discoveryUrl: "http://unused", timeoutMs: 5_000, maxResponseBytes: 1_000 };
+    const config = {
+      network: "stellar:testnet" as const,
+      discoveryUrl: "http://unused",
+      timeoutMs: 5_000,
+      maxResponseBytes: 1_000,
+    };
     await connectTo(createServer({ ...config, log: () => {} }));
     const result = await client.callTool({
       name: "get_resource",
@@ -731,7 +740,12 @@ describe("default settings", () => {
 describe("without payment config", () => {
   beforeEach(async () => {
     await client.close();
-    const config = { discoveryUrl: "http://unused", timeoutMs: 5_000, maxResponseBytes: 1_000 };
+    const config = {
+      network: "stellar:testnet" as const,
+      discoveryUrl: "http://unused",
+      timeoutMs: 5_000,
+      maxResponseBytes: 1_000,
+    };
     await connectTo(createServer({ ...config, allowInsecureLocal: true, log: () => {} }));
   });
 

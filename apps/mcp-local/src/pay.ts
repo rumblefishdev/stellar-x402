@@ -51,8 +51,8 @@ export const CALL_PAID_HTTP_OUTPUT = {
 export interface PaymentConfig {
   /** Holds the buyer's key; its address pays and keys the daily record. */
   signer: ClientStellarSigner;
-  /** The one network this server pays on; the CLI sets testnet. */
-  network: StellarNetwork;
+  /** The Soroban RPC payments are simulated on and checked with; testnet has a public default. */
+  rpcUrl?: string;
   /**
    * Per asset contract, in atomic units: the largest price one call may pay and the budget for one
    * UTC day, shared by every process using `dailyDir`.
@@ -180,6 +180,7 @@ export async function callPaidHttp(
     body?: string;
     listing?: Listing;
   },
+  network: StellarNetwork,
   config: PaymentConfig,
   limits: SellerLimits,
   log: (message: string) => void,
@@ -189,7 +190,8 @@ export async function callPaidHttp(
   if (request.method === "GET" && request.body !== undefined) {
     throw new ToolError("invalid_input", "A GET request cannot carry a body.");
   }
-  const quoted = request.listing && quotedOffers(request.listing, url.href, request.method);
+  const quoted =
+    request.listing && quotedOffers(request.listing, url.href, request.method, network);
   const listingCheck = quoted ? "passed" : "none";
 
   // One deadline for the call's requests, the unpaid one and the paid retry. Signing is not cut off:
@@ -199,7 +201,8 @@ export async function callPaidHttp(
   // over this server's guarded fetch and its daily database.
   const pay = createPayingFetch({
     signer: config.signer,
-    network: config.network,
+    network,
+    rpcUrl: config.rpcUrl,
     assets: config.assets,
     budget: dailyBudget(config.dailyDir, log),
     now: config.now,

@@ -16,6 +16,6 @@ try {
 await createServer({ ...config, log }).connect(new StdioServerTransport());
 log(
   config.payment
-    ? `paying from ${config.payment.signer.address} on stellar:testnet; catalog ${config.discoveryUrl}`
-    : `browsing only (no STELLAR_X402_SECRET_KEY); catalog ${config.discoveryUrl}`,
+    ? `paying from ${config.payment.signer.address} on ${config.network}; catalog ${config.discoveryUrl}`
+    : `browsing ${config.network} only (no STELLAR_X402_SECRET_KEY); catalog ${config.discoveryUrl}`,
 );

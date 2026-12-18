@@ -64,6 +64,17 @@ history:
 real money it needs the scope the prototype leaves out and three security guards. Each item below
 is decided with the owner (options and a recommendation) before it is built.
 
+## Done so far
+
+- **Networks, the RPC URL and the tool descriptions**, for mainnet USDC. `STELLAR_X402_NETWORK` is
+  required and has no default, so whoever sets the server up says whether it spends real money. It is
+  one network per server and no tool changes it: an agent reads text sellers wrote, so a network it
+  names can come from a seller. For both networks the server is added twice.
+  `STELLAR_X402_RPC_URL` is required on mainnet with a key and feeds the payment and `check_payment`.
+- **Several assets, limits across assets and `pay_with` are not built.** On 2026-12-18 our mainnet
+  catalog held 1,553 listings with one offer each, 1,552 of them in USDC, so the server pays in USDC
+  only for now.
+
 ## Scope the prototype leaves out
 
 - **Several assets.** The CLI hard-codes testnet USDC (`apps/mcp-local/src/config.ts`); mainnet
