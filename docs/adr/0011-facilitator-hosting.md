@@ -470,7 +470,9 @@ One request or one stop must never outlast the layer in front of it:
   `X-Forwarded-For` is ignored (0023). What shares a Docker network with a facilitator, and so
   could: the router and the metrics agent, each on a network of that facilitator's own, and its
   own project's services; for testnet also the portal, on its `db` (the tunnel and the portal left
-  its `edge` with task 0191). Never
+  its `edge` with task 0191). Accepted (2026-12-18): whoever runs code in the portal can already add
+  API keys to the registry and pay through the public address, so a forged client IP gives them
+  almost nothing more. Never
   another network's facilitator, and never the network where the tunnel reaches the router
   (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with
