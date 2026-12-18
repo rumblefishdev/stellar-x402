@@ -45,10 +45,11 @@ shape has to be made in the document too, and the hub's copy replaced.
 
 ## Callers and rate limits
 
-Every route is open on testnet: no caller authenticates, and an API key is ignored. A `/verify`
-or `/settle` request for `stellar:pubnet` requires one (0105, "API keys on pubnet" below);
-`/supported` and `/discovery/*` are open on every network. `/links/challenge` and `/links/proof`
-need a key on every network ("Linking a payTo" below). `/verify` and `/settle` send no CORS
+On testnet most routes are open: no caller authenticates, and an API key is ignored. Two kinds of
+request need a key there too: a `/settle` of a facilitator-delegated `upto` payment, and
+`/links/challenge` and `/links/proof` ("Linking a payTo" below). A `/verify` or `/settle` request
+for `stellar:pubnet` requires one (0105, "API keys on pubnet" below); `/supported` and
+`/discovery/*` are open on every network. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
@@ -1120,13 +1121,21 @@ network: its owner is what gets linked.
    messages, or with the SDK's `Keypair.signMessage(challenge)`.
 3. `POST /links/proof` with `{"network", "payTo", "nonce", "signature"}`, the signature in base64,
    answers `{"linked": true, "payTo", "owner", "moved"}`. The challenge is used up; `moved` says
-   the link was taken from another owner, which a proof may do (ADR 0018 decision 5).
+   the link was taken from another owner, which a proof may do (ADR 0018 decision 5). A proof
+   links only while the payTo still has the owner it had when the challenge was issued, so the
+   text the payTo signed is right about whom it replaces; otherwise it answers 409
+   `link_owner_changed` and links nothing.
 
 The proof counts only from the payTo's master key, and only when its weight meets the account's
-medium threshold: a payTo whose master key is retired, or below medium in a multisig, can't link
-this way, and the operator links it on testnet with `keys link`. A contract (`C…`) payTo can't
-link yet: its proof, through a verifier contract, comes next. A `stellar.toml` proof (ADR 0018) is
-not built (slice 5 decision 4).
+medium threshold. A payTo whose master key is retired, or below medium in a multisig, can't link
+this way, and neither can a contract (`C…`) payTo yet, whose proof through a verifier contract
+comes next. On testnet the operator links either with `keys link`; **on mainnet they can't link at
+all**, so they can't take facilitator-delegated `upto` payments there: an operator's link doesn't
+count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
+Self-managed `upto` and `exact` need no link.
+
+A seller can't unlink its payTo or list its links through these routes; the operator does both on
+testnet with `keys unlink` and `keys links` (0198).
 
 | `error`                    | Status | Meaning                                                                     |
 | -------------------------- | ------ | --------------------------------------------------------------------------- |
@@ -1138,6 +1147,7 @@ not built (slice 5 decision 4).
 | `link_challenge_unknown`   | 400    | no open challenge has this nonce: never issued, used, replaced or deleted   |
 | `link_challenge_expired`   | 400    | the challenge's five minutes are over; ask for a new one                    |
 | `link_owner_mismatch`      | 403    | the challenge was issued to another key's owner                             |
+| `link_owner_changed`       | 409    | the payTo's owner changed since the challenge; ask for a new one            |
 | `link_payto_mismatch`      | 400    | the challenge was issued for another payTo                                  |
 | `link_signature_invalid`   | 400    | not the payTo's SEP-53 signature of the challenge                           |
 | `link_payto_not_found`     | 400    | the payTo has no account on this network                                    |
@@ -1145,7 +1155,8 @@ not built (slice 5 decision 4).
 | `rpc_unavailable`          | 503    | the account couldn't be read; send the same proof again after `Retry-After` |
 
 The logs name the owner, the payTo and the nonce of each challenge and proof (`link_challenge`,
-`link_proof`), never the challenge's text or the signature. `LINK_DOMAIN`
+`link_proof`), and the owner a move took the link from (`previous`), never the challenge's text
+or the signature. `LINK_DOMAIN`
 (`x402-facilitator.sorobanscan.com` by default) is the hostname each challenge names.
 
 ## `/discovery/resources`
