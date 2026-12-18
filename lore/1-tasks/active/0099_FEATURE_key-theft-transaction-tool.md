@@ -202,6 +202,14 @@ against the code first.
     landed says so, instead of "nothing to move: no channel and no fee account".
 34. **A failed transaction names its first failing operation,** e.g. `txFailed: operation 5
     accountMergeHasSubEntries` (Stan's nit).
+35. **An old fee account at the largest sequence number moves in fallback mode** (Stan's
+    re-review, at `ee3ad50e`). The old key alone can bump the sequence to `INT64_MAX`, and such an
+    account sources no transaction, since one takes its sequence plus one: the plan stayed intact
+    (decision 31 only left the merge out), and every rerun failed with no channel moved. Fallback
+    sources the move from the new account; the merge stays out, as `mergeBlocker` still refuses
+    the sequence. Any lower sequence still sources a transaction, so it stays intact. This narrows
+    decision 28's intact mode, and doesn't undo decision 31's rejection, which was about a merge
+    that can't apply, not a source that can't sign.
 
 ## Acceptance Criteria
 
