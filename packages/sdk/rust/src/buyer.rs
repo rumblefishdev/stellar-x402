@@ -52,6 +52,10 @@ const LEDGER_LAG: u64 = 10;
 /// Our facilitator's `SETTLE_MIN_VALIDITY_LEDGERS`: it refuses a `deadline` fewer than this many
 /// ledgers after its now, since a settlement sent then would land after it.
 const MIN_VALIDITY_LEDGERS: u64 = 2;
+/// How many ledgers a facilitator's RPC may be ahead of the buyer's: its now is that much later,
+/// and the window must still leave it [`MIN_VALIDITY_LEDGERS`]. [`LEDGER_LAG`] covers an RPC as
+/// far behind.
+const AHEAD_LEDGERS: u64 = 2;
 /// The UptoProxy's cap on an allowance's life (`MAX_ALLOWANCE_LEDGERS`): a later expiry is never
 /// settled.
 const MAX_ALLOWANCE_LEDGERS: u128 = 17_280;
@@ -483,8 +487,10 @@ impl Buyer {
 
         let seconds = terms.max_timeout_seconds;
         // The window ends `LEDGER_LAG` early, and a facilitator refuses one that ends too soon to
-        // settle in: such terms can never be paid.
-        let shortest = LEDGER_LAG + (MIN_VALIDITY_LEDGERS * close_millis).div_ceil(1000);
+        // settle in, by its own now, which may be `AHEAD_LEDGERS` later than the buyer's: 30 s
+        // at 5 s ledgers. Shorter terms could be refused, so they are not signed.
+        let shortest =
+            LEDGER_LAG + ((MIN_VALIDITY_LEDGERS + AHEAD_LEDGERS) * close_millis).div_ceil(1000);
         if seconds <= shortest {
             return Err(BuyerError::Terms(format!(
                 "maxTimeoutSeconds is too short to settle in: {seconds} s, and at least \

@@ -457,7 +457,8 @@ let payment = buyer.pay(required).await?;
   refusal is the error, `BuyerError::AboveLimit` for these.
 - Two refusals come only once the network is read, after the entry is chosen, and are the error
   then: a `maxTimeoutSeconds` longer than an allowance lasts (17,280 ledgers) and one too short to
-  settle in (10 s and two ledgers, the facilitator's least).
+  settle in: 30 s or less at 5 s ledgers, the 10 s the window starts early, two ledgers for a
+  facilitator whose RPC is ahead of the buyer's, and the two it wants left to settle in.
 - When a 402 offers both schemes the buyer pays the first it can, in the seller's order, the order
   of preference x402 gives `accepts` and the one upstream's `x402Client` picks by.
 - The buyer builds the one entry the scheme's spec describes, `settle_upto` on the network's
@@ -465,7 +466,8 @@ let payment = buyer.pay(required).await?;
   simulated, since every part of it is the terms' or the buyer's own. It asks the RPC for two
   things: the latest ledger, and the network's ledger close time (CAP-0070, as the spec asks, not
   5 s assumed). The window starts at the latest ledger's close time less 10 s, the facilitator's
-  "now" on an RPC up to two ledgers behind, and lasts `maxTimeoutSeconds`; the allowance and the
+  "now" on an RPC up to two ledgers behind, and lasts `maxTimeoutSeconds`, so a facilitator up to
+  two ledgers either way takes it; the allowance and the
   signature expire `ceil(maxTimeoutSeconds / ledgerCloseSeconds)` ledgers after the latest, at
   most the contract's 17,280. The payment ID and the Soroban nonce are random, from the operating
   system (`getrandom`).

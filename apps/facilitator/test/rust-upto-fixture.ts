@@ -59,7 +59,8 @@ interface Case {
 
 const cases: Case[] = [
   {
-    // Self-managed: the seller's own account authorizes the amount. Testnet's close time today.
+    // Self-managed: a G receiver authorizer of the seller's, not payTo itself. Testnet's close
+    // time today.
     name: "USDC, a G receiver authorizer, 5 s ledgers",
     asset: USDC,
     payTo: PAY_TO,
@@ -82,6 +83,19 @@ const cases: Case[] = [
     closeMs: 4500,
     nonce: "9223372036854775807",
     paymentId: Buffer.alloc(32, 0xfe),
+  },
+  {
+    // The shortest window the buyer signs at 5 s ledgers: 10 s of lag, two ledgers for a
+    // facilitator ahead of it and two left to settle in, and a second more.
+    name: "XLM, the shortest window the buyer signs, 5 s ledgers",
+    asset: XLM,
+    payTo: PAY_TO,
+    receiverAuthorizer: authorizer,
+    max: "1000",
+    maxTimeoutSeconds: 31,
+    closeMs: 5000,
+    nonce: "42",
+    paymentId: Buffer.alloc(32, 0x31),
   },
 ];
 
