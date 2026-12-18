@@ -1795,9 +1795,13 @@ sudo systemd-creds decrypt --name=cloudwatch-agent-key "$c/cloudwatch-agent-key.
   openssl req -new -key /dev/stdin -subj /CN=x402-cloudwatch-agent-production \
     -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature' \
     -addext 'extendedKeyUsage=clientAuth'   # the CSR, for the CA holder
+sudo systemd-creds decrypt --name=cloudwatch-agent-key "$c/cloudwatch-agent-key.$d.cred" - |
+  openssl pkey -pubout -outform DER | openssl dgst -sha256 -r   # the public key's hash
 ```
 
-The CA holder signs the CSR for the same CN (soroban-block-explorer's
+Post the hash from your own account in the task or pull request that asks for the certificate: the
+CA holder compares it with the CSR's before signing, so a CSR swapped on the way gets no
+certificate. The CA holder signs the CSR for the same CN (soroban-block-explorer's
 `docs/runbooks/internal-ca-and-certificates.md`, "Sign a CSR"), never with `issue-client-cert.sh`,
 which would make a second key. The certificate goes through a pull request to `deploy/production`.
 Once its deploy has ended, in one sitting: the key first, since the playbook refuses a certificate
