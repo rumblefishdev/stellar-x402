@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   assertApiKey,
   assertApiKeyOwner,
+  assertChallenge,
   assertPayTo,
   assertSealedKey,
   type AccountPlanRecord,
@@ -10,6 +11,8 @@ import {
   type ApiKeyRecord,
   type ApiKeyStore,
   type OwnerKeys,
+  type PayToChallenge,
+  type PayToChallengeStore,
   type PayToLink,
   type PayToOwnerStore,
   type SealedKeyStore,
@@ -469,6 +472,11 @@ export class MemoryPayToOwnerStore implements PayToOwnerStore {
     return Promise.resolve({ linked: true });
   }
 
+  /** Sets the payTo's link, replacing any other owner's: a proof's write, for the challenge fake. */
+  put(link: PayToLink): void {
+    this.links.set(link.payTo, { ...link });
+  }
+
   unlink(payTo: string): Promise<string | undefined> {
     const owner = this.links.get(payTo)?.owner;
     this.links.delete(payTo);
@@ -568,6 +576,160 @@ export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<Pa
         RangeError,
       );
       expect(await store.list()).toEqual([]);
+    });
+  });
+}
+
+/** The challenges in memory, linking into `owners`; it passes the PostgreSQL adapter's contract. */
+export class MemoryPayToChallengeStore implements PayToChallengeStore {
+  private readonly challenges = new Map<string, PayToChallenge>();
+
+  constructor(private readonly owners: MemoryPayToOwnerStore) {}
+
+  issue(challenge: PayToChallenge, now: number): Promise<void> {
+    try {
+      assertChallenge(challenge);
+    } catch (error) {
+      return Promise.reject(error as Error);
+    }
+    for (const [nonce, held] of this.challenges) {
+      if (
+        held.expiresAt <= now ||
+        (held.owner === challenge.owner && held.payTo === challenge.payTo)
+      )
+        this.challenges.delete(nonce);
+    }
+    this.challenges.set(challenge.nonce, { ...challenge });
+    return Promise.resolve();
+  }
+
+  challengeOf(nonce: string): Promise<PayToChallenge | undefined> {
+    const challenge = this.challenges.get(nonce);
+    return Promise.resolve(challenge && { ...challenge });
+  }
+
+  async prove({
+    nonce,
+    proof,
+    now,
+  }: Parameters<PayToChallengeStore["prove"]>[0]): ReturnType<PayToChallengeStore["prove"]> {
+    const challenge = this.challenges.get(nonce);
+    if (!challenge || challenge.expiresAt <= now) return { proved: false };
+    this.challenges.delete(nonce);
+    const previous = (await this.owners.linkOf(challenge.payTo))?.owner;
+    this.owners.put({ payTo: challenge.payTo, owner: challenge.owner, proof, linkedAt: now });
+    return { proved: true, previous };
+  }
+}
+
+/**
+ * Behaviour every `PayToChallengeStore` must have, with the `PayToOwnerStore` its proofs link
+ * into; `make` must return both empty.
+ */
+export function payToChallengeStoreContract(
+  make: () =>
+    | { challenges: PayToChallengeStore; owners: PayToOwnerStore }
+    | Promise<{ challenges: PayToChallengeStore; owners: PayToOwnerStore }>,
+) {
+  describe("PayToChallengeStore contract (task 0015 slice 5)", () => {
+    const PAY_TO = `G${"A".repeat(55)}`;
+    const OTHER = `G${"B".repeat(55)}`;
+    const nonce = (n: number) => n.toString(16).padStart(64, "0");
+    const challenge = (over: Partial<PayToChallenge> = {}): PayToChallenge => ({
+      nonce: nonce(1),
+      owner: "discord:111",
+      payTo: PAY_TO,
+      text: "link this payTo",
+      expiresAt: 1_000,
+      ...over,
+    });
+    let challenges: PayToChallengeStore;
+    let owners: PayToOwnerStore;
+    beforeEach(async () => {
+      ({ challenges, owners } = await make());
+    });
+
+    it("stores a challenge and reads it back by its nonce", async () => {
+      await challenges.issue(challenge(), 0);
+      expect(await challenges.challengeOf(nonce(1))).toEqual(challenge());
+      expect(await challenges.challengeOf(nonce(2))).toBeUndefined();
+    });
+
+    it("keeps one open challenge per owner and payTo, the newest", async () => {
+      await challenges.issue(challenge(), 0);
+      await challenges.issue(challenge({ nonce: nonce(2), text: "again" }), 1);
+      expect(await challenges.challengeOf(nonce(1))).toBeUndefined();
+      expect((await challenges.challengeOf(nonce(2)))?.text).toBe("again");
+      // Another owner, or another payTo, keeps its own.
+      await challenges.issue(challenge({ nonce: nonce(3), owner: "discord:222" }), 2);
+      await challenges.issue(challenge({ nonce: nonce(4), payTo: OTHER }), 3);
+      expect(await challenges.challengeOf(nonce(2))).toBeDefined();
+      expect(await challenges.challengeOf(nonce(3))).toBeDefined();
+      expect(await challenges.challengeOf(nonce(4))).toBeDefined();
+    });
+
+    it("deletes the expired challenges when it issues one", async () => {
+      await challenges.issue(challenge({ expiresAt: 100 }), 0);
+      await challenges.issue(challenge({ nonce: nonce(2), payTo: OTHER, expiresAt: 500 }), 100);
+      expect(await challenges.challengeOf(nonce(1))).toBeUndefined();
+      expect(await challenges.challengeOf(nonce(2))).toBeDefined();
+    });
+
+    it("links the payTo to the challenge's owner, once", async () => {
+      await challenges.issue(challenge(), 0);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 10 })).toEqual({
+        proved: true,
+        previous: undefined,
+      });
+      expect(await owners.linkOf(PAY_TO)).toEqual({
+        payTo: PAY_TO,
+        owner: "discord:111",
+        proof: "sep53",
+        linkedAt: 10,
+      });
+      // The challenge is used up: the same proof again links nothing.
+      expect(await challenges.challengeOf(nonce(1))).toBeUndefined();
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 11 })).toEqual({
+        proved: false,
+      });
+    });
+
+    it("moves a link from another owner, naming it", async () => {
+      await owners.link({ payTo: PAY_TO, owner: "operator:acme", proof: "operator", now: 1 });
+      await challenges.issue(challenge(), 2);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 3 })).toEqual({
+        proved: true,
+        previous: "operator:acme",
+      });
+      expect((await owners.linkOf(PAY_TO))?.owner).toBe("discord:111");
+    });
+
+    it("refuses a challenge that expired, and links nothing", async () => {
+      await challenges.issue(challenge({ expiresAt: 100 }), 0);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 100 })).toEqual({
+        proved: false,
+      });
+      expect(await owners.linkOf(PAY_TO)).toBeUndefined();
+    });
+
+    it("refuses a replaced challenge, and links nothing", async () => {
+      await challenges.issue(challenge(), 0);
+      await challenges.issue(challenge({ nonce: nonce(2) }), 1);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 2 })).toEqual({
+        proved: false,
+      });
+      expect(await owners.linkOf(PAY_TO)).toBeUndefined();
+    });
+
+    it.each([
+      ["a nonce that isn't 64 hex digits", { nonce: "abc" }],
+      ["an owner without a kind", { owner: "acme" }],
+      ["a lower-case payTo", { payTo: `g${"a".repeat(55)}` }],
+      ["an empty text", { text: "" }],
+      ["a text over the limit", { text: "x".repeat(1025) }],
+    ])("refuses %s and stores nothing", async (_name, over) => {
+      await expect(challenges.issue(challenge(over), 0)).rejects.toThrow(RangeError);
+      expect(await challenges.challengeOf(challenge(over).nonce)).toBeUndefined();
     });
   });
 }
