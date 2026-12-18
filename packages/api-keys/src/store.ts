@@ -140,6 +140,11 @@ export interface PayToChallenge {
   text: string;
   /** Milliseconds since the epoch; the challenge counts only before it. */
   expiresAt: number;
+  /**
+   * The payTo's owner when the challenge was issued, `undefined` for none: what `text` told the
+   * signer it replaces. A proof links only while the payTo still has this owner.
+   */
+  seenOwner: string | undefined;
 }
 
 /**
@@ -161,13 +166,19 @@ export interface PayToChallengeStore {
   challengeOf(nonce: string): Promise<PayToChallenge | undefined>;
   /**
    * In one transaction: deletes the challenge, if it is still there and not expired at `now`, and
-   * links its payTo to its owner with `proof`, in place of any other owner (ADR 0018 decision 5).
-   * Resolves the owner the payTo had before, `undefined` when it had none, or `proved: false`,
-   * writing nothing, when the challenge was gone.
+   * links its payTo to its owner with `proof`, in place of any other owner (ADR 0018 decision 5),
+   * but only while the payTo's owner is still the challenge's `seenOwner`: a link that changed
+   * since would move without the warning the signed text should carry (review of slice 5 PR 1,
+   * D1). Resolves the owner the payTo had before, `undefined` when it had none; or `proved:
+   * false` and why: `gone` when the challenge wasn't there (writing nothing), `owner_changed`
+   * when the payTo's owner changed (the challenge is used up, the link stays).
    */
   prove(proof: {
     nonce: string;
     proof: PayToProof;
     now: number;
-  }): Promise<{ proved: true; previous: string | undefined } | { proved: false }>;
+  }): Promise<
+    | { proved: true; previous: string | undefined }
+    | { proved: false; reason: "gone" | "owner_changed" }
+  >;
 }

@@ -614,11 +614,15 @@ export class MemoryPayToChallengeStore implements PayToChallengeStore {
     now,
   }: Parameters<PayToChallengeStore["prove"]>[0]): ReturnType<PayToChallengeStore["prove"]> {
     const challenge = this.challenges.get(nonce);
-    if (!challenge || challenge.expiresAt <= now) return { proved: false };
+    if (!challenge || challenge.expiresAt <= now) return { proved: false, reason: "gone" };
     this.challenges.delete(nonce);
-    const previous = (await this.owners.linkOf(challenge.payTo))?.owner;
+    const current = (await this.owners.linkOf(challenge.payTo))?.owner;
+    // A link that appeared or moved since the challenge was issued stays; one that went is
+    // written afresh, replacing nobody.
+    if (current !== undefined && current !== challenge.seenOwner)
+      return { proved: false, reason: "owner_changed" };
     this.owners.put({ payTo: challenge.payTo, owner: challenge.owner, proof, linkedAt: now });
-    return { proved: true, previous };
+    return { proved: true, previous: current };
   }
 }
 
@@ -641,6 +645,7 @@ export function payToChallengeStoreContract(
       payTo: PAY_TO,
       text: "link this payTo",
       expiresAt: 1_000,
+      seenOwner: undefined,
       ...over,
     });
     let challenges: PayToChallengeStore;
@@ -691,12 +696,13 @@ export function payToChallengeStoreContract(
       expect(await challenges.challengeOf(nonce(1))).toBeUndefined();
       expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 11 })).toEqual({
         proved: false,
+        reason: "gone",
       });
     });
 
-    it("moves a link from another owner, naming it", async () => {
+    it("moves a link from the owner the challenge saw, naming it", async () => {
       await owners.link({ payTo: PAY_TO, owner: "operator:acme", proof: "operator", now: 1 });
-      await challenges.issue(challenge(), 2);
+      await challenges.issue(challenge({ seenOwner: "operator:acme" }), 2);
       expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 3 })).toEqual({
         proved: true,
         previous: "operator:acme",
@@ -708,6 +714,7 @@ export function payToChallengeStoreContract(
       await challenges.issue(challenge({ expiresAt: 100 }), 0);
       expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 100 })).toEqual({
         proved: false,
+        reason: "gone",
       });
       expect(await owners.linkOf(PAY_TO)).toBeUndefined();
     });
@@ -717,8 +724,56 @@ export function payToChallengeStoreContract(
       await challenges.issue(challenge({ nonce: nonce(2) }), 1);
       expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 2 })).toEqual({
         proved: false,
+        reason: "gone",
       });
       expect(await owners.linkOf(PAY_TO)).toBeUndefined();
+    });
+
+    // The signed text said whom the link replaces (slice 5 decision 8): a link that appeared or
+    // moved since must not move without that warning (review of slice 5 PR 1, D1).
+    it("refuses when a link appeared since the challenge saw none, and keeps it", async () => {
+      await challenges.issue(challenge(), 0);
+      await owners.link({ payTo: PAY_TO, owner: "operator:acme", proof: "operator", now: 1 });
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 2 })).toEqual({
+        proved: false,
+        reason: "owner_changed",
+      });
+      expect((await owners.linkOf(PAY_TO))?.owner).toBe("operator:acme");
+      // The challenge is used up: the seller asks again and sees the warning.
+      expect(await challenges.challengeOf(nonce(1))).toBeUndefined();
+    });
+
+    it("refuses when the link moved to another owner since the challenge", async () => {
+      await owners.link({ payTo: PAY_TO, owner: "operator:acme", proof: "operator", now: 1 });
+      await challenges.issue(challenge({ seenOwner: "operator:acme" }), 2);
+      await owners.unlink(PAY_TO);
+      await owners.link({ payTo: PAY_TO, owner: "operator:other", proof: "operator", now: 3 });
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 4 })).toEqual({
+        proved: false,
+        reason: "owner_changed",
+      });
+      expect((await owners.linkOf(PAY_TO))?.owner).toBe("operator:other");
+    });
+
+    it("links a payTo whose seen owner unlinked since, replacing nobody", async () => {
+      await owners.link({ payTo: PAY_TO, owner: "operator:acme", proof: "operator", now: 1 });
+      await challenges.issue(challenge({ seenOwner: "operator:acme" }), 2);
+      await owners.unlink(PAY_TO);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 3 })).toEqual({
+        proved: true,
+        previous: undefined,
+      });
+      expect((await owners.linkOf(PAY_TO))?.owner).toBe("discord:111");
+    });
+
+    it("relinks a payTo its own owner holds, replacing nobody else", async () => {
+      await owners.link({ payTo: PAY_TO, owner: "discord:111", proof: "operator", now: 1 });
+      await challenges.issue(challenge({ seenOwner: "discord:111" }), 2);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 3 })).toEqual({
+        proved: true,
+        previous: "discord:111",
+      });
+      expect(await owners.linkOf(PAY_TO)).toMatchObject({ owner: "discord:111", proof: "sep53" });
     });
 
     it.each([
@@ -727,6 +782,7 @@ export function payToChallengeStoreContract(
       ["a lower-case payTo", { payTo: `g${"a".repeat(55)}` }],
       ["an empty text", { text: "" }],
       ["a text over the limit", { text: "x".repeat(1025) }],
+      ["a seen owner without a kind", { seenOwner: "acme" }],
     ])("refuses %s and stores nothing", async (_name, over) => {
       await expect(challenges.issue(challenge(over), 0)).rejects.toThrow(RangeError);
       expect(await challenges.challengeOf(challenge(over).nonce)).toBeUndefined();
