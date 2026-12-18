@@ -120,7 +120,7 @@ async fn rpc_of(case: &Value) -> FakeRpc {
 async fn a_buyer_signs_the_upto_entry_our_facilitator_builds() {
     let facilitators = facilitators();
     let cases = facilitators["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 2);
+    assert_eq!(cases.len(), 3);
 
     for case in cases {
         let name = case["name"].as_str().unwrap();
@@ -421,9 +421,10 @@ async fn a_window_is_signed_only_when_a_facilitator_can_settle_in_it() {
         matches!(&error, BuyerError::Terms(text) if text.contains("17280")),
         "{error:?}"
     );
-    // The window ends 10 s early, and a facilitator wants two ledgers of 5 s left in it.
-    assert!(paid(21).await.is_ok());
-    for seconds in [20, 10, 1] {
+    // The window ends 10 s early, and a facilitator two ledgers of 5 s ahead of the buyer's RPC
+    // still wants two ledgers left in it: 10 + 10 + 10 s.
+    assert!(paid(31).await.is_ok());
+    for seconds in [30, 21, 20, 10, 1] {
         let error = paid(seconds).await.unwrap_err();
         assert!(
             matches!(&error, BuyerError::Terms(text) if text.contains("too short")),
