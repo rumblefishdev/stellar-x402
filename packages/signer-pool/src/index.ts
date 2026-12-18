@@ -30,6 +30,14 @@ export {
   type CreateChannelsOptions,
 } from "./setup.js";
 export {
+  MAX_MOVE_CHANNELS,
+  NEW_KEY_STARTING_BALANCE,
+  buildMoveKeyTx,
+  type MoveKeyMode,
+  type MoveKeyOptions,
+  type MoveKeyTx,
+} from "./move-key.js";
+export {
   SubmitterStats,
   type RefusalReason,
   type SubmitterEvent,

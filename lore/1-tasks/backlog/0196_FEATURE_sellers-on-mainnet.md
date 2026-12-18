@@ -20,6 +20,12 @@ history:
     note: >
       Mainnet's catalog is seeded, ahead of the rest, as it needs none of the three tasks: 1,553
       listings from 18 hosts, all `exact`. Both networks stayed ready during the run.
+  - date: "2026-12-18"
+    status: backlog
+    who: karolkow
+    note: >
+      Decided where a new seller gets a testnet key: the portal issues keys for both networks, with
+      a second copy of it on mainnet's database. Testnet's portal stays where it is.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -33,7 +39,7 @@ GitHub.
 ## Context
 
 - It starts once 0191 (alarms), 0194 (testnet's API key) and 0195 (funds, channels, backups) are done.
-- The first seller gets its key by hand, from mainnet's registry; the portal's move lets every seller
+- The first seller gets its key by hand, from mainnet's registry; mainnet's portal lets every seller
   take one.
 
 ## Implementation
@@ -55,16 +61,19 @@ Moved from 0171:
   from the switch on mainnet's process answers, and counts, malformed traffic.
 - The router passes on a facilitator's `/supported` kinds as they come
   (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
-- The portal and its role move to mainnet's database, and the keys issued in testnet's registry move
-  with it unchanged: nobody who took a key has to take a new one or edit their code. Copy the rows
-  of `api_keys`, `api_key_copies` and `account_plans`, and keep the portal's `KEY_ENCRYPTION_KEY`: a
-  sealed copy opens only under it. No key is issued or revoked between the copy and the portal's
-  move. Decide how the rows are checked before the copy: whoever broke into testnet's facilitator
-  could have added a key or raised a plan there (threat model, "Router"). Re-count the keys then.
-  With it, testnet's facilitator stops asking for a key and a payTo link on facilitator-delegated
-  `upto`, since its registry gets no portal keys after the move (ADR 0018 decision 6).
-- Decide where a new seller gets a testnet key after the portal's move: 0194 makes testnet ask for
-  one from its own registry, and the moved portal writes to mainnet's alone.
+- The portal issues keys for both networks (the owner, 2026-12-18), since testnet asks for a key
+  from its own registry (0194). Testnet's portal stays on testnet's database. A second copy of it,
+  with a role of its own, runs on mainnet's: the portal takes one database from its config and names
+  no network in its code. The hub calls both portals, and the tunnel gets the second one's address.
+- The keys issued in testnet's registry before that are copied to mainnet's unchanged: nobody who
+  took a key has to take a new one or edit their code. Copy the rows of `api_keys`,
+  `api_key_copies` and `account_plans`, and give mainnet's portal the same `KEY_ENCRYPTION_KEY`: a
+  sealed copy opens only under it. No key is issued or revoked between the copy and the start of
+  mainnet's portal. Decide how the rows are checked before the copy: whoever broke into testnet's
+  facilitator could have added a key or raised a plan there (threat model, "Router"). Re-count the
+  keys then.
+- Testnet keeps asking for a key and a payTo link on facilitator-delegated `upto`, since its registry
+  still gets the portal's keys. #370 corrects ADR 0018 decision 6, which said it would stop.
 - Done on 2026-12-17: the mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs bring their x402 offers to mainnet: the API hub, the explorer's API and
@@ -77,6 +86,8 @@ Moved from 0171:
 
 ## Acceptance Criteria
 
+- [ ] A new seller takes a key for testnet and one for mainnet from the hub, and each settles a payment
+      on its own network
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
 - [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
       owner
