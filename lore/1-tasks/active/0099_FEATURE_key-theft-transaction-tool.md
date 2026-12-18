@@ -173,6 +173,36 @@ Decided by okarcz on 2026-12-17, before any code.
     transaction signed by the old key is refused" is checked this way, and by hand in the
     rehearsal.
 
+## Decisions (Stan's review of #395)
+
+Decided by okarcz on 2026-12-18, on Stan's review of #395 (at `2cd590ed`). Each point was checked
+against the code first.
+
+31. **A merge the chain would refuse is left out, and intact mode still moves the channels.**
+    `accountMerge` fails for an account with a trustline, offer or data entry (signers don't
+    count), one that sponsors entries, `AUTH_IMMUTABLE`, or a sequence at the next ledger's
+    starting sequence, and the old key alone can cause each. One failed operation fails the whole
+    transaction, so a thief's trustline stopped every channel's swap, on every rerun. The plan
+    reads the four from the old fee account and the latest ledger, and plans no merge when one
+    applies, in intact and in fallback mode; the output says why, and what the old fee account
+    holds stays there, where the stolen key could take it anyway. This narrows decisions 9 and 28
+    ("intact always merges"). Rejected: fallback when the merge can't apply (it waits for the
+    outside wallet, and the old XLM is lost either way).
+32. **A swap sets the channel's thresholds back to 0** in the operation that adds the new key. A
+    thief who raised a channel's thresholds and the old key's weight left the new key, at weight
+    1, below them: the channel's 1.5 XLM locked for good. The old key's signature, checked before
+    any operation applies (decision 10), covers the change. Rejected: counting such a channel as
+    lost.
+33. **After the send, the CLI never says "nothing moved" unless it knows.** It prints the hash
+    before sending; a send that throws says the transaction may have reached the network, with
+    its hash. It reads the result through RPC errors, and judges the time bound by the RPC's
+    latest ledger close time (`cannotLand`, as the pool does), not the local clock; past the bound
+    plus 10 minutes on the local clock without an answer, it says it can't tell. A failed read in
+    the check after says the move landed and not to run it again. A rerun after a move that
+    landed says so, instead of "nothing to move: no channel and no fee account".
+34. **A failed transaction names its first failing operation,** e.g. `txFailed: operation 5
+    accountMergeHasSubEntries` (Stan's nit).
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
