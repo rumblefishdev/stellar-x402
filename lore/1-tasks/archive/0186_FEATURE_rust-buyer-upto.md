@@ -2,7 +2,7 @@
 id: "0186"
 title: "Rust buyer: pay with upto, and sign the newer address credentials"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 3
 related_adr: ["0001"]
@@ -34,6 +34,15 @@ history:
       The second criterion's reference is our facilitator's own client entry, not an upstream or
       0163 client: `@x402/stellar` 2.34.0 has no `upto`, x402-foundation/x402#3781 is open and 0163
       is in the backlog. The comparison with those moves to Future Work.
+  - date: "2026-12-18"
+    status: completed
+    who: akot
+    note: >
+      PR #403 merged. All three criteria met: settled on testnet, the entry held byte for byte to
+      the facilitator's, and the first kind of credentials kept with the reason written down.
+      After karczuRF's review the shortest window counts a facilitator two ledgers ahead (31 s at
+      5 s ledgers). The comparison with an upstream or 0163 client stays in Future Work, for 0163
+      or upstream once either builds an `upto` entry.
 ---
 
 # Rust buyer: pay with upto, and sign the newer address credentials
