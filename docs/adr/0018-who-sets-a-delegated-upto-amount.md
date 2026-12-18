@@ -2,6 +2,9 @@
 
 - Status: proposed
 - Date: 2026-12-09 (task 0015)
+- Amended: 2026-12-18 (task 0015 slice 5): the facilitator, not the portal, issues the challenge
+  and checks the proof, through `/links/challenge` and `/links/proof`; the SEP-53 proof is built,
+  the C account's comes next, and the `stellar.toml` proof is not built.
 
 ## Context
 
@@ -36,7 +39,8 @@
    call.
 3. **One owner per payTo.** An owner may link several payTo accounts; a payTo has at most one owner.
 4. **The seller proves once that it controls the payTo,** by answering a challenge the facilitator
-   issues. The challenge names the facilitator's domain, what the signature is for ("link payTo X
+   issues, through two routes called with the seller's API key, whose owner is the one linked:
+   `POST /links/challenge` and `POST /links/proof` (task 0015 slice 5). The challenge names the facilitator's domain, what the signature is for ("link payTo X
    to owner Y on facilitator Z"), the network and a random nonce, and expires after a few minutes,
    so a wallet shows what is being signed and a phishing page can't pass it off as a sign-in. The
    proof depends on the account:
@@ -45,8 +49,8 @@
      master key only, so the facilitator reads the account and accepts the proof only when the
      master key's weight meets its medium threshold. A retired master key (weight 0), or one
      below medium in a multisig, proves nothing.
-   - **G account, `stellar.toml`:** the domain in the payTo's on-chain `home_domain` lists the
-     owner for that payTo. A `stellar.toml` at any other domain counts for nothing. The
+   - **G account, `stellar.toml` (not built, task 0015 slice 5 decision 4):** the domain in the
+     payTo's on-chain `home_domain` lists the owner for that payTo. A `stellar.toml` at any other domain counts for nothing. The
      facilitator fetches it through `guardedFetch`, since the account owner chooses the domain.
    - **C account, a SEP-45-like proof:** the contract authorizes the challenge through its own
      `__check_auth`, checked by an enforcing simulation; a recording simulation checks no signature
@@ -71,8 +75,12 @@
 
 ## Consequences
 
-- **The portal gets a claim flow** (challenge, proof, link, unlink), and the operator's key script
-  the same steps for `operator:` owners.
+- **The facilitator serves the claim flow** (task 0015 slice 5 decision 2): `/links/challenge`
+  and `/links/proof`, behind an API key on every network, with their own rate limit, and a rule
+  in the router that sends them to the network their body names. The portal is not in the path:
+  the key already names the owner, so no service vouches for one to another, and the portal needs
+  no RPC. A portal page may call the two routes later. The operator links on mainnet the same way,
+  with an `operator:` key; `keys link` stays for testnet.
 - **Revoking a key stops its owner's delegated settlements** from the next request, since `admit`
   reads the registry on every request. A seller that loses its key gets a new one and keeps its
   links.
@@ -109,6 +117,9 @@
   owner has left or lost its account.
 - **An operator links C accounts by hand.** Simple while C sellers are rare, but manual and based on
   trust.
+- **The claim flow in the portal** (the ADR's first text): the check in `packages/api-keys`,
+  called by the portal and the operator's script. The portal would need an RPC, and the work sits
+  in another lane (task 0015 slice 5 decision 2).
 - **After 0171, the portal writes both registries,** so testnet keeps the check. A second
   `DATABASE_URL` and claim flow in the portal, and a seller claims each payTo once per network.
 - **A `stellar.toml` proof moves a link too.** Simpler, but a domain's next controller takes the
