@@ -10,7 +10,7 @@
  *    weight, a fresh proof: `link_master_key_too_weak`, read from the chain.
  *
  * Env: DATABASE_URL, optional: the compose database by default. The run uses a schema of its own,
- * `links_live`, made afresh. Keys and the challenge text stay out of the output.
+ * `links_live`, made afresh and dropped at the end. Keys and the challenge text stay out of the output.
  *
  *   cd apps/facilitator && npx tsx test/live/links-testnet.ts
  *
@@ -42,7 +42,6 @@ async function main() {
   const admin = new pg.Pool({ connectionString: base.toString(), max: 1 });
   await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   await admin.query(`CREATE SCHEMA ${SCHEMA}`);
-  await admin.end();
   base.searchParams.set("options", `-c search_path=${SCHEMA}`);
   const pool = new pg.Pool({ connectionString: base.toString(), max: 5 });
   await migrate(pool);
@@ -156,6 +155,9 @@ async function main() {
   } finally {
     await app.close();
     await pool.end();
+    // Its keys and links leave the shared database with it.
+    await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await admin.end();
   }
 
   const result = {
