@@ -235,7 +235,9 @@ async fn a_seller_signs_the_amount_of_an_upto_payment_made_on_testnet() {
 /// A seller's gate asks a local facilitator, started with `UPTO_VERIFY=true`, about the `upto`
 /// payment in `UPTO_AUTHORIZATION` (the buyer's signed entry), and prints what `/verify` and
 /// `/settle` answered. With `UPTO_AUTHORIZER_SECRET` the seller signs each amount itself;
-/// without it the facilitator at `FACILITATOR_ADDRESS` does.
+/// without it the facilitator at `FACILITATOR_ADDRESS` does, and the gate sends `UPTO_API_KEY`:
+/// the facilitator takes a facilitator-delegated payment only for the payTo that key's owner
+/// linked (`pnpm keys issue` and `pnpm keys link`, task 0015).
 ///
 /// The gate talks to a stand-in that lists `upto` at `/supported` and passes `/verify` and
 /// `/settle` on to `FACILITATOR_URL` as they came ([`stand_in`]).
@@ -251,9 +253,17 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     };
     let (stand_in_url, answers) = stand_in(kind).await;
 
-    let gate = PaymentGate::connect(Facilitator::new(&stand_in_url).unwrap())
-        .await
-        .unwrap();
+    let mut facilitator = Facilitator::new(&stand_in_url).unwrap();
+    match std::env::var("UPTO_API_KEY") {
+        Ok(key) => facilitator = facilitator.with_api_key(key),
+        // Since 0015 the facilitator verifies a facilitator-delegated payment only for a payTo
+        // linked to the seller's key (`invalid_upto_stellar_payto_not_linked` otherwise).
+        Err(_) if authorizer.is_none() => {
+            panic!("set UPTO_API_KEY: the seller's key, linked to UPTO_PAY_TO by `pnpm keys link`")
+        }
+        Err(_) => {}
+    }
+    let gate = PaymentGate::connect(facilitator).await.unwrap();
     let max = Price::token(XLM, var("UPTO_MAX").parse().unwrap()).unwrap();
     let paid = match authorizer {
         Some(secret) => gate.charge_up_to_signed(
@@ -296,9 +306,8 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     let verify = answers.iter().find(|(path, _)| *path == "verify");
     let verify = &verify.expect("the gate asked /verify").1;
     assert_eq!(verify["isValid"], true, "/verify: {verify}");
-    // What `/settle` answered is printed above and not judged here. Since 0015 the facilitator
-    // settles `upto`; in facilitator-delegated mode only for the payTo owner's API key, which
-    // this gate does not send. `an_upto_payment_is_settled_for_what_the_route_used` settles one.
+    // What `/settle` answered is printed above and not judged here: this test is the gate's
+    // `/verify`. `an_upto_payment_is_settled_for_what_the_route_used` judges a settlement.
     assert!(
         answers.iter().any(|(path, _)| *path == "settle"),
         "the gate asked /settle"
@@ -316,16 +325,26 @@ type Answers = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, Value)>>>;
 /// 0140), so the listing is the one part not the facilitator's own.
 #[cfg(feature = "axum")]
 async fn stand_in(extra: Value) -> (String, Answers) {
-    use axum::{extract::State, http::StatusCode, routing::post, Json};
+    use axum::{
+        extract::State,
+        http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+        routing::post,
+        Json,
+    };
 
     async fn pass_on(
         path: &'static str,
         answers: Answers,
+        headers: HeaderMap,
         body: Value,
     ) -> (StatusCode, Json<Value>) {
         let facilitator = std::env::var("FACILITATOR_URL").expect("set FACILITATOR_URL");
         let url = format!("{}/{path}", facilitator.trim_end_matches('/'));
-        let answer = reqwest::Client::new().post(url).json(&body);
+        let mut answer = reqwest::Client::new().post(url).json(&body);
+        // The seller's API key, which a facilitator-delegated `upto` payment needs (0015).
+        if let Some(key) = headers.get(AUTHORIZATION) {
+            answer = answer.header(AUTHORIZATION.as_str(), key.as_bytes());
+        }
         let answer = answer.send().await.expect("the local facilitator answers");
         let status = StatusCode::from_u16(answer.status().as_u16()).unwrap();
         let body: Value = answer.json().await.expect("a JSON answer");
@@ -341,15 +360,19 @@ async fn stand_in(extra: Value) -> (String, Answers) {
         .route("/supported", get(move || async move { Json(supported) }))
         .route(
             "/verify",
-            post(|State(answers): State<Answers>, Json(body): Json<Value>| {
-                pass_on("verify", answers, body)
-            }),
+            post(
+                |State(answers): State<Answers>, headers: HeaderMap, Json(body): Json<Value>| {
+                    pass_on("verify", answers, headers, body)
+                },
+            ),
         )
         .route(
             "/settle",
-            post(|State(answers): State<Answers>, Json(body): Json<Value>| {
-                pass_on("settle", answers, body)
-            }),
+            post(
+                |State(answers): State<Answers>, headers: HeaderMap, Json(body): Json<Value>| {
+                    pass_on("settle", answers, headers, body)
+                },
+            ),
         )
         .with_state(answers.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
