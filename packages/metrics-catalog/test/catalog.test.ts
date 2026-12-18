@@ -91,6 +91,7 @@ describe("CATALOG", () => {
       "/supported",
       "/health",
       "/discovery",
+      "/links",
       "other",
     ]);
   });
