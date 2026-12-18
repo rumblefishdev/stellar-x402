@@ -187,10 +187,10 @@ What each party must trust:
   `maxFeeStroops` (250,000 by default, ADR 0007). At verify it refuses an
   `allowance_expiration_ledger` beyond the payment window and a `signatureExpirationLedger` that
   differs from it (README, Verify step 2); at settle, in self-managed mode, it refuses a server
-  entry whose `signatureExpirationLedger` is past the client's. Like the client rule, that check
-  lives only in the spec until the facilitator's `upto` settlement (task 0015) implements it. The second check is the only bound on the signature
-  nonce's rent, so it is required, not defence in depth; the facilitator's `/verify` for `upto` is task 0015, and until
-  then the rule is enforced only by the e2e suite's `checkClientAuth`. The contract refuses an
+  entry whose `signatureExpirationLedger` is past the client's (README, Settle step 3, task 0015).
+  The second check is the only bound on the signature nonce's rent, so it is required, not defence
+  in depth; the facilitator's `/verify` and `/settle` for `upto` enforce both, as the e2e suite's
+  `checkClientAuth` does. The contract refuses an
   expiry more than 17,280 ledgers (about a day) ahead, so even a facilitator that skips the check
   pays at most about 25,000 stroops of it (ADR 0010, D11). The proxy's own extension
   is capped at 720 ledgers per settlement, about 149,000 stroops on testnet (ADR 0010, D10).
@@ -210,7 +210,8 @@ What each party must trust:
   proxy's extension, the total goes over the default ceiling, and a valid payment is refused
   before sending. Measured on testnet: 330,032 stroops for a SAC instance extended by 54,689
   ledgers, the proxy and code by 720, and an expiry at the cap. Up to about 480,000 is possible for
-  a SAC instance close to expiry (extrapolated). Task 0015 raises the `upto` ceiling for it. A busy token
+  a SAC instance close to expiry (extrapolated). `upto` has its own ceiling for it,
+  `UPTO_MAX_FEE_STROOPS` (500,000 by default, task 0015). A busy token
   rarely charges it: USDC's instance was prepaid for months on 2026-12-08, and anyone's transfer tops it up, so
   no keeper extends it (0176). A settlement that pays it can cost several times a normal one; the
   [testnet report](upto-proxy-testnet-report.md#known-limits) has the measured case. Pubnet's rent
@@ -525,8 +526,8 @@ key (0105, "API keys" below), on testnet too since 2026-12-15 (task 0171).
 
 ## API keys
 
-Scope: the API key a `/verify` or `/settle` request for `stellar:pubnet` must carry (AD-11,
-[ADR 0007](adr/0007-fee-abuse-containment.md)'s amendments of 2026-11-03 and 2026-11-13, task
+Scope: the API key a `/verify` or `/settle` request must carry, on either network (AD-11,
+[ADR 0007](adr/0007-fee-abuse-containment.md)'s amendments of 2026-11-03, 2026-11-13 and 2026-12-15, task
 0105), and its registry. A key says who calls, so the rate limiter and the account's quota and
 fee budget (0107) count a caller; it gives no right over anyone's funds, and a payment is still
 authorized only by its payer's signature. Who may get a key is the portal's rule (0106), not
@@ -839,9 +840,15 @@ plaintext.
 - **Mitigation:** It has nothing to sign with, and the payer's signature binds an `exact` payment's
   amount and `payTo`: one changed on the way fails the facilitator's checks, and a facilitator
   refuses any network but its own. The container is read-only, has no capabilities and publishes no
-  port. A key read here is revoked like a leaked one, from the next request.
-- **Residual risk:** Nothing checks yet that our workflow built the image a deploy names: task 0171
-  adds that before mainnet. A key read here spends its owner's budgets until someone notices, and
+  port. A key read here is revoked like a leaked one, from the next request. Before it pulls, the
+  server checks that our workflow built the image on `deploy/production` and signed it, for the
+  router, the portal and each facilitator, so neither a stolen deploy key nor a pushed image puts
+  other code here (task 0171, `x402-verify-image`).
+- **Residual risk:** The check is on the server only from task 0191's playbook on; until then a deploy
+  takes any image in our registry. It trusts whoever can change `deploy/production` (ADR 0011), Sigstore
+  and GitHub, and doesn't stop root on the server. A stolen deploy key can still deploy any
+  image our workflow signed: an older one, or one whose deploy nobody has approved yet, since the
+  image is signed when it is built. A key read here spends its owner's budgets until someone notices, and
   nothing shows that it was read. A forged answer goes unseen unless the seller checks the transaction on
   chain. In facilitator-delegated `upto` (ADR 0018, not served yet) the payer signs a ceiling, not
   the amount, so this attacker, who sees the seller's own key and the payment, could settle at the
@@ -876,12 +883,16 @@ and the two Lambdas off the server, the uptime probe and the check that watches 
   line's namespace is free text that no IAM condition covers, so it can add points to the
   off-server metrics too, such as a high balance, `ready` at 1 or no mismatch, to hide what the
   check reads. This is untested, but nothing stops it.
-- **Mitigation:** Each alarm on an off-server metric uses the statistic a forged point can't hide
-  a real one behind: `Minimum` for a balance and for `ready`, `Maximum` for a count. Root can't
-  stop the Lambdas from the server, and their silence is read from `AWS/Lambda`.
-- **Residual risk:** Forged points can raise false alarms. Metrics the server writes itself, such
-  as `fee_charged_stroops`, can be forged or held back; the weekly review sets the fee spend
-  against the balance, which comes from off the server.
+- **Mitigation:** Each alarm on an off-server metric's value uses the statistic a forged point can't
+  hide a real one behind: `Minimum` for a balance and for `ready`, `Maximum` for a count. Root can't
+  stop the Lambdas from the server, and their silence and their failed runs are read from
+  `AWS/Lambda` (`watch-no-invocations`, `watch-errors`), a namespace AWS keeps for itself. That a
+  metric line can't name it is untested.
+- **Residual risk:** Forged points can raise false alarms. They can also quiet `watch-silent`, the
+  alarm on one network's missing reads. `watch-errors` still fires, but it counts both networks, so
+  while one network's reads already fail, forged points can hide the other's. Metrics the server
+  writes itself, such as `fee_charged_stroops`, can be forged or held back; the weekly review sets
+  the fee spend against the balance, which comes from off the server.
 
 #### A flood of effects on our accounts
 

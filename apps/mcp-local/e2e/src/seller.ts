@@ -25,6 +25,9 @@ export async function startExampleSeller(
       PATH: process.env.PATH!,
       SELLER_ADDRESS: payTo,
       PORT: "0",
+      // The address this file dials: on every interface, macOS lets another process that binds
+      // 127.0.0.1 on the same port take the connections (0175, 0181).
+      LISTEN_HOST: "127.0.0.1",
       FACILITATOR_URL: facilitatorUrl,
       X402_API_KEY: apiKey,
     },
@@ -33,8 +36,9 @@ export async function startExampleSeller(
     let output = "";
     child.stdout!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
-      // The slash after the number: stdout can arrive cut mid-number.
-      const listening = /Paid weather API on http:\/\/localhost:(\d+)\//.exec(output);
+      // The slash after the number: stdout can arrive cut mid-number. 127.0.0.1: the seller says
+      // where it listens, so a seller on every interface never matches.
+      const listening = /Paid weather API on http:\/\/127\.0\.0\.1:(\d+)\//.exec(output);
       if (listening) resolve(listening[1]!);
     });
     child.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));

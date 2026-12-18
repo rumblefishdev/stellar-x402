@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
-import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, authorizeEntry } from "@stellar/stellar-sdk";
 import type { TransactionSigner } from "@stellar-x402/signer-pool";
+import { getNetworkPassphrase } from "@x402/stellar";
 import { Agent, request } from "undici";
 import type { Logger } from "../logger.js";
 import type { NetworkMetrics } from "../metrics.js";
+import {
+  AuthEntryRefusedError,
+  receiverEntryProblem,
+  type AuthEntrySigner,
+} from "../settlement/receiver-entry.js";
 
 /**
  * The facilitator key held in OpenBao's Transit engine (ADR 0013, task 0036): the signer sends a
@@ -70,6 +76,11 @@ interface OpenBaoSignerOptions {
   roleId: string;
   secretId: string;
   network: string;
+  /**
+   * The network's canonical UptoProxy, the one contract whose `settle_upto` the fee account
+   * consents to (0015 slice 4 decision 6). Without it, `signAuthEntry` refuses every entry.
+   */
+  uptoProxy?: string;
   logger: Pick<Logger, "info" | "error">;
   metrics: NetworkMetrics;
   /** Test seam: the clock tokens expire by. */
@@ -78,7 +89,9 @@ interface OpenBaoSignerOptions {
   checkRetryMs?: number;
 }
 
-export interface OpenBaoSigner extends TransactionSigner {
+export { AuthEntryRefusedError };
+
+export interface OpenBaoSigner extends TransactionSigner, AuthEntrySigner {
   state(): SignerState;
   /**
    * Signs a fixed value and checks it against `address`, and again while OpenBao may yet open; the
@@ -92,6 +105,9 @@ export interface OpenBaoSigner extends TransactionSigner {
 export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
   const { address, keyVersion, network, logger, metrics } = opts;
   const now = opts.now ?? Date.now;
+  // Pinned at startup: the fee account consents for this network only (ADR 0017; review of #393,
+  // decision 9).
+  const passphrase = getNetworkPassphrase(network as Parameters<typeof getNetworkPassphrase>[0]);
   const dispatcher = new Agent({ connect: { socketPath: opts.socketPath } });
   let token: { value: string; expiresAt: number } | undefined;
   let login: Promise<void> | undefined;
@@ -209,6 +225,36 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
       tx.addSignature(address, signature.toString("base64"));
       state = "ok";
       return { signedTxXdr: tx.toXDR(), signerAddress: address };
+    },
+    /**
+     * The fee account's consent to one `settle_upto` (ADR 0017 decision 1), on this signer's own
+     * network. The network and the shape are checked here, beside the key, whatever the caller
+     * checked: an entry of another shape is refused
+     * with an {@link AuthEntryRefusedError} and never reaches OpenBao. `authorizeEntry` builds the
+     * preimage, sets the expiry and checks the signature against the entry's address.
+     */
+    async signAuthEntry(entry, { clientEntry, expirationLedger, networkPassphrase }) {
+      const problem =
+        opts.uptoProxy === undefined
+          ? "this facilitator settles no facilitator-delegated upto"
+          : networkPassphrase !== passphrase
+            ? `the entry is for another network than ${network}`
+            : receiverEntryProblem(address, opts.uptoProxy, entry, clientEntry, expirationLedger);
+      if (problem) throw new AuthEntryRefusedError(`refused to sign the entry: ${problem}`);
+      let signed;
+      try {
+        signed = await authorizeEntry(
+          entry,
+          async (_preimage, hash) => signatureOf(hash),
+          expirationLedger,
+          networkPassphrase,
+        );
+      } catch (error) {
+        failed("sign", error);
+        throw error;
+      }
+      state = "ok";
+      return signed;
     },
     state: () => state,
     check,

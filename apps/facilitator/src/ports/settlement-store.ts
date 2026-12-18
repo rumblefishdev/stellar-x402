@@ -23,7 +23,10 @@ export const FINAL_SETTLEMENT_STATES: readonly SettlementState[] = [
   "refused",
 ];
 
-/** `network:payer:nonce`; the nonce is the payer auth entry's int64 nonce as a decimal string (AD-6). */
+/**
+ * `network:payer:nonce`, or `network:upto:payer:nonce` for `upto` (`settlementKey`); the nonce is
+ * the payer auth entry's int64 nonce as a decimal string (AD-6).
+ */
 export type SettlementKey = `${StellarNetwork}:${string}:${string}`;
 
 export interface SettlementRecord {
@@ -321,12 +324,18 @@ export interface SettlementStore {
    * concurrent callers wins. A reopened record takes its payer and asset's slot, as `claim` does,
    * so one balance is spent by one settlement at a time (0024): while another key of them is not
    * final it answers `busy`, and the record stays as it is.
+   *
+   * With `sent` (`upto` only, ADR 0017 decision 5, 0015 slice 4) it also moves an `expired`
+   * record, and one with hashes, as long as every attempt is `dead`: nothing sent can land any
+   * more, while the client's entry may still be valid. The hashes stay, and the new claim's are
+   * appended after them.
    */
   reopen(
     key: SettlementKey,
     fingerprint: string,
     reasons: readonly string[],
     now: number,
+    sent?: boolean,
   ): Promise<ReopenResult>;
   /**
    * Records the checks' refusal of a payment (0086), so the same payment never settles here once

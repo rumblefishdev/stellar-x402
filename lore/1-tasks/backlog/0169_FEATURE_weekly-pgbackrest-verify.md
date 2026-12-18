@@ -35,6 +35,10 @@ instead of at the quarterly restore drill or a real restore.
 - Karol's review of #292 (point 10): reading `cmdVerify` in pgBackRest 2.60.1
   (`verify.c:1885-1905`), `verify` logs `status: error` and still exits 0. A timer that trusts
   the exit code would always pass, so the job has to read the output.
+- `verify` doesn't report a WAL segment that is gone: on 2.60.1, with one taken out of the middle of
+  the archive, it printed nothing, and `--verbose` said `status: ok, missing: 0` (2026-12-17, on the
+  local rig). So the job also needs the check for gaps from the runbook's "The database's restore
+  drill", step 5.
 - 0118 does the same for the Borg repository of OpenBao's snapshots (weekly check, own stamp,
   0027 alarm); this task follows its pattern.
 

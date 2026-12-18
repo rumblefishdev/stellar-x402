@@ -20,8 +20,9 @@ on:
     branches: [deploy/production]
     # The router's own files only: every restart of the router is a moment without the address for
     # every network, so a promotion that only bumps the repo's dependencies doesn't restart it. A
-    # change to its own dependencies changes apps/router/package.json; a lockfile-only update
-    # reaches it with its next change, or by hand.
+    # change to its own dependencies changes apps/router/package.json; a lockfile-only update, or
+    # one of the shared image build alone (.github/actions/build-image), reaches it with its next
+    # change, or by hand.
     paths:
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
@@ -41,9 +42,6 @@ concurrency:
   group: deploy-router-production
   cancel-in-progress: false
 
-env:
-  IMAGE: ghcr.io/rumblefishdev/x402-router
-
 jobs:
   # The digest is this build's own: a tag can be overwritten by any workflow that may write
   # packages, so the deploy never reads one back.
@@ -53,30 +51,22 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # For the signature: it lets this job prove to Sigstore which workflow and branch it is.
+      id-token: write
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
+      # The server deploys only an image signed by this workflow file on deploy/production
+      # (deploy/libexec/x402-verify-image).
       - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        name: Build and sign the image
+        uses: ./.github/actions/build-image
         with:
-          context: .
-          file: apps/router/Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          app: router
 
   deploy:
     needs: image

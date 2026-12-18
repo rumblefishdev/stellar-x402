@@ -123,6 +123,31 @@ history:
       doesn't exist is refused with simulation_failed, not a 503) and, after #344's rebase-merge,
       two adaptations to develop: 0010's fixed inclusion bid and #348's required RPC_URLS. Full
       facilitator suite 1701 passed. Next: slice 3, /settle for upto.
+  - date: "2026-12-16"
+    status: active
+    who: okarcz
+    note: >
+      Adam requested changes on #391 (slice 3): three paths left a seller who served unpaid.
+      Decisions on each point recorded under "Decisions (review of #391)".
+  - date: "2026-12-17"
+    status: active
+    who: okarcz
+    note: >
+      Adam requested changes on #393 (slice 4) at f07d3014: three blockers (an AddressV2 client
+      entry never signed, a txBadSeq attempt left `sent` so the payment never reopens, a late
+      `resolved` ending a reopened claim). Decisions recorded under "Decisions (review of #393)".
+  - date: "2026-12-18"
+    status: active
+    who: okarcz
+    note: >
+      Slices 3 and 4 merged on 2026-12-17: #391 (/settle for self-managed upto) and #393
+      (facilitator-delegated upto, the owner link and the reopen after a missed bound), both
+      approved by Adam, #393 after its three blockers were rerun on testnet at its fixed head.
+      Four criteria ticked: settlement through the pool, the zero amount, upto's own fee ceiling
+      at /settle, the delegated owner check. Adam's notes on #393: the reopen metric's labels are
+      in #393 (95396f6c); the testnet env needs checking for `free <= global` before the next
+      deploy. Left: slice 5 (ADR 0018's owner proofs) and /supported, which waits on 0178 and
+      0109. #391's review follow-ups are 0193.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -309,19 +334,255 @@ proxy).
    storage is refused with `unexpected_balance_change` for now; 0146 decides whether the write
    check loosens, with a real wallet to test (code review, 2026-12-14).
 
+## Decisions (slice 3, `/settle` for self-managed `upto`)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+1. **One settler, with per-scheme parts.** `createSettler` keeps the one path for lookup, replay,
+   claim, budget, lease, records and hooks; each scheme gives its identity (`upto`: payer and nonce
+   from the client's auth entry), its checks and its contract call. Rejected: a separate `upto`
+   settler, which would copy the record rules (AD-6, 0073, 0086).
+2. **The owner check comes first,** before the record lookup, then the lookup and replay, the
+   checks and the enforcing simulation, the claim, `beforeSubmit`, the fee account's signature and
+   the submit. A stranger gets no stored answer and can't reopen a payment closed with nothing
+   sent.
+3. **Slice 3 settles self-managed mode only.** Facilitator-delegated mode is refused before any
+   record, where the owner check will be, until slice 4 builds ADR 0018's owner link. ADR 0017's
+   signing by the fee account comes with it, since only delegated mode needs it.
+4. **A zero amount is recorded as settled,** sends nothing and answers `transaction: ""` and
+   `amount: "0"` (the contract README's "Facilitator guide › Settle", step 2), so the same payment
+   can't settle again here at a higher amount.
+5. **What a self-managed settlement checks,** from the README's Settle steps 1, 3 and 4:
+   re-verify against the signed `max_amount`; `payload.receiverAuthorization`, required even for
+   0, is one address entry for `extra.receiverAuthorizer`, whose root is exactly this
+   `settle_upto` call with no sub-invocations and whose expiry is no later than the client's; an
+   enforcing simulation with both entries moves only `from` −actual and `to` +actual, leaves both
+   trees unchanged, and costs at most `UPTO_MAX_FEE_STROOPS`. A reopen repeats that simulation.
+   `beforeSubmit` gets `upto`'s ceiling as the most the facilitator can pay (ADR 0007).
+   `/supported` doesn't list `upto` yet.
+6. **Before the claim, `/settle` simulates at the actual amount, not the maximum.** One enforcing
+   simulation with both signed entries checks both signatures, both nonces, the balances and the
+   fee. The `/verify` simulation at the maximum isn't run again: a client whose balance still
+   covers the actual charge, but no longer the maximum, would be refused after the seller served.
+   The pool simulates again after the claim, as for `exact`.
+7. **An `upto` refusal at `/settle` writes no `refused` row** (0086's record). The seller adds the
+   amount and `receiverAuthorization` to the payload, so a row under the client's `payer:nonce`
+   would answer the seller's corrected call `nonce_used`: served, never paid. Without a row the
+   seller gets the reason in the response, and can retry the same entry until its allowance
+   expires, after fixing its own mistake or once a client's moved-out balance is back. The claim,
+   the host's nonce and the allowance's expiry still stop a second settlement. `/verify` before
+   serving stays the seller's protection; a client that breaks its authorization after `/verify`
+   (moves its funds, changes its signers) is the same risk as in `exact`, bounded by short windows.
+8. **A zero amount skips `beforeSubmit`:** nothing is sent and no fee is paid, so there is nothing
+   to reserve, and a free quota isn't spent on a charge of 0.
+9. **`upto` settlements aren't cataloged** until 0178 adds the catalog's schemes column:
+   `listingOf` and `onSuccess` pass them over.
+10. **One payment is the client's entry and the actual amount** (code review, okarcz, 2026-12-16).
+    The record's fingerprint leaves out `payload.receiverAuthorization`, so a seller that signs its
+    entry again repeats or reopens the same payment, and its validity is the client's entry's. A
+    bound that came too close while the call waited for a channel
+    (`settle_upto_stellar_signature_expiration_too_soon`) sent nothing and reopens: with the
+    seller's earlier expiry the seller signs again. The checks refuse a seller entry with fewer
+    than 2 ledgers left before the claim. Without this a failure after the claim left the seller
+    served and never paid: its re-signed entry was another fingerprint, `nonce_used`. The spec's
+    Settlement reopens "for the same entry and actual amount" (SHOULD).
+11. **`upto` answers with `upto`'s codes** (code review, okarcz, 2026-12-16). The pool's refusals
+    about the payment take the spec's codes (`…_unexpected_balance_change`,
+    `…_simulation_failed`, `…_fee_exceeds_maximum`), the bound our own
+    `settle_upto_stellar_signature_expiration_too_soon`, and a replay with another amount
+    `invalid_upto_stellar_payload_nonce_used`. With a `G…` client, whose signature and nonce the
+    checks read just before, a host auth error in the simulation is the seller's entry:
+    `invalid_upto_stellar_payload_receiver_authorization`. The reasons about the facilitator itself
+    (timeouts, channels, signing, the lease, the spend lane, the transaction's result) stay
+    `exact`'s, shared by both schemes.
+
+## Decisions (slice 4, `/settle` for facilitator-delegated `upto`)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+1. **Slice 4 is the settle side; the proofs are slice 5.** Slice 4 builds the owner → payTo link
+   table, the owner check, the fee account's signed entry, the shared bound and the reopen after a
+   missed bound. ADR 0018's proofs (SEP-53, the payTo's `stellar.toml`, the C account verifier
+   contract) come next, in their own slice.
+2. **Until the proofs exist, an operator links by hand,** with `keys link <owner> <payTo>`, refused
+   on pubnet. The link records `operator` as its proof, so slice 5 can tell it from a proven one.
+   Mainnet never gets a link nobody proved: the settler too counts an `operator` link on testnet
+   only, however it got into the table (code review, 2026-12-16).
+3. **The owner check comes first, then the signing,** the shared bound and the reopen, in that
+   order: the check that stops both attacks exists before the fee account signs anything.
+4. **Testnet stays keyless at `admit`, but for this one call.** `admit` reads the key for a
+   facilitator-delegated `upto` `/settle` on testnet too, so one without a key gets 401
+   `missing_api_key` (ADR 0018 decision 6; reworded after the code review, 2026-12-16). `/settle`
+   refuses a key whose owner isn't linked to the offer's payTo with its own reason, before the
+   record lookup and without a `refused` row (slice 3 decisions 2 and 7). `exact` and
+   self-managed `upto` don't change.
+5. **The link table has the payTo as its key:** payTo, owner, when it was linked and the proof, so
+   a payTo has at most one owner (ADR 0018 decision 3).
+6. **The fee account signs through `signAuthEntry`** on the signer, and the adapter checks ADR
+   0017's shape itself: the credential is the fee account, the root is `settle_upto` on the
+   canonical proxy, given to the signer at startup, with no sub-invocations, its arguments are the
+   client's signed terms at an actual amount from 0 to the maximum, and the expiry is no later
+   than the client's (arguments added in the code review, 2026-12-16).
+7. **The bound comes from a fresh ledger read after the claim:** `min(client's
+   signatureExpirationLedger, latest + MAX_VALIDITY_LEDGERS)` is both the entry's expiry and the
+   transaction's `maxLedger`, passed to the pool for this call.
+8. **A sent envelope past its bound reopens only on a strict nonce read.** The facilitator reads
+   the client's nonce entry; unused reopens the record and signs a new entry for the same amount,
+   and a failed read answers 200 `settle_exact_stellar_rpc_unavailable`, `retryable: true`,
+   rather than guess (ADR 0017 decision 5; was "503" until the review of #393, decision 2).
+9. **A retired receiver authorizer waits** (ADR 0017 decision 6). Slice 4 signs only for the
+   current fee account, so the fee account must not be rotated while facilitator-delegated `upto`
+   runs: a rotation would leave payments in flight unpaid. This must be built before mainnet
+   (0171).
+10. **Tests:** unit tests for each piece, and the live script gets the delegated cases: the
+    client's own zero `/settle`, a stranger's `/settle` at the ceiling, and the owner's paid one.
+    `/supported` still doesn't list `upto`.
+11. **Step 4, an envelope that missed its bound reopens** (decided 2026-12-16): an `upto` record
+    that ended `expired`, or later with a reason that reopens, reopens on the same fingerprint once
+    every attempt is `dead`; the checks' strict nonce read, before the claim, refuses it if the
+    nonce was used. The old hashes stay, their attempts `dead`. Reconcile judges a `claimed` record
+    as one with no hash, so it can't end a reopened one while the call signs (the simplest of the
+    two ways; the other, a reopen count on each attempt, needs a migration for a rare case). The
+    answer advises repeating the same payment. Same branch and PR as steps 1–3. No testnet case:
+    an envelope can't be made to miss its bound on demand.
+
+## Decisions (review of #391)
+
+Decided by okarcz on 2026-12-16, on Adam's review of #391 (slice 3). Each point of the review was
+checked against the code first.
+
+1. **A simulation that fails at the bound is the bound.** The pool's `prepare()` simulates before
+   it checks the bound, so a seller entry that expires while the call waits for a channel ended
+   `simulation_failed`, final: served, never paid. When the simulation fails and its
+   `latestLedger` already leaves too few ledgers before `maxLedger`, the pool throws
+   `LedgerBoundError`, and the payment reopens as `…_expiration_too_soon`. The simulation's
+   answer carries the ledger it saw, so this needs no extra read. Rejected: a fresh ledger read
+   before every simulation, and the mapping in `settle.ts`.
+2. **`/verify` for `upto` reads the settlement record.** A zero amount sends nothing, so the
+   client's nonce stays unused on chain and the same payload passed `/verify` again until its
+   allowance expired. `/verify` reads the record under `uptoIdentityOf`'s key; any record answers
+   `invalid_upto_stellar_payload_nonce_used`, one that may still reopen too: it belongs to a
+   request the seller already served, which the seller settles at `/settle`.
+3. **Self-managed mode caps the transaction's bound** at `min(seller's expiry, latest +
+   MAX_VALIDITY_LEDGERS)`, as ADR 0017 decision 2 asks; the seller's entry doesn't change. Without
+   it an envelope could hold its channel, and the shutdown drain, for up to a day. The reopen of a
+   sent envelope that missed its bound (ADR 0017 decision 5) comes with slice 4 (#393), in both
+   modes.
+4. **The proxy's deadline bounds the envelope.** `/settle` refuses a payment with fewer than
+   `SETTLE_MIN_VALIDITY_LEDGERS` ledgers' worth of seconds before its deadline, and the pool takes
+   `maxTime` next to `maxLedger`, set to the deadline, so an envelope that would land late is
+   dropped without a fee. This keeps 0073 decision 1: past the deadline the payload can't land
+   anywhere.
+5. **Wiring tests:** `createChecker` with the `"settle"` phase, and `buildSettlement` with
+   `UPTO_VERIFY` on, giving the pool `UPTO_MAX_FEE_STROOPS`.
+6. **Docs:** the stale comments, the README's `upto` rows in `/settle`'s answers, the retry advice
+   for a zero amount whose record wasn't written (the same payment reopens) and for
+   `…_expiration_too_soon` (the seller signs its entry again), and the live case that expected
+   `/settle` to refuse `upto`.
+7. **The review's follow-ups go to one backlog task**, not this PR.
+
+## Decisions (second review of #391)
+
+Decided by okarcz on 2026-12-17, on Adam's second review of #391 (at `6401b0ba`). The three
+blockers were checked against the code first; Adam reproduced each on testnet.
+
+1. **A failure at the bound reads the payer's nonce too.** Decision 1 of the first review made a
+   simulation that fails within 2 ledgers of the bound a `LedgerBoundError`, for `exact` as well,
+   and its reason wasn't one that reads the nonce (0141). A payment another facilitator landed was
+   then told to pay again. Both schemes' `…_signature_expiration_too_soon` now read it, and answer
+   `settle_exact_stellar_nonce_consumed_elsewhere` when it is used.
+2. **`upto` has its own key space:** `network:upto:payer:nonce`, at `/settle` and in `/verify`'s
+   lookup (`settlementKey`). An `exact` refusal writes its row before any signature is checked, so
+   an unsigned `exact` payload with the client's nonce closed the seller's `upto` payment for good,
+   for free. The chain still keeps one nonce to one use, whatever the scheme. No `upto` record
+   exists yet anywhere, so nothing moves. A mismatch answer takes its code from the request's
+   scheme. Rejected: `upto` taking over another scheme's `refused` row (the store's claim logic
+   changes), and a `refused` row only after the payer's signature is proved (`exact`'s 0086
+   behaviour changes on mainnet).
+3. **`/verify` asks the deadline margin too.** The client picks the deadline, so `/verify` passed
+   one `/settle` must refuse, and the request was served for free. The comment that said the
+   deadline is still `maxTimeoutSeconds` away was wrong.
+4. **Budgets and plans are checked against `UPTO_MAX_FEE_STROOPS`** while `UPTO_VERIFY` is on:
+   an `upto` settlement reserves that ceiling, so a budget between the two refused every `upto`
+   payment after `/verify` passed it.
+5. **For `upto`, every ending with nothing sent reopens** (no hash): the spend budgets, the
+   breakers, the quota, the fee ceiling, a record write, the pool's simulation and an error of ours
+   too, besides 0073's. The seller has served by then and the client's entry stays valid, so a
+   repeat runs the checks and the simulation again. This keeps slice 3 decision 7's promise ("once
+   a client's moved-out balance is back") after the claim too. A nonce used elsewhere never
+   reopens. An envelope that was sent and missed its bound reopens in #393 (ADR 0017 decision 5).
+   Rejected: only the facilitator's own refusals, and recording the limit for later.
+6. **The retry advice reads the deadline:** past it the payment can land nowhere, so "sign a new
+   payment" at once; closer than the margin, nothing is repeatable here.
+7. **Tests for the mutants that survived:** the pool's time bound with both bounds, the resend
+   loop's stop with a later `maxTime`, `upto`'s nonce used elsewhere, the `nonce_used` advice,
+   `/verify` refusing `rejected` and `expired` records, and a channel hold that ends by its time
+   bound first (`pastBound` already did; only the test was missing).
+8. **Docs:** decision 2 of the first review reads "any record"; `/verify`'s message tells the seller
+   to settle at `/settle`; the README's rows and "`upto` after serving"; the stale threat-model
+   text. The review's follow-ups are task 0193.
+
+## Decisions (review of #393)
+
+Decided by okarcz on 2026-12-17, on Adam's review of #393 (slice 4, at `f07d3014`). Each point was
+checked against `25066745`, after the rebase onto #391's second-review fixes. #391's findings 1–3
+and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) are fixed there.
+
+1. **`/verify` refuses a delegated payment whose payTo has no link that counts.** It reads the
+   link by the offer's payTo, with no key, and refuses before the seller serves: no link, or an
+   `operator` link off testnet (slice 4 decision 2). Without it the seller served and every
+   `/settle` answered `caller_not_payto_owner`. Rejected: only documenting that the link must
+   exist before serving.
+2. **A failed nonce read before a reopen answers 200 `rpc_unavailable`,** `retryable: true`, as the
+   code already does and as every other `/settle` refusal answers; slice 4 decision 8 is reworded.
+   Both refuse to guess, so neither settles twice. A test covers a read that fails or times out
+   before an `expired` record reopens. Rejected: a 503.
+3. **A refused entry shape is its own final reason, with a metric** (Adam's suggestion). After the
+   V2 fix (point 4) only a bug of ours or an attack reaches `AuthEntryRefusedError`, so it isn't
+   wrapped as `transaction_signing_failed` (`retryable: true`, read as OpenBao down). Rejected:
+   the shared reason with a metric only.
+4. **The client's entry may carry `AddressV2` credentials** at `/settle`, as `/verify` accepts:
+   `receiverEntryProblem` reads them as `verify-upto.ts` does. V2 cases in the signer and settler
+   tests.
+5. **A classified error writes a sent attempt `dead`.** After `txBadSeq` and a failed rebuild, the
+   last attempt stayed `sent`, so `reopen` (every attempt `dead`) refused for good while each answer
+   said `retryable: true`. The pool's classified error says the envelope won't land.
+6. **A late `resolved` for a dead attempt only marks attempts.** When the hash's attempt is already
+   `dead` and the result isn't `success` or `failed`, `resolved()` writes the attempt and leaves the
+   record, so it can't end a reopened claim whose new envelope lands. Passing the claim isn't
+   enough: the record is read after the reopen.
+7. **`replay()` and the budget answer treat a `claimed` record as unsigned,** as reconcile does:
+   a repeat beside a reopened claim doesn't wait for, or name, the old dead hash.
+8. **`linkOf` is bounded and inside the call's budget,** with tests for a lookup that fails or
+   hangs.
+9. **The signer pins the network passphrase at startup,** beside `uptoProxy`, and refuses an
+   entry for another network.
+10. **Testnet spend with delegated `upto`:** its settlements carry an account, so while delegated
+    `upto` is on, testnet keeps spend records for the longest window (the monthly quota sees the
+    month) and checks `free` ≤ `global` at startup. Rejected: documenting both as testnet limits.
+11. **Tests for the mutants that survived,** first two payTos linked to different owners and each of
+    `receiverEntryProblem`'s argument checks; then the owner check before the lookup, the delegated
+    simulation check, the client's debit, the amount argument, which `upto` rejections stay final,
+    and the rest of Adam's list. The `main.test.ts` "linked" case asserts one reason.
+12. **Docs:** the README's reopen rows (`transaction_expired`, "never reopened", "only after the
+    expiry"), the delegated `expiration_too_soon` row, "API keys on pubnet" and `openapi.json` (a
+    delegated `upto` `/settle` on testnet needs a key), the self-managed `expired` advice, the
+    fee account rotation limit in the runbook and 0171. The live script revokes its keys and
+    unlinks; the PR body gets the delegated testnet run on the final head.
+
 ## Acceptance Criteria
 
-- [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
-- [ ] A zero-amount `upto` settlement submits nothing
+- [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
+- [x] A zero-amount `upto` settlement submits nothing
 - [x] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
-- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
+- [x] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
       whose simulated fee is between 250,000 and 500,000 stroops is accepted (`/verify` side done
-      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` waits on slice 3)
+      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` in #391)
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
-- [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
+- [x] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

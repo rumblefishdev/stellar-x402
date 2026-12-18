@@ -26,6 +26,14 @@ history:
     note: >
       Noted from 0068: call_paid_http holds the seller to the listing the agent passes; this tool
       should take the same listing and the SDK's `quoted` terms.
+  - date: "2026-12-17"
+    status: backlog
+    who: bstruzyk
+    note: >
+      Checked against develop: still undone and still wanted, but nothing to pay yet, since the
+      catalog lists no MCP tools. Context brought up to date: 0102 and 0041 are closed, 0041 with
+      no MCP example, 0015 is still active, and the facilitator's tests already have an MCP seller
+      that asks for payment, though it never takes one.
 ---
 
 # Pay for a seller's MCP tool from the MCP server: `call_paid_mcp_tool`
@@ -42,16 +50,27 @@ search result of type `mcp` is as usable as an HTTP one.
   MCP tool asks for payment inside MCP: the tool call fails with "payment required" and is retried
   with the payment in `_meta`.
 - 0037 put `call_paid_mcp_tool` out of scope, "a separate task together with
-  `examples/mcp-metered`, after `upto` settlement (0015)". 0015 is done; `examples/mcp-metered` is
-  still a placeholder. A tool with a fixed (`exact`) price does not need `upto`.
+  `examples/mcp-metered`, after `upto` settlement (0015)". 0015 is still active, but a tool with a
+  fixed (`exact`) price does not need `upto`, so this task does not wait for it.
+  `examples/mcp-metered` is still a placeholder, and no other task needs it now.
 - Upstream `@x402/mcp` 2.31.0, already in the lockfile, has a paying client
-  (`wrapMCPClientWithPayment`).
-- 0137's search tool description says MCP tools are listed but not paid; this task changes that
-  sentence.
-- 0041 (two example integrations) may use a paid MCP seller as its second example.
-- 0102 moves `call_paid_http`'s limits and error codes into `@stellar-x402/sdk`, built as a
-  client made per call, which `wrapMCPClientWithPayment` takes. In M2 only its `fetch` is public;
-  0163 exports the client itself when this task starts, so the limits here are the same code.
+  (`wrapMCPClientWithPayment(mcpClient, x402Client)`). Only `examples/mcp-metered` depends on it;
+  `apps/mcp-local` would add it.
+- 0137's search tool description says MCP tools are listed but not paid
+  (`apps/mcp-local/src/server.ts`); this task changes that sentence.
+- 0041 closed with two HTTP examples (Prices API and SorobanScan), no paid MCP seller, so nothing
+  besides this task uses a seller's MCP tool.
+- 0102 (closed) moved `call_paid_http`'s limits and error codes into `@stellar-x402/sdk`, built as
+  a client made per call (`startCall` and `BuyerConfig` in `packages/sdk/src/buyer/call.ts`), which
+  `wrapMCPClientWithPayment` takes (`startCall(config).client` is an `x402Client`). `/buyer` exports
+  the paying fetch built on it, not `startCall`; 0163 exports the client itself when this task
+  starts, so the limits here are the same code.
+- The facilitator's tests already have an MCP seller (`apps/facilitator/test/mcp-seller.ts`, from
+  0063), with one tool, `weather`. It answers the 402 terms as upstream does, for the cataloger's
+  check, but never verifies or settles a payment, so the test seller below starts from it and adds
+  that half.
+- On 2026-12-17 the catalog listed no MCP tools on either network, so this tool would have only our
+  test seller to pay. Start it when a paid MCP seller is listed or one is needed for a demo.
 
 ## Implementation Plan
 
@@ -63,7 +82,8 @@ search result of type `mcp` is as usable as an HTTP one.
   chose as `listing`, refuse one for another server or tool, and pass its `accepts` to the SDK as
   `quoted`, so a tool asking more than its listing or naming another `payTo` is refused before
   signing (`price_raised`, `payto_changed`, `terms_changed`).
-- A test seller with one paid MCP tool, for the tests and the e2e.
+- A test seller with one paid MCP tool, for the tests and the e2e (from the facilitator's
+  `mcp-seller.ts`, or `examples/mcp-metered` if it becomes the example).
 
 ## Acceptance Criteria
 

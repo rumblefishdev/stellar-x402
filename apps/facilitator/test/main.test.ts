@@ -368,6 +368,67 @@ describe("main()", () => {
     }
   });
 
+  it("wires facilitator-delegated upto on testnet: only its payTo's owner settles it (0015 slice 4)", async () => {
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+      UPTO_VERIFY: "true",
+    });
+    try {
+      const payTo = Keypair.random().publicKey();
+      // The fee account is the receiver authorizer: the facilitator signs, so the payTo's owner sets
+      // the amount. The owner check comes before the checks, so the entry needn't be a real one.
+      const requirements = {
+        scheme: "upto",
+        network: "stellar:testnet",
+        asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        amount: "300",
+        payTo,
+        maxTimeoutSeconds: 60,
+        extra: { receiverAuthorizer: facilitator },
+      };
+      const settle = (headers: Record<string, string> = {}) =>
+        fetch(`http://127.0.0.1:${app.port}/settle`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({
+            x402Version: 2,
+            paymentPayload: {
+              x402Version: 2,
+              accepted: { ...requirements, amount: "1000" },
+              payload: { authorization: "AAAA" },
+            },
+            paymentRequirements: requirements,
+          }),
+        });
+      const keyless = await settle();
+      expect([keyless.status, await keyless.json()]).toEqual([401, { error: "missing_api_key" }]);
+      const key = newApiKey();
+      await app.stores.apiKeys.issue({
+        hash: apiKeyHash(key),
+        owner: "operator:seller",
+        now: Date.now(),
+      });
+      const bearer = { authorization: `Bearer ${key}` };
+      const unlinked = (await (await settle(bearer)).json()) as { errorReason?: string };
+      expect(unlinked.errorReason).toBe("settle_upto_stellar_caller_not_payto_owner");
+      await app.stores.payToOwners.link({
+        payTo,
+        owner: "operator:seller",
+        proof: "operator",
+        now: Date.now(),
+      });
+      // Linked, the call passes the owner check and reaches the checks, which refuse the entry.
+      const linked = (await (await settle(bearer)).json()) as { errorReason?: string };
+      expect(linked.errorReason).toBe("invalid_upto_stellar_payload_malformed");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("refuses to start on a schema behind the code, naming what it lacks, and starts on one ahead", async () => {
     const fresh = `${db.schema}_behind`;
     await db.pool.query(`CREATE SCHEMA ${fresh}`);

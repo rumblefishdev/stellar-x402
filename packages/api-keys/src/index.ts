@@ -13,6 +13,7 @@ export {
   PostgresAccountPlanStore,
   PostgresAccountUsageReader,
   PostgresApiKeyStore,
+  PostgresPayToOwnerStore,
   PostgresSealedKeyStore,
   type Queryable,
 } from "./postgres.js";
@@ -21,7 +22,17 @@ export {
   SEALED_KEY_MAX_BYTES,
   assertApiKey,
   assertApiKeyOwner,
+  assertPayTo,
   assertSealedKey,
   isApiKeyOwner,
 } from "./rules.js";
-export type { ApiKeyRecord, ApiKeyStore, OwnedKey, OwnerKeys, SealedKeyStore } from "./store.js";
+export type {
+  ApiKeyRecord,
+  ApiKeyStore,
+  OwnedKey,
+  OwnerKeys,
+  PayToLink,
+  PayToOwnerStore,
+  PayToProof,
+  SealedKeyStore,
+} from "./store.js";

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Keypair, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -10,6 +10,7 @@ import {
   newApiKey,
   type AccountPlan,
   type AccountPlanRecord,
+  type PayToOwnerStore,
 } from "@stellar-x402/api-keys";
 import { SEARCH_MODEL_ID } from "@stellar-x402/config";
 import {
@@ -50,6 +51,7 @@ import { checkChannels } from "./settlement/channel-check.js";
 import { checkRpcNetworks } from "./settlement/network-check.js";
 import { feeSettings, type FeeSettings } from "./settlement/fees.js";
 import type { SettlementHooks } from "./settlement/hooks.js";
+import type { AuthEntrySigner } from "./settlement/receiver-entry.js";
 import {
   createReconciler,
   scheduleReconciliation,
@@ -58,7 +60,14 @@ import {
 import { createLeaseKeeper } from "./settlement/lease.js";
 import { createChannelHolder, type ChannelHolder } from "./settlement/open-channels.js";
 import { createRecords } from "./settlement/records.js";
-import { SETTLE_MIN_VALIDITY_LEDGERS, createSettler, type Settle } from "./settlement/settle.js";
+import {
+  OutOfTimeError,
+  SETTLE_MIN_VALIDITY_LEDGERS,
+  bounded,
+  createSettler,
+  type Settle,
+  type SettlerDeps,
+} from "./settlement/settle.js";
 import { createNonceLookup } from "./settlement/nonce-used.js";
 import { simulateUpto, type UptoSimulateDeps } from "./settlement/simulate-upto.js";
 import { createTrustlineLookup } from "./settlement/trustline.js";
@@ -72,7 +81,11 @@ import { createAssetKinds, type AssetKinds } from "./spend/asset-kinds.js";
 import { BALANCE_STALE_ALARM_MS, createBalanceFloor } from "./spend/balance-floor.js";
 import { longestSpendWindowMs } from "./spend/limits.js";
 import { createSpendPolicy, verifyWithBreakers } from "./spend/policy.js";
-import { verifyWithRefusals } from "./settlement/refusals.js";
+import {
+  StoreUnavailableError,
+  VERIFY_STORE_TIMEOUT_MS,
+  verifyWithRefusals,
+} from "./settlement/refusals.js";
 import { start } from "./start.js";
 import {
   createChecker,
@@ -83,6 +96,7 @@ import {
 } from "./settlement/verify.js";
 import {
   UPTO_PROXY,
+  countingOwner,
   createCloseTimeReader,
   type UptoVerifyDeps,
 } from "./settlement/verify-upto.js";
@@ -164,12 +178,21 @@ export function buildChecks(
   logger: Pick<Logger, "warn" | "info">,
   metrics: NetworkMetrics,
   seams?: UpstreamSeams,
+  /** The payTo owner links (ADR 0018): required with `UPTO_VERIFY`, for `/verify`'s link check. */
+  payToOwners?: Pick<PayToOwnerStore, "linkOf">,
 ): VerifierDeps & { assets: AssetKinds } {
+  if (config.upto.verify && !payToOwners)
+    throw new Error("upto's checks need the payTo owner links (ADR 0018)");
   // Upstream knows only the facilitator key, and only in plain form; the channels and the muxed
   // facilitator are `createChecker`'s check (AD-5).
   const facilitator = verifyOnlySigner(config.signer.address);
   // USDC is the known asset (the high tier); every other token, SAC or wasm, gets the low one.
-  const assets = createAssetKinds({ rpc, known: [getUsdcAddress(config.network)] });
+  const assets = createAssetKinds({
+    rpc,
+    known: [getUsdcAddress(config.network)],
+    network: config.network,
+    logger,
+  });
   return {
     network: config.network,
     ...buildUpstream(config, fees, logger, facilitator, rpc, seams),
@@ -184,7 +207,9 @@ export function buildChecks(
     logger,
     assets,
     rpc,
-    ...(config.upto.verify && { upto: buildUptoChecks(config, rpc, fees, assets, logger) }),
+    ...(config.upto.verify && {
+      upto: buildUptoChecks(config, rpc, fees, assets, logger, payToOwners!),
+    }),
   };
 }
 
@@ -199,6 +224,7 @@ export function buildUptoChecks(
   fees: Pick<FeeSettings, "inclusionFee">,
   assets: Pick<AssetKinds, "kind" | "confirmed" | "missing">,
   logger: Pick<Logger, "warn">,
+  payToOwners: Pick<PayToOwnerStore, "linkOf">,
 ): UptoVerifyDeps {
   const proxy = UPTO_PROXY[config.network];
   if (proxy === undefined) throw new Error(`no canonical UptoProxy on ${config.network}`);
@@ -230,6 +256,16 @@ export function buildUptoChecks(
     account,
     nonceUsed: createNonceLookup(rpc, config.network, logger, { strict: true }),
     simulate: (payment) => simulateUpto(simulation, payment),
+    // Bounded as `/verify`'s settlement record lookup is: no answer in time is no verdict, a 503.
+    payToOwner: async (payTo) => {
+      try {
+        const link = await bounded(payToOwners.linkOf(payTo), VERIFY_STORE_TIMEOUT_MS);
+        return countingOwner(link, config.network);
+      } catch (error) {
+        const what = error instanceof OutOfTimeError ? "no answer in time" : "failed";
+        throw new StoreUnavailableError(`payTo owner link: ${what}`, { cause: error });
+      }
+    },
   };
 }
 
@@ -257,6 +293,29 @@ export function settleCheck(checks: VerifierDeps): Check {
 }
 
 /**
+ * `/settle`'s `upto` part (task 0015, slice 3): the checks' proxy and receiver authorizers, and
+ * `UPTO_MAX_FEE_STROOPS`, never `MAX_FEE_STROOPS`, as the pool's ceiling. Nothing where the checks
+ * don't judge `upto` (`UPTO_VERIFY` off), so `/settle` refuses it there.
+ */
+export function uptoSettlement(
+  config: Pick<Config, "upto" | "settlement">,
+  checks: Pick<VerifierDeps, "upto">,
+  deps: { payToOwners: Pick<PayToOwnerStore, "linkOf">; signer: AuthEntrySigner },
+): Pick<SettlerDeps, "upto"> {
+  if (!checks.upto) return {};
+  return {
+    upto: {
+      proxy: checks.upto.proxy,
+      receiverAuthorizers: checks.upto.receiverAuthorizers,
+      maxFeeStroops: BigInt(config.upto.maxFeeStroops),
+      payToOwners: deps.payToOwners,
+      signer: deps.signer,
+      maxValidityLedgers: config.settlement.maxValidityLedgers,
+    },
+  };
+}
+
+/**
  * `/settle` from the config (AD-2, AD-6, AD-10, ADR 0011): the pool, built from the same
  * `fees.pool` as the checks' fees, and the settler with `/settle`'s checks and the settle budget.
  * The pool's events go to the metrics; its `resolved` event finishes the record of a settlement
@@ -269,11 +328,13 @@ export function buildSettlement(
     fees: FeeSettings;
     checks: VerifierDeps;
     store: SettlementStore;
+    /** Who may settle a facilitator-delegated `upto` payment to each payTo (ADR 0018). */
+    payToOwners: Pick<PayToOwnerStore, "linkOf">;
     hooks: Pick<SettlementHooks, "beforeSubmit" | "onFinal" | "listingOf" | "onSuccess">;
     logger: Logger;
     metrics: NetworkMetrics;
-    /** The facilitator key's signer. */
-    signer: TransactionSigner;
+    /** The facilitator key's signer: transactions, and the fee account's `upto` entries. */
+    signer: TransactionSigner & AuthEntrySigner;
     /** Tests pass the pool's `sleep`. */
     sleep?: (ms: number) => Promise<void>;
     /** The channel lease this process holds, with its token, checked before each send (0025, 0071). */
@@ -343,6 +404,7 @@ export function buildSettlement(
     logger,
     metrics,
     maxFeeStroops: config.fees.maxFeeStroops,
+    ...uptoSettlement(config, deps.checks, deps),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
     latestLedger: deps.checks.latestLedger,
@@ -468,8 +530,15 @@ export function compose(
   // One fee configuration: `/verify` and `/settle` check with it, and the pool pays with it, so
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);
-  const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams);
-  const signer = openBaoSigner({ ...config.signer, network: config.network, logger, metrics });
+  const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams, stores.payToOwners);
+  const signer = openBaoSigner({
+    ...config.signer,
+    network: config.network,
+    // Only `upto`'s settler asks the fee account to consent, and only to the canonical proxy.
+    ...(config.upto.verify && { uptoProxy: UPTO_PROXY[config.network] }),
+    logger,
+    metrics,
+  });
   // One lease per network's channel set (AD-17): only its holder settles, and only once the
   // channels the previous holder left a transaction open on are held back (0090). The holder is
   // built with the submitter below, before the keeper's first attempt.
@@ -532,6 +601,7 @@ export function compose(
     fees,
     checks,
     store: stores.settlements,
+    payToOwners: stores.payToOwners,
     hooks: {
       beforeSubmit: policy.beforeSubmit,
       onFinal: policy.onFinal,
@@ -789,13 +859,18 @@ export class KeysError extends Error {
 
 /** The key script's usage, naming the plans `plan` takes. */
 const keysUsage = (plans: ReadonlyMap<string, AccountPlan>) =>
-  `usage: keys issue <name> | keys revoke <name | owner> | keys list | keys plan <owner> <plan> [note…] | keys plans
+  `usage: keys issue <name> | keys revoke <name | owner> | keys list | keys plan <owner> <plan> [note…] | keys plans | keys link <owner> <payTo> | keys unlink <payTo> | keys links
   issue <name>     a new key for operator:<name>, printed once; <name> is a-z, 0-9, "_" and "-"
   revoke <owner>   revokes the owner's active key at once; a bare <name> means operator:<name>
   list             every key: owner, state, times and the start of its hash
   plan <owner> <plan> [note…]
                    sets the owner's plan, one of ${[...plans.keys()].join(", ")}; the rest of the line is why
-  plans            every plan set: owner, plan, when, by whom and why`;
+  plans            every plan set: owner, plan, when, by whom and why
+  link <owner> <payTo>
+                   lets the owner's key settle facilitator-delegated upto payments to payTo; testnet
+                   only (NETWORK), the owner needs an active key, a bare <name> means operator:<name>
+  unlink <payTo>   removes payTo's link; testnet only
+  links            every payTo link: payTo, owner, how it was proved and when`;
 
 /** A name the operator gives a key's holder: what follows `operator:` in the owner. */
 const OPERATOR_NAME = /^[a-z0-9][a-z0-9_-]*$/;
@@ -805,7 +880,14 @@ type KeysCommand =
   | { command: "revoke"; owner: string }
   | { command: "list" }
   | { command: "plan"; owner: string; plan: string; note?: string }
-  | { command: "plans" };
+  | { command: "plans" }
+  | { command: "link"; owner: string; payTo: string }
+  | { command: "unlink"; payTo: string }
+  | { command: "links" };
+
+/** A payTo the link table takes: a `G…` account or a `C…` contract, checksum included. */
+const isPayTo = (payTo: string) =>
+  StrKey.isValidEd25519PublicKey(payTo) || StrKey.isValidContract(payTo);
 
 /** The command line of the key script; anything it doesn't take is a {@link KeysError}. */
 function parseKeysCommand(
@@ -814,7 +896,20 @@ function parseKeysCommand(
 ): KeysCommand {
   const [command, target, ...rest] = argv;
   const usage = () => new KeysError(keysUsage(plans));
-  if ((command === "list" || command === "plans") && target === undefined) return { command };
+  if ((command === "list" || command === "plans" || command === "links") && target === undefined)
+    return { command };
+  if (command === "link") {
+    const [payTo, ...extra] = rest;
+    if (target === undefined || payTo === undefined || extra.length > 0 || !isPayTo(payTo))
+      throw usage();
+    const owner = OPERATOR_NAME.test(target) ? `operator:${target}` : target;
+    if (!isApiKeyOwner(owner)) throw usage();
+    return { command, owner, payTo };
+  }
+  if (command === "unlink") {
+    if (target === undefined || rest.length > 0 || !isPayTo(target)) throw usage();
+    return { command, payTo: target };
+  }
   if (command === "plan") {
     // The whole owner: an account the portal made has no bare name.
     const [plan, ...words] = rest;
@@ -862,8 +957,9 @@ function planSetter(env: Record<string, string | undefined>): string {
  * `issue` prints the new key once, through `write` (stdout) and never through the logger: only
  * its SHA-256 is stored, so a lost key is replaced, not read back. `revoke` holds from the
  * caller's next request, on every instance. `plan` takes only a plan the config names, and warns
- * after the row it prints when the owner never had a key. A mistake rejects with a
- * {@link KeysError}.
+ * after the row it prints when the owner never had a key. `link` and `unlink` set who may settle
+ * a facilitator-delegated `upto` payment to a payTo (ADR 0018), on testnet only, so they read
+ * `NETWORK` as well. A mistake rejects with a {@link KeysError}.
  */
 export async function keysMain(
   argv: readonly string[],
@@ -881,7 +977,45 @@ export async function keysMain(
     const pending = await pendingMigrations(pool);
     if (pending.length > 0)
       throw new KeysError(`the schema lacks migrations: ${pending.join(", ")}`);
-    const { apiKeys } = postgresStores(pool);
+    const { apiKeys, payToOwners } = postgresStores(pool);
+    if (parsed.command === "links") {
+      const links = await payToOwners.list();
+      if (links.length === 0) write("no links");
+      for (const link of links)
+        write(
+          [
+            link.payTo,
+            link.owner,
+            `proof ${link.proof}`,
+            `linked ${new Date(link.linkedAt).toISOString()}`,
+          ].join("\t"),
+        );
+      return;
+    }
+    if (parsed.command === "link" || parsed.command === "unlink") {
+      // A link nobody proved lets its owner set the amount the facilitator signs for: only on
+      // testnet, until the seller's proofs exist (ADR 0018, 0015 slice 4 decision 2).
+      const { network } = parseSeedConfig(env);
+      if (network !== "stellar:testnet")
+        throw new KeysError(
+          `${parsed.command} is for testnet only: on ${network} a seller proves its payTo`,
+        );
+      if (parsed.command === "unlink") {
+        const owner = await payToOwners.unlink(parsed.payTo);
+        if (owner === undefined) throw new KeysError(`${parsed.payTo} has no link`);
+        write(`unlinked: ${parsed.payTo} from ${owner}`);
+        return;
+      }
+      const { owner, payTo } = parsed;
+      // A typo would make a link no key can use.
+      if (!(await apiKeys.list()).some((key) => key.owner === owner && key.state === "active"))
+        throw new KeysError(`${owner} has no active key: issue one first`);
+      const linked = await payToOwners.link({ payTo, owner, proof: "operator", now: Date.now() });
+      if (!linked.linked)
+        throw new KeysError(`${payTo} is linked to ${linked.owner}: unlink it first`);
+      write(`linked: ${payTo} to ${owner}`);
+      return;
+    }
     if (parsed.command === "list") {
       const keys = await apiKeys.list();
       if (keys.length === 0) write("no keys");

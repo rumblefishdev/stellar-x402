@@ -1,5 +1,9 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { ChannelPool, NOT_FOUND_MARGIN_LEDGERS } from "@stellar-x402/signer-pool";
+import {
+  ChannelPool,
+  NOT_FOUND_MARGIN_LEDGERS,
+  NOT_FOUND_MARGIN_SECONDS,
+} from "@stellar-x402/signer-pool";
 import { describe, expect, it } from "vitest";
 import { jsonLogger } from "../src/logger.js";
 import type { SettlementAttempt, SettlementRecord } from "../src/ports/index.js";
@@ -185,6 +189,27 @@ describe("createChannelHolder (0090)", () => {
     net.sequence = 150 + NOT_FOUND_MARGIN_LEDGERS;
     expect((await waiter).address).toBe("C1");
     expect(store.rows.get("k")!.attempts[0]!.state).toBe("sent");
+    holder.close();
+  });
+
+  it("ends a hold by the time bound when it passes before the ledger bound (second review of #391)", async () => {
+    // An `upto` envelope has both bounds, and its deadline can come first.
+    const store = fakeStore([
+      row("k", "pending", [
+        { hash: "a", state: "sent", channel: "C1", maxLedger: 1_000, maxTime: 1_010 },
+      ]),
+    ]);
+    const pool = new ChannelPool(["C1"]);
+    const net = network();
+    const holder = holderFor(store, pool, net);
+    await holder.holdOpen();
+    const waiter = pool.acquire();
+    // Past the time bound, but not by the margin; the ledger bound is far off.
+    net.closeTime = 1_010 + NOT_FOUND_MARGIN_SECONDS;
+    await settled();
+    expect(pool.queued).toBe(1);
+    net.closeTime = 1_010 + NOT_FOUND_MARGIN_SECONDS + 1;
+    expect((await waiter).address).toBe("C1");
     holder.close();
   });
 

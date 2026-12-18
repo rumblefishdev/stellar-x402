@@ -34,6 +34,7 @@ curl -i "http://localhost:4021/weather?city=Warsaw"   # 402 with the PAYMENT-REQ
 | `X402_API_KEY`    | none                                       | the facilitator's API key, sent on `/verify` and `/settle`; our facilitator requires a key of the network it settles on |
 | `STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org`      | Stellar RPC the trustline check at start reads                                                                          |
 | `PORT`            | `4021`                                     | port to listen on; `0` lets the system pick one, named in the start line                                                |
+| `LISTEN_HOST`     | every interface                            | IP address to listen on, such as `127.0.0.1` to keep it to this machine                                                 |
 
 A wrong or missing setting stops the start with a message naming the variable.
 

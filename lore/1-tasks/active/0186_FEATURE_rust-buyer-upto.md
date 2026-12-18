@@ -2,7 +2,8 @@
 id: "0186"
 title: "Rust buyer: pay with upto, and sign the newer address credentials"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: ["0001"]
 related_tasks: ["0140", "0015", "0034", "0163"]
@@ -22,6 +23,17 @@ history:
     note: >
       Renumbered from 0182 before the merge: `develop` had given that number to the e2e suite's
       `upto` paths.
+  - date: "2026-12-17"
+    status: active
+    who: akot
+    note: "Started."
+  - date: "2026-12-17"
+    status: active
+    who: akot
+    note: >
+      The second criterion's reference is our facilitator's own client entry, not an upstream or
+      0163 client: `@x402/stellar` 2.34.0 has no `upto`, x402-foundation/x402#3781 is open and 0163
+      is in the backlog. The comparison with those moves to Future Work.
 ---
 
 # Rust buyer: pay with upto, and sign the newer address credentials
@@ -56,8 +68,11 @@ route priced with `upto`, so that a Rust client can use every scheme a Stellar s
   limit it accepts. Decide the order when a seller offers both.
 - Build and sign the allowance entry for the `UptoProxy` as the spec describes, with the same
   care as the `exact` buyer: sign only what the buyer itself built, never what an RPC returned.
-- A fixture from an unmodified upstream or 0163 client on the same input, as
-  `tests/fixtures/exact-client-upstream.json` is for `exact`.
+- A fixture of the client entry our facilitator checks, on the same input:
+  `clientInvocation` (`apps/facilitator/src/settlement/verify-upto.ts`) signed with
+  `@stellar/stellar-sdk`'s `authorizeEntry`, as `apps/facilitator/test/live/upto-settle.ts` builds
+  it on testnet. It is kept like `tests/fixtures/exact-client-upstream.json` is for `exact`. No
+  upstream or 0163 client builds an `upto` entry yet (akot, 2026-12-17).
 - The newer credentials: sign `AddressV2` if a facilitator or the network stops taking the first
   kind, or once `stellar-xdr` has the type at a Rust version the crate accepts. Otherwise write
   down that the first kind stays.
@@ -66,7 +81,14 @@ route priced with `upto`, so that a Rust client can use every scheme a Stellar s
 
 - [ ] Given a 402 with `upto` terms, when the Rust buyer pays it, then our facilitator settles the
       amount the route used on testnet, and the transaction hash is recorded
-- [ ] A test covers the buyer's signed `upto` entry against one an upstream or 0163 client builds
-      from the same input
+- [ ] A test covers the buyer's signed `upto` entry against the one our facilitator's
+      `clientInvocation`, signed with `@stellar/stellar-sdk`'s `authorizeEntry`, builds from the
+      same input
 - [ ] The buyer signs the newer address credentials, or the task says in writing why the first
       kind stays
+
+## Future Work
+
+- Compare the buyer's `upto` entry with an upstream or 0163 client's on the same input, once one
+  exists: `@x402/stellar` 2.34.0 has no `upto`, the spec (x402-foundation/x402#3781) is open, and
+  0163 is in the backlog.

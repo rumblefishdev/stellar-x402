@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 milestone: 3
 related_adr: ["0011", "0016"]
-related_tasks: ["0126"]
+related_tasks: ["0126", "0191"]
 tags: [deploy, infra, priority-low, effort-medium, platform]
 links: []
 history:
@@ -21,6 +21,11 @@ history:
     note: >
       From #321's comparison of the two networks: testnet's log streams, deploy workflow and
       deploy key are renamed here too.
+  - date: "2026-12-16"
+    status: backlog
+    who: karolkow
+    note: >
+      The tunnel's and the portal's networks moved to 0191 and were corrected there.
 ---
 
 # Rename testnet's remaining production names, in stages
@@ -49,12 +54,8 @@ them, one stage at a time, so every name on the server and in AWS says which net
 - One stage per name, each with its own pull request, runbook step and rollback.
 - The data volume moves by a copy in a planned break, after a fresh backup.
 - AWS names: create the new ones beside the old, switch, then delete the old.
-- From 0126's router work: once the switch of the public address to the router has held, the
-  tunnel leaves testnet's `edge` network and the portal joins `x402-entry` in its place. Until
-  then the tunnel is on both, so that the switch and its way back are one Terraform line; after
-  it, testnet's facilitator shares `edge` with neither. The tunnel then needs a network of its
-  own for its route out (`x402-entry` is internal), and the change restarts the tunnel and the
-  portal. The portal still shares testnet's `db` network with its facilitator, for the registry.
+- The tunnel and the portal leave testnet's `edge` network in 0191, not here. This task planned the
+  portal on `x402-entry`, where it could have called the router with a forged `CF-Connecting-IP`.
 
 ## Acceptance Criteria
 

@@ -137,6 +137,16 @@ describe("cataloger", () => {
     expect(counted("seller", "refreshed", "inserted")).toBe(1);
   });
 
+  it("keeps upto settlements out of the catalog, its listing and its header until 0178", async () => {
+    const { cataloger, list } = setup();
+    const upto = record(valid, { paymentRequirements: { ...requirements, scheme: "upto" } });
+    expect(cataloger.listingOf(upto.paymentPayload, upto.paymentRequirements)).toBeUndefined();
+    expect(cataloger.extensionResponses(upto)).toBeUndefined();
+    await cataloger.onSuccess(upto, "settle");
+    expect(await list()).toEqual([]);
+    expect(seller.requests).toEqual([]);
+  });
+
   it("names our robot to the seller (0155 decision 8)", async () => {
     const { cataloger } = setup();
     await cataloger.onSuccess(record(valid), "settle");

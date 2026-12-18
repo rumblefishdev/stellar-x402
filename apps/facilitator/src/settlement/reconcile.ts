@@ -234,7 +234,11 @@ export function createReconciler(deps: ReconcilerDeps) {
     });
 
   const resolveRecord = async (record: SettlementRecord): Promise<Outcome> => {
-    if (record.hashes.length === 0) {
+    // `addHash` moves `claimed` to `signed`, so a `claimed` record has no hash of its own claim:
+    // its hashes, if any, are an expired `upto` envelope's from before a reopen (ADR 0017 decision
+    // 5), whose attempts are dead. It is judged as one with no hashes, so a sweep never ends it
+    // while the reopening call still signs.
+    if (record.hashes.length === 0 || record.state === "claimed") {
       if (record.state !== "claimed") return "open";
       // A call may still sign it, also another process's during a deploy (decisions 13, 27).
       if (now() <= record.createdAt + deps.budgetMs + MARGIN_MS) return "open";
@@ -380,9 +384,22 @@ export function createReconciler(deps: ReconcilerDeps) {
   const resolved = async (result: SubmitResult): Promise<void> => {
     if (!result.hash || result.status === "pending") return;
     // A rewrap's hash is someone else's, not stored yet: the record has ours (0087).
-    const record = await store.findByHash(result.rewrap?.of ?? result.hash);
+    const ours = result.rewrap?.of ?? result.hash;
+    const record = await store.findByHash(ours);
     if (!record) return;
     const fields = resultUpdate(result);
+    // An envelope already `dead` that didn't land is an earlier claim's: the record may have
+    // reopened since, and a new envelope may be on its way. Ending the record here would close
+    // that claim, and the new envelope's success would be answered `expired` (review of #393,
+    // decision 6). Only the attempt is written. A `success` or `failed` still ends the record:
+    // the old envelope landed after all, and its nonce is spent.
+    if (result.status !== "success" && result.status !== "failed") {
+      const attempt = (await store.attempts(record.key)).find((a) => a.hash === ours);
+      if (attempt?.state === "dead") {
+        await store.markAttempts(record.key, fields.attempts, now());
+        return;
+      }
+    }
     const { record: finished, won } = await records.finish(
       record.key,
       result.status === "success"

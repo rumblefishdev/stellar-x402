@@ -27,6 +27,7 @@ import {
   buildRpc,
   buildVerifier,
   settleCheck,
+  uptoSettlement,
 } from "../src/main.js";
 import { rpcEndpointName } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
@@ -195,6 +196,52 @@ function setup(
 }
 
 const down = { isValid: false, invalidReason: "unexpected_verify_error" } as const;
+
+describe("uptoSettlement (0015 slice 3)", () => {
+  /** `main()`'s checks for `cfg`, over an RPC nothing here calls. */
+  const checksOf = (cfg: Config) => {
+    const logger = { warn: vi.fn(), info: vi.fn() };
+    const rpc = buildRpc(cfg, logger, () => ({}) as unknown as SorobanRpc);
+    const metrics = memoryMetrics().for({ network: cfg.network });
+    return buildChecks(
+      cfg,
+      rpc,
+      feeSettings(cfg.fees),
+      logger,
+      metrics,
+      { makeScheme: vi.fn() },
+      { linkOf: async () => undefined },
+    );
+  };
+
+  it("gives /settle the checks' proxy and UPTO_MAX_FEE_STROOPS, not MAX_FEE_STROOPS", () => {
+    const on = parseConfig({ ...env, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
+    const checks = checksOf(on);
+    expect(checks.upto).toBeDefined();
+    const payToOwners = { linkOf: vi.fn() };
+    const signer = { signAuthEntry: vi.fn() };
+    expect(uptoSettlement(on, checks, { payToOwners, signer })).toEqual({
+      upto: {
+        proxy: checks.upto!.proxy,
+        receiverAuthorizers: checks.upto!.receiverAuthorizers,
+        maxFeeStroops: 480_000n,
+        payToOwners,
+        signer,
+        maxValidityLedgers: on.settlement.maxValidityLedgers,
+      },
+    });
+    expect(on.fees.maxFeeStroops).toBe(300_000n);
+  });
+
+  it("gives /settle no upto while UPTO_VERIFY is off, so it refuses upto payments", () => {
+    expect(
+      uptoSettlement(config, checksOf(config), {
+        payToOwners: { linkOf: vi.fn() },
+        signer: { signAuthEntry: vi.fn() },
+      }),
+    ).toEqual({});
+  });
+});
 
 describe("UPSTREAM_TIMEOUT_MS", () => {
   it("stays under the NOT_FOUND margins, so no answer can span them (0088)", () => {

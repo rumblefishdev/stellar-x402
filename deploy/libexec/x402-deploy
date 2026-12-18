@@ -2,7 +2,8 @@
 # The deploy, run by x402-deploy@<environment>.service, which deploy.sh starts after writing
 # digest.next under its lock (ADR 0011). It migrates from the new image while the old facilitator
 # still serves, then restarts x402@<environment> on it and waits up to 120 s for `ready`, `listed`
-# and `signer` ok. A failed migration changes nothing; a failed start goes back to digest.good.
+# and `signer` ok. An image our workflow didn't build (x402-verify-image) is refused and, as a
+# failed migration, changes nothing; a failed start goes back to digest.good.
 #   x402-deploy <environment>           the unit's ExecStart
 #   x402-deploy <environment> stopped   its ExecStopPost, after any end
 set -eu
@@ -61,6 +62,8 @@ touch "$run/deploying"
 
 new=$(cat digest.next)
 good=$(cat digest.good 2>/dev/null || true)
+# Mainnet's image too: one workflow builds it for both networks.
+"$X402_LIBEXEC/x402-verify-image" "$repo@$new" deploy-production.yml
 docker pull --quiet "$repo@$new"
 docker tag "$repo@$new" "$label:${new#sha256:}"
 # A stopped container left by a crash goes; a running one is a migration by hand (runbook), which

@@ -12,7 +12,12 @@ import type { NetworkMetrics } from "../metrics.js";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { NONCE_CONSUMED_REASON, type IsNonceUsed } from "./nonce-used.js";
 import type { FindMissingTrustline } from "./trustline.js";
-import { checkUpto, type UptoVerifyDeps, type VerifiedUpto } from "./verify-upto.js";
+import {
+  checkUpto,
+  type UptoPhase,
+  type UptoVerifyDeps,
+  type VerifiedUpto,
+} from "./verify-upto.js";
 
 /** Upstream `ExactStellarScheme` as `/verify` uses it: only `verify()`, never `settle()` (AD-3). */
 export interface UpstreamVerifier {
@@ -176,11 +181,13 @@ export type Check = (
   payload: PaymentPayload,
   requirements: PaymentRequirements,
   trace?: VerifyTrace,
+  /** `settle` for `/settle`'s re-check: `upto` then checks the actual amount (task 0015). */
+  phase?: UptoPhase,
 ) => Promise<{
   response: VerifyResponse;
   /** An `exact` payment that passed. */
   verified?: Verified;
-  /** An `upto` payment that passed: `/settle` refuses it until it settles `upto` (task 0015). */
+  /** An `upto` payment that passed. */
   upto?: VerifiedUpto;
 }>;
 
@@ -193,10 +200,10 @@ export function createChecker(deps: VerifierDeps): Check {
   const ceiling = Math.floor(
     (deps.maxValidityLedgers * DEFAULT_ESTIMATED_LEDGER_SECONDS * 10) / 11,
   );
-  return async (payload, requirements, trace) => {
+  return async (payload, requirements, trace, phase) => {
     // One dispatch for `/verify` and `/settle`'s re-check, so the two always run the same rules.
     if (requirements.scheme === "upto" && deps.upto) {
-      return checkUpto({ ...deps, upto: deps.upto }, payload, requirements);
+      return checkUpto({ ...deps, upto: deps.upto }, payload, requirements, phase);
     }
     // Upstream would verify against any Stellar network's default RPC; this process serves one.
     if (requirements.network !== deps.network) {
@@ -625,7 +632,8 @@ export const PAY_TO_BALANCE_MISSING_MESSAGE =
   "account, then pay again";
 /**
  * How long the read of `payTo`'s balance may take, the token's kind included. It only names the
- * cause of a refusal already decided, as the trustline lookup does.
+ * cause of a refusal already decided, as the trustline lookup does. The kind read has its own,
+ * longer timeout in `AssetKinds`, so a kind read that hangs trips this one first.
  */
 const PAY_TO_BALANCE_READ_MS = 3_000;
 
@@ -634,8 +642,12 @@ const PAY_TO_BALANCE_READ_MS = 3_000;
  * Read only for a SAC, whose balance key is known, and a contract `payTo`: an account holds a
  * SAC's token in its trustline or, for XLM, in the account itself. A kind the ledger doesn't
  * confirm, or a read that fails or outruns `PAY_TO_BALANCE_READ_MS`, is `false`: the refusal
- * stays upstream's, which is still true. A read that fails or outruns it is logged, as
- * `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can be found.
+ * stays upstream's, which is still true. A balance read that fails, or any read that outruns it,
+ * is logged as `pay_to_balance_read_failed`, so a refusal that kept upstream's reason for it can
+ * be found. A kind read that fails is not: `AssetKinds` answers it as an unconfirmed `wasm` and
+ * logs it itself, as `asset_kind_read_failed`, at most once per token in 15 minutes. A kind read
+ * that hangs is logged here at `PAY_TO_BALANCE_READ_MS`, whose error names both reads, and by
+ * `AssetKinds` at its own timeout, which its cooldown may keep quiet.
  */
 async function payToBalanceMissing(
   { asset, payTo }: PaymentRequirements,
@@ -648,7 +660,7 @@ async function payToBalanceMissing(
     return entries.length === 0;
   };
   try {
-    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "payTo balance read");
+    return await withTimeout(read(), PAY_TO_BALANCE_READ_MS, "token kind or payTo balance read");
   } catch (error) {
     deps.logger.warn("pay_to_balance_read_failed", { network: deps.network, asset, payTo, error });
     return false;

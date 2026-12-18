@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   assertApiKey,
   assertApiKeyOwner,
+  assertPayTo,
   assertSealedKey,
   type AccountPlanRecord,
   type AccountPlanStore,
@@ -9,6 +10,8 @@ import {
   type ApiKeyRecord,
   type ApiKeyStore,
   type OwnerKeys,
+  type PayToLink,
+  type PayToOwnerStore,
   type SealedKeyStore,
 } from "../src/index.js";
 
@@ -433,6 +436,138 @@ export function sealedKeyStoreContract(
       await expect(store.issue({ ...key, now: 1_000 })).rejects.toThrow(RangeError);
       expect(await registry.list()).toEqual([]);
       expect(await store.keysOf(key.owner).catch(() => ({}))).toEqual({});
+    });
+  });
+}
+
+/** The payTo links in memory, for tests of what reads them; it passes PostgreSQL's contract. */
+export class MemoryPayToOwnerStore implements PayToOwnerStore {
+  private readonly links = new Map<string, PayToLink>();
+
+  linkOf(payTo: string): Promise<PayToLink | undefined> {
+    const link = this.links.get(payTo);
+    return Promise.resolve(link && { ...link });
+  }
+
+  link(link: Parameters<PayToOwnerStore["link"]>[0]): ReturnType<PayToOwnerStore["link"]> {
+    try {
+      assertPayTo(link.payTo);
+      assertApiKeyOwner(link.owner);
+    } catch (error) {
+      return Promise.reject(error as Error);
+    }
+    const current = this.links.get(link.payTo);
+    if (current && current.owner !== link.owner)
+      return Promise.resolve({ linked: false, owner: current.owner });
+    if (!current)
+      this.links.set(link.payTo, {
+        payTo: link.payTo,
+        owner: link.owner,
+        proof: link.proof,
+        linkedAt: link.now,
+      });
+    return Promise.resolve({ linked: true });
+  }
+
+  unlink(payTo: string): Promise<string | undefined> {
+    const owner = this.links.get(payTo)?.owner;
+    this.links.delete(payTo);
+    return Promise.resolve(owner);
+  }
+
+  list(): Promise<PayToLink[]> {
+    return Promise.resolve(
+      [...this.links.values()]
+        .map((link) => ({ ...link }))
+        .sort((a, b) => (a.payTo < b.payTo ? -1 : a.payTo > b.payTo ? 1 : 0)),
+    );
+  }
+}
+
+/** Behaviour every `PayToOwnerStore` must have; `make` must return one with no links. */
+export function payToOwnerStoreContract(make: () => PayToOwnerStore | Promise<PayToOwnerStore>) {
+  describe("PayToOwnerStore contract (ADR 0018)", () => {
+    const PAY_TO = `G${"A".repeat(55)}`;
+    const OTHER = `C${"B".repeat(55)}`;
+    let store: PayToOwnerStore;
+    beforeEach(async () => {
+      store = await make();
+    });
+
+    it("has no owner for a payTo nobody linked", async () => {
+      expect(await store.linkOf(PAY_TO)).toBeUndefined();
+      expect(await store.list()).toEqual([]);
+    });
+
+    it("links a payTo to one owner, and an owner to several payTos", async () => {
+      const proof = "operator" as const;
+      expect(await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 })).toEqual({
+        linked: true,
+      });
+      await store.link({ payTo: OTHER, owner: "operator:acme", proof, now: 2 });
+      expect(await store.linkOf(PAY_TO)).toEqual({
+        payTo: PAY_TO,
+        owner: "operator:acme",
+        proof,
+        linkedAt: 1,
+      });
+      expect(await store.list()).toEqual([
+        { payTo: OTHER, owner: "operator:acme", proof, linkedAt: 2 },
+        { payTo: PAY_TO, owner: "operator:acme", proof, linkedAt: 1 },
+      ]);
+    });
+
+    it("refuses a payTo another owner holds, and keeps the first link", async () => {
+      const proof = "operator" as const;
+      await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 });
+      expect(await store.link({ payTo: PAY_TO, owner: "operator:evil", proof, now: 2 })).toEqual({
+        linked: false,
+        owner: "operator:acme",
+      });
+      // The same owner again is no change: the first link's time stays.
+      expect(await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 3 })).toEqual({
+        linked: true,
+      });
+      expect(await store.list()).toEqual([
+        { payTo: PAY_TO, owner: "operator:acme", proof, linkedAt: 1 },
+      ]);
+    });
+
+    it("unlinks, naming the owner it had, so another owner may link", async () => {
+      const proof = "operator" as const;
+      await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 });
+      expect(await store.unlink(PAY_TO)).toBe("operator:acme");
+      expect(await store.unlink(PAY_TO)).toBeUndefined();
+      expect(await store.linkOf(PAY_TO)).toBeUndefined();
+      await store.link({ payTo: PAY_TO, owner: "operator:other", proof, now: 2 });
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:other");
+    });
+
+    // Each payTo answers with its own owner: a read or a delete that misses its payTo would let a
+    // stranger settle for someone else's account, or drop every link (review of #393, decision 11).
+    it("keeps two payTos' owners apart, in its reads and its unlink", async () => {
+      const proof = "operator" as const;
+      await store.link({ payTo: PAY_TO, owner: "operator:acme", proof, now: 1 });
+      await store.link({ payTo: OTHER, owner: "operator:other", proof, now: 2 });
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:acme");
+      expect((await store.linkOf(OTHER))?.owner).toBe("operator:other");
+      expect(await store.unlink(OTHER)).toBe("operator:other");
+      expect((await store.linkOf(PAY_TO))?.owner).toBe("operator:acme");
+      expect(await store.list()).toEqual([
+        { payTo: PAY_TO, owner: "operator:acme", proof, linkedAt: 1 },
+      ]);
+    });
+
+    it.each([
+      ["a lower-case payTo", `g${"a".repeat(55)}`, "operator:acme"],
+      ["a muxed payTo", `M${"A".repeat(68)}`, "operator:acme"],
+      ["a short payTo", "GABC", "operator:acme"],
+      ["an owner without a kind", PAY_TO, "acme"],
+    ])("refuses %s and stores nothing", async (_name, payTo, owner) => {
+      await expect(store.link({ payTo, owner, proof: "operator", now: 1 })).rejects.toThrow(
+        RangeError,
+      );
+      expect(await store.list()).toEqual([]);
     });
   });
 }

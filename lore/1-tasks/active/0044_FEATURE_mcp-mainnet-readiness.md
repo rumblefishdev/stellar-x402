@@ -2,8 +2,9 @@
 id: "0044"
 title: "Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage"
 type: FEATURE
-status: backlog
+status: active
 milestone: 3
+owner: karolkow
 related_adr: []
 related_tasks: ["0037", "0042", "0043", "0068", "0092", "0102", "0126", "0171", "0179", "0183"]
 tags: [mcp, dev-tools, mainnet, security, priority-medium, effort-large]
@@ -47,6 +48,12 @@ history:
       the mainnet catalog exists only then. Moved to milestone 3 with it. What 0043,
       0179 and upstream cover or changed is marked below. The SDK buyer's check of what it signs
       is its own task, 0183, and starts now.
+  - date: "2026-12-17"
+    status: active
+    who: karolkow
+    note: >
+      Started: 0171 switched mainnet on. The code builds on 0183's PR #386, where the buyer names
+      its network and RPC URL.
 ---
 
 # Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage
@@ -63,9 +70,8 @@ is decided with the owner (options and a recommendation) before it is built.
   USDC has another contract, and sellers accept others (EURC, XLM).
 - **Networks.** Only `stellar:testnet` is registered and the signer is bound to it; mainnet needs a
   configured network and passphrase. `list_resources` lists the network it pays on unless the agent names
-  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too. A search that names
-  no network asks the catalog's default, which 0171 turns to mainnet; 0179's part 4 makes it
-  `PAY_NETWORK`.
+  another (`PAY_NETWORK`, task 0155), so the setting replaces that constant too. `search_resources`
+  does the same since 0179's part 4 (#361).
 - **RPC URL.** `@x402/stellar` 2.31 requires an RPC URL for mainnet (`getRpcUrl` throws without
   one; testnet has a default), and the SDK's buyer refuses a mainnet config without an `rpc`
   (0043). The CLI has no setting for it.

@@ -14,6 +14,7 @@ import { SETTLE_REASONS } from "../settlement/reasons.js";
 import type { Verify } from "../settlement/verify.js";
 import type { AssetKinds } from "./asset-kinds.js";
 import { attribute, type Fault } from "./attribution.js";
+import { cooldown } from "./cooldown.js";
 import {
   assetScope,
   budgetKind,
@@ -94,27 +95,6 @@ const NEARING_SCOPES_MAX = 10_000;
 const PLAN_UNKNOWN_COOLDOWN_MS = 15 * 60_000;
 /** Accounts and plan names whose last report is remembered; past it the oldest is forgotten. */
 const PLAN_UNKNOWN_MAX = 10_000;
-
-/**
- * Whether a report for `key` may go out at `at`, and if so records it: at most one per key in
- * `cooldownMs`, with the last report of at most `max` keys remembered, the oldest forgotten first.
- */
-function cooldown(cooldownMs: number, max: number): (key: string, at: number) => boolean {
-  /** When each key last reported, oldest first (a `Map` keeps insertion order). */
-  const reportedAt = new Map<string, number>();
-  return (key, at) => {
-    const last = reportedAt.get(key);
-    if (last !== undefined && at - last < cooldownMs) return false;
-    // Delete first, so the key moves to the end: the first key is the oldest report.
-    reportedAt.delete(key);
-    reportedAt.set(key, at);
-    if (reportedAt.size > max) {
-      const oldest = reportedAt.keys().next().value;
-      if (oldest !== undefined) reportedAt.delete(oldest);
-    }
-    return true;
-  };
-}
 
 /**
  * Checks the balance floor and the breakers before a settlement is submitted, then reserves its
