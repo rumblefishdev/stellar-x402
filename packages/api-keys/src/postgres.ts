@@ -361,6 +361,7 @@ interface ChallengeRow {
   pay_to: string;
   text: string;
   expires_at: string;
+  seen_owner: string | null;
 }
 
 const toChallenge = (row: ChallengeRow): PayToChallenge => ({
@@ -369,6 +370,7 @@ const toChallenge = (row: ChallengeRow): PayToChallenge => ({
   payTo: row.pay_to,
   text: row.text,
   expiresAt: Number(row.expires_at),
+  seenOwner: row.seen_owner ?? undefined,
 });
 
 /**
@@ -386,27 +388,38 @@ export class PostgresPayToChallengeStore implements PayToChallengeStore {
       // Expired rows go here, so the table needs no pruning job (slice 5 decision 6).
       await client.query("DELETE FROM payto_challenges WHERE expires_at <= $1", [now]);
       await client.query(
-        `INSERT INTO payto_challenges (nonce, owner, pay_to, text, expires_at)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO payto_challenges (nonce, owner, pay_to, text, expires_at, seen_owner)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (owner, pay_to)
-         DO UPDATE SET nonce = EXCLUDED.nonce, text = EXCLUDED.text, expires_at = EXCLUDED.expires_at`,
-        [challenge.nonce, challenge.owner, challenge.payTo, challenge.text, challenge.expiresAt],
+         DO UPDATE SET nonce = EXCLUDED.nonce, text = EXCLUDED.text,
+           expires_at = EXCLUDED.expires_at, seen_owner = EXCLUDED.seen_owner`,
+        [
+          challenge.nonce,
+          challenge.owner,
+          challenge.payTo,
+          challenge.text,
+          challenge.expiresAt,
+          challenge.seenOwner ?? null,
+        ],
       );
     });
   }
 
   async challengeOf(nonce: string): Promise<PayToChallenge | undefined> {
     const { rows } = await this.pool.query<ChallengeRow>(
-      "SELECT nonce, owner, pay_to, text, expires_at FROM payto_challenges WHERE nonce = $1",
+      `SELECT nonce, owner, pay_to, text, expires_at, seen_owner
+       FROM payto_challenges WHERE nonce = $1`,
       [nonce],
     );
     return rows[0] && toChallenge(rows[0]);
   }
 
   /**
-   * The challenge's DELETE decides: of two proofs of one challenge, only the one whose DELETE
-   * returns the row links. A link that exists is locked before it is read, so the owner reported as
-   * replaced is the one replaced.
+   * The challenge's DELETE decides which of two proofs of one challenge links. The link's write
+   * is one conditional upsert: it inserts when the payTo has no link, and replaces a link only
+   * while its owner is still the challenge's `seen_owner`. A link written or moved since, by a
+   * proof or the operator's `keys link`, makes it write nothing, so a move never happens without
+   * the warning the signed text carried; `(xmax <> 0)` tells an update from an insert.
    */
   async prove({
     nonce,
@@ -416,25 +429,37 @@ export class PostgresPayToChallengeStore implements PayToChallengeStore {
     nonce: string;
     proof: PayToProof;
     now: number;
-  }): Promise<{ proved: true; previous: string | undefined } | { proved: false }> {
+  }): Promise<
+    | { proved: true; previous: string | undefined }
+    | { proved: false; reason: "gone" | "owner_changed" }
+  > {
     return inTransaction(this.pool, async (client) => {
-      const { rows } = await client.query<{ owner: string; pay_to: string }>(
-        "DELETE FROM payto_challenges WHERE nonce = $1 AND expires_at > $2 RETURNING owner, pay_to",
+      const { rows } = await client.query<{
+        owner: string;
+        pay_to: string;
+        seen_owner: string | null;
+      }>(
+        `DELETE FROM payto_challenges WHERE nonce = $1 AND expires_at > $2
+         RETURNING owner, pay_to, seen_owner`,
         [nonce, now],
       );
       const challenge = rows[0];
-      if (!challenge) return { proved: false };
-      const current = await client.query<{ owner: string }>(
-        "SELECT owner FROM payto_owners WHERE pay_to = $1 FOR UPDATE",
-        [challenge.pay_to],
+      if (!challenge) return { proved: false, reason: "gone" };
+      const written = await client.query<{ updated: boolean }>(
+        `INSERT INTO payto_owners AS current (pay_to, owner, proof, linked_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (pay_to) DO UPDATE
+           SET owner = EXCLUDED.owner, proof = EXCLUDED.proof, linked_at = EXCLUDED.linked_at
+           WHERE current.owner = $5
+         RETURNING (xmax <> 0) AS updated`,
+        [challenge.pay_to, challenge.owner, proof, now, challenge.seen_owner],
       );
-      await client.query(
-        `INSERT INTO payto_owners (pay_to, owner, proof, linked_at) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (pay_to)
-         DO UPDATE SET owner = EXCLUDED.owner, proof = EXCLUDED.proof, linked_at = EXCLUDED.linked_at`,
-        [challenge.pay_to, challenge.owner, proof, now],
-      );
-      return { proved: true, previous: current.rows[0]?.owner };
+      const row = written.rows[0];
+      if (!row) return { proved: false, reason: "owner_changed" };
+      return {
+        proved: true,
+        previous: row.updated ? (challenge.seen_owner ?? undefined) : undefined,
+      };
     });
   }
 }

@@ -63,6 +63,7 @@ export function assertChallenge(challenge: {
   payTo: string;
   text: string;
   expiresAt: number;
+  seenOwner: string | undefined;
 }): void {
   if (!CHALLENGE_NONCE.test(challenge.nonce))
     throw new RangeError("a challenge nonce must be 64 lower-case hex digits");
@@ -72,4 +73,5 @@ export function assertChallenge(challenge: {
     throw new RangeError(`a challenge text must be 1 to ${CHALLENGE_TEXT_MAX_LENGTH} characters`);
   if (!Number.isSafeInteger(challenge.expiresAt) || challenge.expiresAt < 0)
     throw new RangeError("a challenge expiry must be a time in milliseconds");
+  if (challenge.seenOwner !== undefined) assertApiKeyOwner(challenge.seenOwner);
 }
