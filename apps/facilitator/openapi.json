@@ -3,7 +3,7 @@
   "info": {
     "title": "x402 Facilitator for Stellar",
     "version": "1.0.0",
-    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks it serves. One address serves them all: `/verify` and `/settle` go to the network the payment requirements name. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
+    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks it serves. One address serves them all: `/verify` and `/settle` go to the network the payment requirements name. This document is served at `GET /openapi.json`. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
   },
   "servers": [
     {

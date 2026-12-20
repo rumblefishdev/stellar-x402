@@ -63,9 +63,15 @@ function json(res: http.ServerResponse, status: number, body: unknown): void {
 // below 1024, so the router can't get this port and then ask itself.
 const DEAD_URL = "http://127.0.0.1:1023";
 
+const OPENAPI = Buffer.from('{"openapi":"3.1.0"}');
+
 async function startRouter(networks: Record<string, string>, defaultNetwork = TESTNET) {
   const { createRouter } = await import("../src/router.js");
-  const { server }: { server: http.Server } = createRouter({ networks, defaultNetwork });
+  const { server }: { server: http.Server } = createRouter({
+    networks,
+    defaultNetwork,
+    openapi: OPENAPI,
+  });
   return listen(server);
 }
 
@@ -851,6 +857,7 @@ describe("stopping", () => {
     const router: { server: http.Server; stop: () => Promise<void> } = createRouter({
       networks,
       defaultNetwork: TESTNET,
+      openapi: OPENAPI,
     });
     const url = await listen(router.server);
     return { url, stop: router.stop };
@@ -1016,7 +1023,11 @@ describe("a table of networks without the default network", () => {
       const { createRouter } = await import("../src/router.js");
 
       expect(() =>
-        createRouter({ networks: { [TESTNET]: testnet.url }, defaultNetwork: name }),
+        createRouter({
+          networks: { [TESTNET]: testnet.url },
+          defaultNetwork: name,
+          openapi: OPENAPI,
+        }),
       ).toThrow(name);
     });
   }
@@ -1124,5 +1135,16 @@ describe("log lines", () => {
       expect(["info", "warn", "error"]).toContain(line.level);
       expect(typeof line.event).toBe("string");
     }
+  });
+});
+
+describe("11. /openapi.json", () => {
+  it("answers the document as it is, readable from any origin, while no network answers", async () => {
+    const base = await startRouter({ [TESTNET]: DEAD_URL, [PUBNET]: DEAD_URL });
+    const answer = await send(base, "GET", "/openapi.json");
+    expect(answer.status).toBe(200);
+    expect(answer.headers["content-type"]).toBe("application/json");
+    expect(answer.headers["access-control-allow-origin"]).toBe("*");
+    expect(answer.body).toEqual(OPENAPI);
   });
 });

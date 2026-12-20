@@ -839,7 +839,7 @@ plaintext.
   - answer a `/verify` or `/settle` itself, with `isValid: true` or a made-up transaction, so the
     seller serves without being paid and no facilitator sees the request;
   - set any `CF-Connecting-IP`, which the facilitators trust, so the limits per IP mean nothing;
-  - answer `/supported` and `/health` with whatever it likes.
+  - answer `/supported`, `/health` and `/openapi.json` with whatever it likes.
 - **Mitigation:** It has nothing to sign with, and the payer's signature binds an `exact` payment's
   amount and `payTo`: one changed on the way fails the facilitator's checks, and a facilitator
   refuses any network but its own. The container is read-only, has no capabilities and publishes no
