@@ -145,7 +145,8 @@ a whole zone, to Cloudflare on the Free plan.
   a database, a key or a channel set (AD-12, [ADR 0016](0016-a-facilitator-per-network.md)).
 - **No container publishes a port on the host,** and each network's unit has three Docker networks
   of its own, all part of its compose project (testnet's keep `production` in their names until
-  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016).
+  task 0172), beside those the playbook makes for the router, the metrics agent, the tunnel and the portal
+  (ADR 0016).
   The tunnel and the portal, which serve the whole server, are on networks of their own (below):
   - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. pgBackRest
     is on it too, for the Storage Box;
@@ -165,7 +166,7 @@ a whole zone, to Cloudflare on the Free plan.
   - Each network has a fixed /28 from `172.31.200.0/24`, set in the compose file or the playbook, since the
     server's Docker address pool is taken whole by that `app` network. A second pool in
     `daemon.json` would also work, but it changes Docker for every project on the server, for the
-    sake of four networks.
+    sake of the x402 networks alone.
 - **systemd restarts a facilitator that crashes, not Docker.** Its unit runs Compose in the
   foreground with `--exit-code-from <service>`, since a plain `docker compose up` exits 0
   whatever the container's code, and with `Restart=on-failure`, so the unit ends with the

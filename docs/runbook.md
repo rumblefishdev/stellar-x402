@@ -149,7 +149,10 @@ in a planned break, with the services it touches stopped.
 
    **The tunnel** (`tunnel.compose.yaml`) carries both networks, and a stop gives its requests 10 s.
    So stop the router first: it takes no new request and answers the ones it has, for up to 125 s.
-   The public address is down from that stop until the router is back, on both networks:
+   The public address is down from that stop until the router is back, on both networks, and so
+   are the API hub's calls to the portal. Run this right after the playbook: until the tunnel
+   restarts, it isn't on `x402-portal`, so a portal deploy in between moves the portal where the
+   tunnel can't reach it, and the portal's address answers 502:
 
    ```sh
    sudo systemctl stop x402-router@production
@@ -2598,7 +2601,9 @@ curl -s https://x402-facilitator.sorobanscan.com/supported
 A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
 `http://facilitator:4021` again, only while the tunnel was on testnet's `edge` network. Since task
 0191's playbook it isn't, and that route answers 502: the way back is the router's previous image
-(Deploy and rollback, below).
+(Deploy and rollback, below). If the router can't come back, join the tunnel to `edge` by hand, as
+"Moving testnet to /srv/x402/testnet" says; that lasts until the tunnel's container is next
+recreated.
 
 ### Deploy and rollback
 

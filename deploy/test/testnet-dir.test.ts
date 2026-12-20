@@ -105,6 +105,29 @@ describe("3. the tunnel has its own compose file", () => {
       expect(PLAYBOOK, name).toMatch(new RegExp(`docker network create .*${name}$`, "m"));
   });
 
+  test("the tunnel's route out isn't internal, and its networks to the router and the portal are", () => {
+    expect(PLAYBOOK).toMatch(/docker network create --subnet \S+ x402-tunnel$/m);
+    for (const name of ["x402-entry", "x402-portal"])
+      expect(PLAYBOOK, name).toMatch(
+        new RegExp(`docker network create --internal .*${name}$`, "m"),
+      );
+  });
+
+  test("the tunnel is alone on its route out, and only the portal shares its network to the portal", () => {
+    for (const file of [
+      "testnet/compose.yaml",
+      "pubnet/compose.yaml",
+      "metrics/compose.yaml",
+      "openbao/compose.yaml",
+      "production/router.compose.yaml",
+      "production/portal.compose.yaml",
+    ]) {
+      expect(read(file), file).not.toMatch(/^ {4}name: x402-tunnel$/m);
+      if (file !== "production/portal.compose.yaml")
+        expect(read(file), file).not.toMatch(/^ {4}name: x402-portal$/m);
+    }
+  });
+
   test("testnet's compose file no longer has cloudflared or the tunnel token", () => {
     const testnet = read("testnet/compose.yaml");
     expect(block(testnet, "services")).not.toMatch(/^ {2}cloudflared:$/m);
