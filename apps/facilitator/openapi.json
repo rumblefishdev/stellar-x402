@@ -40,7 +40,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The payment the buyer sent and the requirements the seller set for the resource. At most 65,536 bytes.",
+          "description": "The payment the buyer sent and the requirements the seller set for the resource. At most 65,536 bytes, and not compressed: the network of a compressed body can't be read, so the default network answers it.",
           "content": {
             "application/json": {
               "schema": {
@@ -100,7 +100,7 @@
             }
           },
           "415": {
-            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON",
+            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON, not compressed",
             "content": {
               "application/json": {
                 "schema": {
@@ -181,7 +181,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "The same body as `/verify`: the payment the buyer sent and the requirements the seller set. At most 65,536 bytes.",
+          "description": "The same body as `/verify`: the payment the buyer sent and the requirements the seller set. At most 65,536 bytes, and not compressed.",
           "content": {
             "application/json": {
               "schema": {
@@ -241,7 +241,7 @@
             }
           },
           "415": {
-            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON",
+            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON, not compressed",
             "content": {
               "application/json": {
                 "schema": {
@@ -267,7 +267,7 @@
             }
           },
           "500": {
-            "description": "An error of the facilitator's. Send the same request again; never sign a new payment because of it",
+            "description": "An error of the facilitator's. Send the same request again; never sign a new payment because of it. If the answer is then `settle_exact_stellar_already_settled`, the payment landed: its success was already answered, most likely in the answer you lost",
             "content": {
               "application/json": {
                 "schema": {
@@ -280,7 +280,7 @@
             }
           },
           "502": {
-            "description": "The network's facilitator gave no answer. The payment may have reached it and may still settle: send the same payment again, as it is, for the outcome. Don't have a new one signed",
+            "description": "The network's facilitator gave no answer. The payment may have reached it and may still settle: send the same payment again, as it is, for the outcome. Don't have a new one signed. If the answer is then `settle_exact_stellar_already_settled`, the payment landed: its success was already answered, most likely in the answer you lost",
             "content": {
               "application/json": {
                 "schema": {
@@ -804,7 +804,7 @@
           },
           "network": {
             "type": "string",
-            "description": "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this instance serves.",
+            "description": "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
             "example": "stellar:testnet"
           },
           "amount": {
@@ -901,7 +901,7 @@
           },
           "extra": {
             "type": "object",
-            "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed.",
+            "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
             "additionalProperties": true
           }
         }
@@ -941,7 +941,7 @@
           },
           "extra": {
             "type": "object",
-            "description": "What to do after a failed settlement. Absent on success. A refusal by the checks carries `expirationLedger` alone.",
+            "description": "What to do after a failed settlement. Absent on success. A refusal by the checks carries `expirationLedger` alone. Absent too for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
             "additionalProperties": true,
             "properties": {
               "retryable": {
@@ -964,7 +964,7 @@
       },
       "SupportedResponse": {
         "type": "object",
-        "description": "What this instance verifies and settles.",
+        "description": "What this address verifies and settles.",
         "required": ["kinds", "extensions", "signers"],
         "properties": {
           "kinds": {
@@ -976,7 +976,7 @@
           },
           "extensions": {
             "type": "array",
-            "description": "The extensions this instance understands.",
+            "description": "The extensions this address understands.",
             "items": {
               "type": "string"
             },
@@ -984,7 +984,7 @@
           },
           "signers": {
             "type": "object",
-            "description": "The addresses this instance signs with, by network id. A facilitator that runs alone, for one network, lists its address under `stellar:*`.",
+            "description": "The accounts that sign and pay the fees, by network id. A facilitator that runs alone, for one network, lists its address under `stellar:*`.",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -1000,7 +1000,7 @@
       },
       "SupportedKind": {
         "type": "object",
-        "description": "One thing this instance verifies and settles: a protocol version, a scheme and a network.",
+        "description": "One thing this address verifies and settles: a protocol version, a scheme and a network.",
         "required": ["x402Version", "scheme", "network"],
         "properties": {
           "x402Version": {
@@ -1015,7 +1015,7 @@
           },
           "network": {
             "type": "string",
-            "description": "The network this instance serves, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`.",
+            "description": "The network this kind is for, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`.",
             "example": "stellar:testnet"
           },
           "extra": {
@@ -1053,7 +1053,7 @@
       "DiscoveryResource": {
         "type": "object",
         "description": "A paid resource: where it is, what it costs and how to call it.",
-        "required": ["type", "resource", "x402Version", "accepts", "lastUpdated"],
+        "required": ["type", "resource", "x402Version", "accepts", "lastUpdated", "curated"],
         "properties": {
           "type": {
             "type": "string",
@@ -1107,7 +1107,7 @@
           },
           "curated": {
             "type": "boolean",
-            "description": "Whether the seller proved that `payTo` is its own: the host's `stellar.toml` lists the account, and the account's `home_domain` names the host.",
+            "description": "Whether the seller proved that `payTo` is its own: the host's `stellar.toml` lists the account, and the account's `home_domain` names the host. A proof counts for 30 days.",
             "example": false
           },
           "lastUpdated": {
@@ -1233,7 +1233,7 @@
           },
           "error": {
             "type": "string",
-            "description": "`unreachable`: the network's facilitator gave no answer, and the other fields are absent.",
+            "description": "`unreachable`: the network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent.",
             "example": "unreachable"
           }
         }
@@ -1266,7 +1266,7 @@
           },
           "error": {
             "type": "string",
-            "description": "`unreachable`: the network's facilitator gave no answer, and the other fields are absent."
+            "description": "`unreachable`: the default network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent."
           },
           "network": {
             "type": "string",

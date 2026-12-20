@@ -13,8 +13,9 @@ answers them, the router's own answers included
 and for the API hub's reference page at `sorobanscan.com/api/docs/x402`.
 
 It is written by hand, from this README, `src/http/app.ts` and the router's `src/router.ts`.
-`test/openapi.test.ts` fails when a route is missing from it. Nothing compares the rest, so a change
-to a status, a parameter, a limit or an answer's shape has to be made in the document too.
+`test/openapi.test.ts` fails when a route of `src/http/app.ts` is missing from it. Nothing compares
+the rest, so a change to a status, a parameter, a limit or an answer's shape has to be made in the
+document too.
 
 ## Settings that shape `/settle`
 
