@@ -3,7 +3,7 @@
   "info": {
     "title": "x402 Facilitator for Stellar",
     "version": "1.0.0",
-    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks this instance serves. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
+    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks it serves. One address serves them all: `/verify` and `/settle` go to the network the payment requirements name. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
   },
   "servers": [
     {
@@ -21,7 +21,7 @@
     },
     {
       "name": "ops",
-      "description": "What this instance supports, and whether it is up"
+      "description": "What this address supports, and whether it is up"
     }
   ],
   "security": [{}],
@@ -99,6 +99,19 @@
               }
             }
           },
+          "415": {
+            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "unsupported_media_type"
+                }
+              }
+            }
+          },
           "429": {
             "description": "The caller is over its budget for this route. `Retry-After` gives the seconds until the window ends; the other routes still answer",
             "content": {
@@ -121,6 +134,19 @@
                 },
                 "example": {
                   "error": "internal_error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The network's facilitator gave no answer. Send the same request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "facilitator_unavailable"
                 }
               }
             }
@@ -214,6 +240,19 @@
               }
             }
           },
+          "415": {
+            "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "unsupported_media_type"
+                }
+              }
+            }
+          },
           "429": {
             "description": "The caller is over its budget for this route. `Retry-After` gives the seconds until the window ends; the other routes still answer",
             "content": {
@@ -240,6 +279,19 @@
               }
             }
           },
+          "502": {
+            "description": "The network's facilitator gave no answer. The payment may have reached it and may still settle: send the same payment again, as it is, for the outcome. Don't have a new one signed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "facilitator_unavailable"
+                }
+              }
+            }
+          },
           "503": {
             "description": "This instance can't settle right now: `no_lease` or `shutting_down`. Nothing was read or settled: send the same request again after `Retry-After`",
             "content": {
@@ -260,7 +312,7 @@
       "get": {
         "tags": ["discovery"],
         "summary": "`GET /discovery/resources` — list the paid resources in the Bazaar.",
-        "description": "The catalog of paid resources on Stellar, one entry per resource, in a stable order with no ranking. An entry is added or refreshed when a payment that carries the `bazaar` extension settles through this facilitator. The operator may also seed the catalog with listings read from the sellers' own `402` answers, which pass the same checks; nothing was paid through this facilitator for those. The catalog holds both Stellar networks, whichever one this instance settles on: without `network` a page lists both. Only resource URLs a buyer can reach are listed: `https` or `http` with a public DNS name.\n\nThe filters combine. A well-formed `network` that isn't Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give an empty page, not an error. An empty value counts as absent, and a parameter the route doesn't know is ignored.\n\nNo API key. Each IP address may send 120 requests a minute to `/discovery`.",
+        "description": "The catalog of paid resources on Stellar, one entry per resource, in a stable order with no ranking. An entry is added or refreshed when a payment that carries the `bazaar` extension settles through this facilitator. The operator may also seed the catalog with listings read from the sellers' own `402` answers, which pass the same checks; nothing was paid through this facilitator for those. Each network has a catalog of its own: name it in `network`. Without `network` the answer covers only the network `GET /health` names in its own `network` field. Only resource URLs a buyer can reach are listed: `https` or `http` with a public DNS name.\n\nThe filters combine. A well-formed `network` that isn't Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give an empty page, not an error. An empty value counts as absent, and a parameter the route doesn't know is ignored.\n\nNo API key. Each IP address may send 120 requests a minute to `/discovery`.",
         "operationId": "discoveryResources",
         "security": [{}],
         "parameters": [
@@ -290,7 +342,7 @@
             "name": "network",
             "in": "query",
             "required": false,
-            "description": "The network a resource is paid on, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet` narrows the page to one network. Anything that isn't a CAIP-2 id is a `400`.",
+            "description": "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
             "schema": {
               "type": "string",
               "maxLength": 256
@@ -395,6 +447,197 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "The network's facilitator gave no answer. Send the same request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "facilitator_unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/discovery/search": {
+      "get": {
+        "tags": ["discovery"],
+        "summary": "`GET /discovery/search` — find paid resources by what they do.",
+        "description": "Searches the same catalog as `/discovery/resources` with a need written in plain words, the best match first. Meaning and words decide the order; how many wallets paid for a resource in the last 30 days, and whether its seller proved its `payTo` (`curated`), move it only a few places.\n\nEach network has a catalog of its own: name it in `network`. Without `network` the answer covers only the network `GET /health` names in its own `network` field. The filters combine, and they work as on `/discovery/resources`.\n\nThe answer has no total. While `pagination.cursor` is not null there are more results: send it back as `cursor` with the same query and filters.\n\nNo API key. It shares its rate limit with `/discovery/resources`.",
+        "operationId": "discoverySearch",
+        "security": [{}],
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "What the resource should do, in words: at most 2,000 characters, and more than spaces.",
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "example": "weather forecast for a city"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "The kind of resource, such as `http`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "http"
+          },
+          {
+            "name": "payTo",
+            "in": "query",
+            "required": false,
+            "description": "The address a resource is paid to: every resource of one seller.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
+          },
+          {
+            "name": "network",
+            "in": "query",
+            "required": false,
+            "description": "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "stellar:testnet"
+          },
+          {
+            "name": "scheme",
+            "in": "query",
+            "required": false,
+            "description": "The payment scheme. Every entry is `exact`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "exact"
+          },
+          {
+            "name": "extensions",
+            "in": "query",
+            "required": false,
+            "description": "The extension an entry carries. Every entry has `bazaar`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "bazaar"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many results a page holds: 20 by default, from 1 to 100. A value outside is clamped.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 20
+            },
+            "example": 20
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Where the next page starts: `pagination.cursor` of the page before, as it is.",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchDiscoveryResourcesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter is missing or malformed, and `param` names it: no `query`, a value that is too long, repeated or holds a control character, `limit` not plain digits, a `network` that isn't CAIP-2, a known name written otherwise (`type[]`, `payto`), or a `cursor` that isn't one or that a different ranking wrote. After a refused `cursor`, search again without it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "param": "query"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The caller is over its budget for `/discovery`. `Retry-After` gives the seconds until the window ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "too_many_requests"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error of the facilitator's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "internal_error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The network's facilitator gave no answer. Send the same request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "facilitator_unavailable"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Search ranks by words alone for now, and the `cursor` comes from a page ranked by meaning. Send the same request again after `Retry-After` (5 seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "search_model_unavailable",
+                  "param": "cursor"
+                }
+              }
+            }
           }
         }
       }
@@ -402,17 +645,30 @@
     "/supported": {
       "get": {
         "tags": ["ops"],
-        "summary": "`GET /supported` — what this instance settles.",
-        "description": "The x402 versions, schemes and networks this instance verifies and settles, the extensions it understands and the addresses it signs with. A seller's x402 client reads it once, when it starts. No API key and no rate limit.",
+        "summary": "`GET /supported` — what can be settled here.",
+        "description": "The x402 versions, schemes and networks this address verifies and settles, the extensions it understands and the addresses it signs with, for every network together. A seller's x402 client reads it once, when it starts. No API key and no rate limit.",
         "operationId": "supported",
         "security": [{}],
         "responses": {
           "200": {
-            "description": "What this instance supports",
+            "description": "What this address supports",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SupportedResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "One network's facilitator gave no answer, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "facilitator_unavailable"
                 }
               }
             }
@@ -423,17 +679,44 @@
     "/health": {
       "get": {
         "tags": ["ops"],
-        "summary": "`GET /health` — liveness probe.",
-        "description": "Answers `200` while the server is up. `ready` says whether `/settle` serves right now; a `200` with `ready: false` is an instance that is starting or stopping. No API key and no rate limit.",
+        "summary": "`GET /health` — whether payments settle right now.",
+        "description": "`networks` holds each network's own status. The top level repeats the status of one of them, the default network, which `network` names; the status code follows that one too. So read `networks` for the network you use. No API key and no rate limit.",
         "operationId": "health",
         "security": [{}],
         "responses": {
           "200": {
-            "description": "The server is up",
+            "description": "The default network is ready",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The default network is not ready: it is starting, stopping or gives no answer. Another network may still be ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                },
+                "example": {
+                  "ready": false,
+                  "error": "unreachable",
+                  "network": "stellar:testnet",
+                  "networks": {
+                    "stellar:testnet": {
+                      "ready": false,
+                      "error": "unreachable"
+                    },
+                    "stellar:pubnet": {
+                      "ready": true,
+                      "signer": "ok",
+                      "listed": true,
+                      "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+                    }
+                  }
                 }
               }
             }
@@ -822,6 +1105,11 @@
             "description": "The address of the service's icon: an `https` address on a public host name.",
             "example": "https://api.example.com/icon.png"
           },
+          "curated": {
+            "type": "boolean",
+            "description": "Whether the seller proved that `payTo` is its own: the host's `stellar.toml` lists the account, and the account's `home_domain` names the host.",
+            "example": false
+          },
           "lastUpdated": {
             "type": "string",
             "format": "date-time",
@@ -877,10 +1165,50 @@
           }
         }
       },
-      "HealthStatus": {
+      "SearchDiscoveryResourcesResponse": {
         "type": "object",
-        "description": "What the instance says of itself: whether `/settle` serves, whether its signing key works, and which build answers.",
-        "required": ["ready", "listed"],
+        "description": "One page of search results.",
+        "required": ["x402Version", "resources", "partialResults", "pagination"],
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "description": "The protocol version of the answer: `2`.",
+            "example": 2
+          },
+          "resources": {
+            "type": "array",
+            "description": "The page's results, the best match first.",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryResource"
+            }
+          },
+          "partialResults": {
+            "type": "boolean",
+            "description": "`true` when resources that match by meaning may be missing: search ranked by words alone, or a new entry isn't ready for search by meaning yet.",
+            "example": false
+          },
+          "pagination": {
+            "type": "object",
+            "description": "The page's size and where the next one starts.",
+            "required": ["limit", "cursor"],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "description": "How many results this page holds.",
+                "example": 20
+              },
+              "cursor": {
+                "type": ["string", "null"],
+                "description": "Send it back as `cursor` for the next page. `null` on the last page."
+              }
+            }
+          }
+        }
+      },
+      "NetworkHealth": {
+        "type": "object",
+        "description": "One network's status: whether `/settle` serves, whether its signing key works, and which build answers.",
+        "required": ["ready"],
         "properties": {
           "ready": {
             "type": "boolean",
@@ -902,6 +1230,69 @@
             "type": "string",
             "description": "The build that answers, as a git commit.",
             "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+          },
+          "error": {
+            "type": "string",
+            "description": "`unreachable`: the network's facilitator gave no answer, and the other fields are absent.",
+            "example": "unreachable"
+          }
+        }
+      },
+      "HealthStatus": {
+        "type": "object",
+        "description": "The status of every network, and the default network's on top.",
+        "required": ["ready", "network", "networks"],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+            "example": true
+          },
+          "signer": {
+            "type": "string",
+            "enum": ["unchecked", "ok", "failed"],
+            "description": "Whether the instance's signing key works, from its last signature.",
+            "example": "ok"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether the instance has read its open settlements since it started.",
+            "example": true
+          },
+          "commit": {
+            "type": "string",
+            "description": "The build that answers, as a git commit.",
+            "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+          },
+          "error": {
+            "type": "string",
+            "description": "`unreachable`: the network's facilitator gave no answer, and the other fields are absent."
+          },
+          "network": {
+            "type": "string",
+            "description": "The default network, whose status the top level repeats and whose catalog `/discovery/*` reads without a `network`.",
+            "example": "stellar:testnet"
+          },
+          "networks": {
+            "type": "object",
+            "description": "Each network's status, by its CAIP-2 id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NetworkHealth"
+            },
+            "example": {
+              "stellar:testnet": {
+                "ready": true,
+                "signer": "ok",
+                "listed": true,
+                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+              },
+              "stellar:pubnet": {
+                "ready": true,
+                "signer": "ok",
+                "listed": true,
+                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+              }
+            }
           }
         }
       },
@@ -912,12 +1303,12 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `no_lease` or `shutting_down`.",
+            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `search_model_unavailable`, `facilitator_unavailable`, `no_lease` or `shutting_down`.",
             "example": "bad_request"
           },
           "param": {
             "type": "string",
-            "description": "The query parameter a `400` from `/discovery/resources` refuses."
+            "description": "The query parameter a `400` or `503` from `/discovery/*` is about."
           }
         }
       }
