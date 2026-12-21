@@ -59,6 +59,11 @@ path only.
     would keep a short one as the truth; an error it asks again. The cost: while one network is
     down, a seller's server that starts answers its paid routes with an error, whichever
     network it sells on, until both answer.
+  - `/links/challenge` and `/links/proof` (added 2026-12-21, task 0015 slice 5) go to the
+    facilitator of the network their body's `network` names, where that network's links live
+    (ADR 0018). A body naming none goes to the default network's facilitator, which refuses it;
+    a network it doesn't serve gets its own 400 `invalid_network`, and a body past 64 KiB its own
+    413, as for `/verify` and `/settle`.
   - `/discovery/*` with a `network` goes to that network's facilitator; without one, or with a
     network the router doesn't serve, to the default network: testnet. Making it mainnet is a
     later change of its own (task 0171).

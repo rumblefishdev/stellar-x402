@@ -2588,11 +2588,12 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 
 ## The router
 
-The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
-reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
-that network's facilitator; `/discovery/*` goes to the network the query names or the default
-one (testnet); `/health` and `/supported` answer for every network. It holds no
-key and no database, and it never retries.
+The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It reads
+the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to that
+network's facilitator, and a `/links/challenge` or `/links/proof` to the network its body's
+`network` names; `/discovery/*` goes to the network the query names or the default one (testnet);
+`/health` and `/supported` answer for every network. It holds no key and no database, and it never
+retries.
 
 It is `x402-router@production`, one container in a Compose project of its own,
 `x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on the network
