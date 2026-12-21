@@ -7,14 +7,15 @@ discovery routes. Design: [the M1 spine](../../docs/architecture/m1-spine.md) (A
 
 ## `openapi.json`
 
-[`openapi.json`](openapi.json) describes the five public routes (`/verify`, `/settle`,
-`/discovery/resources`, `/supported` and `/health`) as OpenAPI 3.1: for a seller, for a generator,
-and for the API hub's reference page at `sorobanscan.com/api/docs/x402`, which renders a copy of
-it (`public/docs/x402/openapi.json` in `rumblefishdev/sorobanscan-api-portal`).
+[`openapi.json`](openapi.json) describes the public routes as OpenAPI 3.1, as the one address
+answers them, the router's own answers included
+([ADR 0016](../../docs/adr/0016-a-facilitator-per-network.md)). It is for a seller, for a generator,
+and for the API hub's reference page at `sorobanscan.com/api/docs/x402`.
 
-It is written by hand, from this README and `src/http/app.ts`. No route serves it and no test
-compares it with the routes yet, so a change here to a route, a status, a limit or an answer's
-shape has to be made in the document too, and the hub's copy replaced.
+It is written by hand, from this README, `src/http/app.ts` and the router's `src/router.ts`.
+`test/openapi.test.ts` fails when a route of `src/http/app.ts` is missing from it. Nothing compares
+the rest, so a change to a status, a parameter, a limit or an answer's shape has to be made in the
+document too.
 
 ## Settings that shape `/settle`
 
