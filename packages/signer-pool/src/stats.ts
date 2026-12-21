@@ -30,12 +30,12 @@ export type SubmitterEvent =
   | { type: "resolved"; result: SubmitResult }
   /** Reading a channel's sequence number failed; it is retried on the next ledger. */
   | { type: "read-retry"; channel: string; message: string }
-  /** A send is retried on the next ledger. */
+  /** A send is retried on the next ledger, or an accepted one repeated while it is not found. */
   | {
       type: "send-retry";
       channel: string;
       hash: string;
-      reason: "try-again-later" | "send-error";
+      reason: "try-again-later" | "send-error" | "not-found";
     }
   /**
    * An envelope prepared while the channel's previous transaction was pending was sent (`used`)

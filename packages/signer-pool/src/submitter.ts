@@ -256,13 +256,21 @@ const LEDGER_SECONDS_ESTIMATE = 6;
  * How many ledgers past `maxLedger` a `NOT_FOUND` must be read to decide. stellar-rpc reads the
  * transaction and then the ledger range with no snapshot, so an answer can name ledgers that closed
  * after its read of the transaction. Three ledgers take about 15 s and an answer at most 10 s:
- * `FallbackRpc`'s timeout, the facilitator's `UPSTREAM_TIMEOUT_MS`. Keep this above that timeout. A
+ * `FallbackRpc`'s `timeoutMs`, the facilitator's `UPSTREAM_TIMEOUT_MS`, which its 5 s for reads is
+ * under. Keep this above that timeout. A
  * node catching up closes ledgers faster, so there the race stays (0088).
  */
 export const NOT_FOUND_MARGIN_LEDGERS = 3;
 
 /** The same margin past `maxTime`, at 5 s a ledger: the stall it needs is what the timeout rules out. */
 export const NOT_FOUND_MARGIN_SECONDS = NOT_FOUND_MARGIN_LEDGERS * 5;
+
+/**
+ * How many `NOT_FOUND` answers, one a ledger, before an accepted envelope is sent again. A node
+ * drops a transaction it has queued for 4 ledgers (stellar-core's
+ * `TRANSACTION_QUEUE_TIMEOUT_LEDGERS`), so sooner it may still be queued.
+ */
+const RESEND_AFTER_NOT_FOUND = 5;
 
 /** A signed envelope, ready to send. */
 interface Prepared {
@@ -957,14 +965,29 @@ export class SettlementSubmitter {
     }
   }
 
+  /**
+   * Sends an accepted envelope again, since the node that took it may have dropped it or never
+   * passed it on. The same envelope applies at most once. Its answer decides nothing: a
+   * `txBadSeq` can mean that the first send landed, so only the hash tells.
+   */
+  private async resend(channel: Channel, bump: Prepared["bump"], hash: string): Promise<void> {
+    this.emit({ type: "send-retry", channel: channel.address, hash, reason: "not-found" });
+    try {
+      await this.rpc.sendTransaction(bump);
+    } catch {
+      // As uncertain as any failed send; the next status check asks by hash.
+    }
+  }
+
   /** One status check per new ledger until the transaction is final or provably never will be. */
   private async confirm(
     channel: Channel,
-    { hash, innerHash, txSequence, maxTime, maxLedger, simLedger }: Prepared,
+    { bump, hash, innerHash, txSequence, maxTime, maxLedger, simLedger }: Prepared,
     uncertain: boolean,
   ): Promise<Outcome> {
     const base = { channel: channel.address };
     let seen = this.clock.current;
+    let notFound = 0;
     for (;;) {
       seen = await this.clock.next(seen);
       let res: rpc.Api.GetTransactionResponse;
@@ -974,7 +997,15 @@ export class SettlementSubmitter {
         continue; // The transaction may still land; keep the sequence number and retry.
       }
       if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
-        if (!cannotLand(res, { maxTime, maxLedger })) continue;
+        if (!cannotLand(res, { maxTime, maxLedger })) {
+          notFound++;
+          const pastBound =
+            (maxTime !== undefined && res.latestLedgerCloseTime > maxTime) ||
+            this.pastLedgerBound(maxLedger, res.latestLedger);
+          if (notFound % RESEND_AFTER_NOT_FOUND === 0 && !pastBound)
+            await this.resend(channel, bump, hash);
+          continue;
+        }
         // It can no longer be applied, but a node whose history starts after the envelope was
         // built can't tell whether it did. Reconciliation finishes the record (0088).
         if (res.oldestLedger > simLedger) {
