@@ -96,6 +96,10 @@ Planned by two planners on their own (BMAD's architect and GSD's planner), who a
    it, they would keep `{}` and drop out of `scheme=exact` until written again, which an unchanged
    listing never is. The schema's rule says a value computed from the row needs a trigger; 0020's
    `text_hash` is computed in the database for the same reason. The task text said the upsert.
+   A column at all, rather than a filter on `resource->'accepts'`, because of the store's read
+   rule (`postgres-catalog.ts`, `list`): the count and the page read narrow columns only. The
+   filter on `accepts` gives the same answers, but the count for `scheme=exact` reads every listing
+   whole, 194–267 ms at 20,000 listings of 36 KiB (karolko9's measurement, PR #410).
 2. **One fill statement in a transactional migration**, not a generated column (it rewrites the
    table: about 5× longer) and not an online backfill (none allowed before 0080).
 3. **A hit returns its whole `accepts`.** A filter picks entries and doesn't change them, upstream's

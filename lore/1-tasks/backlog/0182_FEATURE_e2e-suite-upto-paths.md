@@ -38,9 +38,10 @@ it in `/supported`. Once it does, add the `upto` area against the deployed testn
 - `contracts/upto-proxy/e2e` (0058) tests the contract directly and stays apart (0116, "Scripts and
   the suite"). Its `world.ts` and `upto.ts` show how a client and the receiver authorizer sign;
   read them before writing the client side here.
-- One of the suite's checks assumes `upto` isn't settled, and changes with 0015, in
-  `e2e/test/catalog.e2e.test.ts`: every offer on the default page of `/discovery/resources` is
-  `exact`. 0178 made the two `scheme=upto` checks hold whatever the deployed catalog has.
+- The catalog checks in `e2e/test/catalog.e2e.test.ts` hold whatever schemes the deployed
+  catalog has (0178, after karolko9's review of PR #410): the default page asks only for testnet
+  offers, since a seeded listing may already offer `upto`, and the two `scheme=upto` checks only
+  that a hit offers `upto`. None of them changes with 0015.
 
 ## Implementation
 
