@@ -1,6 +1,6 @@
 {
-  "ranAt": "2026-12-21T12:10:39.651Z",
-  "commit": "15e1f19a8cec84e2c483c6f9e9ec06de8c750ef6",
+  "ranAt": "2026-12-21T13:15:34.539Z",
+  "commit": "75ad80c8eb44bb2e2d00416a5500e14c08cc1ce3",
   "rows": 146,
   "failed": 0,
   "results": [
@@ -454,7 +454,7 @@
     },
     {
       "id": "E-18",
-      "check": "locked: payment_failed after the 5 s wait (took 5.7 s), log names the lock",
+      "check": "locked: payment_failed after the 5 s wait (took 5.5 s), log names the lock",
       "expected": [
         "payment_failed",
         true,
@@ -1120,7 +1120,7 @@
     },
     {
       "id": "E-06",
-      "check": "call_paid_http {\"url\":\"http://127.0.0.1:50754/ok\",\"method\":\"HEAD\"}: -32602",
+      "check": "call_paid_http {\"url\":\"http://127.0.0.1:53969/ok\",\"method\":\"HEAD\"}: -32602",
       "expected": [
         true,
         true
@@ -1171,8 +1171,8 @@
     {
       "id": "E-07",
       "check": "buyer balance unchanged",
-      "expected": "194319972",
-      "got": "194319972",
+      "expected": "194279972",
+      "got": "194279972",
       "pass": true
     },
     {
@@ -1362,7 +1362,7 @@
     },
     {
       "id": "E-09g",
-      "check": "get_resource http://127.0.0.1.nip.io:50773/free",
+      "check": "get_resource http://127.0.0.1.nip.io:53984/free",
       "expected": "unsafe_url",
       "got": "unsafe_url",
       "pass": true
@@ -1546,7 +1546,7 @@
       "expected": "none",
       "got": "none",
       "pass": true,
-      "transaction": "a2b5e09489c674a99a91eebd3cbb9ffb3f24d9867b36cfa0c6d3015103753564"
+      "transaction": "078abd22d8cb39b865b78786f2db5d22b0b9fd1229352cb3853349e9d423c351"
     },
     {
       "id": "E-21",
@@ -1570,7 +1570,7 @@
         true
       ],
       "pass": true,
-      "transaction": "a2b5e09489c674a99a91eebd3cbb9ffb3f24d9867b36cfa0c6d3015103753564"
+      "transaction": "078abd22d8cb39b865b78786f2db5d22b0b9fd1229352cb3853349e9d423c351"
     },
     {
       "id": "E-21",
@@ -1592,7 +1592,7 @@
         }
       ],
       "pass": true,
-      "transaction": "a2b5e09489c674a99a91eebd3cbb9ffb3f24d9867b36cfa0c6d3015103753564"
+      "transaction": "078abd22d8cb39b865b78786f2db5d22b0b9fd1229352cb3853349e9d423c351"
     },
     {
       "id": "E-21",
@@ -1608,7 +1608,7 @@
         "0"
       ],
       "pass": true,
-      "transaction": "a2b5e09489c674a99a91eebd3cbb9ffb3f24d9867b36cfa0c6d3015103753564"
+      "transaction": "078abd22d8cb39b865b78786f2db5d22b0b9fd1229352cb3853349e9d423c351"
     },
     {
       "id": "E-22a",
@@ -1616,7 +1616,7 @@
       "expected": "none",
       "got": "none",
       "pass": true,
-      "transaction": "43fdd1b2259fc555819e4a3ea5b2c3b612b887640f3b35ebdf32f4636f6a9c9d"
+      "transaction": "da033270ba8b3836791ea48d3c0a29bf22b2992098521883be2dc526785e71f3"
     },
     {
       "id": "E-22a",
@@ -1640,7 +1640,7 @@
         true
       ],
       "pass": true,
-      "transaction": "43fdd1b2259fc555819e4a3ea5b2c3b612b887640f3b35ebdf32f4636f6a9c9d"
+      "transaction": "da033270ba8b3836791ea48d3c0a29bf22b2992098521883be2dc526785e71f3"
     },
     {
       "id": "E-22a",
@@ -1662,7 +1662,7 @@
         }
       ],
       "pass": true,
-      "transaction": "43fdd1b2259fc555819e4a3ea5b2c3b612b887640f3b35ebdf32f4636f6a9c9d"
+      "transaction": "da033270ba8b3836791ea48d3c0a29bf22b2992098521883be2dc526785e71f3"
     },
     {
       "id": "E-22a",
@@ -1678,7 +1678,7 @@
         "0"
       ],
       "pass": true,
-      "transaction": "43fdd1b2259fc555819e4a3ea5b2c3b612b887640f3b35ebdf32f4636f6a9c9d"
+      "transaction": "da033270ba8b3836791ea48d3c0a29bf22b2992098521883be2dc526785e71f3"
     },
     {
       "id": "E-22b",
@@ -1698,12 +1698,12 @@
       "id": "E-22",
       "check": "buyer balance unchanged after b and after c",
       "expected": [
-        "194299972",
-        "194299972"
+        "194259972",
+        "194259972"
       ],
       "got": [
-        "194299972",
-        "194299972"
+        "194259972",
+        "194259972"
       ],
       "pass": true
     },
@@ -1715,7 +1715,7 @@
         true,
         "stellar:testnet",
         [
-          "http://127.0.0.1:50329/weather"
+          "http://127.0.0.1:53785/weather"
         ],
         false
       ],
@@ -1724,7 +1724,7 @@
         true,
         "stellar:testnet",
         [
-          "http://127.0.0.1:50329/weather"
+          "http://127.0.0.1:53785/weather"
         ],
         false
       ],
@@ -1736,7 +1736,7 @@
       "expected": "passed",
       "got": "passed",
       "pass": true,
-      "transaction": "3d3a86bd1c0483828c3315ba579a95444e587c68541ba3000d6868fd878dc499"
+      "transaction": "fac1a2cb872280348bf741b17bef1afc43d7851d4f4119d7539e8bc0649a83f2"
     },
     {
       "id": "E-25",
@@ -1760,7 +1760,7 @@
         true
       ],
       "pass": true,
-      "transaction": "3d3a86bd1c0483828c3315ba579a95444e587c68541ba3000d6868fd878dc499"
+      "transaction": "fac1a2cb872280348bf741b17bef1afc43d7851d4f4119d7539e8bc0649a83f2"
     },
     {
       "id": "E-25",
@@ -1782,7 +1782,7 @@
         }
       ],
       "pass": true,
-      "transaction": "3d3a86bd1c0483828c3315ba579a95444e587c68541ba3000d6868fd878dc499"
+      "transaction": "fac1a2cb872280348bf741b17bef1afc43d7851d4f4119d7539e8bc0649a83f2"
     },
     {
       "id": "E-25",
@@ -1798,7 +1798,7 @@
         "0"
       ],
       "pass": true,
-      "transaction": "3d3a86bd1c0483828c3315ba579a95444e587c68541ba3000d6868fd878dc499"
+      "transaction": "fac1a2cb872280348bf741b17bef1afc43d7851d4f4119d7539e8bc0649a83f2"
     },
     {
       "id": "E-27",
@@ -1806,13 +1806,13 @@
       "expected": [
         "payment_unknown",
         "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-        6366274,
+        6367053,
         true
       ],
       "got": [
         "payment_unknown",
         "GDUFPEXV27XLNI2UNEIOY4HQAMAGSNIHV2QHPZRPFPK5QGK6S3AD5AFK",
-        6366274,
+        6367053,
         true
       ],
       "pass": true
@@ -1832,7 +1832,7 @@
     },
     {
       "id": "E-27",
-      "check": "once its expiry ledger 6366274 closed: not_settled",
+      "check": "once its expiry ledger 6367053 closed: not_settled",
       "expected": [
         "not_settled",
         true
@@ -1863,47 +1863,47 @@
       "check": "check_payment: settled, with the hash the facilitator answered",
       "expected": [
         "settled",
-        "0154fa34c7d6043d3eeda659c862fd833800a2145814b2f913f9570f2b1ab2cb",
+        "7b2f8e8ba15c43f010fe80a1094580c27a3a43de6f8dc2da38642269ef41071c",
         true
       ],
       "got": [
         "settled",
-        "0154fa34c7d6043d3eeda659c862fd833800a2145814b2f913f9570f2b1ab2cb",
+        "7b2f8e8ba15c43f010fe80a1094580c27a3a43de6f8dc2da38642269ef41071c",
         true
       ],
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no buyer secret in 301 captures from 62 processes",
+      "check": "no buyer secret in 302 captures from 62 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no buyer without its S secret in 301 captures from 62 processes",
+      "check": "no buyer without its S secret in 302 captures from 62 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no unfunded secret in 301 captures from 62 processes",
+      "check": "no unfunded secret in 302 captures from 62 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no drained (E-14b) secret in 301 captures from 62 processes",
+      "check": "no drained (E-14b) secret in 302 captures from 62 processes",
       "expected": false,
       "got": false,
       "pass": true
     },
     {
       "id": "E-23",
-      "check": "no malformed key of E-01l secret in 301 captures from 62 processes",
+      "check": "no malformed key of E-01l secret in 302 captures from 62 processes",
       "expected": false,
       "got": false,
       "pass": true
