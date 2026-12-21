@@ -108,6 +108,19 @@ export const PRIMARY_PROBE_INTERVAL_MS = 60_000;
 /** How many ledgers `RPC_URLS[0]` may trail the active URL by when calls return to it (AD-3). */
 export const FAILBACK_MAX_LAG_LEDGERS = 2;
 
+/**
+ * How long a plain read (the latest ledger, ledger entries, a transaction's status) may take on one
+ * RPC URL: stellar-rpc's own limit on running them.
+ */
+export const READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The oldest latest ledger an RPC URL may answer with; an older one is frozen (0049). Healthy URLs
+ * answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). It can't be much higher:
+ * upstream refuses a valid payment as `expiration_too_far` once its URL trails by over 2 ledgers.
+ */
+export const MAX_LEDGER_AGE_SECONDS = 15;
+
 /** The statement timeout of the public listings' pool, against the other pools' 10 s. */
 export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
 
@@ -115,7 +128,8 @@ export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
  * The one RPC client over `RPC_URLS` (AD-3): the pool and the AD-22 ledger read go through it, and
  * upstream verify shares its active URL ({@link buildUpstream}), so one outage moves them all
  * once. Each URL is named `RPC_URLS[i]#<fingerprint>` (ADR 0011); a call
- * gives up on a URL after `UPSTREAM_TIMEOUT_MS`, and calls return to `RPC_URLS[0]` after a probe
+ * gives up on a URL after `UPSTREAM_TIMEOUT_MS`, a plain read after `READ_TIMEOUT_MS` or on a latest
+ * ledger older than `MAX_LEDGER_AGE_SECONDS`, and calls return to `RPC_URLS[0]` after a probe
  * every `PRIMARY_PROBE_INTERVAL_MS` finds it within `FAILBACK_MAX_LAG_LEDGERS`. Logs, each with
  * `component: "rpc"` and the network: `rpc_failover` (warn) on a switch, with `by`, the method or
  * caller that saw the failure; `rpc_failback` (info) on the return; `rpc_probe_failed` (warn).
@@ -134,6 +148,8 @@ export function buildRpc(
     config.rpcUrls.map((url, i) => ({ name: rpcEndpointName(url, i), rpc: makeRpc(url) })),
     {
       timeoutMs,
+      readTimeoutMs: Math.min(READ_TIMEOUT_MS, timeoutMs),
+      maxLedgerAgeSeconds: MAX_LEDGER_AGE_SECONDS,
       failback: { intervalMs: PRIMARY_PROBE_INTERVAL_MS, maxLagLedgers: FAILBACK_MAX_LAG_LEDGERS },
       onSwitch: (from, to, error, by) =>
         logger.warn("rpc_failover", { ...fields, by, from, to, reason: failureReason({ error }) }),

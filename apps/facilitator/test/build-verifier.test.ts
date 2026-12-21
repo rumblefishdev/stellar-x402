@@ -166,7 +166,10 @@ function setup(
     logger,
     (url) =>
       ({
-        getLatestLedger: async () => ({ sequence: await latestLedger(url) }),
+        getLatestLedger: async () => ({
+          sequence: await latestLedger(url),
+          closeTime: String(Date.now() / 1000),
+        }),
         simulateTransaction: () => Promise.reject(new Error("no simulation here")),
         ...opts.rpc,
       }) as unknown as SorobanRpc,

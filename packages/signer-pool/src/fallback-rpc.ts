@@ -14,6 +14,17 @@ export interface FallbackRpcOptions {
   /** A call that takes longer counts as a failure of that endpoint. */
   timeoutMs?: number;
   /**
+   * The same for the plain reads: the latest ledger, ledger entries and a transaction's status.
+   * `timeoutMs` when unset.
+   */
+  readTimeoutMs?: number;
+  /**
+   * A `getLatestLedger` answer whose ledger closed longer ago than this counts as a failure of that
+   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Compared with this
+   * machine's clock. Unset, no answer is checked.
+   */
+  maxLedgerAgeSeconds?: number;
+  /**
    * Called when calls move to another endpoint, after `error` of the one they were on. `by` is the
    * method whose call failed, or the caller that reported it through {@link FallbackRpc.markFailed}.
    */
@@ -21,7 +32,7 @@ export interface FallbackRpcOptions {
   /**
    * Return to the first endpoint while calls are off it. A call that finds a probe due starts one
    * beside it, without waiting: the latest ledger of the first endpoint and of the active one, each
-   * within `timeoutMs`. Calls go back only if the first answers and trails the active one by at
+   * within `readTimeoutMs`. Calls go back only if the first answers and trails the active one by at
    * most `maxLagLedgers` (2 by default); an active endpoint that can't read its own ledger is no
    * reason to stay on it. The first probe is due `intervalMs` (60 s by default) after calls left
    * the first endpoint, and the next one `intervalMs` after it began. Only the probe returns calls
@@ -50,8 +61,14 @@ export class RpcTimeoutError extends Error {
   override readonly name = "RpcTimeoutError";
 }
 
+/** An endpoint answered with a latest ledger older than `maxLedgerAgeSeconds`: it is frozen. */
+export class StaleLedgerError extends Error {
+  override readonly name = "StaleLedgerError";
+}
+
 /**
- * Every endpoint failed one call: refused the connection, answered an error status, or timed out.
+ * Every endpoint failed one call: refused the connection, answered an error status or a stale
+ * ledger, or timed out.
  * `cause` is the first endpoint's error.
  */
 export class RpcUnavailableError extends Error {
@@ -59,8 +76,8 @@ export class RpcUnavailableError extends Error {
 }
 
 /**
- * A {@link SorobanRpc} over several endpoints. Calls go to the active endpoint; when it throws
- * or times out, the same call is tried on the next ones, and the first that answers becomes
+ * A {@link SorobanRpc} over several endpoints. Calls go to the active endpoint; when it throws,
+ * times out or answers a stale ledger, the same call is tried on the next ones, and the first that answers becomes
  * active (with `failback`, the first endpoint only through its probe). If every endpoint fails,
  * the active one stays and an {@link RpcUnavailableError} is thrown with the first error as its
  * `cause`. An account that doesn't exist is an answer, not a failure: `getLedgerEntries` returns
@@ -91,6 +108,7 @@ export class FallbackRpc implements SorobanRpc {
   private lastProbeAt = -Infinity;
   private probing = false;
   private readonly timeoutMs: number;
+  private readonly readTimeoutMs: number;
   private readonly now: () => number;
 
   constructor(
@@ -99,6 +117,7 @@ export class FallbackRpc implements SorobanRpc {
   ) {
     if (endpoints.length === 0) throw new Error("FallbackRpc needs at least one endpoint");
     this.timeoutMs = opts.timeoutMs ?? 10_000;
+    this.readTimeoutMs = opts.readTimeoutMs ?? this.timeoutMs;
     this.now = opts.now ?? Date.now;
   }
 
@@ -139,18 +158,21 @@ export class FallbackRpc implements SorobanRpc {
   }
 
   getLedgerEntries: SorobanRpc["getLedgerEntries"] = (...a) =>
-    this.call("getLedgerEntries", (r) => r.getLedgerEntries(...a));
+    this.call("getLedgerEntries", this.readTimeoutMs, (r) => r.getLedgerEntries(...a));
   simulateTransaction: SorobanRpc["simulateTransaction"] = (...a) =>
-    this.call("simulateTransaction", (r) => r.simulateTransaction(...a));
+    this.call("simulateTransaction", this.timeoutMs, (r) => r.simulateTransaction(...a));
   getTransaction: SorobanRpc["getTransaction"] = (...a) =>
-    this.call("getTransaction", (r) => r.getTransaction(...a));
-  getLatestLedger: SorobanRpc["getLatestLedger"] = (...a) =>
-    this.call("getLatestLedger", (r) => r.getLatestLedger(...a));
+    this.call("getTransaction", this.readTimeoutMs, (r) => r.getTransaction(...a));
+  getLatestLedger: SorobanRpc["getLatestLedger"] = () =>
+    this.call("getLatestLedger", this.readTimeoutMs, (r) => this.freshLedger(r));
 
   sendTransaction: SorobanRpc["sendTransaction"] = async (...a) => {
     const { index: from, token } = this.begin();
     try {
-      return await this.withTimeout(this.endpoints[from]!.rpc.sendTransaction(...a));
+      return await this.withTimeout(
+        this.endpoints[from]!.rpc.sendTransaction(...a),
+        this.timeoutMs,
+      );
     } catch (error) {
       if (this.endpoints.length > 1 && this.generation === token) {
         this.moveOn(error, "sendTransaction");
@@ -159,13 +181,29 @@ export class FallbackRpc implements SorobanRpc {
     }
   };
 
-  private async call<T>(by: string, fn: (r: SorobanRpc) => Promise<T>): Promise<T> {
+  /** The endpoint's latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */
+  private async freshLedger(r: SorobanRpc): Promise<rpc.Api.GetLatestLedgerResponse> {
+    const latest = await r.getLatestLedger();
+    const { maxLedgerAgeSeconds } = this.opts;
+    if (maxLedgerAgeSeconds === undefined) return latest;
+    const age = this.now() / 1000 - Number(latest.closeTime);
+    // Not `>`: an answer without a readable close time (NaN) is refused too.
+    if (!(age <= maxLedgerAgeSeconds))
+      throw new StaleLedgerError(`the latest ledger closed ${Math.round(age)} s ago`);
+    return latest;
+  }
+
+  private async call<T>(
+    by: string,
+    timeoutMs: number,
+    fn: (r: SorobanRpc) => Promise<T>,
+  ): Promise<T> {
     const { index: start, token } = this.begin();
     let firstError: unknown;
     for (let i = 0; i < this.endpoints.length; i++) {
       const idx = (start + i) % this.endpoints.length;
       try {
-        const result = await this.withTimeout(fn(this.endpoints[idx]!.rpc));
+        const result = await this.withTimeout(fn(this.endpoints[idx]!.rpc), timeoutMs);
         if (idx !== start && this.generation === token) {
           // An answer says the first endpoint is up, not that it is caught up: the probe decides.
           if (this.opts.failback && idx === 0) {
@@ -241,7 +279,8 @@ export class FallbackRpc implements SorobanRpc {
     const atStart = this.generation;
     const first = this.endpoints[0]!.name;
     const ledger = async (i: number) =>
-      (await this.withTimeout(this.endpoints[i]!.rpc.getLatestLedger())).sequence;
+      (await this.withTimeout(this.freshLedger(this.endpoints[i]!.rpc), this.readTimeoutMs))
+        .sequence;
     const [primary, active] = await Promise.allSettled([ledger(0), ledger(from)]);
     if (primary.status === "rejected") {
       notify(() => this.opts.onProbeFailed?.(first, { error: primary.reason }));
@@ -261,12 +300,12 @@ export class FallbackRpc implements SorobanRpc {
     notify(() => this.opts.onFailback?.(this.endpoints[from]!.name, first, lagLedgers));
   }
 
-  private withTimeout<T>(p: Promise<T>): Promise<T> {
+  private withTimeout<T>(p: Promise<T>, timeoutMs: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () => reject(new RpcTimeoutError(`no answer within ${this.timeoutMs} ms`)),
-        this.timeoutMs,
+        () => reject(new RpcTimeoutError(`no answer within ${timeoutMs} ms`)),
+        timeoutMs,
       );
     });
     return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
