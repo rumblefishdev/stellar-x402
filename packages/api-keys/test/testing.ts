@@ -638,6 +638,7 @@ export function payToChallengeStoreContract(
   describe("PayToChallengeStore contract (task 0015 slice 5)", () => {
     const PAY_TO = `G${"A".repeat(55)}`;
     const OTHER = `G${"B".repeat(55)}`;
+    const CONTRACT_PAY_TO = `C${"C".repeat(55)}`;
     const nonce = (n: number) => n.toString(16).padStart(64, "0");
     const challenge = (over: Partial<PayToChallenge> = {}): PayToChallenge => ({
       nonce: nonce(1),
@@ -697,6 +698,20 @@ export function payToChallengeStoreContract(
       expect(await challenges.prove({ nonce: nonce(1), proof: "sep53", now: 11 })).toEqual({
         proved: false,
         reason: "gone",
+      });
+    });
+
+    it("links a contract payTo by the link verifier's proof", async () => {
+      await challenges.issue(challenge({ payTo: CONTRACT_PAY_TO }), 0);
+      expect(await challenges.prove({ nonce: nonce(1), proof: "c_verifier", now: 10 })).toEqual({
+        proved: true,
+        previous: undefined,
+      });
+      expect(await owners.linkOf(CONTRACT_PAY_TO)).toEqual({
+        payTo: CONTRACT_PAY_TO,
+        owner: "discord:111",
+        proof: "c_verifier",
+        linkedAt: 10,
       });
     });
 

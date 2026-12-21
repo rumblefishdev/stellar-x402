@@ -82,9 +82,10 @@ export interface SealedKeyStore {
 
 /**
  * How a payTo's link to its owner was proved (ADR 0018): `operator` by hand (testnet only), `sep53`
- * by the payTo's own SEP-53 signature of a challenge (task 0015 slice 5).
+ * by the payTo's own SEP-53 signature of a challenge (task 0015 slice 5), `c_verifier` by a
+ * contract payTo's authorization of the challenge through the link verifier (slice 5 PR 2).
  */
-export type PayToProof = "operator" | "sep53";
+export type PayToProof = "operator" | "sep53" | "c_verifier";
 
 /** One payTo and the owner whose key may set a facilitator-delegated `upto` amount for it. */
 export interface PayToLink {
