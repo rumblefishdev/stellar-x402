@@ -48,8 +48,16 @@ describe("parseSearchQuery", () => {
       { query: "weather", network: OTHER },
       { kind: "query", search: { network: OTHER } },
     ],
-    ["the scheme we settle", { query: "weather", scheme: "exact" }, { kind: "query" }],
-    ["a scheme we never settle", { query: "weather", scheme: "upto" }, { kind: "empty" }],
+    [
+      "a scheme, as a filter",
+      { query: "weather", scheme: "upto" },
+      { kind: "query", search: { scheme: "upto" } },
+    ],
+    [
+      "another scheme, as a filter the store answers",
+      { query: "weather", scheme: "deferred" },
+      { kind: "query", search: { scheme: "deferred" } },
+    ],
     ["an extension we never catalog", { query: "w", extensions: "siwx" }, { kind: "empty" }],
     ["an unknown param", { query: "weather", offset: "5" }, { ignored: ["offset"] }],
   ])("accepts %s", (_name, raw, expected) => {
@@ -69,7 +77,14 @@ describe("parseSearchQuery", () => {
     ).toEqual({
       kind: "query",
       // One more than the page, to know whether a next page exists.
-      search: { text: "weather", type: "http", payTo: "GB", network: SERVED, limit: 21 },
+      search: {
+        text: "weather",
+        type: "http",
+        payTo: "GB",
+        network: SERVED,
+        scheme: "exact",
+        limit: 21,
+      },
       limit: DISCOVERY_LIMIT.default,
       ignored: [],
     });
@@ -151,7 +166,10 @@ describe("parseSearchQuery", () => {
   });
 });
 
-/** 25 listings that hold "weather", the first 5 in their name, on both networks; 3 that don't. */
+/**
+ * 25 listings that hold "weather", the first 5 in their name, on both networks; 3 that don't.
+ * Listing 24 offers `upto` too.
+ */
 async function seed(stores: Stores) {
   for (let i = 0; i < 28; i++) {
     const network = i % 3 === 0 ? OTHER : SERVED;
@@ -176,6 +194,19 @@ async function seed(stores: Stores) {
             maxTimeoutSeconds: 60,
             extra: {},
           },
+          ...(i === 24
+            ? [
+                {
+                  scheme: "upto",
+                  network,
+                  asset: "CASSET",
+                  amount: "500",
+                  payTo: "GB",
+                  maxTimeoutSeconds: 60,
+                  extra: {},
+                },
+              ]
+            : []),
         ],
         lastUpdated: "2026-11-23T00:00:00.000Z",
         ...(i < 5 ? { serviceName: words } : { description: words }),
@@ -314,9 +345,35 @@ describe("GET /discovery/search", () => {
     expect(body).toEqual({ error: "bad_request", param: "cursor" });
   });
 
+  it("finds a listing by any scheme one of its offers accepts, with every offer (0178)", async () => {
+    const upto = (await search("query=weather&limit=100&scheme=upto")).body.resources;
+    expect(upto.map((hit) => hit.resource)).toEqual(["https://seller.example.com/24"]);
+    expect(upto[0]!.accepts.map((offer) => offer.scheme)).toEqual(["exact", "upto"]);
+    expect((await search("query=weather&limit=100&scheme=exact")).body.resources).toHaveLength(25);
+    const spy = vi.spyOn(stores.catalog, "search");
+    const { response, body } = await search("query=weather&scheme=deferred");
+    expect(response.status).toBe(200);
+    expect(body.resources).toEqual([]);
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
+  });
+
+  it.each([
+    ["SQL", "' OR '1'='1"],
+    ["an array literal", "{exact,upto}"],
+    ["LIKE wildcards", "%"],
+    ["256 characters", "e".repeat(256)],
+  ])("matches a hostile scheme as one plain value: %s (0178)", async (_name, scheme) => {
+    const { response, body } = await search(
+      `query=weather&limit=100&scheme=${encodeURIComponent(scheme)}`,
+    );
+    expect(response.status).toBe(200);
+    expect(body.resources).toEqual([]);
+  });
+
   it("answers a filter nothing can match without the store", async () => {
     const spy = vi.spyOn(stores.catalog, "search");
-    const { response, body } = await search("query=weather&scheme=upto");
+    const { response, body } = await search("query=weather&extensions=siwx");
     expect(response.status).toBe(200);
     expect(body).toEqual({
       x402Version: 2,
