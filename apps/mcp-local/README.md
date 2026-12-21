@@ -142,9 +142,11 @@ malformed key is refused without repeating it.
 - **Any program running under your user can read the key**, other MCP servers in the same client
   config included: it sits in plain text there. On mainnet
   that key spends real money, outside this server's limits too: keep only a small amount on it.
-- **No allowlist of sellers yet.** A `call_paid_http` without a `listing` pays any account the seller's
-  402 names, within the two limits below. On mainnet, pass the `listing` from the catalog: the
-  server then refuses a seller that changed its account or price.
+- **The server pays any seller, within the two limits below.** There is no allowlist, and a listing
+  vouches for nobody: any seller gets into the catalog. With a `listing`, the server refuses a seller
+  that changed its account or price since it was listed. That doesn't stop a dishonest seller that
+  listed itself, or an agent talked into another listing or into paying without one. What bounds the
+  loss is the daily budget.
 - **Two limits, as on a payment card:** `STELLAR_X402_MAX_PER_CALL` for one payment and
   `STELLAR_X402_DAILY_BUDGET` for one day.
 - **The daily budget survives restarts and is shared.** Every process paying from the same key and
@@ -193,16 +195,19 @@ malformed key is refused without repeating it.
   machine (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), over http too; every other host still
   needs https and a public address. It is decided by the host written in the URL, not by the
   address a name resolves to: `localhost` and `*.localhost` are opened by name, and any other name
-  pointing at `127.0.0.1` is still refused.
+  pointing at `127.0.0.1` is still refused. Set it only with a catalog you run yourself: with a
+  public one, a listing that names `localhost` would have the agent call your own machine.
 - **Redirects are never followed.** A seller answering 3xx gets `unsafe_url` (or `payment_unknown`
   once the payment was sent), so a signed payment never reaches another host.
 - **The address guard and the size limit cover sellers only, not the catalog.** The catalog is your
   choice in `STELLAR_X402_DISCOVERY_URL` and is trusted as such: it may be http or a private
-  address, and its answer has no size limit. It has the time limit, and any failure of it is
-  `upstream_error`.
+  address, and its redirects are followed. Its answer may be at most 4 MiB. It has the time limit,
+  and any failure of it is `upstream_error`.
 - **One time limit per tool call.** `STELLAR_X402_TIMEOUT_MS` covers the requests one call makes:
   for `call_paid_http` the unpaid request and the paid request, each until its body has fully
-  arrived. Keep it under the MCP client's own limit (60 s by default). Signing, which asks the
+  arrived. Keep it under the MCP client's own limit (60 s by default); the server doesn't check
+  this. Past it the client stops waiting while the payment can still go through, and the agent gets
+  neither the answer nor the payment `check_payment` needs. Signing, which asks the
   Stellar RPC, is not cut off: a signature that comes after the limit is never sent, and the amount
   goes back; a hung RPC makes the call wait until the MCP client gives up.
 - **The response limit counts bytes after decompression,** while the body arrives: a small gzip
