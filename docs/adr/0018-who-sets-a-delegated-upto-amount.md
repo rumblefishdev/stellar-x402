@@ -61,8 +61,10 @@
      `payTo.require_auth`, so the challenge goes through a small verifier contract of ours, one on
      each network, whose one function `prove(payTo, challenge)` calls `payTo.require_auth_for_args`
      with the challenge as its one argument. The wallet shows that call with the challenge's text.
-     The facilitator only simulates it and never sends it, so the contract keeps no state. It is our
-     own simpler flow, not full SEP-45.
+     The facilitator only simulates it and never sends it, so the contract keeps no state. The
+     check is the wallet's own: a passkey, a multisig or a policy wallet proves the same way, and
+     the facilitator needs to know no wallet's signature rules. It is our own simpler flow, not
+     full SEP-45.
 5. **A new valid SEP-53 or SEP-45-like proof moves the link.** It replaces the payTo's current
    owner without that owner's consent: whoever controls the payTo decides who settles for it. A
    `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
