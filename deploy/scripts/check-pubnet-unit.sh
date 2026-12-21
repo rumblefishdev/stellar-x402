@@ -10,6 +10,7 @@
 #   - testnet's facilitator stopped: the router's /health is 503, and mainnet's unit still settles;
 #   - the router's container reaches both facilitators by the names it dials, and neither
 #     facilitator's container reaches the other's port or the router's, on any of their addresses;
+#   - neither search model reaches its own facilitator's routes, on any of its addresses;
 #   - mainnet's facilitator stopped: a payment still settles through the router.
 # Run by hand before a change to either unit is promoted, and before task 0171 switches mainnet on;
 # CI doesn't run it (friendbot and the testnet RPC answer it). Takes about 10 minutes, most of it
@@ -260,8 +261,8 @@ done
 # By every address the target has, not its name: a name another network doesn't know proves nothing.
 # Its own port first, so a probe that can't run doesn't pass as a host that can't be reached.
 cut_off() {
-  from=$1 target=$2 service=$3 what=$4
-  reaches "$from" facilitator 127.0.0.1 || fail "$what: can't ask its own port, so the probe shows nothing"
+  from=$1 own=$2 target=$3 service=$4 what=$5
+  reaches "$from" facilitator "$own" || fail "$what: can't ask its own port, so the probe shows nothing"
   addresses=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' "$($target ps --quiet "$service")")
   [ -n "$addresses" ] || fail "$what: the target has no address"
   for ip in $addresses; do
@@ -269,10 +270,19 @@ cut_off() {
   done
   echo "$what: none of" $addresses "answers"
 }
-cut_off tc pc facilitator "testnet's facilitator to mainnet's"
-cut_off tc rc router "testnet's facilitator to the router"
-cut_off pc tc facilitator "mainnet's facilitator to testnet's"
-cut_off pc rc router "mainnet's facilitator to the router"
+cut_off tc facilitator-testnet-router pc facilitator "testnet's facilitator to mainnet's"
+cut_off tc facilitator-testnet-router rc router "testnet's facilitator to the router"
+cut_off pc facilitator-pubnet-router tc facilitator "mainnet's facilitator to testnet's"
+cut_off pc facilitator-pubnet-router rc router "mainnet's facilitator to the router"
+# A facilitator's routes listen on the router's network alone (0191): its search model, which
+# shares the `search` network with it, reaches none of its addresses.
+for c in tc pc; do
+  addresses=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' "$($c ps --quiet facilitator)")
+  for ip in $addresses; do
+    if reaches "$c" search-model "$ip"; then fail "$c's search model reached its facilitator at $ip:4021"; fi
+  done
+  echo "$c's search model: none of" $addresses "answers"
+done
 
 pay() {
   hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 npx tsx test/live/pay-through.ts) ||

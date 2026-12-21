@@ -65,7 +65,7 @@ Status at a glance:
 ```sh
 systemctl list-units 'x402*'
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-facilitator.sorobanscan.com/supported
 ```
 
@@ -1490,7 +1490,7 @@ payment's deadline.
    ```sh
    sudo systemctl start x402@testnet
    sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-     node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+     node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
    curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
    ```
 
@@ -3329,7 +3329,7 @@ sudo systemctl start x402-db-testnet@testnet   # up to 60 s, until Postgres acce
 sudo systemctl start x402@testnet
 # ready, listed and signer ok within 120 s: repeat until it says so
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
 sudo systemctl start x402-tunnel@production
 sudo systemctl start x402-portal@production   # its new unit names testnet's database
 sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer \
