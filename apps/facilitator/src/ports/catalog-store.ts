@@ -37,6 +37,8 @@ export interface CatalogQuery {
   network?: string;
   /** An extension key the resource must carry, e.g. `bazaar`. */
   extensions?: string;
+  /** A scheme one of the entry's offers accepts, e.g. `upto`; the entry comes with every offer. */
+  scheme?: string;
   limit: number;
   offset: number;
 }
@@ -61,6 +63,8 @@ export interface CatalogSearch {
   payTo?: string;
   /** A CAIP-2 id; the catalog holds one network's listings (ADR 0012), so another's matches none. */
   network?: string;
+  /** A scheme one of the entry's offers accepts, e.g. `upto`; the entry comes with every offer. */
+  scheme?: string;
   limit: number;
   /** The last result of the page before; this page starts after it. */
   after?: CatalogSearchPosition;

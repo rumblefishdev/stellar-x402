@@ -69,7 +69,7 @@ export function countDaily(dir: string, entry: DailyEntry, amount: bigint, daily
   }
 }
 
-/** Gives back an amount whose payment was never signed, in the day it was counted on. */
+/** Gives back an amount whose payment was never sent to the seller, in the day it was counted on. */
 export function refundDaily(dir: string, entry: DailyEntry, amount: bigint): void {
   const db = open(dir);
   try {

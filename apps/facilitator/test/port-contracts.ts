@@ -2182,15 +2182,72 @@ export function catalogStoreContract(make: Make<CatalogStore>) {
       const url = "https://seller.example.com/data";
       const at = (checkedAt: number, overrides: Partial<DiscoveryResource>) =>
         upsert({ key: key(url), resource: resource(url, overrides) }, checkedAt);
-      await at(10, { type: "http", extensions: { bazaar: {} } });
+      const upto = [requirements({ scheme: "upto" })];
+      await at(10, { type: "http", extensions: { bazaar: {} }, accepts: upto });
       await at(10, { type: "mcp" });
       // A check that started earlier keeps the stored fields, and with them the filters.
-      expect(await at(9, { type: "http", extensions: { bazaar: {} } })).toBe("stale");
+      expect(await at(9, { type: "http", extensions: { bazaar: {} }, accepts: upto })).toBe(
+        "stale",
+      );
       const total = async (query: Omit<Parameters<CatalogStore["list"]>[0], "limit" | "offset">) =>
         (await store.list({ ...query, limit: 10, offset: 0 }, Date.now())).total;
       expect(await total({ type: "mcp" })).toBe(1);
       expect(await total({ type: "http" })).toBe(0);
       expect(await total({ extensions: "bazaar" })).toBe(0);
+      expect(await total({ scheme: "exact" })).toBe(1);
+      expect(await total({ scheme: "upto" })).toBe(0);
+    });
+
+    it("filters on a scheme one of the entry's offers accepts, and returns every offer (0178)", async () => {
+      const exact = requirements();
+      const upto = requirements({ scheme: "upto", amount: "500" });
+      const entries = [
+        ["https://exact.example", [exact]],
+        ["https://both.example", [exact, upto]],
+        ["https://upto.example", [upto]],
+      ] as const;
+      for (const [url, accepts] of entries)
+        await upsert({ key: key(url), resource: resource(url, { accepts: [...accepts] }) });
+      await upsert({
+        key: key("https://other.example", "GOTHER"),
+        resource: resource("https://other.example", { accepts: [upto] }),
+      });
+      const list = (query: Omit<Parameters<CatalogStore["list"]>[0], "limit" | "offset">) =>
+        store.list({ limit: 10, offset: 0, ...query }, Date.now());
+      const urls = async (query: Omit<Parameters<CatalogStore["list"]>[0], "limit" | "offset">) =>
+        (await list(query)).items.map((item) => item.resource);
+      expect(await urls({ scheme: "exact" })).toEqual([
+        "https://exact.example",
+        "https://both.example",
+      ]);
+      expect(await urls({ scheme: "upto" })).toEqual([
+        "https://both.example",
+        "https://upto.example",
+        "https://other.example",
+      ]);
+      expect(await urls({ scheme: "upto", payTo: PAY_TO })).toEqual([
+        "https://both.example",
+        "https://upto.example",
+      ]);
+      // The count and the page read the same filter.
+      expect(await store.list({ scheme: "upto", limit: 1, offset: 1 }, Date.now())).toMatchObject({
+        total: 3,
+        items: [{ resource: "https://upto.example" }],
+      });
+      // The entry comes as stored, with the offers of the other scheme too.
+      expect((await list({ scheme: "upto", payTo: PAY_TO })).items[0]!.accepts).toEqual([
+        exact,
+        upto,
+      ]);
+      // A scheme no offer accepts, or another case, matches nothing.
+      expect(await list({ scheme: "deferred" })).toEqual({ items: [], total: 0 });
+      expect(await list({ scheme: "UPTO" })).toEqual({ items: [], total: 0 });
+      // An update that drops the scheme drops the entry from its filter.
+      await upsert(
+        { key: key("https://both.example"), resource: resource("https://both.example") },
+        2,
+      );
+      expect(await urls({ scheme: "upto", payTo: PAY_TO })).toEqual(["https://upto.example"]);
     });
 
     it("matches an extension only as an object's key, not an array element or a string", async () => {
@@ -2394,6 +2451,27 @@ export function catalogSearchContract(make: Make<CatalogStore>) {
       expect(await urls("weather", { payTo: "GOTHER" })).toEqual(["https://b.example/x"]);
       expect(await urls("weather", { network: "stellar:pubnet" })).toEqual(["https://c.example/x"]);
       expect(await urls("weather", { network: "eip155:8453" })).toEqual([]);
+    });
+
+    it("filters on a scheme one of the listing's offers accepts, and returns every offer (0178)", async () => {
+      const exact = requirements();
+      const upto = requirements({ scheme: "upto", amount: "500" });
+      await listing("https://exact.example/x", { description: "weather", accepts: [exact] });
+      await listing("https://both.example/x", { description: "weather", accepts: [exact, upto] });
+      await listing("https://upto.example/x", { description: "weather", accepts: [upto] });
+      expect((await urls("weather", { scheme: "exact" })).sort()).toEqual([
+        "https://both.example/x",
+        "https://exact.example/x",
+      ]);
+      expect((await urls("weather", { scheme: "upto" })).sort()).toEqual([
+        "https://both.example/x",
+        "https://upto.example/x",
+      ]);
+      expect(await urls("weather", { scheme: "deferred" })).toEqual([]);
+      const hits = await search("weather", { scheme: "upto" });
+      expect(
+        hits.find((hit) => hit.resource.resource === "https://both.example/x")!.resource.accepts,
+      ).toEqual([exact, upto]);
     });
 
     it("orders equal ranks by key and pages after a result without a repeat or a gap", async () => {
@@ -2722,6 +2800,20 @@ export function catalogMeaningContract(make: Make<MeaningFixture>) {
       expect(hosts(await fused("zebra", { network: "eip155:8453" }))).toEqual([]);
     });
 
+    it("filters on a scheme before ranking, and returns every offer of a hit (G, 0178)", async () => {
+      const exact = requirements();
+      const upto = requirements({ scheme: "upto", amount: "500" });
+      await listing(key("a"), { description: "Tides" }, 0.95);
+      await listing(key("b"), { description: "Waves", accepts: [exact, upto] }, 0.7);
+      await listing(key("u"), { description: "Swell", accepts: [upto] }, 0.65);
+      const hits = await fused("zebra", { scheme: "upto" });
+      expect(hosts(hits)).toEqual(["b", "u"]);
+      expect(Number(hits[0]!.rank)).toBeCloseTo(score(1), 6);
+      expect(hits[0]!.resource.accepts).toEqual([exact, upto]);
+      expect(hosts(await fused("zebra", { scheme: "exact" }))).toEqual(["a", "b"]);
+      expect(hosts(await fused("zebra", { scheme: "deferred" }))).toEqual([]);
+    });
+
     it("says a listing that passes the filters waits for a vector of the model (ADR 0014)", async () => {
       const waiting = (network?: string) =>
         catalog.waitingForVector({ text: "x", limit: 10, network });
@@ -2735,6 +2827,20 @@ export function catalogMeaningContract(make: Make<MeaningFixture>) {
       expect(await waiting("stellar:pubnet")).toBe(false);
       await listing(key("d", { network: "stellar:pubnet" }), { description: "Bonds" }, 0.9, "old");
       expect(await waiting("stellar:pubnet")).toBe(true);
+    });
+
+    it("says a listing waits for a vector only when it passes the scheme filter (0178)", async () => {
+      const waiting = (scheme?: string) =>
+        catalog.waitingForVector({ text: "x", limit: 10, scheme });
+      await listing(key("a"), { description: "Tides" }, null);
+      await listing(
+        key("u"),
+        { description: "Swell", accepts: [requirements({ scheme: "upto" })] },
+        0.9,
+      );
+      expect(await waiting()).toBe(true);
+      expect(await waiting("exact")).toBe(true);
+      expect(await waiting("upto")).toBe(false);
     });
 
     it("leaves out a listing whose text changed until its new vector is written (G, ADR 0014)", async () => {

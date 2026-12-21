@@ -12,7 +12,6 @@ import type {
 } from "../ports/index.js";
 import {
   CATALOGED_EXTENSIONS,
-  CATALOGED_SCHEMES,
   DISCOVERY_LIMIT,
   QUERY as LIST_QUERY,
   misspelledKnown,
@@ -108,7 +107,7 @@ function writeCursor({ rank, key }: CatalogSearchPosition, ranked: Ranking): str
 
 /**
  * What the route does with a request. `empty` is a well-formed query nothing in the catalog can
- * match: a scheme we never settle or an extension we never catalog. `search.limit` is one more
+ * match: an extension we never catalog. `search.limit` is one more
  * than the page, so the route knows whether a next page exists. `cursor` is how the page before
  * was ranked, when the request sent one.
  */
@@ -130,15 +129,12 @@ export function parseSearchQuery(raw: Record<string, unknown>): SearchQuery {
   const given = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== ""));
   const parsed = QUERY.safeParse(given);
   if (!parsed.success) return { kind: "invalid", param: String(parsed.error.issues[0]!.path[0]) };
-  const { query, scheme, extensions, limit: asked, cursor, ...filters } = parsed.data;
+  const { query, extensions, limit: asked, cursor, ...filters } = parsed.data;
   const after = cursor === undefined ? undefined : readCursor(cursor);
   if (cursor !== undefined && after === undefined) return { kind: "invalid", param: "cursor" };
   const limit = Math.max(1, Math.min(asked ?? DISCOVERY_LIMIT.default, DISCOVERY_LIMIT.max));
   const ignored = Object.keys(raw).filter((param) => !KNOWN_PARAMS.includes(param));
-  if (
-    (scheme !== undefined && !CATALOGED_SCHEMES.includes(scheme)) ||
-    (extensions !== undefined && !CATALOGED_EXTENSIONS.includes(extensions))
-  )
+  if (extensions !== undefined && !CATALOGED_EXTENSIONS.includes(extensions))
     return { kind: "empty", ignored };
   const search: CatalogSearch = { text: query, ...filters, limit: limit + 1 };
   if (after === undefined) return { kind: "query", search, limit, ignored };

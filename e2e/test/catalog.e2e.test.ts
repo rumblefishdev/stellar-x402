@@ -44,7 +44,7 @@ describe("catalog: listing", () => {
     first = body.items[0]!;
   });
 
-  it("answers a default page of testnet exact listings", async () => {
+  it("answers a default page of testnet listings", async () => {
     const { status, body } = await list("");
     expect(status).toBe(200);
     expect(body.x402Version).toBe(2);
@@ -52,9 +52,10 @@ describe("catalog: listing", () => {
     expect(body.items.length).toBeLessThanOrEqual(20);
     expect(body.pagination.total).toBeGreaterThanOrEqual(body.items.length);
     for (const item of body.items) {
+      // Any scheme: a listing keeps every offer of the seller's 402, and one may offer `upto` alone.
       expect(item.accepts.length).toBeGreaterThan(0);
       for (const offer of item.accepts) {
-        expect(offer).toMatchObject({ scheme: "exact", network: "stellar:testnet" });
+        expect(offer).toMatchObject({ network: "stellar:testnet" });
       }
     }
   });
@@ -87,17 +88,23 @@ describe("catalog: listing", () => {
     expect(clamped.body.pagination.limit).toBe(100);
   });
 
-  it("filters by payTo, and answers nothing for a scheme it never catalogs", async () => {
+  it("filters by payTo, and by a scheme one of the entry's offers accepts (0178)", async () => {
     const payTo = first.accepts[0]!.payTo;
     const { body } = await list(`payTo=${payTo}`);
     expect(body.items.length).toBeGreaterThan(0);
     for (const item of body.items) {
       expect(item.accepts.some((offer) => offer.payTo === payTo)).toBe(true);
     }
+    // The deployed catalog may or may not hold an `upto` offer: whatever it finds offers one.
     const upto = await list("scheme=upto");
     expect(upto.status).toBe(200);
-    expect(upto.body.items).toEqual([]);
-    expect(upto.body.pagination.total).toBe(0);
+    for (const item of upto.body.items) {
+      expect(item.accepts.some((offer) => offer.scheme === "upto")).toBe(true);
+    }
+    const unknown = await list("scheme=e2e-no-such-scheme");
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.items).toEqual([]);
+    expect(unknown.body.pagination.total).toBe(0);
   });
 
   it("refuses a malformed limit, an offset past the cap, a malformed network, a misspelled filter", async () => {
@@ -130,11 +137,17 @@ describe("catalog: search", () => {
     }
   });
 
-  it("answers nothing for a scheme it never catalogs", async () => {
-    const { status, body } = await search("query=weather&scheme=upto");
-    expect(status).toBe(200);
-    expect(body.resources).toEqual([]);
-    expect(body.pagination).toEqual({ limit: 0, cursor: null });
+  it("finds only listings with an offer in the scheme asked for (0178)", async () => {
+    const upto = await search("query=weather&scheme=upto");
+    expect(upto.status).toBe(200);
+    for (const listing of upto.body.resources) {
+      expect(listing.accepts.some((offer) => offer.scheme === "upto")).toBe(true);
+    }
+    // The store answers a scheme no offer names, so the page is a store's page, not `limit: 0`.
+    const unknown = await search("query=weather&scheme=e2e-no-such-scheme");
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.resources).toEqual([]);
+    expect(unknown.body.pagination.cursor).toBeNull();
   });
 
   it("refuses a missing or blank query, a query too long, a malformed cursor and a misspelled parameter", async () => {

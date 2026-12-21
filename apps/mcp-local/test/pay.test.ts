@@ -1,3 +1,5 @@
+// First: it replaces modules the imports below load.
+import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { SchemeNetworkClient } from "@x402/core/types";
@@ -12,6 +14,7 @@ import {
   BUYER,
   fakeChain,
   fakeScheme,
+  fakeSigner,
   LATEST,
   noTrustline,
   PAY_TO,
@@ -54,13 +57,14 @@ async function connect(
   }: { scheme?: SchemeNetworkClient; timeoutMs?: number; allowInsecureLocal?: boolean } = {},
 ) {
   logs = [];
+  fakes.scheme = scheme;
+  fakes.rpc = chain.rpc("stellar:testnet");
   const payment: PaymentConfig = {
-    // Testnet only, as the CLI registers it.
-    schemes: [{ network: "stellar:testnet", client: scheme }],
-    payer: BUYER,
+    signer: fakeSigner(BUYER),
+    // Testnet, as the CLI sets it.
+    network: "stellar:testnet",
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
-    rpc: chain.rpc,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
     now: () => new Date("2026-10-13T12:00:00Z"),
     ...overrides,

@@ -46,8 +46,8 @@ describe("loadConfig", () => {
 
   it("pays in testnet USDC within the limits when a key is given", () => {
     const config = loadConfig(PAYING);
-    expect(config.payment?.payer).toBe(BUYER.publicKey());
-    expect(config.payment?.schemes.map((s) => s.network)).toEqual(["stellar:testnet"]);
+    expect(config.payment?.signer.address).toBe(BUYER.publicKey());
+    expect(config.payment?.network).toBe("stellar:testnet");
     expect(config.payment?.assets).toEqual({
       [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 200_000n },
     });

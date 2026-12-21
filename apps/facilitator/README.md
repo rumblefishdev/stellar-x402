@@ -810,8 +810,10 @@ grace as a new claim, so a sweep doesn't end it while the call signs.
 
 Not yet: only the current fee account is signed for, so the fee account must not be rotated while
 delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
-catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto` payment
-is refused with `unsupported_scheme` before anything is recorded.
+catalog (0200), and `/supported` doesn't list `upto`. A listing still holds every offer of the
+seller's own 402, `upto` ones included, whether the seed or an `exact` payment's check read it,
+and `scheme=upto` finds those. With the flag off, every `upto` payment is refused with
+`unsupported_scheme` before anything is recorded.
 
 ## `/settle` answers
 
@@ -1110,8 +1112,9 @@ ranking. `total` counts every entry the filters match.
 - Filters: `type`, `payTo`, `network`, `extensions` and `scheme`, alone or combined. The catalog
   holds the listings of this facilitator's network only (ADR 0012): `network` with that network
   changes nothing, and the other Stellar network matches nothing. A well-formed network that isn't
-  Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give
-  an empty page. Every entry has `bazaar`.
+  Stellar's, such as `eip155:8453`, and any `extensions` but `bazaar` give an empty page. Every
+  entry has `bazaar`. `scheme` keeps the entries with an offer in that scheme, such as `exact` or
+  `upto`, and each comes with all its offers; a scheme no offer names gives an empty page.
 - `limit`: 20 by default, at most 100. A larger one is clamped, and `pagination.limit` echoes the
   limit used. `limit=0` gives `total` alone.
 - `offset`: at most 1 000 000, so every entry can be paged to.
