@@ -1,0 +1,68 @@
+{
+  "network": "stellar:testnet",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "verifier": "CCIO4KZOHLCHRI4IFYWTPFPEBDP5PVPQGJT3V7YRPCI6LUZDLNFEKUFK",
+  "wallet": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
+  "ranAt": "2026-12-21T14:58:00.506Z",
+  "passed": true,
+  "steps": [
+    {
+      "step": "1. the wallet's own key signs the issued entry",
+      "status": 200,
+      "body": {
+        "linked": true,
+        "payTo": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
+        "owner": "operator:links-c-live",
+        "moved": false
+      },
+      "expected": "linked",
+      "ok": true
+    },
+    {
+      "step": "1a. the stored link",
+      "link": {
+        "payTo": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
+        "owner": "operator:links-c-live",
+        "proof": "c_verifier",
+        "linkedAt": 1797865078727
+      },
+      "ok": true
+    },
+    {
+      "step": "2. the same proof again",
+      "status": 400,
+      "body": {
+        "error": "link_challenge_unknown"
+      },
+      "expected": "link_challenge_unknown",
+      "ok": true
+    },
+    {
+      "step": "3. another key signs the entry",
+      "status": 400,
+      "body": {
+        "error": "link_signature_invalid"
+      },
+      "expected": "link_signature_invalid",
+      "ok": true
+    },
+    {
+      "step": "4. an entry signed for another challenge",
+      "status": 400,
+      "body": {
+        "error": "link_auth_entry_invalid"
+      },
+      "expected": "link_auth_entry_invalid",
+      "ok": true
+    },
+    {
+      "step": "5. a contract payTo that doesn't exist",
+      "status": 400,
+      "body": {
+        "error": "link_payto_not_found"
+      },
+      "expected": "link_payto_not_found",
+      "ok": true
+    }
+  ]
+}
