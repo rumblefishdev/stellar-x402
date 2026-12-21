@@ -467,14 +467,14 @@ One request or one stop must never outlast the layer in front of it:
   - Caddy and the ClickHouse project's repo are not involved.
 - **The client IP is `CF-Connecting-IP`** (AD-11), which Cloudflare sets on every request and the
   router passes on. No client reaches a facilitator's port, so none can forge it, and
-  `X-Forwarded-For` is ignored (0023). What shares a Docker network with a facilitator, and so
-  could: the router and the metrics agent, each on a network of that facilitator's own, and its
-  own project's services; for testnet also the portal, on its `db` (the tunnel and the portal left
-  its `edge` with task 0191). Accepted (2026-12-18): whoever runs code in the portal can already add
-  API keys to the registry and pay through the public address, so a forged client IP gives them
-  almost nothing more. Never
-  another network's facilitator, and never the network where the tunnel reaches the router
-  (ADR 0016).
+  `X-Forwarded-For` is ignored (0023). A facilitator's routes listen only on its fixed address on
+  the router's network (`LISTEN_HOST`), and `/metrics` only on its address on the metrics agent's
+  (`METRICS_HOST`), so only the router reaches the routes. Its other networks (the database's, the
+  search model's, the route out) and what shares them (the portal, the search model, pgBackRest)
+  reach neither port (task 0191). Linux takes a packet for that address on any of the container's
+  interfaces, so this holds because none of those services can build its own packets or routes:
+  each drops every capability (`cap_drop: [ALL]`). Never another network's facilitator, and never the network where
+  the tunnel reaches the router (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with
   sorobanscan and the Prices API, so the in-app limits (AD-11, AD-18) carry the load. Mainnet
   revisits this (0038).

@@ -65,7 +65,7 @@ Status at a glance:
 ```sh
 systemctl list-units 'x402*'
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
 curl -s https://x402-facilitator.sorobanscan.com/supported
 ```
 
@@ -89,7 +89,11 @@ ansible-playbook -i inventory.ini playbook.yaml
 It enables the units, mainnet's included, and starts only the timers of the watchdogs, the host
 probe and the rotation; `x402@pubnet` stays skipped until its first deploy (Mainnet's unit). A changed unit or compose file takes
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
-deploy.
+deploy. A run that changes a facilitator's addresses or names on the router's or the metrics
+agent's network (task 0191) restarts the metrics agent at its end, so until each running
+facilitator restarts (`x402@testnet`, and `x402@pubnet` if it runs), the agent finds no target
+there and `target-down` fires. An image from before task 0191's `METRICS_HOST` keeps `/metrics` on
+the router's address, where the agent doesn't look: deploy the newer image, or the alarm stays.
 
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.
@@ -1490,7 +1494,7 @@ payment's deadline.
    ```sh
    sudo systemctl start x402@testnet
    sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-     node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+     node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
    curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
    ```
 
@@ -3345,7 +3349,7 @@ sudo systemctl start x402-db-testnet@testnet   # up to 60 s, until Postgres acce
 sudo systemctl start x402@testnet
 # ready, listed and signer ok within 120 s: repeat until it says so
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-  node -e "fetch('http://127.0.0.1:4021/health').then((r) => r.text()).then(console.log)"
+  node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
 sudo systemctl start x402-tunnel@production
 sudo systemctl start x402-portal@production   # its new unit names testnet's database
 sudo systemctl start x402-wal-testnet@testnet.path x402-backup-testnet@testnet.timer \
@@ -3479,9 +3483,9 @@ no longer reads it, since the facilitator's metrics go to Prometheus (0139).
 Mainnet's facilitator (ADR 0016): a unit of its own beside testnet's, with nothing of testnet's
 but the backups' repository. `deploy/pubnet/compose.yaml` is Compose project `x402-pubnet` in
 `/srv/x402/pubnet`: the facilitator, the search model, `migrate-pubnet`, `postgres-pubnet` and
-`pgbackrest-pubnet`, on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and, as
-`facilitator-pubnet`, on its own two to the router and the metrics agent (`x402-router-pubnet`,
-`x402-metrics-pubnet`); it shares no network with testnet's facilitator. Its database is
+`pgbackrest-pubnet`, on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and on its own
+two to the router, as `facilitator-pubnet`, and the metrics agent, as `facilitator-pubnet-metrics`
+(`x402-router-pubnet`, `x402-metrics-pubnet`); it shares no network with testnet's facilitator. Its database is
 `x402-pubnet-postgres-pubnet`, its OpenBao socket `/run/openbao/pubnet/bao.sock` in
 `x402-openbao-pubnet`, its credentials in `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`,
 `x402-db-pubnet@pubnet`, `x402-deploy@pubnet`, `x402-watchdog@pubnet.timer`,
