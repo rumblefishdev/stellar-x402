@@ -10,7 +10,8 @@ const log = (message: string) => console.error(`stellar-x402-mcp: ${message}`);
 let config: CliConfig;
 try {
   config = loadConfig(process.env);
-  if (config.payment) await checkRpcNetwork(config.network, config.payment.rpcUrl);
+  if (config.payment)
+    await checkRpcNetwork(config.network, config.payment.rpcUrl, config.timeoutMs);
 } catch (error) {
   log(error instanceof Error ? error.message : String(error));
   process.exit(1);
