@@ -378,5 +378,27 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
         noData: SILENT_EVENT,
       },
     });
+
+    // Task 0109: settlements hold a used proxy's TTL just under 30 days (the contract's
+    // TTL_EXTEND_TO), so the alarm is below that, and stays quiet while traffic keeps it there.
+    f.level("upto-proxy-ttl", {
+      group: "facilitator",
+      network,
+      signal: { catalog: "upto_proxy_ttl_ledgers", dims: on },
+      statistic: "Minimum",
+      periodMinutes: 60,
+      periods: 1,
+      comparison: "<",
+      threshold: UPTO_PROXY_TTL_ALARM_LEDGERS,
+      description: {
+        what: `The UptoProxy on ${network} has under 28 days (${UPTO_PROXY_TTL_ALARM_LEDGERS} ledgers) before its instance or code is archived, or the RPC no longer finds it. Settlements extend it only while about one upto payment an hour comes in. Once archived, every upto settlement would pay for a restore first, over the fee ceiling, so upto stops on ${network}; exact goes on.`,
+        next: "Extend the proxy's instance and code as docs/runbook.md, Extending the UptoProxy's TTL, says: any funded account can. The alarm's value is the ledgers left, at 5 s a ledger.",
+        noData:
+          "Keeps its state; facilitator-silent covers a stopped process. Only a process that settles upto has it.",
+      },
+    });
   }
 }
+
+/** 28 days at 5 s a ledger: under the 30 days (518,400 ledgers) settlements extend the proxy to. */
+export const UPTO_PROXY_TTL_ALARM_LEDGERS = 483_840;
