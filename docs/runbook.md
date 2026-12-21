@@ -1637,6 +1637,11 @@ one. The facilitator reads the TTL every hour, so the alarm reads OK within abou
 mainnet, put `mainnet` for `network`, the mainnet proxy's ID from `UPTO_PROXY`, and a funded
 account of your own for `--source`; its rent costs XLM.
 
+Tried on 2026-12-21 with stellar-cli 30.1.0, from a fresh Friendbot account that never deployed
+anything: the instance went from ledger 8,820,871 to 9,477,906, the code to 9,477,907, and the
+facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
+(`apps/facilitator/test/live/upto-proxy-ttl.ts`).
+
 ## After a testnet reset
 
 SDF resets testnet a few times a year, announced at least two weeks ahead
