@@ -1,0 +1,48 @@
+---
+id: "0202"
+title: "Alarm on the link verifier's TTL before it is archived"
+type: FEATURE
+status: backlog
+related_adr: ["0018"]
+related_tasks: ["0015", "0139"]
+tags: ["alarms", "payments", "effort-small", "priority-medium"]
+links: []
+history:
+  - date: 2026-12-21
+    status: backlog
+    who: okarcz
+    note: "Spawned from 0015 slice 5 PR 2 (decision 9): the gauge ships there, the alarm here."
+---
+
+# Alarm on the link verifier's TTL before it is archived
+
+## Summary
+
+The link verifier (`contracts/link-verifier`, 0015 slice 5 PR 2) lets a contract payTo link
+itself. The facilitator only simulates it, so no sent transaction renews its TTL; once archived,
+every contract payTo's proof answers 503 `link_verifier_unavailable` until someone restores it.
+The facilitator reads it daily and sets the `link_verifier_ttl_ledgers` gauge. Nothing alarms on
+that gauge yet.
+
+## Context
+
+0015 slice 5 PR 2, decision 6, meant an alarm on the `link_verifier_ttl_low` log line. The
+facilitator's alarms are rules on metrics, made from the alarm rows in `infra/src/lib/alarms/`, so
+decision 9 put a gauge in PR 2 and the alarm here. A deploy extends the verifier to the network's
+maximum, about 180 days, so the first alarm can't come sooner than that after the deploy.
+
+## Implementation
+
+- An alarm row (level shape) on `link_verifier_ttl_ledgers` below 518,400 ledgers (30 days), per
+  network; no data for over a day means the reading stopped, not a recovery.
+- Its section in `docs/monitoring.md`: what it means, and the renewal (`stellar contract extend`
+  on the verifier's instance and code, which any account can pay, or rerun
+  `deploy/scripts/deploy-contract.sh link-verifier` with the deployer).
+- The generated rules (`make rules` in `infra/`) and the infra tests.
+- A drill that fires it, as 0139 asks of every alarm.
+
+## Acceptance Criteria
+
+- [ ] The alarm fires when the gauge is under 30 days of ledgers
+- [ ] `docs/monitoring.md` has its section, and the metrics table names it
+- [ ] A drill fired it once
