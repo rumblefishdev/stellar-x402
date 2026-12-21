@@ -142,6 +142,9 @@ malformed key is refused without repeating it.
 - **Any program running under your user can read the key**, other MCP servers in the same client
   config included: it sits in plain text there. On mainnet
   that key spends real money, outside this server's limits too: keep only a small amount on it.
+- **No allowlist of sellers yet.** A `call_paid_http` without a `listing` pays any account the seller's
+  402 names, within the two limits below. On mainnet, pass the `listing` from the catalog: the
+  server then refuses a seller that changed its account or price.
 - **Two limits, as on a payment card:** `STELLAR_X402_MAX_PER_CALL` for one payment and
   `STELLAR_X402_DAILY_BUDGET` for one day.
 - **The daily budget survives restarts and is shared.** Every process paying from the same key and
