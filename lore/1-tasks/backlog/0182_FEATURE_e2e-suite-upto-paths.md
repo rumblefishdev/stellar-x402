@@ -31,16 +31,16 @@ it in `/supported`. Once it does, add the `upto` area against the deployed testn
 - **Starts after 0015** (okarcz) is deployed, which itself waits on 0034 (the Stellar `upto` spec
   upstream). Until `/supported` on `https://x402-facilitator.sorobanscan.com` lists `upto` on
   `stellar:testnet`, there is nothing deployed to test. That listing waits on 0178 (the catalog's
-  schemes column) and 0109 (the proxy's TTL alarm) as well as 0015, and the `scheme=upto`
-  catalog checks wait on 0178.
+  schemes column) and 0109 (the proxy's TTL alarm) as well as 0015. `upto` settlements reach the
+  catalog with 0200; since 0178, `scheme=upto` finds the `upto` offers a listing already holds.
 - 0116 left this as its one open acceptance criterion: every area of the project has a positive
   and a negative path against the deployed facilitator.
 - `contracts/upto-proxy/e2e` (0058) tests the contract directly and stays apart (0116, "Scripts and
   the suite"). Its `world.ts` and `upto.ts` show how a client and the receiver authorizer sign;
   read them before writing the client side here.
-- Three of the suite's checks assume `upto` isn't settled, and change with 0015, all in
-  `e2e/test/catalog.e2e.test.ts`: `scheme=upto` lists nothing on `/discovery/resources` and on
-  `/discovery/search`, and every offer on the default page of `/discovery/resources` is `exact`.
+- One of the suite's checks assumes `upto` isn't settled, and changes with 0015, in
+  `e2e/test/catalog.e2e.test.ts`: every offer on the default page of `/discovery/resources` is
+  `exact`. 0178 made the two `scheme=upto` checks hold whatever the deployed catalog has.
 
 ## Implementation
 

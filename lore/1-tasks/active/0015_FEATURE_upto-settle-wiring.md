@@ -376,7 +376,8 @@ Decided by okarcz on 2026-12-16, before any code.
 8. **A zero amount skips `beforeSubmit`:** nothing is sent and no fee is paid, so there is nothing
    to reserve, and a free quota isn't spent on a charge of 0.
 9. **`upto` settlements aren't cataloged** until 0178 adds the catalog's schemes column:
-   `listingOf` and `onSuccess` pass them over.
+   `listingOf` and `onSuccess` pass them over. 0178 added the column and kept them out: a
+   zero-amount `upto` settles with no ledger to list, so 0200 decides when they list.
 10. **One payment is the client's entry and the actual amount** (code review, okarcz, 2026-12-16).
     The record's fingerprint leaves out `payload.receiverAuthorization`, so a seller that signs its
     entry again repeats or reopens the same payment, and its validity is the client's entry's. A

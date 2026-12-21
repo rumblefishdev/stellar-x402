@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: akot
 milestone: 3
-related_adr: []
+related_adr: ["0008", "0012"]
 related_tasks: ["0015", "0032"]
 tags: [facilitator, bazaar, discovery, upto, priority-low, effort-small]
 links: []
@@ -77,9 +77,11 @@ once 0015 lists `upto`, a `scheme=upto` query finds the entries that accept it.
   through both routes, SQL, array literals, LIKE wildcards, a homoglyph, 256 characters (an empty
   page), and 257 characters, a repeat, brackets and a NUL (400, before the store).
 - Measured locally on the compose PostgreSQL 18 with ~6 KB listings, 2% with `upto`: the
-  migration takes 83 ms at 1,553 entries (mainnet), 949 ms at 20,000, 1.9 s at 40,000, and at
-  100,000 its fill hits the 1 s statement timeout. `list` with `scheme=upto` reads the GIN index:
-  2 ms at 40,000; `scheme=exact` 11 ms.
+  migration takes 83 ms at 1,553 entries (mainnet), about 450 ms at 10,000 (the schema's 500 ms
+  line for an online migration) and 949 ms at 20,000. At 40,000 its fill fails the runner's 1 s
+  statement timeout: the run rolls back whole, and the deploy stops with nothing changed. Under
+  concurrent writes it ran 4–6× slower at 1,553 entries (357–555 ms), still within the group's
+  1.5 s. `list` with `scheme=upto` counts on the GIN index: 2 ms at 40,000; `scheme=exact` 11 ms.
 
 ## Design Decisions
 
@@ -128,7 +130,7 @@ Planned by two planners on their own (BMAD's architect and GSD's planner), who a
 - `node dist/migrate.js` on a scratch schema applied 0024 over stored rows, a hostile one included.
   The built server didn't start there: its startup checks want the channel accounts on chain and
   OpenBao. The route tests start the same app on PostgreSQL without those checks.
-- The migration is the schema's first trigger. Past about 20,000 entries its fill needs 0080's
+- The migration is the schema's first trigger. Past about 10,000 entries its fill needs 0080's
   online runner.
 - #397 also adds a migration numbered `0023`, and #407 one numbered `0024`: whichever merges
   later renumbers.
