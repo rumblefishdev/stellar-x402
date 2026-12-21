@@ -63,6 +63,7 @@ explorer does, so the description changes in the same diff as the code.
       or length of `/discovery/*` fail the typecheck or a test until the document follows
 - [x] The texts of the hand-written document are kept, and the known gaps (`amount`, `extra.reason`,
       the router's 500) are described
+- [x] A change to `openapi.json` or its descriptions alone starts no deploy of testnet's facilitator
 - [x] The README says how the document is made, and what in it is still written by hand
 
 ## Notes

@@ -603,6 +603,23 @@ describe("the workflows", () => {
     expect(ignored).toContain("apps/router/**");
     expect(ignored).toContain(".github/workflows/deploy-router-production.yml");
   });
+
+  test("a push that changes only the OpenAPI document or its descriptions doesn't deploy the facilitator", () => {
+    const ignored = pushList(facilitators, "paths-ignore");
+    expect(ignored).toContain("apps/facilitator/openapi.json");
+    expect(ignored).toContain("apps/facilitator/src/http/*.openapi.ts");
+  });
+
+  test("the facilitator loads no OpenAPI description, so a change to one needs no deploy", () => {
+    const http = join(REPO, "apps/facilitator/src/http");
+    const running = readdirSync(http).filter((file) => !file.endsWith(".openapi.ts"));
+    const imports = running.flatMap(
+      (file) =>
+        readFileSync(join(http, file), "utf8").match(/^import [^;]*\.openapi\.js";/gm) ?? [],
+    );
+    expect(imports).not.toEqual([]);
+    for (const line of imports) expect(line).toMatch(/^import type /);
+  });
 });
 
 describe("the CloudWatch agent, for the router", () => {
