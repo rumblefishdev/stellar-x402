@@ -1626,6 +1626,7 @@ stellar keys fund rent-payer --network "$network"       # Friendbot, testnet onl
 stellar contract fetch --id "$id" --network "$network" --out-file proxy.wasm
 # The highest TTL an entry can have is max_entry_ttl - 1 ledgers.
 max=$(stellar network settings --network "$network" | grep -o '"max_entry_ttl":[0-9]*' | cut -d: -f2)
+: "${max:?could not read max_entry_ttl}"
 for target in "--id $id" "--wasm proxy.wasm"; do
   stellar contract extend $target --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
     --source rent-payer --network "$network" --quiet
