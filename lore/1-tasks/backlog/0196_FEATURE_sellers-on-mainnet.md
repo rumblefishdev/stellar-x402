@@ -26,6 +26,13 @@ history:
     note: >
       Decided where a new seller gets a testnet key: the portal issues keys for both networks, with
       a second copy of it on mainnet's database. Testnet's portal stays where it is.
+  - date: "2026-12-21"
+    status: backlog
+    who: karolkow
+    note: >
+      Decided that one key works on both networks, that the registry gets a database of its own
+      with a read-only copy in each network's, and that testnet keeps mainnet's per-minute limit.
+      This replaces the second copy of the portal.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -39,8 +46,7 @@ GitHub.
 ## Context
 
 - It starts once 0191 (alarms), 0194 (testnet's API key) and 0195 (funds, channels, backups) are done.
-- The first seller gets its key by hand, from mainnet's registry; mainnet's portal lets every seller
-  take one.
+- The first seller gets its key by hand, from the registry; the portal lets every seller take one.
 
 ## Implementation
 
@@ -61,19 +67,35 @@ Moved from 0171:
   from the switch on mainnet's process answers, and counts, malformed traffic.
 - The router passes on a facilitator's `/supported` kinds as they come
   (`apps/router/src/router.ts`): keep only the kinds of the network it asked.
-- The portal issues keys for both networks (the owner, 2026-12-18), since testnet asks for a key
-  from its own registry (0194). Testnet's portal stays on testnet's database. A second copy of it,
-  with a role of its own, runs on mainnet's: the portal takes one database from its config and names
-  no network in its code. The hub calls both portals, and the tunnel gets the second one's address.
-- The keys issued in testnet's registry before that are copied to mainnet's unchanged: nobody who
-  took a key has to take a new one or edit their code. Copy the rows of `api_keys`,
-  `api_key_copies` and `account_plans`, and give mainnet's portal the same `KEY_ENCRYPTION_KEY`: a
-  sealed copy opens only under it. No key is issued or revoked between the copy and the start of
-  mainnet's portal. Decide how the rows are checked before the copy: whoever broke into testnet's
-  facilitator could have added a key or raised a plan there (threat model, "Router"). Re-count the
-  keys then.
-- Testnet keeps asking for a key and a payTo link on facilitator-delegated `upto`, since its registry
-  still gets the portal's keys. #370 corrects ADR 0018 decision 6, which said it would stop.
+- One API key works on both networks (the team's Daily and the owner, 2026-12-21). The portal is one
+  service that issues keys for both. This replaces a key of its own for each network (0171,
+  2026-12-15), so ADR 0007, #370 and 0194's criterion, which say each network has keys of its own,
+  change with it.
+- The registry gets a database of its own: `api_keys`, `api_key_copies` and `account_plans` move
+  there, and the portal is its only writer. Each network's Postgres holds a read-only copy of
+  `api_keys` and `account_plans` by logical replication (`CREATE PUBLICATION` on the registry,
+  `CREATE SUBSCRIPTION` in each network's Postgres). On a payment each facilitator reads only its
+  own database, and no container of one network reaches the other's. A registry that is down stops
+  no payment: new keys and revocations wait until it is back. The sealed copies stay in the
+  registry alone. This replaces a second copy of the portal on mainnet's database (decided
+  2026-12-18): with one key, two registries would have to be written together, and no transaction
+  spans two databases. ADR 0012's "a key is for the callers of the network whose database holds it"
+  changes with it.
+- Open before code: where the portal reads each network's usage (`account_usage` is counted in each
+  network's own database); the registry's backups; its migrations, since a subscription doesn't
+  copy schema changes; an alarm on the replication's lag and slots; and how long a revocation takes
+  to reach each network, measured on the server.
+- The keys issued in testnet's registry before that move to the registry unchanged: nobody who took
+  a key has to take a new one or edit their code. Move the rows of `api_keys`, `api_key_copies` and
+  `account_plans`; the portal keeps its `KEY_ENCRYPTION_KEY`, as a sealed copy opens only under it.
+  No key is issued or revoked during the move. Decide how the rows are checked first: whoever broke
+  into testnet's facilitator could have added a key or raised a plan there (threat model, "Router").
+  Re-count the keys then.
+- Testnet keeps the per-minute limit mainnet has (600 `/verify` and 600 `/settle` a minute, counted
+  by the key's owner once testnet requires a key), beside the free plan's 1,000 payments a month. No
+  lower limit for testnet (the owner, 2026-12-21).
+- Testnet keeps asking for a key and a payTo link on facilitator-delegated `upto`, since its copy of
+  the registry holds the portal's keys. #370 corrects ADR 0018 decision 6, which said it would stop.
 - Done on 2026-12-17: the mainnet sellers are seeded into mainnet's catalog.
 - README and landing-page copy that say mainnet isn't live yet.
 - The sellers the team runs bring their x402 offers to mainnet: the API hub, the explorer's API and
@@ -86,10 +108,10 @@ Moved from 0171:
 
 ## Acceptance Criteria
 
-- [ ] A new seller takes a key for testnet and one for mainnet from the hub, and each settles a payment
-      on its own network
+- [ ] A new seller takes one key from the hub, and it settles a payment on testnet and on mainnet
+- [ ] A key revoked in the hub is refused on both networks, and the time it took is measured
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
-- [ ] Every active key the hub issued before launch works on mainnet, and the hub still shows it to its
-      owner
+- [ ] Every active key the hub issued before launch works on both networks, and the hub still shows it
+      to its owner
 - [x] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
       testnet's catalog holds testnet's listings only; from 0126)
