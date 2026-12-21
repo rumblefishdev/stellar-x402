@@ -2,19 +2,19 @@
   "network": "stellar:testnet",
   "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
   "threshold": 483840,
-  "samples": ["upto_proxy_ttl_ledgers{network=\"stellar:testnet\"} 2454096"],
+  "samples": ["upto_proxy_ttl_ledgers{network=\"stellar:testnet\"} 3110389"],
   "fromRpc": {
     "wasmHash": "a3d7bd0a4d8f24002b2a07162b32c36abe4620bc60d3550262da05b4ef52f666",
-    "latestLedger": 6366775,
-    "instanceLiveUntil": 8820871,
-    "codeLiveUntil": 8820872,
-    "left": 2454096
+    "latestLedger": 6367517,
+    "instanceLiveUntil": 9477906,
+    "codeLiveUntil": 9477907,
+    "left": 3110389
   },
   "checks": {
     "1. one sample, for stellar:testnet": true,
     "2. within 60 ledgers of the RPC's own read": true
   },
-  "gauge": 2454096,
-  "daysLeft": 142,
+  "gauge": 3110389,
+  "daysLeft": 180,
   "wouldFire": false
 }
