@@ -18,7 +18,8 @@ on:
     # The portal's backend and page, the router and mainnet's facilitator have a deploy of their
     # own (deploy-portal-production.yml, deploy-router-production.yml, deploy-pubnet.yml): a push
     # that changes nothing else starts none here, so testnet's facilitator doesn't drain for it.
-    # Nor does one that changes only the shared deploy job: the next deploy uses it.
+    # Nor does one that changes only the shared deploy job: the next deploy uses it. `openapi.json`
+    # is in the router's image only (apps/router/Dockerfile), not in the facilitator's.
     paths-ignore:
       - lore/**
       - docs/**
@@ -28,6 +29,7 @@ on:
       - .github/workflows/deploy-portal-production.yml
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
+      - apps/facilitator/openapi.json
       - deploy/pubnet/**
       - .github/workflows/deploy-pubnet.yml
       - .github/workflows/deploy-app.yml

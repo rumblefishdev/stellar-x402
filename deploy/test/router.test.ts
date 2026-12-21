@@ -603,6 +603,11 @@ describe("the workflows", () => {
     expect(ignored).toContain("apps/router/**");
     expect(ignored).toContain(".github/workflows/deploy-router-production.yml");
   });
+
+  test("a push that changes only openapi.json doesn't deploy the facilitator", () => {
+    // Only the router's image carries the document, and the router's workflow deploys it.
+    expect(pushList(facilitators, "paths-ignore")).toContain("apps/facilitator/openapi.json");
+  });
 });
 
 describe("the CloudWatch agent, for the router", () => {
