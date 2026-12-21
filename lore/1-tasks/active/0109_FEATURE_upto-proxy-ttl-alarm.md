@@ -56,20 +56,63 @@ task keeps it from being lost when 0027 is archived.
 
 ## Implementation
 
-- Start once `upto` reaches `/settle` and the deployed config names the proxy.
-- In the off-server check, read the proxy's instance and code TTL in ledgers, and publish the
-  lower one.
-- Alarm well below `TTL_EXTEND_TO`, for example under 14 days of ledgers, with the message naming
-  the fix: `stellar contract extend` on that network, once with the proxy's `--id` and once with
-  its `--wasm-hash`, up to the maximum TTL.
-- Add that step to the runbook. Paying the rent by hand is the chosen way for a quiet proxy, not a
-  keeper in the facilitator (0176): it is needed about twice a year, and any funded account can
-  pay it.
+Trimmed with the team on 2026-12-21 (too many alarms across our projects): one alarm, quiet until
+a month before archival, as a Prometheus rule on the monitoring VM rather than a CloudWatch alarm
+from the off-server check, so it costs nothing.
+
+- The facilitator reads the proxy's instance and code TTL every hour and serves the lower one as
+  the gauge `upto_proxy_ttl_ledgers`, only in a process with `UPTO_VERIFY` on.
+- One alarm row, `upto-proxy-ttl`: `Minimum` below 483,840 ledgers (28 days) over an hour. It
+  becomes the rule `x402-upto-proxy-ttl`; its message points to the runbook step.
+- The runbook step: `stellar contract extend` of the instance (`--id`) and the code (`--wasm` of
+  the fetched contract), from any funded account, up to the maximum TTL. Paying the rent by hand
+  is the chosen way for a quiet proxy, not a keeper in the facilitator (0176).
 
 ## Acceptance Criteria
 
-- [ ] Given a proxy whose instance or code TTL falls below the threshold, when the off-server
-      check runs, then an alarm fires with the extend step
-- [ ] Given a proxy kept extended by settlements, when the check runs, then it doesn't fire
+- [x] Given a proxy whose instance or code TTL falls below 28 days, then `x402-upto-proxy-ttl`
+      fires with the extend step (`deploy/metrics/rules/upto-proxy-ttl.test.yml`)
+- [x] Given a proxy kept extended by settlements, just under 30 days, then it doesn't fire (same
+      scenario)
 - [ ] The runbook has the extend step, and running it from an account other than the deployer's
-      raises both the deployed proxy's instance TTL and its code TTL to the maximum
+      raises both the deployed proxy's instance TTL and its code TTL to the maximum (step written;
+      the testnet run is still to do)
+
+## Implementation Notes
+
+- `apps/facilitator/src/settlement/proxy-ttl.ts`: `createProxyTtl` reads the instance entry, then
+  the code entry by the instance's wasm hash, and keeps `min(liveUntil) - latestLedger`. Between
+  reads, and after a failed one (`upto_proxy_ttl_read_failed`), the value counts down from the
+  last good read at 5 s a ledger. No sample before the first read; 0 when either entry is gone.
+- `main.ts`: built in `compose()` when `checks.upto` exists, started with `rpcStall`, stopped on
+  close and on a failed start.
+- Catalog: `upto_proxy_ttl_ledgers` (facilitator, gauge, None, network). Alarm row in
+  `infra/src/lib/alarms/settlement.ts`, group `facilitator`; `route` sends it to Prometheus.
+- Docs: `docs/monitoring.md` (section, metric row, on with the next rules deploy),
+  `docs/runbook.md` (Extending the UptoProxy's TTL), and 0027's G-alarm-list and G-metrics.
+- Tests: `proxy-ttl.test.ts` (6), the gauge registration in `metrics-gauges.test.ts`, the promtool
+  scenario (2 tests; fails with a 30-day threshold), and the infra and catalog lists.
+
+## Design Decisions
+
+### From Plan
+
+1. **One alarm, as a Prometheus rule fed by a facilitator gauge**, not the off-server check in
+   CloudWatch: since 0139, CloudWatch keeps only what must fire with the server down, and an alarm
+   four weeks ahead doesn't. No Lambda section, no infra config, no CloudWatch cost.
+2. **28 days, not 30 or 14.** Settlements hold a used proxy just under 30 days (`TTL_EXTEND_TO`),
+   so 30 would stay on; 28 is still "a month before" and quiet while traffic holds it.
+3. **No silence alarm of its own.** The value counts down between reads, so a failing read makes
+   the alarm fire early, never late; a stopped process is `facilitator-silent`'s.
+
+### Emerged
+
+4. **Not in `gauges-silent`/`gauge-stale`.** Those expect every watched gauge on every network,
+   and only testnet has a proxy, so mainnet would fire for ever. The countdown covers a failed
+   read instead (decision 3); a read that fails from the start leaves no sample, logged as
+   `upto_proxy_ttl_read_failed`.
+5. **The extend step fetches the deployed wasm** (`stellar contract fetch`) and extends it with
+   `--wasm`, as `deploy-contract.sh` does, instead of `--wasm-hash`: it needs no hash from
+   elsewhere, and it is the code the proxy runs.
+6. **A proxy the RPC doesn't find reads 0**, so a testnet reset fires the alarm too; its section
+   points to the reset runbook.
