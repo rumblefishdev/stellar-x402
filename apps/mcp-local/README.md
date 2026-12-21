@@ -112,18 +112,18 @@ start; the payment settings are then not used.
 
 ## Settings
 
-| Variable                            | Default                        | Meaning                                                                                                                         |
-| ----------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `STELLAR_X402_NETWORK`              | required                       | the one network this server pays on and lists: `stellar:testnet`, or `stellar:pubnet` for mainnet and real money                |
-| `STELLAR_X402_DISCOVERY_URL`        | required                       | base URL of a server with `GET /discovery/resources` and `GET /discovery/search`                                                |
-| `STELLAR_X402_SECRET_KEY`           | none                           | the buyer's Stellar secret key; enables `call_paid_http`                                                                        |
-| `STELLAR_X402_RPC_URL`              | required on mainnet with a key | the `https` URL of a Soroban RPC of that network, for payments and `check_payment`; on testnet, Stellar's public one by default |
-| `STELLAR_X402_MAX_PER_CALL`         | required with a key            | the largest price one call may pay, in atomic units (`10000` = 0.001 USDC)                                                      |
-| `STELLAR_X402_DAILY_BUDGET`         | required with a key            | the most one key may spend in one UTC day, all its processes together, in atomic units                                          |
-| `STELLAR_X402_STATE_DIR`            | `~/.stellar-x402-mcp/`         | where the daily budget keeps what was spent, the SQLite database `spent.sqlite`; an absolute path or one starting with `~/`     |
-| `STELLAR_X402_TIMEOUT_MS`           | `30000`                        | a tool call gives up after this long, all its requests together                                                                 |
-| `STELLAR_X402_MAX_RESPONSE_BYTES`   | `100000`                       | a seller response larger than this is refused (`response_too_large`)                                                            |
-| `STELLAR_X402_ALLOW_INSECURE_LOCAL` | `0`                            | `1` also allows `http` to this machine only (below) — **only** for a seller you run on it in tests                              |
+| Variable                            | Default                        | Meaning                                                                                                                                                                     |
+| ----------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STELLAR_X402_NETWORK`              | required                       | the one network this server pays on and lists: `stellar:testnet`, or `stellar:pubnet` for mainnet and real money                                                            |
+| `STELLAR_X402_DISCOVERY_URL`        | required                       | base URL of a server with `GET /discovery/resources` and `GET /discovery/search`                                                                                            |
+| `STELLAR_X402_SECRET_KEY`           | none                           | the buyer's Stellar secret key; enables `call_paid_http`                                                                                                                    |
+| `STELLAR_X402_RPC_URL`              | required on mainnet with a key | the URL of a Soroban RPC of that network, for payments and `check_payment`: `https` on mainnet, `http` also allowed on testnet; on testnet, Stellar's public one by default |
+| `STELLAR_X402_MAX_PER_CALL`         | required with a key            | the largest price one call may pay, in atomic units (`10000` = 0.001 USDC)                                                                                                  |
+| `STELLAR_X402_DAILY_BUDGET`         | required with a key            | the most one key may spend in one UTC day, all its processes together, in atomic units                                                                                      |
+| `STELLAR_X402_STATE_DIR`            | `~/.stellar-x402-mcp/`         | where the daily budget keeps what was spent, the SQLite database `spent.sqlite`; an absolute path or one starting with `~/`                                                 |
+| `STELLAR_X402_TIMEOUT_MS`           | `30000`                        | a tool call gives up after this long, all its requests together                                                                                                             |
+| `STELLAR_X402_MAX_RESPONSE_BYTES`   | `100000`                       | a seller response larger than this is refused (`response_too_large`)                                                                                                        |
+| `STELLAR_X402_ALLOW_INSECURE_LOCAL` | `0`                            | `1` also allows `http` to this machine only (below) — **only** for a seller you run on it in tests                                                                          |
 
 Every value is read when the server starts. An empty value means the same as an unset one (the
 default applies, a required one is missing). Numbers are plain decimal digits: no `1e3`, hex, sign or

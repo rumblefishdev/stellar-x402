@@ -43,15 +43,16 @@ const ENV = z.object({
   STELLAR_X402_MAX_RESPONSE_BYTES: orDefault(POSITIVE, "100000"),
   STELLAR_X402_ALLOW_INSECURE_LOCAL: optional(z.enum(["0", "1"], { message: "must be 0 or 1" })),
   STELLAR_X402_SECRET_KEY: optional(z.string()),
-  // The payment library refuses http, and a user name or password in the URL, but only at the first
-  // payment, with an error that quotes the URL into the log.
+  // The payment library refuses http on mainnet, and a user name or password in the URL, but only at
+  // the first payment, with an error that quotes the URL into the log. Testnet allows http, as the
+  // library does, for an RPC run on the developer's own machine.
   STELLAR_X402_RPC_URL: optional(
     z
       .string()
       .url("must be a URL")
       .regex(
-        /^https:\/\/[^/?#@]+([/?#]|$)/,
-        "must start with https:// and carry no user name or password",
+        /^https?:\/\/[^/?#@]+([/?#]|$)/,
+        "must start with https:// or http:// and carry no user name or password",
       ),
   ),
   STELLAR_X402_MAX_PER_CALL: optional(ATOMIC),
@@ -96,6 +97,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
   }
   const vars = parsed.data;
   const network = vars.STELLAR_X402_NETWORK;
+  if (network === STELLAR_NETWORKS.pubnet && vars.STELLAR_X402_RPC_URL?.startsWith("http://")) {
+    throw new Error(`STELLAR_X402_RPC_URL must start with https:// on ${network}.`);
+  }
   const config: CliConfig = {
     network,
     discoveryUrl: vars.STELLAR_X402_DISCOVERY_URL,

@@ -124,10 +124,29 @@ describe("the RPC URL setting", () => {
     expect(payment?.rpcUrl).toBeUndefined();
   });
 
+  it.each(["http://localhost:8000/soroban/rpc", "http://rpc.example.com/"])(
+    "takes http on testnet, as the payment library does: %s",
+    (url) => {
+      const env = { ...PAYING, STELLAR_X402_NETWORK: "stellar:testnet", STELLAR_X402_RPC_URL: url };
+      expect(loadConfig(env).payment?.rpcUrl).toBe(url);
+    },
+  );
+
+  it("is checked but not used without a key", () => {
+    const env = {
+      ...BROWSING,
+      STELLAR_X402_NETWORK: "stellar:pubnet",
+      STELLAR_X402_RPC_URL: RPC_URL,
+    };
+    expect(loadConfig(env).payment).toBeUndefined();
+    const bad = { ...env, STELLAR_X402_RPC_URL: "http://rpc.example.com/api-key-123" };
+    expect(() => loadConfig(bad)).toThrow("STELLAR_X402_RPC_URL");
+  });
+
   it.each([
-    ["stellar:testnet", "http://rpc.example.com/api-key-123"],
     ["stellar:pubnet", "http://rpc.example.com/api-key-123"],
-    ["stellar:testnet", "http://localhost:8000/api-key-123"],
+    ["stellar:pubnet", "http://localhost:8000/api-key-123"],
+    ["stellar:testnet", "ftp://rpc.example.com/api-key-123"],
     ["stellar:pubnet", "HTTP://rpc.example.com/api-key-123"],
     ["stellar:pubnet", "https://user:api-key-123@rpc.example.com/"],
     ["stellar:pubnet", "https://api-key-123@rpc.example.com/"],
