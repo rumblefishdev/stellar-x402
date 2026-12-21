@@ -19,7 +19,7 @@ the router sends each request to the right one:
   own id. The router keeps no earlier answer: while any network's facilitator doesn't answer, 503
   `facilitator_unavailable` with `Retry-After: 5`, never a list short of a network, which a
   seller's server would take as the truth at its start.
-- `GET /openapi.json`: the API's description (`apps/facilitator/openapi.json`, copied into the
+- `GET /openapi.json`: the API's description (`openapi.json`, copied into the
   router's image), readable from any origin, with no facilitator asked. The API hub's reference page
   reads it (task 0197).
 

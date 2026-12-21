@@ -563,11 +563,7 @@ describe("the workflows", () => {
     expect(WORKFLOW).toContain("branches: [deploy/production]\n");
     const paths = pushList(WORKFLOW, "paths");
     expect(paths.filter((p) => p !== "!**/*.md").sort()).toEqual(
-      [
-        "apps/router/**",
-        "apps/facilitator/openapi.json",
-        ".github/workflows/deploy-router-production.yml",
-      ].sort(),
+      ["apps/router/**", ".github/workflows/deploy-router-production.yml"].sort(),
     );
     for (const shared of [
       "package.json",
