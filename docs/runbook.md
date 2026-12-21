@@ -1605,6 +1605,38 @@ and is compared with it in full, every character.
 Nothing restarts: the facilitator reads the balance by itself, and the balance alarms read OK at the
 off-server check's next run.
 
+## Extending the UptoProxy's TTL
+
+`upto-proxy-ttl` fires when the network's UptoProxy has under 28 days before its instance or its
+code is archived (task 0109). Settlements extend it only below 30 days, and only by about an hour
+each, so a proxy without one `upto` payment an hour runs out about 180 days after its last
+extension. An archived proxy makes every `upto` settlement pay for a restore first, over the fee
+ceiling, so `upto` stops on that network until someone extends it; `exact` goes on. Its rent is paid
+by hand, about twice a year: no keeper in the facilitator (task 0176).
+
+Any funded account can pay it, not only the deployer's. `deploy/scripts/deploy-contract.sh` is not
+the way: it extends the contract its own key and build would deploy, which may be another one
+(#337). From any machine with `stellar` (stellar-cli), on testnet:
+
+```sh
+network=testnet
+id=CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X   # UPTO_PROXY in apps/facilitator/src/settlement/verify-upto.ts
+stellar keys generate rent-payer --network "$network"   # or any funded identity you have
+stellar keys fund rent-payer --network "$network"       # Friendbot, testnet only
+stellar contract fetch --id "$id" --network "$network" --out-file proxy.wasm
+# The highest TTL an entry can have is max_entry_ttl - 1 ledgers.
+max=$(stellar network settings --network "$network" | grep -o '"max_entry_ttl":[0-9]*' | cut -d: -f2)
+for target in "--id $id" "--wasm proxy.wasm"; do
+  stellar contract extend $target --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+    --source rent-payer --network "$network" --quiet
+done
+```
+
+Each `extend` prints the ledger its entry now lives until: both about `max` ledgers past the latest
+one. The facilitator reads the TTL every hour, so the alarm reads OK within about two hours. On
+mainnet, put `mainnet` for `network`, the mainnet proxy's ID from `UPTO_PROXY`, and a funded
+account of your own for `--source`; its rent costs XLM.
+
 ## After a testnet reset
 
 SDF resets testnet a few times a year, announced at least two weeks ahead
