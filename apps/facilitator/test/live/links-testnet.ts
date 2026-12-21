@@ -100,7 +100,8 @@ async function main() {
     network,
     payTo: seller.publicKey(),
     nonce: c.body.nonce,
-    signature: seller.signMessage(c.body.challenge as string).toString("base64"),
+    // `Buffer.from` first: from SDK 17 `signMessage` returns a `Uint8Array`, not a Buffer.
+    signature: Buffer.from(seller.signMessage(c.body.challenge as string)).toString("base64"),
   });
 
   const steps: Record<string, unknown>[] = [];

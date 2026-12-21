@@ -1,8 +1,8 @@
 {
   "network": "stellar:testnet",
   "rpc": "https://soroban-testnet.stellar.org",
-  "seller": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
-  "ranAt": "2026-12-18T11:03:31.643Z",
+  "seller": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
+  "ranAt": "2026-12-21T12:28:17.684Z",
   "passed": true,
   "steps": [
     {
@@ -10,7 +10,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
+        "payTo": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
         "owner": "operator:links-live",
         "moved": false
       },
@@ -20,10 +20,10 @@
     {
       "step": "1a. the stored link",
       "link": {
-        "payTo": "GAJIGJ6W6NBETEHBHNDEVID65C7KDBSQ6IVCWXKLEEA66VKKLVYVFSXV",
+        "payTo": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
         "owner": "operator:links-live",
         "proof": "sep53",
-        "linkedAt": 1797591807679
+        "linkedAt": 1797856093399
       },
       "ok": true
     },
@@ -47,7 +47,7 @@
     },
     {
       "step": "4a. set_options medThreshold 2",
-      "hash": "071394f451218095ffaa64ec24bedf1991a75dbd76e58ce75de0d192003bbc32",
+      "hash": "48357a699cb44a10a5b618c2bf49c66c834902ec3373da535ede9da3620bb755",
       "result": "SUCCESS"
     },
     {
