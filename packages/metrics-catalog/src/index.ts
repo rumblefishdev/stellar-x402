@@ -644,6 +644,16 @@ export const CATALOG = [
     sets: [{ dims: ["outcome"] }],
     values: { outcome: ["listed", "failed", "other"] },
   },
+  // Ledgers left before the link verifier is archived (task 0015 slice 5 PR 2, decision 9): it is
+  // only simulated, so nothing renews it by use. Read daily; 0 when it can't be found.
+  {
+    namespace: FAC,
+    name: "link_verifier_ttl_ledgers",
+    kind: "gauge",
+    unit: "Count",
+    scope: "network",
+    sets: PLAIN,
+  },
   {
     namespace: FAC,
     name: "settlement_oldest_open_seconds",

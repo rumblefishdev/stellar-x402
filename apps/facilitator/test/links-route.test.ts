@@ -1,8 +1,10 @@
 import { apiKeyHash, newApiKey } from "@stellar-x402/api-keys";
 import { RpcUnavailableError } from "@stellar-x402/signer-pool";
-import { Keypair, StrKey, type xdr } from "@stellar/stellar-sdk";
+import { Address, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
+import type { LinkDeps } from "../src/http/links.js";
+import { AUTH_ENTRY_LEDGERS, proveInvocation, type CProofOutcome } from "../src/links/c-proof.js";
 import { supportedResponse } from "../src/http/supported.js";
 import { jsonLogger } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
@@ -27,7 +29,11 @@ type Network = "stellar:pubnet" | "stellar:testnet";
  * A facilitator serving the link routes on `network`, on the test database, with a clock the test
  * moves and an account reader it sets. The verifier and settler are never reached.
  */
-async function serve(network: Network, env: Record<string, string> = {}) {
+async function serve(
+  network: Network,
+  env: Record<string, string> = {},
+  opts: { contracts?: NonNullable<LinkDeps["contracts"]> } = {},
+) {
   const config = {
     ...parseConfig({
       ...signerEnv(Keypair.random().publicKey()),
@@ -58,7 +64,7 @@ async function serve(network: Network, env: Record<string, string> = {}) {
     settle: vi.fn(),
     extensionResponses: () => undefined,
     supported: supportedResponse(config.network, Keypair.random().publicKey()),
-    links: { account, now: () => clock },
+    links: { account, now: () => clock, ...(opts.contracts && { contracts: opts.contracts }) },
   });
   const url = `http://127.0.0.1:${app.port}`;
   const post = async (path: string, body: unknown, key?: string) => {
@@ -579,5 +585,152 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
       linked: true,
     });
     expect(t.lines.join("\n")).not.toContain("asks you to link");
+  });
+});
+
+describe("linking a contract payTo through the link verifier (slice 5 PR 2)", () => {
+  const network: Network = "stellar:pubnet";
+  const VERIFIER = StrKey.encodeContract(Buffer.alloc(32, 1));
+  const contractPayTo = () => StrKey.encodeContract(Keypair.random().rawPublicKey());
+
+  /** A fake verifier check that answers `outcome`, and records what it was asked. */
+  const contracts = (
+    outcome: () => Promise<CProofOutcome> = async () => undefined,
+    latestLedger: () => Promise<number> = async () => 5_000,
+  ) => ({ verifier: VERIFIER, latestLedger: vi.fn(latestLedger), check: vi.fn(outcome) });
+
+  const challengeFor = async (t: Awaited<ReturnType<typeof serve>>, key: string, payTo: string) => {
+    const challenge = await t.post("/links/challenge", { network, payTo }, key);
+    expect(challenge.status).toBe(200);
+    return challenge.body;
+  };
+
+  it("answers the challenge with the unsigned entry for the verifier's prove(challenge)", async () => {
+    const c = contracts();
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    const entry = xdr.SorobanAuthorizationEntry.fromXDR(body.authEntry as string, "base64");
+    const credentials = entry.credentials().address();
+    expect(Address.fromScAddress(credentials.address()).toString()).toBe(payTo);
+    expect(credentials.signatureExpirationLedger()).toBe(5_000 + AUTH_ENTRY_LEDGERS);
+    expect(entry.rootInvocation().toXDR("base64")).toBe(
+      proveInvocation(VERIFIER, body.challenge as string).toXDR("base64"),
+    );
+    expect(body.challenge).toContain(`payTo: ${payTo}`);
+  });
+
+  it("links the payTo as c_verifier when the verifier's simulation passes", async () => {
+    const c = contracts();
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    const proof = await t.post(
+      "/links/proof",
+      { network, payTo, nonce: body.nonce, authEntry: "c2lnbmVk" },
+      key,
+    );
+    expect(proof).toEqual({
+      status: 200,
+      body: { linked: true, payTo, owner: "discord:111", moved: false },
+    });
+    expect(c.check).toHaveBeenCalledWith({ payTo, text: body.challenge, authEntry: "c2lnbmVk" });
+    expect(await t.stores.payToOwners.linkOf(payTo)).toEqual(
+      expect.objectContaining({ owner: "discord:111", proof: "c_verifier" }),
+    );
+  });
+
+  it("needs authEntry, not signature, from a contract payTo", async () => {
+    const t = await serve(network, {}, { contracts: contracts() });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    expect(
+      await t.post("/links/proof", { network, payTo, nonce: body.nonce, signature: "c2ln" }, key),
+    ).toEqual({ status: 400, body: { error: "bad_request" } });
+  });
+
+  it("answers the check's refusal and logs its detail, never the entry", async () => {
+    const c = contracts(async () => ({
+      refusal: "link_signature_invalid",
+      detail: "HostError: Error(Auth, InvalidAction)",
+    }));
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    expect(
+      await t.post(
+        "/links/proof",
+        { network, payTo, nonce: body.nonce, authEntry: "c2lnbmVk" },
+        key,
+      ),
+    ).toEqual({ status: 400, body: { error: "link_signature_invalid" } });
+    expect(t.events("link_proof").at(-1)).toEqual(
+      expect.objectContaining({
+        error: "link_signature_invalid",
+        detail: "HostError: Error(Auth, InvalidAction)",
+      }),
+    );
+    expect(t.lines.join("\n")).not.toContain("c2lnbmVk");
+    expect(await t.stores.payToOwners.linkOf(payTo)).toBeUndefined();
+  });
+
+  it("answers 503 link_verifier_unavailable for an archived verifier, and the same proof links after", async () => {
+    let archived = true;
+    const c = contracts(async () =>
+      archived ? { unavailable: "link_verifier_unavailable" } : undefined,
+    );
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    const proof = { network, payTo, nonce: body.nonce, authEntry: "c2lnbmVk" };
+    const response = await fetch(`http://127.0.0.1:${app!.port}/links/proof`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify(proof),
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(await response.json()).toEqual({ error: "link_verifier_unavailable" });
+    expect(t.events("link_verifier_unavailable")).toHaveLength(1);
+    archived = false;
+    expect((await t.post("/links/proof", proof, key)).status).toBe(200);
+  });
+
+  it("answers 503 rpc_unavailable when the ledger can't be read for the challenge, and issues nothing", async () => {
+    const c = contracts(undefined, async () => Promise.reject(new RpcUnavailableError("down")));
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    expect(await t.post("/links/challenge", { network, payTo: contractPayTo() }, key)).toEqual({
+      status: 503,
+      body: { error: "rpc_unavailable" },
+    });
+    expect(t.events("link_challenge")).toHaveLength(0);
+  });
+
+  it("answers 503 rpc_unavailable when the proof's simulation can't be run", async () => {
+    const c = contracts(async () => Promise.reject(new RpcUnavailableError("down")));
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    expect(
+      await t.post(
+        "/links/proof",
+        { network, payTo, nonce: body.nonce, authEntry: "c2lnbmVk" },
+        key,
+      ),
+    ).toEqual({ status: 503, body: { error: "rpc_unavailable" } });
+  });
+
+  it("still answers a G payTo's challenge without an entry", async () => {
+    const t = await serve(network, {}, { contracts: contracts() });
+    const key = await t.issue("discord:111");
+    const body = await challengeFor(t, key, t.payTo().publicKey());
+    expect(body.authEntry).toBeUndefined();
   });
 });

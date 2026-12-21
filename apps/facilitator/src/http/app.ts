@@ -70,7 +70,7 @@ export interface AppDeps {
    * The account reader of the link routes (task 0015 slice 5): with it, `/links/challenge` and
    * `/links/proof` are served; without it, as in tests that don't link, they are 404s.
    */
-  links?: Pick<LinkDeps, "account" | "now" | "nonce">;
+  links?: Pick<LinkDeps, "account" | "contracts" | "now" | "nonce">;
 }
 
 /** Seconds a client waits before it tries `/settle` again on a process that can't settle now. */

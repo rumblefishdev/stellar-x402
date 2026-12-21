@@ -123,6 +123,7 @@ describe("parseConfig", () => {
       RATE_LIMIT_DISCOVERY: "123",
       RATE_LIMIT_LINKS: "124",
       LINK_DOMAIN: "pay.example.org",
+      LINK_VERIFIER_CONTRACT: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
       SPEND_WINDOW_MS: "3600000",
       SPEND_GLOBAL_STROOPS: "300011",
       SPEND_PER_PAYER_STROOPS: "300012",
@@ -157,7 +158,10 @@ describe("parseConfig", () => {
         clientIp: "cloudflare",
         rateLimit: { windowMs: 61_000, verify: 121, settle: 122, discovery: 123, links: 124 },
       },
-      links: { domain: "pay.example.org" },
+      links: {
+        domain: "pay.example.org",
+        verifierOverride: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
+      },
       spend: {
         windowMs: 3_600_000,
         globalStroops: 300_011n,
