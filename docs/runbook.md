@@ -91,6 +91,10 @@ probe and the rotation; `x402@pubnet` stays skipped until its first deploy (Main
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
 deploy.
 
+**A compose file that sets `LISTEN_HOST` to a name** (task 0191) needs an image that takes one. An
+older image refuses the name and doesn't start, at its next restart or at a deploy's rollback. So
+deploy that image to both networks first, then promote the compose file and run the playbook.
+
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.
 Run it again at once, to the end. The CloudWatch agent's and the metrics agent's restarts come at
