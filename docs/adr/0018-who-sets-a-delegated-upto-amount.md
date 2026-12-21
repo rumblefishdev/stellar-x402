@@ -96,12 +96,13 @@
   deployed on each network, and on the facilitator side the unsigned entry for `prove(challenge)`
   issued with the challenge, a check that the signed entry is that call, and its enforcing
   simulation from the fee account (task 0015 slice 5 PR 2). The verifier is immutable, with no
-  admin; a fix is a new deployment and a new address in the facilitator.
+  admin; a fix is a new deployment and a new address in the facilitator. Full SEP-45 would add
+  its own `web_auth_verify` contract and a server-signed entry, with a server key that can't be
+  the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our flow.
 - **Nothing renews the verifier's TTL by use,** since it is only simulated. The facilitator reads
-  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it. An archived
-  verifier stops every C seller's proof (503) until it is renewed; G sellers aren't affected. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
-  a server key that can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our
-  flow.
+  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it by its ID. An
+  archived verifier stops every C seller's proof (503) until it is renewed; G sellers aren't
+  affected.
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove
   through its `home_domain`, which can create a link but not take one over. If its linked owner
   leaves, the link stays until the seller gives the master key medium weight for a SEP-53 proof or

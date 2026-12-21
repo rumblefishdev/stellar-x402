@@ -1659,18 +1659,29 @@ aren't affected.
 The facilitator reads it at start and daily: `link_verifier_ttl_low` (warn) in its log under 30
 days left, and the `link_verifier_ttl_ledgers` gauge (its alarm is task 0202). Renew it then.
 
-**Testnet.** From the repo on the admin's machine, with the identity that deployed it (the same
-deployer and code give the same ID, so the script finds it and only extends the instance and the
-code):
+**Renew it by its ID,** never by rerunning `deploy/scripts/deploy-contract.sh`: the script's ID
+comes from the deployer key and a fresh build, so another key, or a stellar-cli version that builds
+different wasm (task 0203), deploys and extends a second verifier and leaves this one to expire
+(Stan, #337; task 0109). The ID in use, and its code's hash, are
+`LINK_VERIFIER` and its comment in `apps/facilitator/src/links/c-proof.ts`, or the deployment's
+`LINK_VERIFIER_CONTRACT`. Any funded
+account can pay; on testnet, `x402-testnet-deployer` on the admin's machine:
 
 ```sh
-deploy/scripts/deploy-contract.sh link-verifier   # WRITE (testnet): extends the verifier's TTL
+# READ-ONLY: the testnet verifier and its code's hash, from c-proof.ts
+id=CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ
+hash=ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894
+# READ-ONLY (testnet): the network's maximum TTL
+max=$(stellar network settings --network testnet | grep -o '"max_entry_ttl":[0-9]*' | cut -d: -f2)
+# WRITE (testnet): extends the instance, then the code
+stellar contract extend --id "$id" --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+  --source x402-testnet-deployer --network testnet
+stellar contract extend --wasm-hash "$hash" --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+  --source x402-testnet-deployer --network testnet
 ```
 
-Any account can pay for a renewal, so another identity can run
-`stellar contract extend --id <the verifier> --ledgers-to-extend <max_entry_ttl - 1> --ttl-ledger-only`
-for the instance, and the same with `--wasm` for the code. An archived verifier needs
-`stellar contract restore` first. Neither path has been run yet; task 0202's drill runs it.
+Each `extend` prints the ledger it now lives until. An archived instance or code needs
+`stellar contract restore` with the same arguments first. Not run yet; task 0202's drill runs it.
 
 **Mainnet.** No verifier is deployed yet (task 0038). Its renewal is paid from the outside wallet
 that tops up the float, never from a key on the server (ADR 0013).
