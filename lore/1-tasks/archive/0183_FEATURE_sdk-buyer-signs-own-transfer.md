@@ -2,7 +2,7 @@
 id: "0183"
 title: "The TypeScript SDK's buyer signs only the transfer it chose to pay"
 type: FEATURE
-status: active
+status: completed
 milestone: 3
 owner: karolkow
 related_adr: []
@@ -10,6 +10,7 @@ related_tasks: ["0044", "0043", "0102", "0140", "0163"]
 tags: [sdk, mcp, security, priority-high, effort-small, dev-tools]
 links:
   - ../../../docs/threat-model.md
+  - "https://github.com/rumblefishdev/stellar-x402/pull/386"
 history:
   - date: "2026-12-14"
     status: active
@@ -17,6 +18,13 @@ history:
     note: >
       Spawned from 0044's planning: the check protects testnet buyers too, so it doesn't wait for
       mainnet (0171), as 0044 does.
+  - date: "2026-12-21"
+    status: completed
+    who: karolkow
+    note: >
+      PR #386 merged. The buyer compares the RPC's authorization with the chosen offer before
+      signing and refuses anything else (`unexpected_authorization`). SDK 136 tests, testnet MCP
+      e2e 31 of 31. A buyer on mainnet names its RPC, as upstream and other Stellar buyers do.
 ---
 
 # The TypeScript SDK's buyer signs only the transfer it chose to pay
