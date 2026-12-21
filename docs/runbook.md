@@ -2702,8 +2702,8 @@ totals from its lines, so a new event shows within a minute and every file's age
 network's facilitator too, by its name on `x402-metrics-testnet` or `x402-metrics-pubnet`, the
 agent's network to that facilitator alone (`deploy/metrics/prometheus.yml`):
 `METRICS_PORT` in each network's `compose.yaml` sets the port, and unset, the facilitator
-serves no `/metrics` (0139). `LISTEN_HOST` sets the address of both listeners, `/metrics`
-included; it stays unset in the container, which must listen on every interface (0175). ClickHouse's own endpoint is on, but listens on
+serves no `/metrics` (0139). `METRICS_HOST` sets the address of `/metrics`, and unset, it
+takes `LISTEN_HOST`'s, the routes' address (0175). ClickHouse's own endpoint is on, but listens on
 127.0.0.1 inside `app-clickhouse-1` (the explorer's
 `crates/db-clickhouse/config.d/prometheus.xml`), so the agent can't reach it yet: only
 `docker exec` or a scraper in that container's network namespace can. The VM lets only the CNs in
