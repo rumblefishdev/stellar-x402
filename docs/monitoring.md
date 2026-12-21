@@ -599,10 +599,12 @@ quiet minute ends it.
 ### rpc-stalled
 
 The latest ledger read through the facilitator's RPC hasn't moved for over 120 s, for 5 minutes:
-the active endpoint is frozen or unreachable, and verify and settle read stale state. `ready`
-doesn't show this.
+every endpoint in `RPC_URLS` is frozen or unreachable, or the network has stopped closing ledgers.
+Calls leave a single frozen endpoint on their own (0049). Verify and settle answer
+`rpc_unavailable`. `ready` doesn't show this.
 
-1. The `rpc_failover` and `rpc_failback` events say which endpoint is in use. The endpoints are
+1. The `rpc_failover` and `rpc_failback` events say which endpoint is in use; the reason
+   `error:StaleLedgerError` is a frozen one. The endpoints are
    named `RPC_URLS[i]#fingerprint`, never by URL.
 2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 

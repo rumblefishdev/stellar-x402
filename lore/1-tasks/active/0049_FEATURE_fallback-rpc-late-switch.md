@@ -58,13 +58,22 @@ history:
       Started with hedged reads: a read the active endpoint hasn't answered in 2 s goes to the next
       one too, and the first answer wins. Production logged 79 timeouts of the first testnet URL in
       3.5 days. The items above follow in later PRs of this task.
+  - date: "2026-12-22"
+    status: active
+    who: karolkow
+    note: >
+      Hedged reads dropped and PR #233 closed unmerged: it removed the probe, the one way off a
+      frozen fallback. Replaced by three rules that send no extra health checks (section "A frozen
+      or hung endpoint"). Mainnet's first URL hung 30 times from 2026-12-20 to 2026-12-21.
 ---
 
 # Finish `FallbackRpc`'s switching: frozen endpoints, transport-only errors, URL-free `fromUrls` names, the `Attempt.sent` split
 
 ## Summary
 
-**Left to do:** leave a frozen endpoint, wrap only transport failures in `RpcUnavailableError`,
+**Done on 2026-12-22:** a frozen endpoint is left (section "A frozen or hung endpoint").
+
+**Left to do:** wrap only transport failures in `RpcUnavailableError`,
 name `fromUrls`' endpoints without their URL, and split `Attempt.sent`. 0045 fixed the late
 answer and the return to the first URL; the two paragraphs below describe the problem as it was
 before 0045.
@@ -162,7 +171,23 @@ transport-only `RpcUnavailableError`, `fromUrls`' names (no longer used by `main
     `rpc_exhausted` for a request already answered. Stop it once the caller gives up, for example
     with an abort signal or a deadline passed in.
 
-## Hedged reads (2026-11-10)
+## A frozen or hung endpoint (2026-12-22)
+
+Replaces the `STALE_AFTER_MS` item above and the hedged reads below.
+
+1. A `getLatestLedger` answer whose ledger closed over 15 s ago counts as a failed answer, so calls
+   move on as after a timeout. When every endpoint is stale the call fails with
+   `RpcUnavailableError`: the payment isn't judged and can be sent again. Healthy endpoints answered
+   with a ledger at most 9.4 s old (210 reads of 5 URLs, 2026-12-21).
+2. `exact`'s checks read the ledger before upstream verify, not after, so a payment isn't judged on
+   an endpoint that turns out hung or frozen.
+3. The latest ledger, ledger entries and a transaction's status get 5 s instead of 10 s,
+   stellar-rpc's own limit for them. Simulate, send and upstream verify keep 10 s.
+4. An accepted envelope that stays `NOT_FOUND` is sent again, the same one, every 5 ledgers until its
+   bound. A node drops a queued transaction after 4 ledgers and then refuses it for 10
+   (stellar-core `HerderImpl.cpp:64-65`), so one that aged out is taken again at the third resend.
+
+## Hedged reads (2026-11-10, dropped on 2026-12-22)
 
 Production, 2026-11-06 19:46 to 2026-11-09 16:09 UTC: 79 `rpc_failover` events, all
 `RPC_URLS[0]` → `RPC_URLS[1]` on testnet, all `timeout`, by `getLatestLedger` (43) and
@@ -200,11 +225,14 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] A signer-pool test covers it, and fails with the old condition (0045)
 - [x] Given calls on a fallback, when a probe finds endpoint 0 answering within 2 ledgers, then
       calls return to it; a probe that fails or lags keeps them on the fallback (0045)
-- [ ] Given an active endpoint whose ledger hasn't advanced for `STALE_AFTER_MS` while another
-      advances, when the pool confirms a pending transaction, then calls move to the live endpoint,
-      the switch is logged with reason `stale`, and the transaction ends `success`, `failed` or
-      `expired` from the live endpoint's answer
+- [x] Given an active endpoint whose latest ledger closed over 15 s ago, when it is read, then calls
+      move to the next endpoint and the switch is logged (2026-12-22)
+- [x] A read that hangs is given up after 5 s, and `exact`'s checks read the ledger before upstream
+      verify (2026-12-22)
+- [x] An accepted envelope that stays `NOT_FOUND` for 5 ledgers is sent again, the same one, and never
+      past its bound (2026-12-22)
 - [ ] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
-      closed because of it
+      closed because of it (since 2026-12-22 `/verify` and `/settle` answer `rpc_unavailable`; `ready`
+      doesn't show it)
 - [ ] No `FallbackRpc` name or log line contains an RPC URL, and each switch is logged (done for
       `main()`'s client in 0045; `fromUrls` still names by URL)
