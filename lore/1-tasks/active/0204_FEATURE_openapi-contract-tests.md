@@ -59,14 +59,14 @@ explorer does, so the description changes in the same diff as the code.
 - [x] `apps/facilitator/openapi.json` is generated from descriptions beside the routes, and a test
       fails when the committed file is stale
 - [x] A new answer field of `/discovery/*`, a field x402 adds to the answers of `/verify` and
-      `/settle`, a new query parameter and a changed limit of `/discovery/*` fail the typecheck or a
-      test until the document follows
+      `/settle`, a new or removed query parameter, and a changed default or largest `limit`, `offset`
+      or length of `/discovery/*` fail the typecheck or a test until the document follows
 - [x] The texts of the hand-written document are kept, and the known gaps (`amount`, `extra.reason`,
       the router's 500) are described
 - [x] The README says how the document is made, and what in it is still written by hand
 
 ## Notes
 
-- Left out, as in the explorer: nothing checks the statuses, what is inside `extra`, nor the router's merged `/supported` and
-  `/health`.
+- Left out, as in the explorer: nothing checks the statuses, the rate limits in the texts, what is
+  inside `extra`, nor the router's merged `/supported` and `/health`.
 - Left out: naming every refusal code in the document.

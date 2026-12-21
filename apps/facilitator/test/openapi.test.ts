@@ -35,7 +35,9 @@ it("openapi.json describes every route of the app, and no other", () => {
 });
 
 it("openapi.json is what the descriptions beside the routes generate", () => {
-  expect(document, "openapi.json is stale: run `pnpm -C apps/facilitator openapi`").toEqual(
-    generateOpenApi(),
-  );
+  // As text, so the order of the keys counts too.
+  expect(
+    JSON.stringify(document, null, 2),
+    "openapi.json is stale: run `pnpm build`, then `pnpm -C apps/facilitator openapi`",
+  ).toBe(JSON.stringify(generateOpenApi(), null, 2));
 });

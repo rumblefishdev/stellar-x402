@@ -58,31 +58,25 @@ const SupportedResponse = z
   })
   .meta({ id: "SupportedResponse", description: "What this address verifies and settles." });
 
-/** The fields one network's `/health` answers, which the top level repeats for the default one. */
-const ready = z.boolean().meta({
-  description:
-    "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
-  example: true,
-});
-const signer = z.enum(["unchecked", "ok", "failed"]).optional().meta({
-  description: "Whether the instance's signing key works, from its last signature.",
-  example: "ok",
-});
-const listed = z.boolean().optional().meta({
-  description: "Whether the instance has read its open settlements since it started.",
-  example: true,
-});
-const commit = z.string().optional().meta({
-  description: "The build that answers, as a git commit.",
-  example: "7a5ce70d939fe39e4c651e97ff4efdf896165b13",
-});
-
 const NetworkHealth = z
   .object({
-    ready,
-    signer,
-    listed,
-    commit,
+    ready: z.boolean().meta({
+      description:
+        "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+      example: true,
+    }),
+    signer: z.enum(["unchecked", "ok", "failed"]).optional().meta({
+      description: "Whether the instance's signing key works, from its last signature.",
+      example: "ok",
+    }),
+    listed: z.boolean().optional().meta({
+      description: "Whether the instance has read its open settlements since it started.",
+      example: true,
+    }),
+    commit: z.string().optional().meta({
+      description: "The build that answers, as a git commit.",
+      example: "7a5ce70d939fe39e4c651e97ff4efdf896165b13",
+    }),
     error: z.string().optional().meta({
       description:
         "`unreachable`: the network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent.",
@@ -97,10 +91,7 @@ const NetworkHealth = z
 
 const HealthStatus = z
   .object({
-    ready,
-    signer,
-    listed,
-    commit,
+    ...NetworkHealth.shape,
     error: z.string().optional().meta({
       description:
         "`unreachable`: the default network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent.",

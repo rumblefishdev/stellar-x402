@@ -13,7 +13,7 @@ import { z } from "zod";
  * describes the one public address, so the router's own 502 is listed too (ADR 0016).
  */
 
-export const ErrorBody = z
+const ErrorBody = z
   .object({
     error: z.string().meta({
       description:
@@ -37,7 +37,8 @@ export function errorResponse(description: string, example: z.infer<typeof Error
 
 /*
  * The request bodies are the schemas `parsePaymentRequest` (`app.ts`) reads them with, and only the
- * texts are added here: a field that x402 adds or changes reaches the document by itself.
+ * texts are added here, but for `amount`'s digits and what `exact` puts in `payload`: a field that x402
+ * adds or changes reaches the document by itself.
  */
 
 /** The payment's `resource`, inside its `nullish()`. */
@@ -87,7 +88,7 @@ export const PaymentRequirements = PaymentRequirementsV2Schema.extend({
       "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
     example: "stellar:testnet",
   }),
-  // `parsePaymentRequest` refuses `paymentRequirements` whose amount is not digits; x402 doesn't.
+  // The digits are `parsePaymentRequest`'s own check, on `paymentRequirements` alone: written twice.
   amount: requirementsFields.amount.regex(/^\d+$/).meta({
     description:
       "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",

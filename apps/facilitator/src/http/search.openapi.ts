@@ -1,4 +1,5 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import type { SearchDiscoveryResourcesResponse as X402SearchResponse } from "@x402/extensions/bazaar";
 import { z } from "zod";
 import { FACILITATOR_UNAVAILABLE, errorResponse } from "./app.openapi.js";
 import { DISCOVERY_LIMIT } from "./discovery.js";
@@ -33,9 +34,9 @@ const SearchDiscoveryResourcesResponse = z
         cursor: z.string().nullable().meta({
           description: "Send it back as `cursor` for the next page. `null` on the last page.",
         }),
-      })
+      } satisfies Record<keyof NonNullable<X402SearchResponse["pagination"]>, z.ZodType>)
       .meta({ description: "The page's size and where the next one starts." }),
-  })
+  } satisfies Record<keyof X402SearchResponse, z.ZodType>)
   .meta({ id: "SearchDiscoveryResourcesResponse", description: "One page of search results." });
 export type SearchAnswer = z.infer<typeof SearchDiscoveryResourcesResponse>;
 

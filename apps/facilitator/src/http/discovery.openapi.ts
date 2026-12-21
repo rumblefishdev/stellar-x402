@@ -1,4 +1,5 @@
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import type { DiscoveryResourcesResponse as X402DiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import { z } from "zod";
 import type { ListedResource } from "../ports/index.js";
 import { FACILITATOR_UNAVAILABLE, PaymentRequirements, errorResponse } from "./app.openapi.js";
@@ -11,56 +12,30 @@ import { DISCOVERY_LIMIT, MAX_OFFSET, MAX_VALUE_LENGTH, type QUERY } from "./dis
  * names, and the limits are the route's own.
  */
 
+const filter = (param: { description: string; example: string }) =>
+  z.string().max(MAX_VALUE_LENGTH).optional().meta({ param });
+
 /** The filters `/discovery/search` takes too, as `discovery.ts`'s `QUERY` and search's share them. */
 export const FILTERS = {
-  type: z
-    .string()
-    .max(MAX_VALUE_LENGTH)
-    .optional()
-    .meta({ param: { description: "The kind of resource, such as `http`.", example: "http" } }),
-  payTo: z
-    .string()
-    .max(MAX_VALUE_LENGTH)
-    .optional()
-    .meta({
-      param: {
-        description: "The address a resource is paid to: every resource of one seller.",
-        example: "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
-      },
-    }),
-  network: z
-    .string()
-    .max(MAX_VALUE_LENGTH)
-    .optional()
-    .meta({
-      param: {
-        description:
-          "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
-        example: "stellar:testnet",
-      },
-    }),
-  scheme: z
-    .string()
-    .max(MAX_VALUE_LENGTH)
-    .optional()
-    .meta({
-      param: {
-        description:
-          "A payment scheme one of the entry's offers accepts, such as `exact` or `upto`.",
-        example: "exact",
-      },
-    }),
-  extensions: z
-    .string()
-    .max(MAX_VALUE_LENGTH)
-    .optional()
-    .meta({
-      param: {
-        description: "The extension an entry carries. Every entry has `bazaar`.",
-        example: "bazaar",
-      },
-    }),
-};
+  type: filter({ description: "The kind of resource, such as `http`.", example: "http" }),
+  payTo: filter({
+    description: "The address a resource is paid to: every resource of one seller.",
+    example: "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+  }),
+  network: filter({
+    description:
+      "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
+    example: "stellar:testnet",
+  }),
+  scheme: filter({
+    description: "A payment scheme one of the entry's offers accepts, such as `exact` or `upto`.",
+    example: "exact",
+  }),
+  extensions: filter({
+    description: "The extension an entry carries. Every entry has `bazaar`.",
+    example: "bazaar",
+  }),
+} satisfies Record<Exclude<keyof typeof QUERY.shape, "limit" | "offset">, z.ZodType>;
 
 export const DiscoveryResource = z
   .object({
@@ -144,7 +119,7 @@ const Pagination = z
       description: "How many entries the filters match, on every page together.",
       example: 1,
     }),
-  })
+  } satisfies Record<keyof X402DiscoveryResourcesResponse["pagination"], z.ZodType>)
   .meta({
     id: "Pagination",
     description: "Where the page is among the entries the filters match.",
@@ -161,7 +136,7 @@ const DiscoveryResourcesResponse = z
         "The page's entries, in the order they were first listed. An entry that is refreshed keeps its place, so paging doesn't shift.",
     }),
     pagination: Pagination,
-  })
+  } satisfies Record<keyof X402DiscoveryResourcesResponse, z.ZodType>)
   .meta({ id: "DiscoveryResourcesResponse", description: "One page of the catalog." });
 export type DiscoveryAnswer = z.infer<typeof DiscoveryResourcesResponse>;
 

@@ -23,10 +23,12 @@ What follows the code:
 
 - the request's fields come from the x402 schemas the route reads it with, all but what `exact` puts
   in `payload`;
-- the compiler holds the answers' fields and the query parameters' names to the handlers;
-- the limits of `/discovery/*` are the routes' constants.
+- the compiler holds the names of the answers' fields and of the query parameters to the handlers;
+- of the limits, `/discovery/*`'s default and largest `limit`, its largest `offset` and the longest
+  value, `query` and `cursor` are the routes' constants.
 
-What is written by hand: the statuses, the texts, what is inside `extra`, and all of `/supported` and
+What is written by hand: the statuses, the texts (the rate limits are in them), whether a query
+parameter is required, that `amount` is digits, what is inside `extra`, and all of `/supported` and
 `/health`, which the router merges (`apps/router/src/router.ts`). A change to one of those has to be
 made in the description too.
 
