@@ -91,10 +91,6 @@ probe and the rotation; `x402@pubnet` stays skipped until its first deploy (Main
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
 deploy.
 
-**A compose file that sets `LISTEN_HOST` to a name** (task 0191) needs an image that takes one. An
-older image refuses the name and doesn't start, at its next restart or at a deploy's rollback. So
-deploy that image to both networks first, then promote the compose file and run the playbook.
-
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.
 Run it again at once, to the end. The CloudWatch agent's and the metrics agent's restarts come at
@@ -513,8 +509,7 @@ order:
   ```
 
   The server refuses a digest our workflow didn't sign, so one from before the check too (A refused
-  image, above). Nor does a digest from before task 0191's `LISTEN_HOST` names start: it
-  refuses a name there. The older image's migrations are already applied, and every migration is
+  image, above). The older image's migrations are already applied, and every migration is
   expand/contract, so it runs on the newer schema.
 
   `gh workflow run` and **Run workflow** need the workflow on the default branch, `main`, so `main`

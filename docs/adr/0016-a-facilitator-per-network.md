@@ -125,7 +125,7 @@ path only.
   break-in on testnet's facilitator could call mainnet's past the router, as any client. The
   router dials `facilitator-testnet` and `facilitator-pubnet`, and the metrics agent
   `facilitator-testnet-metrics` and `facilitator-pubnet-metrics`: each facilitator's name on one
-  of its own two networks, where its listener alone answers (task 0191). A CI test checks all of it.
+  of its own two networks, at the fixed address where its listener alone answers (task 0191). A CI test checks all of it.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 

@@ -27,6 +27,9 @@ const DIFFERENCES = [
   { file: "testnet/compose.yaml", testnet: "172.31.200.0/28", pubnet: "172.31.200.80/28" },
   { file: "testnet/compose.yaml", testnet: "172.31.200.16/28", pubnet: "172.31.200.96/28" },
   { file: "testnet/compose.yaml", testnet: "172.31.200.48/28", pubnet: "172.31.200.112/28" },
+  // Each facilitator's fixed address on its own router and metrics networks (0191).
+  { file: "testnet/compose.yaml", testnet: "172.31.200.78", pubnet: "172.31.200.174" },
+  { file: "testnet/compose.yaml", testnet: "172.31.200.158", pubnet: "172.31.200.190" },
   // A description only.
   {
     file: "systemd/x402-db-testnet@.service",

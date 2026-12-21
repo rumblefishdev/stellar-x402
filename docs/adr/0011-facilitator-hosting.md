@@ -467,8 +467,8 @@ One request or one stop must never outlast the layer in front of it:
   - Caddy and the ClickHouse project's repo are not involved.
 - **The client IP is `CF-Connecting-IP`** (AD-11), which Cloudflare sets on every request and the
   router passes on. No client reaches a facilitator's port, so none can forge it, and
-  `X-Forwarded-For` is ignored (0023). A facilitator's routes listen only on its name on the
-  router's network (`LISTEN_HOST`), and `/metrics` only on its name on the metrics agent's
+  `X-Forwarded-For` is ignored (0023). A facilitator's routes listen only on its fixed address on
+  the router's network (`LISTEN_HOST`), and `/metrics` only on its address on the metrics agent's
   (`METRICS_HOST`), so only the router reaches the routes. Its other networks (the database's, the
   search model's, the route out) and what shares them (the portal, the search model, pgBackRest)
   reach neither port (task 0191). Never another network's facilitator, and never the network where

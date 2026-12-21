@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { fixedAddress } from "./fixed-address.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => readFileSync(`${DEPLOY}/${path}`, "utf8");
@@ -52,16 +53,21 @@ describe("the facilitator's /metrics", () => {
     expect(facilitator).toMatch(
       /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet-metrics\]\n/m,
     );
-    // /metrics listens on the name it has on the agent's network alone (ADR 0011, "The client IP").
-    expect(PRODUCTION).toMatch(/^ {6}METRICS_HOST: facilitator-testnet-metrics$/m);
+    // /metrics listens on its fixed address on the agent's network alone (ADR 0011, "The client IP").
     const pubnet = read("pubnet/compose.yaml");
-    expect(pubnet).toMatch(/^ {6}METRICS_HOST: facilitator-pubnet-metrics$/m);
+    for (const [compose, network] of [
+      [PRODUCTION, "x402-metrics-testnet"],
+      [pubnet, "x402-metrics-pubnet"],
+    ] as const) {
+      const service = compose.match(/^ {2}facilitator:\n((?: {4}.*\n|\n)+?)(?=^ {2}\S)/m)![1]!;
+      const metrics = service.match(/^ {6}metrics:\n((?: {8}.*\n)+)/m)![1]!;
+      expect(service.match(/^ {6}METRICS_HOST: (\S+)$/m)?.[1]).toBe(fixedAddress(metrics, network));
+      // Inside its container a facilitator answers only there: the healthcheck asks it there.
+      expect(service).toContain("fetch('http://'+process.env.LISTEN_HOST+':4021/health'");
+    }
     expect(pubnet).toMatch(/^ {8}aliases: \[facilitator-pubnet-metrics\]$/m);
-    // Inside its container a facilitator answers only there: the healthcheck and the deploy ask it.
-    expect(PRODUCTION).toContain("fetch('http://facilitator-testnet:4021/health'");
-    expect(pubnet).toContain("fetch('http://facilitator-pubnet:4021/health'");
     expect(read("libexec/x402-deploy")).toContain(
-      "fetch('http://'+process.env.LISTEN_HOST+':4021/health'",
+      "if(!process.env.LISTEN_HOST)process.exit(2);fetch('http://'+process.env.LISTEN_HOST+':4021/health'",
     );
     // A network per facilitator: the agent is on it, node_exporter is not.
     expect(PRODUCTION).toMatch(

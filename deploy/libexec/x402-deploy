@@ -77,12 +77,18 @@ touch "$run/migrating"
 FACILITATOR_IMAGE="$label:${new#sha256:}" docker compose run --rm --name "$migrate" "migrate-$env"
 rm -f "$run/migrating"
 
-# The healthcheck's one-liner, reading the body, at the address the facilitator listens on.
-probe="fetch('http://'+process.env.LISTEN_HOST+':4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>r.json()).then((b)=>process.exit(b.ready&&b.listed&&b.signer==='ok'?0:1),()=>process.exit(1))"
+# The healthcheck's one-liner, reading the body, at the address the facilitator listens on. With
+# no LISTEN_HOST, as under a compose file from before 0191 that a stopped playbook run left
+# beside this script, it exits 2 at once rather than wait out the deadline on a wrong address.
+probe="if(!process.env.LISTEN_HOST)process.exit(2);fetch('http://'+process.env.LISTEN_HOST+':4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>r.json()).then((b)=>process.exit(b.ready&&b.listed&&b.signer==='ok'?0:1),()=>process.exit(1))"
 started() {
   restart || return 1
   deadline=$(($(date +%s) + 120))
   until "$X402_LIBEXEC/x402-compose" "$env" exec -T facilitator node -e "$probe"; do
+    if [ $? -eq 2 ]; then
+      say "the facilitator has no LISTEN_HOST: run the playbook to the end" >&2
+      return 1
+    fi
     [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 2
   done
