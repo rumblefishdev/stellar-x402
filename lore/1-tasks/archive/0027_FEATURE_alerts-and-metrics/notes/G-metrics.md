@@ -109,6 +109,7 @@ metrics. A gauge that stops is silence, not a stale value. The only zero written
 | `rpc_on_fallback` | Gauge: 1 while the shared `FallbackRpc`'s `active` isn't endpoint 0's name | Yes | `rpc`: the active endpoint's name | `rpc-on-fallback` |
 | `rpc_stalled_seconds` | Gauge: seconds since the ledger sequence last changed, read every 30 s through the shared `FallbackRpc`. A new active endpoint or a lower sequence starts a new baseline | Yes | | `rpc-stalled` |
 | `balance_reading_age_seconds` | Gauge: seconds since the floor's last good read of the fee account, or since start before the first (decision 17) | Yes | | `balance-stale` |
+| `upto_proxy_ttl_ledgers` | Gauge: ledgers left before the UptoProxy's instance or code, the lower, is archived; read every hour and counted down at 5 s a ledger between reads; no sample before the first read; only with `UPTO_VERIFY` (task 0109) | Yes | | `upto-proxy-ttl` |
 | `fee_charged_stroops` | The sum of `feeCharged`, where a record's final write wins, plus the landed-after-expired path (decision 13). Approximate: EMF is at most once | Yes | `state` | None: the weekly review, which takes the database as the source of truth |
 
 `http_requests_total` is process-scoped: it has no `network`, since a route serves both networks once
