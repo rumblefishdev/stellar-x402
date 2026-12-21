@@ -642,6 +642,48 @@ checked against the code first.
    `bad_request`, `invalid_network` on the proof and the shared 429; the live script drops its
    schema.
 
+## Decisions (Adam's review of slice 5 PR 1)
+
+Decided by okarcz on 2026-12-21, on Adam's review of #407 (at `23855e93`). Each point was checked
+against the code first.
+
+1. **The docs that disagreed with the code are fixed in PR 1** (Adam's B items): the signing step
+   (`Buffer.from`, `jq -r`, the tools that sign), the key and rate-limit sentences, the route
+   lists, ADR 0018's testnet and unlink lines, the openapi payTo pattern, the logs sentence, and
+   the live script rerun after the review fixes.
+2. **The rest are follow-ups** (Adam's C items): `keys unlink` on pubnet goes to 0198, as the
+   operator's incident tool (unlinking only takes authority away); the other points go to 0201.
+
+## Decisions (slice 5 PR 2, the C account's proof)
+
+Decided by okarcz on 2026-12-21, before any code.
+
+1. **The facilitator builds the authorization entry.** For a `C…` payTo, the challenge answer
+   carries the unsigned Soroban authorization entry for `verifier.prove(payTo, challenge)`, with
+   its nonce and expiry ledger; the wallet only signs it, and the proof sends it back. The
+   facilitator checks that the signed entry is exactly the call it issued. Rejected: the seller
+   building the call (more client code, more ways to get it wrong).
+2. **The simulation's source is the fee account.** It always exists, and `upto`'s checks already
+   simulate from it; it signs nothing, since nothing is sent. Rejected: an account of its own (one
+   more to fund and watch per network).
+3. **The verifier is immutable,** with no admin, no constructor arguments and no upgrade path, as
+   `upto-proxy` (ADR 0010 D8). Its address is a per-network constant in code, with an env override
+   for tests. A fix is a new deploy and a new constant; only the challenges open at that moment,
+   five minutes at most, are lost, since the contract holds no state. Rejected: an admin key that
+   can upgrade it (a new cold key per network under ADR 0013, and whoever holds it could ship a
+   verifier that skips the check and link any C payTo), and the same with the facilitator pinning
+   the wasm hash (each upgrade needs a release anyway).
+4. **`prove` takes the challenge as a `String`, the full text,** so a wallet that shows the call's
+   arguments shows the lines a G seller signs. The facilitator writes the text, so the contract
+   checks no size. Rejected: `Bytes` (shown as hex), a 32-byte hash (unreadable to the signer).
+5. **The testnet run uses `contracts/test-wallet` as the C payTo,** in a live script like PR 1's,
+   with a wrong-key and a wrong-call refusal. Rejected for now: a hand-run link from a real passkey
+   wallet.
+
+Open for the Implementation checkpoint: the verifier is only simulated, so no sent transaction
+renews its TTL. The deploy extends it to the network's maximum (ADR 0010 D10), and something must
+renew it before it is archived, or every C proof fails until a restore.
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
