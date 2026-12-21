@@ -523,6 +523,17 @@ CREATE TABLE payto_challenges (
 CREATE INDEX payto_challenges_expires_at ON payto_challenges (expires_at);
 `,
   },
+  {
+    // 0015 slice 5 PR 2: a contract payTo links by authorizing the challenge through the link
+    // verifier, `c_verifier`. The release before reads it as a proven link, as it reads any link
+    // that isn't `operator`, so a rollback keeps these links counting.
+    name: "0026_payto_proof_c_verifier",
+    sql: `
+ALTER TABLE payto_owners DROP CONSTRAINT payto_owners_proof_check;
+ALTER TABLE payto_owners ADD CONSTRAINT payto_owners_proof_check
+  CHECK (proof IN ('operator', 'sep53', 'c_verifier'));
+`,
+  },
 ];
 
 /** Runs in one transaction with the transactional migrations next to it, as before 0067. */
