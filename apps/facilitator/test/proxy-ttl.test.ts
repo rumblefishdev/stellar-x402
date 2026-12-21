@@ -1,31 +1,11 @@
-import { Address, xdr } from "@stellar/stellar-sdk";
+import type { xdr } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
 import { createProxyTtl, PROXY_TTL_POLL_MS } from "../src/settlement/proxy-ttl.js";
 import type { Scheduler } from "../src/timers.js";
+import { PROXY, PROXY_WASM_HASH, proxyAnswer } from "./proxy-entries.js";
 
 // `upto_proxy_ttl_ledgers` (task 0109): the ledgers left before the UptoProxy's instance or code
 // is archived, read every hour and counted down between reads.
-
-const PROXY = "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X";
-const HASH = Buffer.alloc(32, 7);
-
-function instanceEntry(liveUntilLedgerSeq: number) {
-  const val = xdr.LedgerEntryData.contractData(
-    new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
-      contract: new Address(PROXY).toScAddress(),
-      key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
-      val: xdr.ScVal.scvContractInstance(
-        new xdr.ScContractInstance({
-          executable: xdr.ContractExecutable.contractExecutableWasm(HASH),
-          storage: null,
-        }),
-      ),
-    }),
-  );
-  return { val, liveUntilLedgerSeq };
-}
 
 /** An RPC whose proxy entries live until `instance` and `code` (absent when `undefined`). */
 function fakeRpc(state: { instance?: number; code?: number; latest: number; fail?: boolean }) {
@@ -35,11 +15,7 @@ function fakeRpc(state: { instance?: number; code?: number; latest: number; fail
     getLedgerEntries: async (key: xdr.LedgerKey) => {
       keys.push(key);
       if (state.fail) throw new Error("rpc down");
-      const isCode = key.switch().name === "contractCode";
-      const until = isCode ? state.code : state.instance;
-      const entries =
-        until === undefined ? [] : [isCode ? { liveUntilLedgerSeq: until } : instanceEntry(until)];
-      return { entries, latestLedger: state.latest };
+      return proxyAnswer(key, state);
     },
   };
   return rpc as typeof rpc & Parameters<typeof createProxyTtl>[0]["rpc"];
@@ -65,7 +41,7 @@ describe("upto_proxy_ttl_ledgers", () => {
     await reader.runOnce();
     expect(reader.ledgersLeft()).toBe(200_000);
     // The code's key is the one the instance names.
-    expect(rpc.keys[1]!.contractCode().hash()).toEqual(HASH);
+    expect(rpc.keys[1]!.contractCode().hash()).toEqual(PROXY_WASM_HASH);
   });
 
   test("counts down 1 ledger per 5 s between reads", async () => {
@@ -121,11 +97,33 @@ describe("upto_proxy_ttl_ledgers", () => {
       now: () => 0,
       schedule,
     });
+    /** Lets the reads under way land. */
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const fire = () => {
+      const due = [...timers.values()];
+      timers.clear();
+      for (const fn of due) fn();
+    };
     reader.start();
     reader.start();
-    expect(rpc.keys.length).toBe(1);
+    await settle();
+    // One read at start (the instance, then the code), and the next one an hour out.
+    expect(rpc.keys.length).toBe(2);
     expect(ms).toEqual([PROXY_TTL_POLL_MS]);
+
+    // The hour's callback reads again and schedules the hour after.
+    fire();
+    await settle();
+    expect(rpc.keys.length).toBe(4);
+    expect(ms).toEqual([PROXY_TTL_POLL_MS, PROXY_TTL_POLL_MS]);
+
+    // A callback that fires after stop() reads nothing and schedules nothing.
+    const late = [...timers.values()];
     reader.stop();
+    expect(timers.size).toBe(0);
+    for (const fn of late) fn();
+    await settle();
+    expect(rpc.keys.length).toBe(4);
     expect(timers.size).toBe(0);
   });
 });
