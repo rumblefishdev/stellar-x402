@@ -1570,6 +1570,13 @@ testnet's reset, Friendbot creates it again (OpenBao, step 6).
 lead makes it. The alarm names the address; if the team lead hasn't answered it, send it to them.
 When they are away, anyone on the team who can send XLM does it.
 
+**Lookalike addresses.** Someone sends 0.0001 XLM from an address that shares the first and the
+last four characters with ours, seconds after each of our accounts is created. This happened to
+the fee account and to the channels created so far. Their senders also land in the history of whoever funded
+them. A copy from a wallet's or an exchange's history, or from "recent recipients", may be the
+lookalike, and XLM sent there is gone. So the address in the send form always comes from step 1,
+and is compared with it in full, every character.
+
 1. The address, read from two places. Go on only if both print the same one:
 
    ```sh
@@ -1577,14 +1584,23 @@ When they are away, anyone on the team who can send XLM does it.
    jq -r '.feeAccounts["stellar:pubnet"]' infra/envs/production.json   # in the repo, on develop
    ```
 
-2. Send 1 XLM to it, on the Stellar network, with no memo: the account is ours alone. An exchange
-   may have a higher minimum; then send that.
-3. Wait for it to arrive, with that address for ADDRESS, then send the rest the same way:
+   If they differ, send nothing: after a key theft `.env` names the new account before
+   `feeAccounts` does, and the alarm then names the account the thief holds (Lost access to the
+   facilitator's accounts, step 7). Ask whoever runs that procedure which address is live.
+
+2. The balance now, with that address for ADDRESS:
 
    ```sh
    curl -s https://horizon.stellar.org/accounts/ADDRESS |
      jq -r '.balances[] | select(.asset_type == "native").balance'
    ```
+
+3. Paste step 1's address into the send form, then compare the form's address with step 1's,
+   every character. Send 1 XLM, on the Stellar network, with no memo: the account is ours alone.
+   An exchange may have a higher withdrawal minimum; then send that.
+4. Wait until step 2's command prints the old balance plus what you sent. Only then send the
+   rest the same way, step 3's comparison included: up to 100 XLM in all, the float ADR 0013
+   sets.
 
 Nothing restarts: the facilitator reads the balance by itself, and the balance alarms read OK at the
 off-server check's next run.
