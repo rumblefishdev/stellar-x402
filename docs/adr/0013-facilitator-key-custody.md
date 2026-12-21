@@ -222,9 +222,9 @@
   accounts is charged 12,203 stroops, so the float is about 82,000 of them and the days to act
   about three times as many; 41,200 came from testnet runs before today's `exact` transfer (0093).
   - **Top-ups are by hand.** Testnet: Friendbot, which only creates accounts, so a short script in
-    the 0026 runbook funds a fresh account and merges it into the fee account. Mainnet:
-    a withdrawal from the company's exchange account to the fee account; who makes it is named
-    before mainnet. Never an automatic top-up from a key on the server, which would put the
+    the 0026 runbook funds a fresh account and merges it into the fee account. Mainnet: XLM
+    sent by hand from the company's exchange account or from a wallet, by the team lead
+    (runbook, "Topping up the fee account"). Never an automatic top-up from a key on the server, which would put the
     treasury behind the same root.
   - **A weekly review** (okarcz, Payments). From the first deploy: which alarms are in ALARM
     (0027). After the mainnet deploy, also the real fee spend, from 0027's `fee_charged_stroops`
