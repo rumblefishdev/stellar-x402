@@ -31,8 +31,8 @@ history:
 
 The API hub's reference page for x402 renders a hand copy of `apps/facilitator/openapi.json`. Every
 change to the API needs a second pull request in another repository, and until it is deployed the
-page is wrong. The hub reads the document from this repository's `deploy/production` branch instead,
-the branch our deploys are built from.
+page is wrong. The router answers the document at the public address, from its own image, and the
+hub reads it there.
 
 ## Context
 
@@ -50,22 +50,19 @@ the branch our deploys are built from.
 
 1. The document describes the one public address, with the router's own answers, and
    `/discovery/search`. A test fails when the document and the app's routes differ.
-2. The hub's page reads the document from
-   `https://raw.githubusercontent.com/rumblefishdev/stellar-x402/deploy/production/apps/facilitator/openapi.json`,
-   which a page on another origin may read. The page then works while the facilitator is down, and
-   no deploy of the facilitator or the router is needed.
-3. The copy's address, `/api/docs/x402/openapi.json`, is public: decide what it answers.
+2. The router answers `GET /openapi.json` with the document from its own image, readable from any
+   origin on that path only (the owner, 2026-12-21; replaces reading it from GitHub and the hub's
+   copy). ADR 0016 and the threat model say so.
+3. The hub's reference page reads it live from the public address, and its download saves the
+   document the page fetched: the hub keeps no copy (sorobanscan-api-portal).
 4. `apps/facilitator/README.md` no longer tells the reader to replace the copy.
-
-The facilitator could serve the document itself, at `/openapi.json`. It is not done: it adds a route
-to the facilitator and the router, and the page would fail whenever either is down. After a
-rollback the branch can be ahead of what runs; the next promotion ends that.
 
 ## Acceptance Criteria
 
 - [ ] The document describes every public route, and a route added to the facilitator and left out of
       the document fails a test
-- [ ] The hub's reference page for x402 renders the document of `deploy/production`, and nobody
+- [ ] The router answers `GET /openapi.json` from its image, readable from any origin there only
+- [ ] The hub's reference page for x402 renders the document the public address serves, and nobody
       copies it by hand
 
 ## Out of scope
