@@ -1,6 +1,6 @@
 ---
 id: "0044"
-title: "Prepare the MCP server for mainnet: assets, networks, payee allowlist"
+title: "Prepare the MCP server for mainnet: assets, networks, catalog guard"
 type: FEATURE
 status: active
 milestone: 3
@@ -56,12 +56,12 @@ history:
       its network and RPC URL.
 ---
 
-# Prepare the MCP server for mainnet: assets, networks, payee allowlist
+# Prepare the MCP server for mainnet: assets, networks, catalog guard
 
 ## Summary
 
 0037 builds the MCP server as a testnet prototype: one network, one asset. Before it pays with
-real money it needs the scope the prototype leaves out and two security guards. Each item below
+real money it needs the scope the prototype leaves out and a guard on the catalog. Each item below
 is decided with the owner (options and a recommendation) before it is built.
 
 ## Done so far
@@ -77,11 +77,6 @@ is decided with the owner (options and a recommendation) before it is built.
 
 ## Must hold before real money
 
-- **Payee allowlist.** Today the agent may pay any `payTo` a catalog or a prompt brings
-  (x402-bridge has `MCP_BRIDGE_ALLOWED_PAYTO`). Optional allowlist of payees and/or hosts.
-  Since 0068, `call_paid_http` refuses a live `payTo` other than the listing's the agent passed
-  (`payto_changed`). That holds a seller to what it listed, not to a payee anyone vouched for: a
-  listing can still name any account (ADR 0008), and a call without a listing is held to nothing.
 - **Catalog guard.** The catalog request has a time limit but no address guard (0037, "the catalog
   is trusted as the operator's choice"); a public catalog needs one. Its size is capped: upstream's
   discovery client reads at most 4 MiB (0145).
@@ -143,8 +138,15 @@ on the money path. The `pay.test.ts` tests go through a fake seller and never mo
   the per-call and daily limits. A key file, the OS keychain and an external signer were weighed: a
   file or the keychain guards only against another account on the same computer, and the agent
   must pay on its own, without a signer outside it.
+- **Payee allowlist** (decided 2026-12-21). The server pays any `payTo` the seller's 402 names,
+  within the per-call and daily limits, so the most a wrong payee can take in a day is the daily
+  budget. With a listing passed, `call_paid_http` refuses a `payTo` other than the listing's
+  (`payto_changed`, 0068). That holds a seller to what it listed; it doesn't vouch for the seller
+  (ADR 0008).
 
 ## Acceptance Criteria
 
 - [ ] Each item above has an owner decision recorded here, and the chosen ones are built
-- [ ] A paid call on mainnet with a small amount, the transaction hash recorded
+- [x] A paid call on mainnet with a small amount: 0.002 USDC on 2026-12-18 and again on 2026-12-21,
+      both successful on chain. The transaction hashes are kept outside the repo (decided
+      2026-12-21), because they name the project's wallet
