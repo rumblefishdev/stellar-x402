@@ -31,6 +31,7 @@ on:
       - apps/router/**
       - .github/workflows/deploy-router-production.yml
       - apps/facilitator/openapi.json
+      - apps/facilitator/scripts/openapi.ts
       - apps/facilitator/src/http/*.openapi.ts
       - deploy/pubnet/**
       - .github/workflows/deploy-pubnet.yml

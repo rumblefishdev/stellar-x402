@@ -28,7 +28,7 @@ What follows the code:
   value, `query` and `cursor` are the routes' constants.
 
 What is written by hand: the statuses, the texts (the rate limits are in them), whether a query
-parameter is required, that `amount` is digits, what is inside `extra`, and all of `/supported` and
+parameter is required, that `/discovery/search` takes every filter of `/discovery/resources`, that `amount` is digits, what is inside `extra`, and all of `/supported` and
 `/health`, which the router merges (`apps/router/src/router.ts`). A change to one of those has to be
 made in the description too.
 

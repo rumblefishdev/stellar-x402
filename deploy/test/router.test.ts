@@ -607,6 +607,7 @@ describe("the workflows", () => {
   test("a push that changes only the OpenAPI document or its descriptions doesn't deploy the facilitator", () => {
     const ignored = pushList(facilitators, "paths-ignore");
     expect(ignored).toContain("apps/facilitator/openapi.json");
+    expect(ignored).toContain("apps/facilitator/scripts/openapi.ts");
     expect(ignored).toContain("apps/facilitator/src/http/*.openapi.ts");
   });
 

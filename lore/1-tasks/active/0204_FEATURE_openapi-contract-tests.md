@@ -71,3 +71,4 @@ explorer does, so the description changes in the same diff as the code.
 - Left out, as in the explorer: nothing checks the statuses, the rate limits in the texts, what is
   inside `extra`, nor the router's merged `/supported` and `/health`.
 - Left out: naming every refusal code in the document.
+- Not noticed: a filter taken out of `/discovery/search` alone, as both routes share the filters.
