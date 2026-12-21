@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Keypair } from "@stellar/stellar-sdk";
 import { expect, it } from "vitest";
+import { generateOpenApi } from "../scripts/openapi.js";
 import { parseConfig } from "../src/config.js";
 import { createApp, type AppDeps } from "../src/http/app.js";
 import { memoryMetrics } from "../src/metrics.js";
@@ -31,4 +32,10 @@ it("openapi.json describes every route of the app, and no other", () => {
     Object.keys(operations).map((method) => `${method} ${path}`),
   );
   expect(described.sort()).toEqual([...new Set(routes)].sort());
+});
+
+it("openapi.json is what the descriptions beside the routes generate", () => {
+  expect(document, "openapi.json is stale: run `pnpm -C apps/facilitator openapi`").toEqual(
+    generateOpenApi(),
+  );
 });

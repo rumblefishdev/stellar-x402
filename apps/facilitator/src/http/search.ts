@@ -1,5 +1,4 @@
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
-import type { SearchDiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
@@ -17,6 +16,7 @@ import {
   misspelledKnown,
   text,
 } from "./discovery.js";
+import type { SearchDiscoveryResourcesResponse } from "./search.openapi.js";
 
 /** The longest query served (0120): a description of a need fits, a pasted document does not. */
 export const MAX_QUERY_LENGTH = 2_000;
@@ -25,7 +25,7 @@ export const MAX_QUERY_LENGTH = 2_000;
  * with a tool name of 128, an address, a network, the model's name (82 characters for granite at
  * its pinned revision) and the field names: under 3,400 characters in base64url.
  */
-const MAX_CURSOR_LENGTH = 4_096;
+export const MAX_CURSOR_LENGTH = 4_096;
 /**
  * Seconds a client waits before it pages on with a fused cursor while search runs on words, as
  * `/settle` and `/verify` ask on their own 503s (app.ts): no measurement of how fast the model
@@ -39,7 +39,7 @@ const SEARCH_MODEL_RETRY_AFTER_S = 5;
  */
 export const SEARCH_SLOW_MS = 1_000;
 /** The parameters upstream's `search` sends: the list's filters and `limit`, a query, a cursor. */
-const QUERY = LIST_QUERY.omit({ offset: true }).extend({
+export const QUERY = LIST_QUERY.omit({ offset: true }).extend({
   query: z
     .string()
     .max(MAX_QUERY_LENGTH)
@@ -174,7 +174,7 @@ export function discoverySearch(
     }
     if (parsed.kind === "empty") {
       // No ranking could find a match, so none was left out.
-      const body: SearchDiscoveryResourcesResponse = {
+      const body: z.infer<typeof SearchDiscoveryResourcesResponse> = {
         x402Version: 2,
         resources: [],
         partialResults: false,
@@ -221,7 +221,7 @@ export function discoverySearch(
     }
     const page = hits.slice(0, parsed.limit);
     const more = hits.length > parsed.limit;
-    const body: SearchDiscoveryResourcesResponse = {
+    const body: z.infer<typeof SearchDiscoveryResourcesResponse> = {
       x402Version: 2,
       resources: page.map((hit) => hit.resource),
       // Partial too while a listing that passes the filters has no vector yet: search by meaning

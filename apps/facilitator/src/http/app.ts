@@ -25,6 +25,7 @@ import {
 } from "../settlement/verify.js";
 import type { BalanceReader } from "../spend/balance-floor.js";
 import { admit, callerOf, delegatedUpto } from "./admit.js";
+import type { SettleAnswer, VerifyAnswer } from "./app.openapi.js";
 import { discoveryResources } from "./discovery.js";
 import { EXTENSION_RESPONSES_HEADER, encodeExtensionResponses } from "./extension-responses.js";
 import { rateLimit, rateLimiter, type RateLimit } from "./rate-limit.js";
@@ -313,7 +314,7 @@ export function createApp({
       // Upstream's message our refusal replaced: the fee of a payment creating payTo's balance.
       upstreamMessage: trace.upstreamMessage,
     });
-    res.json(response);
+    res.json(response satisfies VerifyAnswer);
   });
   // Like `/verify`: any settle outcome is a 200 with an x402 body (AD-6), an RPC that gave the checks
   // no verdict included. A thrown error, such as the store down before the claim, is a 500.
@@ -356,7 +357,7 @@ export function createApp({
       payer: response.payer,
       transaction: response.transaction || undefined,
     });
-    res.json(response);
+    res.json(response satisfies SettleAnswer);
     // `onSuccess` after the response; a client that already left has closed it (0031).
     if (afterResponse) {
       if (res.closed) afterResponse();

@@ -1,9 +1,9 @@
-import type { DiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
 import type { ProcessMetrics } from "../metrics.js";
 import type { CatalogQuery, CatalogStore } from "../ports/index.js";
+import type { DiscoveryResourcesResponse } from "./discovery.openapi.js";
 
 /**
  * AD-20: `limit` is bounded, with a fixed default: x402 spec v2 §8.1's 20, and its range's top.
@@ -17,7 +17,7 @@ export const DISCOVERY_LIMIT = { default: 20, max: 100 } as const;
  */
 export const MAX_OFFSET = 1_000_000;
 /** A `G…` address is 56 characters and a CAIP-2 id a few dozen; anything longer is noise. */
-const MAX_VALUE_LENGTH = 256;
+export const MAX_VALUE_LENGTH = 256;
 /**
  * Every entry's extensions are `bazaar` alone: `@stellar-x402/bazaar`'s validator, the only way
  * into the catalog, writes that block and drops the rest.
@@ -123,7 +123,7 @@ export function discoveryResources(
     const { limit, offset } = parsed;
     const page =
       parsed.kind === "empty" ? { items: [], total: 0 } : await catalog.list(parsed.query, now());
-    const body: DiscoveryResourcesResponse = {
+    const body: z.infer<typeof DiscoveryResourcesResponse> = {
       x402Version: 2,
       items: page.items,
       pagination: { limit, offset, total: page.total },

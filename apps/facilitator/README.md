@@ -14,10 +14,16 @@ the router answers it at `GET /openapi.json`, so it changes with each deploy of 
 a seller, for a generator, and for the API hub's reference page at `sorobanscan.com/api/docs/x402`,
 which reads it from there.
 
-It is written by hand, from this README, `src/http/app.ts` and the router's `src/router.ts`.
-`test/openapi.test.ts` fails when a route of `src/http/app.ts` is missing from it. Nothing compares
-the rest, so a change to a status, a parameter, a limit or an answer's shape has to be made in the
-document too.
+It is generated: `pnpm -C apps/facilitator openapi` writes it from the descriptions beside the routes,
+`src/http/*.openapi.ts`, once the workspace's packages are built (`pnpm build`).
+`test/openapi.test.ts` fails when the committed file is stale, or when a route of `src/http/app.ts`
+is missing from it.
+
+What follows the code: the request's fields come from the x402 schemas the route reads it with; an
+answer's fields, the query parameters' names and their limits are held to the code by the compiler or
+come from its constants. What is written by hand: the statuses, the texts, and all of `/supported`
+and `/health`, which the router merges (`apps/router/src/router.ts`). A change to one of those has to
+be made in the description too.
 
 ## Settings that shape `/settle`
 

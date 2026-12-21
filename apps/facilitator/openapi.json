@@ -57,7 +57,14 @@
           },
           "extra": {
             "type": "object",
-            "additionalProperties": true,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "Our own code next to upstream's standard `invalidReason`, when the payment uses one of the facilitator's accounts: `invalid_exact_stellar_payload_channel_account` (a channel account) or `invalid_exact_stellar_payload_facilitator_muxed` (the facilitator's address in muxed form).",
+                "example": "invalid_exact_stellar_payload_channel_account"
+              }
+            },
+            "additionalProperties": {},
             "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded."
           }
         },
@@ -84,7 +91,7 @@
         "type": "object",
         "properties": {
           "x402Version": {
-            "type": "integer",
+            "type": "number",
             "enum": [2],
             "description": "The protocol version. Only `2` is accepted.",
             "example": 2
@@ -103,7 +110,7 @@
         "type": "object",
         "properties": {
           "x402Version": {
-            "type": "integer",
+            "type": "number",
             "enum": [2],
             "description": "The protocol version the buyer paid under. Only `2` is accepted.",
             "example": 2
@@ -118,8 +125,8 @@
             "$ref": "#/components/schemas/StellarExactPayload"
           },
           "extensions": {
-            "type": "object",
-            "additionalProperties": true,
+            "type": ["object", "null"],
+            "additionalProperties": {},
             "description": "Extension data the buyer's client echoes from the seller's `402` answer. With a `bazaar` entry, a successful settlement lists the resource in the catalog."
           }
         },
@@ -127,36 +134,37 @@
         "description": "What the buyer sent with its paid request, in the `PAYMENT-SIGNATURE` header: the requirement it chose and the transaction it signed. The seller passes it on unchanged."
       },
       "ResourceInfo": {
-        "type": "object",
+        "type": ["object", "null"],
         "properties": {
           "url": {
             "type": "string",
+            "minLength": 1,
             "description": "The resource's address.",
             "example": "https://api.example.com/weather"
           },
           "description": {
-            "type": "string",
+            "type": ["string", "null"],
             "description": "What the resource does, in the seller's words. A catalog listing shows it, cut to 500 characters.",
             "example": "Current temperature for a city"
           },
           "mimeType": {
-            "type": "string",
+            "type": ["string", "null"],
             "description": "The media type of the resource's answer. A catalog listing shows it.",
             "example": "application/json"
           },
           "serviceName": {
-            "type": "string",
+            "type": ["string", "null"],
             "description": "The seller's name for its service. A catalog listing shows it when it is 1 to 32 printable ASCII characters, and leaves it out otherwise."
           },
           "tags": {
-            "type": "array",
+            "type": ["array", "null"],
             "items": {
               "type": "string"
             },
             "description": "Short tags for the service. A catalog listing keeps up to 5, each 1 to 32 printable ASCII characters and none twice, and leaves the rest out."
           },
           "iconUrl": {
-            "type": "string",
+            "type": ["string", "null"],
             "description": "The address of the service's icon. A catalog listing shows it when it is an `https` address on a public host name, at most 2048 characters, and leaves it out otherwise."
           }
         },
@@ -168,39 +176,44 @@
         "properties": {
           "scheme": {
             "type": "string",
+            "minLength": 1,
             "description": "The payment scheme. This facilitator settles `exact`.",
             "example": "exact"
           },
           "network": {
             "type": "string",
+            "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$",
             "description": "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
             "example": "stellar:testnet"
           },
           "amount": {
             "type": "string",
+            "minLength": 1,
             "pattern": "^\\d+$",
             "description": "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",
             "example": "10000"
           },
           "asset": {
             "type": "string",
+            "minLength": 1,
             "description": "The token's contract address (`C…`): a Stellar Asset Contract or another SEP-41 token.",
             "example": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
           },
           "payTo": {
             "type": "string",
+            "minLength": 1,
             "description": "The seller's address, which receives the payment. For a classic asset it must hold a trustline to it.",
             "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
           },
           "maxTimeoutSeconds": {
-            "type": "integer",
+            "type": "number",
+            "exclusiveMinimum": 0,
             "description": "How long the buyer's signature may stay valid, in seconds. At most 300; a larger value is refused.",
-            "example": 300,
-            "minimum": 1
+            "example": 300
           },
           "extra": {
             "type": ["object", "null"],
-            "additionalProperties": true,
+            "additionalProperties": {},
             "description": "Scheme data. `areFeesSponsored: true` says the facilitator pays the network fee, as `GET /supported` advertises.",
             "example": {
               "areFeesSponsored": true
@@ -245,6 +258,11 @@
             "description": "The buyer's address.",
             "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
           },
+          "amount": {
+            "type": "string",
+            "description": "With `upto` only: the amount charged, in the token's smallest unit; `\"0\"` when nothing was sent.",
+            "example": "1500"
+          },
           "errorReason": {
             "type": "string",
             "description": "Why the payment did not settle, as a stable code: `settlement_pending`, a `settle_exact_stellar_*` reason, one of the checks' `invalid_exact_stellar_*` reasons, `invalid_network` or `unexpected_settle_error`. Absent on success."
@@ -271,7 +289,7 @@
                 "example": "2026-12-01T00:00:00Z"
               }
             },
-            "additionalProperties": true,
+            "additionalProperties": {},
             "description": "What to do after a failed settlement. Absent on success. A refusal by the checks carries `expirationLedger` alone. Absent too for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded."
           }
         },
@@ -366,7 +384,7 @@
           },
           "extensions": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": {},
             "description": "The seller's `bazaar` declaration: `info` holds an example of the resource's input and output, and `schema` a JSON Schema of them, so an agent can build a request without reading any other documentation.",
             "example": {
               "bazaar": {
@@ -390,7 +408,7 @@
             }
           }
         },
-        "required": ["type", "resource", "x402Version", "accepts", "lastUpdated", "curated"],
+        "required": ["type", "resource", "x402Version", "accepts", "curated", "lastUpdated"],
         "description": "A paid resource: where it is, what it costs and how to call it."
       },
       "Pagination": {
@@ -511,7 +529,7 @@
           },
           "extra": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": {},
             "description": "Scheme data. `areFeesSponsored: true`: the facilitator pays the network fee.",
             "example": {
               "areFeesSponsored": true
@@ -612,7 +630,8 @@
         "required": ["ready"],
         "description": "One network's status: whether `/settle` serves, whether its signing key works, and which build answers."
       }
-    }
+    },
+    "parameters": {}
   },
   "paths": {
     "/verify": {
@@ -1249,6 +1268,19 @@
               }
             }
           },
+          "500": {
+            "description": "An error of the router's. Ask again",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "One network's facilitator gave no answer, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
             "content": {
@@ -1283,6 +1315,19 @@
               }
             }
           },
+          "500": {
+            "description": "An error of the router's. Ask again",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The default network is not ready: it is starting, stopping or gives no answer. Another network may still be ready",
             "content": {
@@ -1313,5 +1358,6 @@
         }
       }
     }
-  }
+  },
+  "webhooks": {}
 }
