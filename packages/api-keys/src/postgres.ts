@@ -375,7 +375,7 @@ const toChallenge = (row: ChallengeRow): PayToChallenge => ({
 
 /**
  * The link challenges on PostgreSQL, in the table the facilitator's migration
- * `0024_payto_challenges` makes, with the links of {@link PostgresPayToOwnerStore} in
+ * `0025_payto_challenges` makes, with the links of {@link PostgresPayToOwnerStore} in
  * `payto_owners`. Every statement runs on the primary: a challenge is read right after it is
  * written.
  */
