@@ -1648,6 +1648,33 @@ anything: the instance went from ledger 8,820,871 to 9,477,906, the code to 9,47
 facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
 (`apps/facilitator/test/live/upto-proxy-ttl.ts`).
 
+## The link verifier's TTL
+
+A contract (`C…`) payTo links through the link verifier (`contracts/link-verifier`, ADR 0018,
+task 0015 slice 5 PR 2). The facilitator only simulates it, so no transaction renews its TTL: a
+deploy extends it to the network's maximum, about 180 days, and then it has to be renewed by hand.
+Once archived, every contract payTo's proof answers 503 `link_verifier_unavailable`; `G…` payTos
+aren't affected.
+
+The facilitator reads it at start and daily: `link_verifier_ttl_low` (warn) in its log under 30
+days left, and the `link_verifier_ttl_ledgers` gauge (its alarm is task 0202). Renew it then.
+
+**Testnet.** From the repo on the admin's machine, with the identity that deployed it (the same
+deployer and code give the same ID, so the script finds it and only extends the instance and the
+code):
+
+```sh
+deploy/scripts/deploy-contract.sh link-verifier   # WRITE (testnet): extends the verifier's TTL
+```
+
+Any account can pay for a renewal, so another identity can run
+`stellar contract extend --id <the verifier> --ledgers-to-extend <max_entry_ttl - 1> --ttl-ledger-only`
+for the instance, and the same with `--wasm` for the code. An archived verifier needs
+`stellar contract restore` first. Neither path has been run yet; task 0202's drill runs it.
+
+**Mainnet.** No verifier is deployed yet (task 0038). Its renewal is paid from the outside wallet
+that tops up the float, never from a key on the server (ADR 0013).
+
 ## After a testnet reset
 
 SDF resets testnet a few times a year, announced at least two weeks ahead

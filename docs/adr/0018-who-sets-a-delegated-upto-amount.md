@@ -5,7 +5,9 @@
   every payment, so it keeps the check of decision 6 after mainnet opens)
 - Amended: 2026-12-18 (task 0015 slice 5): the facilitator, not the portal, issues the challenge
   and checks the proof, through `/links/challenge` and `/links/proof`; the SEP-53 proof is built,
-  the C account's comes next, and the `stellar.toml` proof is not built.
+  the C account's comes next, and the `stellar.toml` proof is not built. 2026-12-21 (slice 5
+  PR 2): the C account's proof is built; the facilitator issues the entry it signs, and the
+  verifier is immutable and only simulated, so its TTL is watched and renewed by hand.
 
 ## Context
 
@@ -90,9 +92,14 @@
   would move the link away from the first.
 - **A seller without a link gets a refusal it can act on,** before anything is recorded; the
   payment stays settleable once the link exists.
-- **The C-account proof is new code:** the verifier contract, deployed on each network, and on the
-  facilitator side building the challenge, simulating `prove` in enforcing mode and checking its
-  result. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
+- **The C-account proof is new code:** the verifier contract (`contracts/link-verifier`),
+  deployed on each network, and on the facilitator side the unsigned entry for `prove(challenge)`
+  issued with the challenge, a check that the signed entry is that call, and its enforcing
+  simulation from the fee account (task 0015 slice 5 PR 2). The verifier is immutable, with no
+  admin; a fix is a new deployment and a new address in the facilitator.
+- **Nothing renews the verifier's TTL by use,** since it is only simulated. The facilitator reads
+  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it. An archived
+  verifier stops every C seller's proof (503) until it is renewed; G sellers aren't affected. Full SEP-45 would add its own `web_auth_verify` contract and a server-signed entry, with
   a server key that can't be the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our
   flow.
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove
@@ -100,8 +107,7 @@
   leaves, the link stays until the seller gives the master key medium weight for a SEP-53 proof or
   an operator unlinks it by hand, which only testnet allows for now: the "first owner must
   release" case below, accepted for these sellers only. **Until that proof is built** (task 0015
-  slice 5 decision 4), such a seller, and a C seller until its proof exists, can't link on mainnet
-  at all, since an operator's link counts on testnet only: it can't take facilitator-delegated
+  slice 5 decision 4), such a seller can't link on mainnet at all, since an operator's link counts on testnet only: it can't take facilitator-delegated
   `upto` payments there, and self-managed `upto` stays open to it.
 - **A link whose owner changed since its challenge isn't moved** (code review of task 0015 slice 5
   PR 1): the proof links only while the payTo has the owner it had when the challenge was issued,

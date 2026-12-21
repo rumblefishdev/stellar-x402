@@ -1137,32 +1137,64 @@ networks: its owner is what gets linked. A body whose `network` is neither is re
 
 The proof counts only from the payTo's master key, and only when its weight meets the account's
 medium threshold. A payTo whose master key is retired, or below medium in a multisig, can't link
-this way, and neither can a contract (`C…`) payTo yet, whose proof through a verifier contract
-comes next. On testnet the operator can link such a payTo with `keys link`; **on mainnet it can't
+this way. On testnet the operator can link such a payTo with `keys link`; **on mainnet it can't
 link at all**, so it can't take facilitator-delegated `upto` payments there: an operator's link
 doesn't count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
 Self-managed `upto` and `exact` need no link.
+
+### A contract payTo
+
+A contract (`C…`) payTo, such as a smart wallet, signs no message: it authorizes calls through its
+own `__check_auth`. It proves through the link verifier (`contracts/link-verifier`, task 0015 slice
+5 PR 2), a contract whose one function, `prove(payTo, challenge)`, requires the payTo's
+authorization of the challenge. The facilitator only simulates that call and never sends it.
+
+1. `POST /links/challenge` with a `C…` payTo answers `authEntry` too: the unsigned Soroban
+   authorization entry for the verifier's `prove(challenge)`, in base64 XDR, with the payTo as its
+   address, a nonce, and an expiry ledger five minutes and a margin ahead. A wallet that shows the
+   call shows the challenge's text as its one argument.
+2. The payTo's wallet signs that entry as it is, as it signs any authorization of a contract call.
+3. `POST /links/proof` with `{"network", "payTo", "nonce", "authEntry"}`, the signed entry in
+   base64 XDR in place of `signature`. It must be the entry issued, call and payTo unchanged (else
+   `link_auth_entry_invalid`); then `prove(payTo, challenge)` with it is simulated, enforcing, from
+   the fee account, so the payTo's own `__check_auth` checks the signature. A simulation that fails
+   is `link_signature_invalid`. The answer, the move and the 409 are as for a `G…` payTo, and the
+   link records `c_verifier` as its proof.
+
+The verifier is immutable, one per network (`LINK_VERIFIER` in `src/links/c-proof.ts`;
+`LINK_VERIFIER_CONTRACT` overrides it). A network without one answers a contract payTo
+`link_payto_not_supported`. Since it is only simulated, no transaction renews its TTL: the
+facilitator reads it at start and daily, warns `link_verifier_ttl_low` under 30 days left, and sets
+the `link_verifier_ttl_ledgers` gauge. The runbook renews it ("The link verifier's TTL"). An
+archived verifier answers 503 `link_verifier_unavailable`; the same proof links once it is renewed.
+
+### Unlinking
 
 A seller can't unlink its payTo or list its links through these routes (0198). On testnet the
 operator does both with `keys unlink` and `keys links`; on mainnet nobody can remove a link yet,
 since `keys unlink` is refused off testnet too.
 
-| `error`                    | Status | Meaning                                                                     |
-| -------------------------- | ------ | --------------------------------------------------------------------------- |
-| `missing_api_key`          | 401    | no `Authorization: Bearer` key                                              |
-| `invalid_api_key`          | 401    | the key isn't active                                                        |
-| `bad_request`              | 400    | a field is missing or isn't a string, or `payTo` isn't an address           |
-| `invalid_network`          | 400    | `network` isn't one this facilitator serves                                 |
-| `link_payto_not_supported` | 400    | a contract payTo, whose proof isn't built yet                               |
-| `link_challenge_unknown`   | 400    | no open challenge has this nonce: never issued, used, replaced or deleted   |
-| `link_challenge_expired`   | 400    | the challenge's five minutes are over; ask for a new one (see below)        |
-| `link_owner_mismatch`      | 403    | the challenge was issued to another key's owner                             |
-| `link_owner_changed`       | 409    | the payTo's owner changed since the challenge; ask for a new one            |
-| `link_payto_mismatch`      | 400    | the challenge was issued for another payTo                                  |
-| `link_signature_invalid`   | 400    | not the payTo's SEP-53 signature of the challenge                           |
-| `link_payto_not_found`     | 400    | the payTo has no account on this network                                    |
-| `link_master_key_too_weak` | 400    | the payTo's master key is retired or below its medium threshold             |
-| `rpc_unavailable`          | 503    | the account couldn't be read; send the same proof again after `Retry-After` |
+### Errors, logs and settings
+
+| `error`                     | Status | Meaning                                                                      |
+| --------------------------- | ------ | ---------------------------------------------------------------------------- |
+| `missing_api_key`           | 401    | no `Authorization: Bearer` key                                               |
+| `invalid_api_key`           | 401    | the key isn't active                                                         |
+| `bad_request`               | 400    | a field is missing or isn't a string, or `payTo` isn't an address            |
+| `invalid_network`           | 400    | `network` isn't one this facilitator serves                                  |
+| `link_payto_not_supported`  | 400    | a contract payTo on a network with no link verifier                          |
+| `link_challenge_unknown`    | 400    | no open challenge has this nonce: never issued, used, replaced or deleted    |
+| `link_challenge_expired`    | 400    | the challenge's five minutes are over; ask for a new one (see below)         |
+| `link_owner_mismatch`       | 403    | the challenge was issued to another key's owner                              |
+| `link_owner_changed`        | 409    | the payTo's owner changed since the challenge; ask for a new one             |
+| `link_payto_mismatch`       | 400    | the challenge was issued for another payTo                                   |
+| `link_signature_invalid`    | 400    | not the payTo's SEP-53 signature, or a contract payTo's authorization, of it |
+| `link_payto_not_found`      | 400    | the payTo has no account on this network                                     |
+| `link_master_key_too_weak`  | 400    | the payTo's master key is retired or below its medium threshold              |
+| `link_auth_entry_invalid`   | 400    | a contract payTo's `authEntry` isn't the entry issued for its challenge      |
+| `link_payto_archived`       | 400    | the contract payTo, or its code, is archived; restore it and prove again     |
+| `rpc_unavailable`           | 503    | the ledger couldn't be read; send the same request again after `Retry-After` |
+| `link_verifier_unavailable` | 503    | the link verifier is archived; send the same proof again after `Retry-After` |
 
 A late proof usually gets `link_challenge_unknown`, not `link_challenge_expired`: issuing any
 challenge deletes the expired ones, so `expired` comes only when none was issued since.
@@ -1171,13 +1203,16 @@ The logs name the owner, the payTo and the nonce of each challenge issued (`link
 and of each proof that got as far as its nonce (`link_proof`, info, with the `error` when refused):
 a proof refused for its body (`bad_request`, `invalid_network`, `link_payto_not_supported`) is not
 logged, nor is a refused challenge. A linked proof names the owner a move took the link from
-(`previous`). A proof whose account couldn't be read is `link_rpc_unavailable` (warn). They never
-hold the challenge's text or the signature.
+(`previous`); a contract payTo's refused proof carries the simulation's error (`detail`). A
+request whose account or ledger couldn't be read is `link_rpc_unavailable` (warn), and a proof
+that met an archived verifier `link_verifier_unavailable` (warn). They never hold the challenge's
+text, the signature or the entry.
 
-| Setting            | Default                            | Meaning                             |
-| ------------------ | ---------------------------------- | ----------------------------------- |
-| `LINK_DOMAIN`      | `x402-facilitator.sorobanscan.com` | the hostname each challenge names   |
-| `RATE_LIMIT_LINKS` | 30                                 | see "Callers and rate limits" above |
+| Setting                  | Default                            | Meaning                                           |
+| ------------------------ | ---------------------------------- | ------------------------------------------------- |
+| `LINK_DOMAIN`            | `x402-facilitator.sorobanscan.com` | the hostname each challenge names                 |
+| `RATE_LIMIT_LINKS`       | 30                                 | see "Callers and rate limits" above               |
+| `LINK_VERIFIER_CONTRACT` | the network's `LINK_VERIFIER`      | the link verifier a contract payTo proves through |
 
 ## `/discovery/resources`
 
