@@ -373,6 +373,15 @@ const envSchema = envFields
     message: "must be above MIN_VALIDITY_LEDGERS",
     path: ["MAX_VALIDITY_LEDGERS"],
   })
+  // Whoever keeps the routes to one address keeps /metrics there too: unset, it would listen on
+  // every interface and show the facilitator's traffic and balances to anyone around.
+  .refine(
+    (env) =>
+      env.LISTEN_HOST === undefined ||
+      env.METRICS_PORT === undefined ||
+      env.METRICS_HOST !== undefined,
+    { message: "is required when LISTEN_HOST and METRICS_PORT are set", path: ["METRICS_HOST"] },
+  )
   // A repeat waits at most what the call it repeats could take.
   .refine((env) => (env.SETTLE_TIMEOUT_MS ?? 0) <= env.SETTLE_BUDGET_MS, {
     message: "must be at most SETTLE_BUDGET_MS",
