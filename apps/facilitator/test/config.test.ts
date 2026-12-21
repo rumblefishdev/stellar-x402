@@ -241,13 +241,21 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...minimal, PORT: "0" }).port).toBe(0);
   });
 
-  it("takes LISTEN_HOST as an IP address, and leaves it unset for every interface (0175)", () => {
+  it("takes LISTEN_HOST as an address or a name, and leaves it unset for every interface (0175)", () => {
     expect(parseConfig(minimal).host).toBeUndefined();
     expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
     expect(parseConfig({ ...minimal, LISTEN_HOST: "::1" }).host).toBe("::1");
-    expect(problems({ ...minimal, LISTEN_HOST: "localhost" })).toEqual([
-      "LISTEN_HOST must be an IP address",
-    ]);
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "facilitator-testnet-router" }).host).toBe(
+      "facilitator-testnet-router",
+    );
+  });
+
+  it("puts /metrics on METRICS_HOST, or on LISTEN_HOST without one", () => {
+    expect(parseConfig(minimal).metricsHost).toBeUndefined();
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).metricsHost).toBe("127.0.0.1");
+    expect(
+      parseConfig({ ...minimal, LISTEN_HOST: "a-router", METRICS_HOST: "a-metrics" }).metricsHost,
+    ).toBe("a-metrics");
   });
 
   it("keeps the settle budget below the seller's 90 s and the repeat wait within the budget", () => {
