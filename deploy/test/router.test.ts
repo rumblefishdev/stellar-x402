@@ -221,6 +221,11 @@ describe("testnet's facilitator on the router network", () => {
   test("the facilitator joins it as facilitator-testnet and stays on edge", () => {
     expect(names(joined("facilitator"), 6)).toContain(routerKey);
     expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(ALIAS);
+    // The routes listen on its name on this network alone (0191).
+    expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(`${ALIAS}-router`);
+    expect(child(services, "facilitator", 2)).toMatch(
+      new RegExp(`^ {6}LISTEN_HOST: ${ALIAS}-router$`, "m"),
+    );
     // Its route out, to its RPC URLs.
     expect(names(joined("facilitator"), 6)).toContain("edge");
   });

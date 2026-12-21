@@ -513,7 +513,8 @@ order:
   ```
 
   The server refuses a digest our workflow didn't sign, so one from before the check too (A refused
-  image, above). The older image's migrations are already applied, and every migration is
+  image, above). Nor does a digest from before task 0191's `LISTEN_HOST` names start: it
+  refuses a name there. The older image's migrations are already applied, and every migration is
   expand/contract, so it runs on the newer schema.
 
   `gh workflow run` and **Run workflow** need the workflow on the default branch, `main`, so `main`

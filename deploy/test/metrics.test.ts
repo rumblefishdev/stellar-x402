@@ -54,6 +54,14 @@ describe("the facilitator's /metrics", () => {
     );
     // /metrics listens on the name it has on the agent's network alone (ADR 0011, "The client IP").
     expect(PRODUCTION).toMatch(/^ {6}METRICS_HOST: facilitator-testnet-metrics$/m);
+    const pubnet = read("pubnet/compose.yaml");
+    expect(pubnet).toMatch(/^ {6}METRICS_HOST: facilitator-pubnet-metrics$/m);
+    expect(pubnet).toMatch(/^ {8}aliases: \[facilitator-pubnet, facilitator-pubnet-metrics\]$/m);
+    // Inside its container a facilitator answers only there: the healthcheck and the deploy ask it.
+    for (const file of [PRODUCTION, pubnet, read("libexec/x402-deploy")]) {
+      expect(file).toContain("fetch('http://'+process.env.LISTEN_HOST+':4021/health'");
+      expect(file).not.toContain("127.0.0.1:4021");
+    }
     // A network per facilitator: the agent is on it, node_exporter is not.
     expect(PRODUCTION).toMatch(
       /^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,
