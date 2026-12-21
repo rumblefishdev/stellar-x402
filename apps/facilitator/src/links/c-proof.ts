@@ -18,7 +18,11 @@ import { CHALLENGE_TTL_MS } from "./proof.js";
  * overrides it, for tests. A network without one refuses a contract payTo
  * `link_payto_not_supported`, as before PR 2.
  */
-export const LINK_VERIFIER: Partial<Record<StellarNetwork, string>> = {};
+export const LINK_VERIFIER: Partial<Record<StellarNetwork, string>> = {
+  // WASM ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894, deployed 2026-12-21 by
+  // `deploy/scripts/deploy-contract.sh link-verifier`.
+  "stellar:testnet": "CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ",
+};
 
 /** The verifier's one function: `prove(pay_to, challenge)`. */
 export const PROVE = "prove";

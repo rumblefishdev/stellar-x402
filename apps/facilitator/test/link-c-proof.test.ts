@@ -244,8 +244,11 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
 });
 
 describe("the link verifier's address (decision 3)", () => {
-  it("is the env's override first, then the network's constant, which no network has yet", () => {
+  it("is the env's override first, then the network's constant, which mainnet has none of yet", () => {
     expect(linkVerifierFor("stellar:testnet", VERIFIER)).toBe(VERIFIER);
+    expect(linkVerifierFor("stellar:testnet")).toBe(
+      "CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ",
+    );
     expect(linkVerifierFor("stellar:pubnet")).toBeUndefined();
   });
 });
