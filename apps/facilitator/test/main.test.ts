@@ -466,6 +466,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -490,7 +491,7 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
-  it("listens on LISTEN_HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+  it("listens on LISTEN_HOST and METRICS_HOST alone, so no one else takes either port (0175)", async () => {
     const app = await main(
       {
         ...env,
@@ -498,6 +499,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -523,6 +525,55 @@ describe("main()", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("takes a name in LISTEN_HOST, and puts /metrics on METRICS_HOST when it is set (0191)", async () => {
+    const app = await main(
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "localhost",
+        METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
+        LOG_LEVEL: "error",
+      },
+      { write: () => {} },
+    );
+    try {
+      expect((await fetch(`http://localhost:${app.port}/supported`)).status).toBe(200);
+      expect((await fetch(`http://127.0.0.1:${app.metricsPort}/metrics`)).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+    // A name that doesn't resolve stops the start, so /metrics never listens somewhere unasked.
+    await expect(
+      main(
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "127.0.0.1",
+          METRICS_PORT: "0",
+          METRICS_HOST: "no-such-host.invalid",
+          LOG_LEVEL: "error",
+        },
+        { write: () => {} },
+      ),
+    ).rejects.toThrow(/ENOTFOUND/);
+    // The same for the routes' own listener.
+    await expect(
+      main(
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "no-such-host.invalid",
+          LOG_LEVEL: "error",
+        },
+        { write: () => {} },
+      ),
+    ).rejects.toThrow(/ENOTFOUND/);
   });
 
   it("listens on every interface, both listeners, with LISTEN_HOST unset, as the container needs (0175)", async () => {
@@ -565,6 +616,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: String(port),
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },

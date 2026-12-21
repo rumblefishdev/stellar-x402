@@ -1,3 +1,5 @@
+// First: it replaces modules the imports below load.
+import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { SchemeNetworkClient } from "@x402/core/types";
@@ -13,6 +15,7 @@ import { createServer } from "../src/server.js";
 import {
   fakeRpc,
   fakeScheme,
+  fakeSigner,
   signedPayload,
   tooLittle,
   slowScheme,
@@ -43,18 +46,19 @@ async function startProcess({
   payer = BUYER,
   timeoutMs = 5_000,
 }: { scheme?: SchemeNetworkClient; daily?: bigint; payer?: string; timeoutMs?: number } = {}) {
+  fakes.scheme = scheme;
+  fakes.rpc = fakeRpc("stellar:testnet");
   const server = createServer({
+    network: "stellar:testnet",
     discoveryUrl: "http://unused",
     timeoutMs,
     maxResponseBytes: 1_000,
     allowInsecureLocal: true,
     log: (message) => logs.push(message),
     payment: {
-      schemes: [{ network: "stellar:testnet", client: scheme }],
-      payer,
+      signer: fakeSigner(payer),
       assets: { [USDC]: { maxPerCall: 20_000n, daily } },
       dailyDir: state,
-      rpc: fakeRpc,
       now: () => clock,
     },
   });

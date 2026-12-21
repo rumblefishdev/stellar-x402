@@ -66,8 +66,10 @@ grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
 postgres_user=$(echo "$config" | jq -r '.services["postgres-testnet"].user')
-edge=$(echo "$config" | jq -r '.networks.edge.name')
-edge_subnet=$(echo "$config" | jq -r '.networks.edge.ipam.config[0].subnet')
+# The portal's own file names the network the tunnel reaches it on.
+network=$(docker compose -f ../production/portal.compose.yaml config --no-interpolate --format json |
+  jq -r '.networks.portal.name // empty')
+[ -n "$network" ] || fail "no portal network in production/portal.compose.yaml"
 
 # no-new-privileges, unless this Docker is a snap (above): then an override file takes it off.
 nnp="[no-new-privileges:true]"
@@ -86,7 +88,7 @@ case $(docker info --format '{{.DockerRootDir}}') in
 esac
 pc() { docker compose -f ../production/portal.compose.yaml ${portal_override:+-f "$portal_override"} "$@"; }
 
-made_edge=
+made_network=
 cleanup() {
   status=$?
   # What each container said, when the check failed: the reason is usually its last lines.
@@ -99,7 +101,7 @@ cleanup() {
   fi
   pc down --timeout 30 > /dev/null 2>&1 || true
   docker compose --profile migrate down --timeout 30 > /dev/null 2>&1 || true
-  [ -z "$made_edge" ] || docker network rm "$edge" > /dev/null 2>&1 || true
+  [ -z "$made_network" ] || docker network rm "$network" > /dev/null 2>&1 || true
   docker volume rm "$volume" > /dev/null 2>&1 || true
   # The secrets belong to the containers' users now; root in a container removes them.
   docker run --rm -v "$secrets:/s" --entrypoint sh "$postgres_image" -c 'rm -rf /s/*' || true
@@ -169,10 +171,10 @@ for cred in $portal_creds; do
   esac
   secret "$name" "$value" "${cred##*:}"
 done
-# In production testnet's facilitator project makes it; here nothing starts that.
-if ! docker network inspect "$edge" > /dev/null 2>&1; then
-  docker network create --subnet "$edge_subnet" "$edge" > /dev/null
-  made_edge=1
+# In production the playbook makes it, with a fixed subnet; here Docker picks one.
+if ! docker network inspect "$network" > /dev/null 2>&1; then
+  docker network create --internal "$network" > /dev/null
+  made_network=1
 fi
 pc up --detach --no-deps --pull never portal
 id=$(pc ps --quiet portal)

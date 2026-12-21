@@ -1,3 +1,5 @@
+// First: it replaces modules the imports below load.
+import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { SchemeNetworkClient } from "@x402/core/types";
@@ -12,6 +14,7 @@ import {
   BUYER,
   fakeChain,
   fakeScheme,
+  fakeSigner,
   LATEST,
   noTrustline,
   PAY_TO,
@@ -54,19 +57,24 @@ async function connect(
   }: { scheme?: SchemeNetworkClient; timeoutMs?: number; allowInsecureLocal?: boolean } = {},
 ) {
   logs = [];
+  fakes.scheme = scheme;
+  fakes.rpc = chain.rpc("stellar:testnet");
   const payment: PaymentConfig = {
-    // Testnet only, as the CLI registers it.
-    schemes: [{ network: "stellar:testnet", client: scheme }],
-    payer: BUYER,
+    signer: fakeSigner(BUYER),
     assets: { [USDC]: { maxPerCall: 20_000n, daily: 15_000n } },
     dailyDir: stateDir,
-    rpc: chain.rpc,
     // A fixed day, so a test running across midnight UTC does not start a new budget.
     now: () => new Date("2026-10-13T12:00:00Z"),
     ...overrides,
   };
   const log = (message: string) => logs.push(message);
-  const config = { discoveryUrl: "http://unused", timeoutMs, maxResponseBytes: 1_000, log };
+  const config = {
+    network: "stellar:testnet" as const,
+    discoveryUrl: "http://unused",
+    timeoutMs,
+    maxResponseBytes: 1_000,
+    log,
+  };
   await connectTo(createServer({ ...config, allowInsecureLocal, payment }));
 }
 
@@ -713,7 +721,12 @@ describe("get_resource", () => {
 describe("default settings", () => {
   it("refuses http and local sellers unless allowInsecureLocal is set", async () => {
     await client.close();
-    const config = { discoveryUrl: "http://unused", timeoutMs: 5_000, maxResponseBytes: 1_000 };
+    const config = {
+      network: "stellar:testnet" as const,
+      discoveryUrl: "http://unused",
+      timeoutMs: 5_000,
+      maxResponseBytes: 1_000,
+    };
     await connectTo(createServer({ ...config, log: () => {} }));
     const result = await client.callTool({
       name: "get_resource",
@@ -727,7 +740,12 @@ describe("default settings", () => {
 describe("without payment config", () => {
   beforeEach(async () => {
     await client.close();
-    const config = { discoveryUrl: "http://unused", timeoutMs: 5_000, maxResponseBytes: 1_000 };
+    const config = {
+      network: "stellar:testnet" as const,
+      discoveryUrl: "http://unused",
+      timeoutMs: 5_000,
+      maxResponseBytes: 1_000,
+    };
     await connectTo(createServer({ ...config, allowInsecureLocal: true, log: () => {} }));
   });
 

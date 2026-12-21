@@ -25,9 +25,18 @@ services:
       NETWORK: stellar:pubnet
       # The router dials facilitator-pubnet:4021 (apps/router/src/main.ts).
       PORT: "4021"
-      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet
+      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet-metrics
       # (deploy/metrics/prometheus.yml).
       METRICS_PORT: "9464"
+      # Each listener takes this facilitator's fixed address on one network alone, so only the
+      # router reaches the routes and only the metrics agent /metrics. On every other network (the
+      # database's, the search model's, the route out) a container could otherwise call the
+      # routes with a client address of its choice (ADR 0011, "The client IP"). An address, not a
+      # name: an image from before 0191 takes it too, and the start never waits on Docker's DNS.
+      # The last address of each network's /28 (deploy/ansible/playbook.yaml), as Docker hands
+      # the others out from the lowest.
+      LISTEN_HOST: 172.31.200.174
+      METRICS_HOST: 172.31.200.190
       CLIENT_IP: cloudflare
       DATABASE_URL_FILE: /run/secrets/database-url.pubnet
       RPC_URLS_FILE: /run/secrets/rpc-urls.pubnet
@@ -60,20 +69,22 @@ services:
     networks:
       edge:
       db:
-      # The metrics agent's and the router's networks to this facilitator alone, under the name
-      # both dial (ADR 0016).
+      # The metrics agent's and the router's networks to this facilitator alone, each under the
+      # name it dials there, at the address the listener binds to (ADR 0016).
       metrics:
-        aliases: [facilitator-pubnet]
+        aliases: [facilitator-pubnet-metrics]
+        ipv4_address: 172.31.200.190
       search:
       router:
         aliases: [facilitator-pubnet]
-    # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
+        ipv4_address: 172.31.200.174
+    # Liveness only (ADR 0011), at the address the routes listen on; the deploy reads the body.
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+        - fetch('http://'+process.env.LISTEN_HOST+':4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
       interval: 10s
       timeout: 5s
       start_period: 30s

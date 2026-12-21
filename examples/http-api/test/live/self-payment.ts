@@ -29,7 +29,6 @@ import { fileURLToPath } from "node:url";
 import { createPayingFetch, PaymentError } from "@stellar-x402/sdk/buyer";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const FACILITATOR = process.env.FACILITATOR_URL ?? "https://x402-facilitator.sorobanscan.com";
@@ -142,8 +141,8 @@ async function onChain(hash: string): Promise<Json> {
 async function payFrom(secret: string): Promise<Json & { sentAt: number }> {
   const signer = createEd25519Signer(secret, "stellar:testnet");
   const pay = createPayingFetch({
-    schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
-    payer: signer.address,
+    signer,
+    network: "stellar:testnet",
     assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: BigInt(offer!.amount) } },
   });
   const sentAt = Date.now();

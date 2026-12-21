@@ -249,7 +249,7 @@ describe("GET /discovery/search and the search model (0120 H, I, J)", () => {
   it("asks the model nothing for a request it refuses, or one nothing can match (J)", async () => {
     await search("query=");
     await search("query=weather&cursor=abc");
-    await search("query=weather&scheme=upto");
+    await search("query=weather&extensions=siwx");
     // Queries only: the vector pass may be embedding listings meanwhile.
     expect(model.queries).toEqual([]);
   });

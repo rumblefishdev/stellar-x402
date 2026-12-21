@@ -92,7 +92,16 @@ What each party must trust:
   (README, "Getting the entry from simulation"). The e2e client does this (`signSimulatedEntry`),
   and the "client refuses a simulated tree" scenario checks it; the `@x402/stellar` client classes
   (0034) must do the same.
-- **Residual risk:** None, for a client that checks.
+- **`exact`:** The same attack. Both our SDKs' buyers sign only the chosen offer's transfer:
+  `packages/sdk/src/buyer/guard.ts`, which the MCP server pays through, and the Rust crate's
+  `Buyer` (`BuyerError::UnexpectedAuthorization`).
+- **Residual risk:** None, for a client that checks, beyond the payment it chose. With `exact` the
+  RPC gets the signed transfer before the seller does, to simulate it, and can submit it until it
+  expires: the same amount to the same `payTo`. The expiry counts from the latest ledger that RPC
+  names, so one that lies from the start can get a signature valid for longer than the seller asked.
+  If it then answers with an error, the TypeScript SDK reports that nothing was paid and gives the
+  amount back to the day's budget. So an RPC that works with the seller can take more than the daily
+  budget, one payment for each call the buyer makes.
 
 #### Recipient substitution
 
@@ -839,7 +848,7 @@ plaintext.
   - answer a `/verify` or `/settle` itself, with `isValid: true` or a made-up transaction, so the
     seller serves without being paid and no facilitator sees the request;
   - set any `CF-Connecting-IP`, which the facilitators trust, so the limits per IP mean nothing;
-  - answer `/supported` and `/health` with whatever it likes.
+  - answer `/supported`, `/health` and `/openapi.json` with whatever it likes.
 - **Mitigation:** It has nothing to sign with, and the payer's signature binds an `exact` payment's
   amount and `payTo`: one changed on the way fails the facilitator's checks, and a facilitator
   refuses any network but its own. The container is read-only, has no capabilities and publishes no

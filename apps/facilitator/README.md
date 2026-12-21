@@ -7,14 +7,17 @@ discovery routes. Design: [the M1 spine](../../docs/architecture/m1-spine.md) (A
 
 ## `openapi.json`
 
-[`openapi.json`](openapi.json) describes the five public routes (`/verify`, `/settle`,
-`/discovery/resources`, `/supported` and `/health`) as OpenAPI 3.1: for a seller, for a generator,
-and for the API hub's reference page at `sorobanscan.com/api/docs/x402`, which renders a copy of
-it (`public/docs/x402/openapi.json` in `rumblefishdev/sorobanscan-api-portal`).
+[`openapi.json`](openapi.json) describes the public routes as OpenAPI 3.1, as the one address
+answers them, the router's own answers included
+([ADR 0016](../../docs/adr/0016-a-facilitator-per-network.md)). The router's image carries it, and
+the router answers it at `GET /openapi.json`, so it changes with each deploy of the router. It is for
+a seller, for a generator, and for the API hub's reference page at `sorobanscan.com/api/docs/x402`,
+which reads it from there.
 
-It is written by hand, from this README and `src/http/app.ts`. No route serves it and no test
-compares it with the routes yet, so a change here to a route, a status, a limit or an answer's
-shape has to be made in the document too, and the hub's copy replaced.
+It is written by hand, from this README, `src/http/app.ts` and the router's `src/router.ts`.
+`test/openapi.test.ts` fails when a route of `src/http/app.ts` is missing from it. Nothing compares
+the rest, so a change to a status, a parameter, a limit or an answer's shape has to be made in the
+document too.
 
 ## Settings that shape `/settle`
 
@@ -800,8 +803,10 @@ grace as a new claim, so a sweep doesn't end it while the call signs.
 
 Not yet: only the current fee account is signed for, so the fee account must not be rotated while
 delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
-catalog until 0178, and `/supported` doesn't list `upto`. With the flag off, every `upto` payment
-is refused with `unsupported_scheme` before anything is recorded.
+catalog (0200), and `/supported` doesn't list `upto`. A listing still holds every offer of the
+seller's own 402, `upto` ones included, whether the seed or an `exact` payment's check read it,
+and `scheme=upto` finds those. With the flag off, every `upto` payment is refused with
+`unsupported_scheme` before anything is recorded.
 
 ## `/settle` answers
 
@@ -1100,8 +1105,9 @@ ranking. `total` counts every entry the filters match.
 - Filters: `type`, `payTo`, `network`, `extensions` and `scheme`, alone or combined. The catalog
   holds the listings of this facilitator's network only (ADR 0012): `network` with that network
   changes nothing, and the other Stellar network matches nothing. A well-formed network that isn't
-  Stellar's, such as `eip155:8453`, any `scheme` but `exact` and any `extensions` but `bazaar` give
-  an empty page. Every entry has `bazaar`.
+  Stellar's, such as `eip155:8453`, and any `extensions` but `bazaar` give an empty page. Every
+  entry has `bazaar`. `scheme` keeps the entries with an offer in that scheme, such as `exact` or
+  `upto`, and each comes with all its offers; a scheme no offer names gives an empty page.
 - `limit`: 20 by default, at most 100. A larger one is clamped, and `pagination.limit` echoes the
   limit used. `limit=0` gives `total` alone.
 - `offset`: at most 1 000 000, so every entry can be paged to.

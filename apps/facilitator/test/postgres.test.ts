@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { SEARCH_MODEL_ID } from "@stellar-x402/config";
 import {
   PostgresAccountPlanStore,
@@ -1272,6 +1273,99 @@ describe("PostgreSQL stores", () => {
     }
   });
 
+  it("0024_catalog_schemes: fills each entry's schemes from its offers, and keeps them from every write after, the release before's too (0178)", async () => {
+    const fresh = `${schema}_0023`;
+    await pool.query(`DROP SCHEMA IF EXISTS ${fresh} CASCADE`);
+    await pool.query(`CREATE SCHEMA ${fresh}`);
+    const old = poolFor(fresh, 2);
+    try {
+      const before = MIGRATIONS.findIndex((m) => m.name === "0024_catalog_schemes");
+      expect(before).toBe(23);
+      await migrate(old, 0, MIGRATIONS.slice(0, before));
+      // Entries as the release before writes them, without the column.
+      const insert = (url: string, resource: unknown) =>
+        old.query(
+          `INSERT INTO catalog (network, pay_to, method, resource_url, key_version, ledger, checked_at,
+             resource, type, extension_keys)
+           VALUES ('stellar:testnet', 'G', 'GET', $1, 1, 1, 1, $2, 'http', '{}')`,
+          [url, JSON.stringify(resource)],
+        );
+      const accepts = (...schemes: unknown[]) => ({
+        accepts: schemes.map((scheme) => ({ scheme })),
+      });
+      await insert("https://x/exact", accepts("exact"));
+      await insert("https://x/both", accepts("upto", "exact", "upto"));
+      await insert("https://x/upto", accepts("upto"));
+      await insert("https://x/none", {});
+      await insert("https://x/string", { accepts: "exact" });
+      await insert("https://x/odd", { accepts: [{ scheme: 1 }, "exact", null, { amount: "1" }] });
+      // A seller's offer may name a scheme of any length; random bytes don't compress, and one
+      // this long fails a GIN index (its entries take at most 2,712 bytes).
+      const longest = "s".repeat(256);
+      const hostile = accepts(
+        "exact",
+        longest,
+        "x".repeat(257),
+        randomBytes(1500).toString("hex"),
+        "",
+      );
+      await insert("https://x/hostile", hostile);
+      expect(await migrate(old, 0, MIGRATIONS.slice(0, before + 1))).toEqual([
+        "0024_catalog_schemes",
+      ]);
+      const schemes = async () =>
+        Object.fromEntries(
+          (
+            await old.query<{ resource_url: string; schemes: string[] }>(
+              "SELECT resource_url, schemes FROM catalog",
+            )
+          ).rows.map((row) => [row.resource_url, row.schemes]),
+        );
+      expect(await schemes()).toEqual({
+        "https://x/exact": ["exact"],
+        "https://x/both": ["exact", "upto"],
+        "https://x/upto": ["upto"],
+        "https://x/none": [],
+        "https://x/string": [],
+        "https://x/odd": [],
+        "https://x/hostile": ["exact", longest],
+      });
+      // The release before, after the migration: its insert and its update name no schemes.
+      await insert("https://x/later", accepts("upto"));
+      await insert("https://x/hostile-later", hostile);
+      await old.query(`UPDATE catalog SET resource = $1 WHERE resource_url = 'https://x/exact'`, [
+        JSON.stringify(accepts("exact", "upto")),
+      ]);
+      // A write of the column itself is put back, and one of another column leaves it.
+      await old.query(
+        `UPDATE catalog SET schemes = '{other}' WHERE resource_url = 'https://x/upto'`,
+      );
+      await old.query(`UPDATE catalog SET ledger = 2 WHERE resource_url = 'https://x/both'`);
+      expect(await schemes()).toMatchObject({
+        "https://x/exact": ["exact", "upto"],
+        "https://x/both": ["exact", "upto"],
+        "https://x/upto": ["upto"],
+        "https://x/later": ["upto"],
+        "https://x/hostile-later": ["exact", longest],
+      });
+      const { rows: added } = await old.query(
+        `SELECT data_type, is_nullable, column_default FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name = 'catalog'
+           AND column_name = 'schemes'`,
+      );
+      expect(added).toEqual([
+        { data_type: "ARRAY", is_nullable: "NO", column_default: "'{}'::text[]" },
+      ]);
+      const { rows: index } = await old.query(
+        `SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'catalog_schemes'`,
+      );
+      expect(index).toEqual([{ indexdef: expect.stringContaining("USING gin (schemes)") }]);
+    } finally {
+      await old.end();
+      await pool.query(`DROP SCHEMA IF EXISTS ${fresh} CASCADE`);
+    }
+  });
+
   it("stores the listing's host on its card in the catalog's write, on insert and on update (0154)", async () => {
     await db.empty();
     const { catalog } = db.stores();
@@ -1651,6 +1745,7 @@ describe("PostgreSQL stores", () => {
           "0021_catalog_search_host",
           "0022_catalog_curation",
           "0023_payto_owners",
+          "0024_catalog_schemes",
         ]);
         expect(await typeIndex(old), built).toBe(1);
       } finally {
@@ -1693,6 +1788,7 @@ describe("PostgreSQL stores", () => {
         "0021_catalog_search_host",
         "0022_catalog_curation",
         "0023_payto_owners",
+        "0024_catalog_schemes",
       ]);
       const { rows } = await old.query(
         "SELECT scope, at, amount FROM spend_reservation_scopes ORDER BY scope",

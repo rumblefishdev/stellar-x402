@@ -1,7 +1,6 @@
 import { canonicalizeUrl } from "@stellar-x402/bazaar";
-import type { QuotedOffer } from "@stellar-x402/sdk/buyer";
+import type { QuotedOffer, StellarNetwork } from "@stellar-x402/sdk/buyer";
 import { z } from "zod";
-import { PAY_NETWORK } from "./config.js";
 import { ToolError } from "./results.js";
 
 /**
@@ -79,7 +78,12 @@ function sameResource(listed: URL, called: URL): boolean {
  * refused, and so is one without its type or method: the catalog's items always carry both, and
  * without the method a listing for one method could vouch for another's price (ADR 0008 keys it).
  */
-export function quotedOffers(listing: Listing, url: string, method: string): QuotedOffer[] {
+export function quotedOffers(
+  listing: Listing,
+  url: string,
+  method: string,
+  payNetwork: StellarNetwork,
+): QuotedOffer[] {
   if (listing.type === undefined) {
     throw new ToolError("invalid_input", "The listing has no type: pass the item as it came.");
   }
@@ -111,10 +115,10 @@ export function quotedOffers(listing: Listing, url: string, method: string): Quo
   }
   // An agent can ask the catalog for another network's listings; such a listing says nothing
   // about this one's terms, and refusing the seller for it would blame the seller for the choice.
-  if (!listing.accepts.some((offer) => offer.network === PAY_NETWORK)) {
+  if (!listing.accepts.some((offer) => offer.network === payNetwork)) {
     throw new ToolError(
       "invalid_input",
-      `The listing is for another network: this server pays on ${PAY_NETWORK}, so choose that ` +
+      `The listing is for another network: this server pays on ${payNetwork}, so choose that ` +
         "network's listing.",
     );
   }

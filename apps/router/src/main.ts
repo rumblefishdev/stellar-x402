@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createRouter, log } from "./router.js";
 
 /**
@@ -22,7 +23,17 @@ const PORT = 4021;
  */
 const HOST = process.env.LISTEN_HOST;
 
-const { server, stop } = createRouter({ networks: NETWORKS, defaultNetwork: DEFAULT_NETWORK });
+/**
+ * The address's OpenAPI document, `apps/facilitator/openapi.json`, which the Dockerfile copies
+ * beside `dist/`. Read once: it changes only with a new image.
+ */
+const OPENAPI = readFileSync(new URL("../openapi.json", import.meta.url));
+
+const { server, stop } = createRouter({
+  networks: NETWORKS,
+  defaultNetwork: DEFAULT_NETWORK,
+  openapi: OPENAPI,
+});
 server.listen(PORT, HOST, () => log("info", "listening", { port: PORT, host: HOST }));
 
 // A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.

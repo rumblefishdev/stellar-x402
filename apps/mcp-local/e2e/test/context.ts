@@ -80,6 +80,7 @@ export function freshDir(): string {
 /** Settings without a key; a 3 s time limit keeps the scenarios that wait short. */
 export function base(extra: Record<string, string> = {}): Record<string, string> {
   return {
+    STELLAR_X402_NETWORK: "stellar:testnet",
     STELLAR_X402_DISCOVERY_URL: catalog.url,
     STELLAR_X402_ALLOW_INSECURE_LOCAL: "1",
     STELLAR_X402_TIMEOUT_MS: "3000",

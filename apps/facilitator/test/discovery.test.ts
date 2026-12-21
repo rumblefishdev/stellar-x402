@@ -1,6 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { CATALOG_KEY_VERSION } from "@stellar-x402/bazaar";
-import { STELLAR_NETWORKS } from "@stellar-x402/config";
+import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { withBazaar, type DiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,8 +52,16 @@ describe("parseDiscoveryQuery", () => {
       { network: SERVED },
       { kind: "query", query: { network: SERVED, limit: 20, offset: 0 } },
     ],
-    ["the scheme we settle", { scheme: "exact" }, { kind: "query" }],
-    ["a scheme we never settle", { scheme: "upto" }, { kind: "empty" }],
+    [
+      "a scheme, as a filter",
+      { scheme: "exact" },
+      { kind: "query", query: { scheme: "exact", limit: 20, offset: 0 } },
+    ],
+    [
+      "another scheme, as a filter the store answers",
+      { scheme: "deferred" },
+      { kind: "query", query: { scheme: "deferred", limit: 20, offset: 0 } },
+    ],
     [
       "the extension every entry has, as no filter",
       { extensions: "bazaar" },
@@ -115,6 +123,7 @@ describe("parseDiscoveryQuery", () => {
         type: "http",
         payTo: "GB",
         network: SERVED,
+        scheme: "exact",
         limit: DISCOVERY_LIMIT.default,
         offset: 0,
       },
@@ -131,7 +140,8 @@ const M = 4;
 
 /**
  * Entry i, on the network we settle on for i < N and on the other one after, with
- * `extensions.bazaar`, as the cataloger writes them: mcp when i % 4 is 0, payTo GB when odd.
+ * `extensions.bazaar`, as the cataloger writes them: mcp when i % 4 is 0, payTo GB when odd. The
+ * last one offers `upto` too.
  */
 async function seed(stores: Stores) {
   for (let i = 0; i < N + M; i++) {
@@ -157,12 +167,25 @@ async function seed(stores: Stores) {
             maxTimeoutSeconds: 60,
             extra: {},
           },
+          ...(i === N + M - 1 ? [uptoOffer(network, payTo)] : []),
         ],
         lastUpdated: "2026-10-20T00:00:00.000Z",
         extensions: { bazaar: { info: { input: { type: "http" } } } },
       },
     });
   }
+}
+
+function uptoOffer(network: StellarNetwork, payTo: string) {
+  return {
+    scheme: "upto",
+    network,
+    asset: "CASSET",
+    amount: "500",
+    payTo,
+    maxTimeoutSeconds: 60,
+    extra: {},
+  };
 }
 
 const matching = (match: (i: number) => boolean) =>
@@ -243,7 +266,9 @@ describe("GET /discovery/resources", () => {
     ],
     ["extensions=sign-in-with-x", 0],
     ["scheme=exact", N + M],
-    ["scheme=upto", 0],
+    ["scheme=upto", 1],
+    [`scheme=upto&network=${SERVED}`, 0],
+    ["scheme=deferred", 0],
     ["network=eip155:8453", 0],
   ])("filters on %s", async (query, total) => {
     const { response, body } = await list(`${query}&limit=100`);
@@ -312,12 +337,54 @@ describe("GET /discovery/resources", () => {
 
   it("answers a query nothing can match without the store", async () => {
     const spy = vi.spyOn(stores.catalog, "list");
-    for (const query of ["scheme=upto", "extensions=sign-in-with-x"]) {
-      const { response, body } = await list(query);
-      expect(response.status, query).toBe(200);
-      expect(body.items, query).toEqual([]);
-      expect(body.pagination, query).toEqual({ limit: 20, offset: 0, total: 0 });
-    }
+    const { response, body } = await list("extensions=sign-in-with-x");
+    expect(response.status).toBe(200);
+    expect(body.items).toEqual([]);
+    expect(body.pagination).toEqual({ limit: 20, offset: 0, total: 0 });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("finds an entry by any scheme one of its offers accepts, with every offer (0178)", async () => {
+    const spy = vi.spyOn(stores.catalog, "list");
+    const { body } = await list("scheme=upto");
+    expect(body.pagination).toEqual({ limit: 20, offset: 0, total: 1 });
+    expect(body.items[0]).toMatchObject({
+      resource: `https://seller.example.com/${N + M - 1}`,
+      accepts: [{ scheme: "exact" }, { scheme: "upto" }],
+    });
+    // A scheme no offer names is the store's answer too, not the route's.
+    expect((await list("scheme=deferred")).body.pagination.total).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
+  it.each([
+    ["SQL", "' OR '1'='1"],
+    ["an array literal", "{exact,upto}"],
+    ["a quoted array literal", '{"exact","upto"}'],
+    ["LIKE wildcards", "ex%"],
+    ["a regex", "^.*$"],
+    ["a homoglyph", "ехасt"],
+    ["a trailing space", "exact "],
+    ["another case", "Exact"],
+    ["256 characters", "e".repeat(256)],
+  ])("matches a hostile scheme as one plain value: %s (0178)", async (_name, scheme) => {
+    const { response, body } = await list(`scheme=${encodeURIComponent(scheme)}`);
+    expect(response.status).toBe(200);
+    expect(body.pagination.total).toBe(0);
+  });
+
+  it.each([
+    ["257 characters", `scheme=${"e".repeat(257)}`, "scheme"],
+    ["a repeated scheme", "scheme=exact&scheme=upto", "scheme"],
+    ["a scheme in brackets", "scheme[]=exact", "scheme[]"],
+    ["a NUL", "scheme=exact%00", "scheme"],
+  ])("refuses %s naming the param, before the store (0178)", async (_name, query, param) => {
+    const spy = vi.spyOn(stores.catalog, "list");
+    const { response, body } = await list(query);
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -338,6 +405,10 @@ describe("GET /discovery/resources", () => {
       scheme: "exact",
     });
     expect(page.pagination).toEqual({ limit: 3, offset: 0, total: matching((i) => i % 4 === 0) });
+    const upto = await client.extensions.bazaar.listResources({ scheme: "upto" });
+    expect(upto.items.map((item) => item.resource)).toEqual([
+      `https://seller.example.com/${N + M - 1}`,
+    ]);
     // It sends `?type=` for an empty string, and `limit: 0` is in its type.
     const count = await client.extensions.bazaar.listResources({ type: "", limit: 0 });
     expect(count).toMatchObject({ items: [], pagination: { limit: 0, total: N + M } });

@@ -42,20 +42,27 @@ to what a seller can rely on. It can run beside 0191 and 0194.
      secret's passphrase: backup `20261217-023002F` and 551 WAL segments after it. `verify` passed and
      each table had as many rows as the live one (1 settlement, 1 API key, 22 migrations). It
      compared the counts, not each row.
-2. The fee account's XLM or the daily budget: the account holds 20 XLM, while `global` allows 50 XLM
-   a day, which breaks ADR 0007's `global ≤ float − alarm`.
-3. 19 more channels: with one, payments settle one after another.
+2. Done on 2026-12-18: the fee account holds 100 XLM, so `global` (50 XLM a day) fits ADR 0007's
+   `global ≤ float − alarm` (75 XLM).
+3. Four more channels exist since 2026-12-18, five in all (transaction
+   `819326d2fc7f2c2b957a481f767b7ce5390be413592d7e0636a99fa0facc65c7`). Five settle about 5 payments per
+   ledger, and `global` pays for about 0.5 a second on average. Left: their addresses in
+   `CHANNELS_PUBNET` on the server, at the next deploy:
+   - `GBQM6KPAE66CSEGHSNTALAOHAYCQ2XPJUQMKWQ7VNXTUSILA634MWZAA`, in use since the first payment
+   - `GDHPEEEGFNQWUH4JCOKKBU5LA4ORGEG7M2INXM6YGJVTEXCB3IRG4OEZ`
+   - `GABXKSRQFSVE7A7CKJLSTUF4Z3ZW56UKNX2R45N64ZTB7NXMVOUGXS67`
+   - `GAFNUP3R33LILHVQ5R3WZZGONRGVCPRKE4QW5S4KKBQVN4NPLZLPZA7U`
+   - `GCJ3GKQU5ADQYRJ7SAQMO6RB4B3L3U7S4PBGMOYPVVGA72PQGZVV3J6S`
 
 ### Notes, moved from 0171
 
-- The procedures in the runbook and `docs/monitoring.md` (deploy, rollback, the RPC list's swap,
-  backups and a restore, the watchdog, the router's check after a deploy) give testnet's
-  commands only. The runbook leaves mainnet's wallet, its backup and a restore on the server to
-  0038, which lists none of them; and who tops up mainnet's account, with a stand-in, is to be
-  named before mainnet (ADR 0013).
-- Before mainnet is switched on, its fee account's top-up is written out step by step and done
-  once for real with a small amount: the runbook has two lines on it, and at the default global
-  budget the account falls from the 25 XLM alarm to 10 XLM in about 7 hours.
+- The runbook gives mainnet's commands since 2026-12-18 (Mainnet's unit, "Testnet's commands, for
+  mainnet"): a rule, the names it doesn't give, and a deploy by hand. The team lead tops
+  up mainnet's account (agreed 2026-12-18); when they are away, anyone on the team who can. A restore into the live
+  database has no commands for two of its steps, on either network (0038).
+- The fee account's top-up is written out (Topping up the fee account, Mainnet). Do it once for real
+  with a small amount: at the default global budget the account falls from the 25 XLM alarm to
+  10 XLM in about 7 hours.
 - The account plans (`ACCOUNT_PLANS`, `SPEND_FREE_STROOPS`, `SPEND_GLOBAL_STROOPS`) from the
   server's `.env` through `${…}` in `deploy/pubnet/compose.yaml`, and `ACCOUNT_PLANS` in
   `portal.compose.yaml` (the portal reads no other): today both run on their images' defaults. The

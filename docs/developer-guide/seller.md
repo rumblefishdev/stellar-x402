@@ -333,13 +333,12 @@ With `createPayingFetch` from `@stellar-x402/sdk/buyer`: save this as `pay.ts` i
 ```ts
 import { createPayingFetch, memoryBudget } from "@stellar-x402/sdk/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
-import { ExactStellarScheme } from "@x402/stellar/exact/client";
 
 // payTo's secret: the seller pays itself.
 const signer = createEd25519Signer(process.env.SELLER_SECRET!, "stellar:testnet");
 const pay = createPayingFetch({
-  schemes: [{ network: "stellar:testnet", client: new ExactStellarScheme(signer) }],
-  payer: signer.address,
+  signer,
+  network: "stellar:testnet",
   // In USDC's smallest units (7 decimals): 10_000n is 0.001 USDC, the example's price.
   // `maxPerCall` must be at least your route's price.
   assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 100_000n } },

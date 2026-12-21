@@ -3,10 +3,10 @@ import {
   createPayingFetch,
   PaymentError,
   type BudgetStore,
-  type BuyerRpc,
-  type CheckRpc,
+  type StellarNetwork,
 } from "@stellar-x402/sdk/buyer";
-import { x402Client, x402HTTPClient, type SchemeRegistration } from "@x402/core/client";
+import { x402Client, x402HTTPClient } from "@x402/core/client";
+import type { ClientStellarSigner } from "@x402/stellar";
 import { z } from "zod";
 import { checkUrl, guardedFetch, type SellerLimits } from "@stellar-x402/seller-fetch";
 import { asToolError, ToolError } from "./results.js";
@@ -49,10 +49,10 @@ export const CALL_PAID_HTTP_OUTPUT = {
 };
 
 export interface PaymentConfig {
-  /** Scheme clients holding the buyer's key; the CLI registers `ExactStellarScheme` for testnet only. */
-  schemes: SchemeRegistration[];
-  /** The buyer's public address, the address those schemes sign for; it keys the daily record. */
-  payer: string;
+  /** Holds the buyer's key; its address pays and keys the daily record. */
+  signer: ClientStellarSigner;
+  /** The Soroban RPC payments are simulated on and checked with; testnet has a public default. */
+  rpcUrl?: string;
   /**
    * Per asset contract, in atomic units: the largest price one call may pay and the budget for one
    * UTC day, shared by every process using `dailyDir`.
@@ -62,11 +62,6 @@ export interface PaymentConfig {
   dailyDir: string;
   /** The clock that decides the day; tests set it, the server uses the system's. */
   now?: () => Date;
-  /**
-   * A network's RPC: its latest ledger before signing, and what `check_payment` reads. Tests set it;
-   * by default the SDK's.
-   */
-  rpc?: (network: string) => BuyerRpc & CheckRpc;
 }
 
 export interface PaidResponse {
@@ -185,6 +180,7 @@ export async function callPaidHttp(
     body?: string;
     listing?: Listing;
   },
+  network: StellarNetwork,
   config: PaymentConfig,
   limits: SellerLimits,
   log: (message: string) => void,
@@ -194,7 +190,8 @@ export async function callPaidHttp(
   if (request.method === "GET" && request.body !== undefined) {
     throw new ToolError("invalid_input", "A GET request cannot carry a body.");
   }
-  const quoted = request.listing && quotedOffers(request.listing, url.href, request.method);
+  const quoted =
+    request.listing && quotedOffers(request.listing, url.href, request.method, network);
   const listingCheck = quoted ? "passed" : "none";
 
   // One deadline for the call's requests, the unpaid one and the paid retry. Signing is not cut off:
@@ -203,12 +200,12 @@ export async function callPaidHttp(
   // The limits, the daily budget and the payment itself are the SDK's (`@stellar-x402/sdk/buyer`),
   // over this server's guarded fetch and its daily database.
   const pay = createPayingFetch({
-    schemes: config.schemes,
-    payer: config.payer,
+    signer: config.signer,
+    network,
+    rpcUrl: config.rpcUrl,
     assets: config.assets,
     budget: dailyBudget(config.dailyDir, log),
     now: config.now,
-    rpc: config.rpc,
     quoted,
     fetch: guardedFetch(limits, deadline),
   });

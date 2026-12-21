@@ -376,7 +376,8 @@ Decided by okarcz on 2026-12-16, before any code.
 8. **A zero amount skips `beforeSubmit`:** nothing is sent and no fee is paid, so there is nothing
    to reserve, and a free quota isn't spent on a charge of 0.
 9. **`upto` settlements aren't cataloged** until 0178 adds the catalog's schemes column:
-   `listingOf` and `onSuccess` pass them over.
+   `listingOf` and `onSuccess` pass them over. 0178 added the column and kept them out: a
+   zero-amount `upto` settles with no ledger to list, so 0200 decides when they list.
 10. **One payment is the client's entry and the actual amount** (code review, okarcz, 2026-12-16).
     The record's fingerprint leaves out `payload.receiverAuthorization`, so a seller that signs its
     entry again repeats or reopens the same payment, and its validity is the client's entry's. A
@@ -583,6 +584,9 @@ and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) ar
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
+- [ ] When `/supported` lists `upto`, `apps/facilitator/openapi.json` describes the `upto` request:
+      today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
+      the document can't send `upto`'s `authorization` and `receiverAuthorization` (found in 0204)
 - [x] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

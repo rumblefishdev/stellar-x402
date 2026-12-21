@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { fixedAddress } from "./fixed-address.js";
 import { GROUPS, LOG_ROOT, SERVER_DIR } from "./files.js";
 
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
@@ -76,6 +77,8 @@ const TESTNET = read("testnet/compose.yaml");
 const UNIT = read("systemd/x402-router@.service");
 const DEPLOY_UNIT = read("systemd/x402-router-deploy@.service");
 const PLAYBOOK = read("ansible/playbook.yaml");
+
+const listenHost = (service: string) => service.match(/^ {6}LISTEN_HOST: (\S+)$/m)?.[1];
 const workflow = (name: string) => {
   const path = join(REPO, ".github/workflows", name);
   return existsSync(path) ? readFileSync(path, "utf8") : "";
@@ -221,7 +224,11 @@ describe("testnet's facilitator on the router network", () => {
   test("the facilitator joins it as facilitator-testnet and stays on edge", () => {
     expect(names(joined("facilitator"), 6)).toContain(routerKey);
     expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(ALIAS);
-    // The tunnel's old route to facilitator:4021 still works for a rollback.
+    // The routes listen on its fixed address on this network alone (0191).
+    expect(listenHost(child(services, "facilitator", 2))).toBe(
+      fixedAddress(child(joined("facilitator"), routerKey ?? "", 6), ROUTER_NETWORK),
+    );
+    // Its route out, to its RPC URLs.
     expect(names(joined("facilitator"), 6)).toContain("edge");
   });
 
@@ -254,6 +261,10 @@ describe("testnet's facilitator on the router network", () => {
       `      router:\n        aliases: [${url.hostname}]\n`,
     );
     expect(facilitator).toMatch(new RegExp(`^ {6}PORT: "${url.port}"$`, "m"));
+    // The routes listen on the router's network alone (ADR 0011, "The client IP").
+    expect(listenHost(facilitator)).toBe(
+      fixedAddress(child(child(facilitator, "networks", 4), "router", 6), "x402-router-pubnet"),
+    );
   });
 });
 
@@ -266,7 +277,7 @@ describe("the router network", () => {
     expect(made[0]).toMatch(/--internal\b|internal: true/);
   });
 
-  test("the playbook makes the entry network too, internal, and the tunnel joins it beside edge", () => {
+  test("the playbook makes the entry network too, internal, and the tunnel joins it", () => {
     const made = tasks.filter(
       (t) => t.includes("docker network create") && t.includes(ENTRY_NETWORK),
     );
@@ -274,7 +285,7 @@ describe("the router network", () => {
     expect(made[0]).toMatch(/--internal\b/);
     const tunnel = readFileSync(join(DEPLOY, SERVER_DIR, "tunnel.compose.yaml"), "utf8");
     expect(child(child(block(tunnel, "services"), "cloudflared", 2), "networks", 4).trimEnd()).toBe(
-      "      - edge\n      - entry",
+      "      - tunnel\n      - entry\n      - portal",
     );
     const entry = child(block(tunnel, "networks"), "entry", 2);
     expect(entry).toMatch(/^ {4}external: true$/m);
@@ -552,7 +563,11 @@ describe("the workflows", () => {
     expect(WORKFLOW).toContain("branches: [deploy/production]\n");
     const paths = pushList(WORKFLOW, "paths");
     expect(paths.filter((p) => p !== "!**/*.md").sort()).toEqual(
-      ["apps/router/**", ".github/workflows/deploy-router-production.yml"].sort(),
+      [
+        "apps/router/**",
+        "apps/facilitator/openapi.json",
+        ".github/workflows/deploy-router-production.yml",
+      ].sort(),
     );
     for (const shared of [
       "package.json",

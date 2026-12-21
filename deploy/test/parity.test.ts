@@ -27,6 +27,9 @@ const DIFFERENCES = [
   { file: "testnet/compose.yaml", testnet: "172.31.200.0/28", pubnet: "172.31.200.80/28" },
   { file: "testnet/compose.yaml", testnet: "172.31.200.16/28", pubnet: "172.31.200.96/28" },
   { file: "testnet/compose.yaml", testnet: "172.31.200.48/28", pubnet: "172.31.200.112/28" },
+  // Each facilitator's fixed address on its own router and metrics networks (0191).
+  { file: "testnet/compose.yaml", testnet: "172.31.200.78", pubnet: "172.31.200.174" },
+  { file: "testnet/compose.yaml", testnet: "172.31.200.158", pubnet: "172.31.200.190" },
   // A description only.
   {
     file: "systemd/x402-db-testnet@.service",
@@ -107,16 +110,6 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
     file: "production/portal.compose.yaml",
     texts: ["x402-production-db"],
     why: "missing, task 0171: as the portal's unit",
-  },
-  {
-    file: "production/portal.compose.yaml",
-    texts: ["x402-production-edge"],
-    why: "the tunnel's network, which testnet's project makes until task 0172",
-  },
-  {
-    file: "production/tunnel.compose.yaml",
-    texts: ["x402-production-edge"],
-    why: "the tunnel's network, which testnet's project makes until task 0172",
   },
 ];
 
