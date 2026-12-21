@@ -1018,11 +1018,14 @@ export async function keysMain(
     }
     if (parsed.command === "link" || parsed.command === "unlink") {
       // A link nobody proved lets its owner set the amount the facilitator signs for: only on
-      // testnet, until the seller's proofs exist (ADR 0018, 0015 slice 4 decision 2).
+      // testnet, where a seller may also prove its payTo (ADR 0018, 0015 slice 4 decision 2).
+      // Unlink follows it there, so on mainnet nobody removes a link yet.
       const { network } = parseSeedConfig(env);
       if (network !== "stellar:testnet")
         throw new KeysError(
-          `${parsed.command} is for testnet only: on ${network} a seller proves its payTo`,
+          parsed.command === "link"
+            ? `link is for testnet only: on ${network} a seller proves its payTo`
+            : `unlink is for testnet only: on ${network} no link can be removed yet`,
         );
       if (parsed.command === "unlink") {
         const owner = await payToOwners.unlink(parsed.payTo);
