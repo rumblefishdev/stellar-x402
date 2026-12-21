@@ -31,8 +31,8 @@ history:
 
 The API hub's reference page for x402 renders a hand copy of `apps/facilitator/openapi.json`. Every
 change to the API needs a second pull request in another repository, and until it is deployed the
-page is wrong. The hub reads the document from this repository's `deploy/production` branch instead,
-the branch our deploys are built from.
+page is wrong. The router answers the document at the public address, from its own image, and the
+hub reads it there.
 
 ## Context
 
