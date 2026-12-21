@@ -1,6 +1,6 @@
 import type { ServerConfig } from "./server.js";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
-import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
+import { createEd25519Signer, getUsdcAddress } from "@x402/stellar";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -73,12 +73,6 @@ const ENV = z.object({
 /** Outside any project, so every Claude session of the user counts against the same day. */
 const DEFAULT_STATE_DIR = join(homedir(), ".stellar-x402-mcp");
 
-/** The one asset paid in, by network. */
-const USDC = {
-  [STELLAR_NETWORKS.testnet]: USDC_TESTNET_ADDRESS,
-  [STELLAR_NETWORKS.pubnet]: USDC_PUBNET_ADDRESS,
-};
-
 /**
  * Reads the server's settings from environment variables, as an MCP client such as Claude Desktop
  * passes them. Any missing, wrong or unknown `STELLAR_X402_` value stops the start with a message
@@ -132,7 +126,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
       signer,
       rpcUrl: vars.STELLAR_X402_RPC_URL,
       assets: {
-        [USDC[network]]: {
+        // The one asset paid in.
+        [getUsdcAddress(network)]: {
           maxPerCall: vars.STELLAR_X402_MAX_PER_CALL,
           daily: vars.STELLAR_X402_DAILY_BUDGET,
         },
