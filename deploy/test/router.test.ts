@@ -251,9 +251,11 @@ describe("testnet's facilitator on the router network", () => {
     const compose = readFileSync(join(DEPLOY, "pubnet/compose.yaml"), "utf8");
     const facilitator = child(block(compose, "services"), "facilitator", 2);
     expect(child(facilitator, "networks", 4)).toContain(
-      `      router:\n        aliases: [${url.hostname}]\n`,
+      `      router:\n        aliases: [${url.hostname}, ${url.hostname}-router]\n`,
     );
     expect(facilitator).toMatch(new RegExp(`^ {6}PORT: "${url.port}"$`, "m"));
+    // The routes listen on the router's network alone (ADR 0011, "The client IP").
+    expect(facilitator).toMatch(new RegExp(`^ {6}LISTEN_HOST: ${url.hostname}-router$`, "m"));
   });
 });
 

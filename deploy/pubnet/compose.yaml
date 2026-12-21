@@ -28,6 +28,12 @@ services:
       # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet
       # (deploy/metrics/prometheus.yml).
       METRICS_PORT: "9464"
+      # Each listener takes this facilitator's name on one network alone, so only the router
+      # reaches the routes and only the metrics agent /metrics. On every other network (the
+      # database's, the search model's, the route out) a container could otherwise call the
+      # routes with a client address of its choice (ADR 0011, "The client IP").
+      LISTEN_HOST: facilitator-pubnet-router
+      METRICS_HOST: facilitator-pubnet-metrics
       CLIENT_IP: cloudflare
       DATABASE_URL_FILE: /run/secrets/database-url.pubnet
       RPC_URLS_FILE: /run/secrets/rpc-urls.pubnet
@@ -63,17 +69,17 @@ services:
       # The metrics agent's and the router's networks to this facilitator alone, under the name
       # both dial (ADR 0016).
       metrics:
-        aliases: [facilitator-pubnet]
+        aliases: [facilitator-pubnet, facilitator-pubnet-metrics]
       search:
       router:
-        aliases: [facilitator-pubnet]
+        aliases: [facilitator-pubnet, facilitator-pubnet-router]
     # Liveness only (ADR 0011); the deploy reads the body with the same one-liner.
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+        - fetch('http://'+process.env.LISTEN_HOST+':4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
       interval: 10s
       timeout: 5s
       start_period: 30s

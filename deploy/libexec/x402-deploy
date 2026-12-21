@@ -77,8 +77,8 @@ touch "$run/migrating"
 FACILITATOR_IMAGE="$label:${new#sha256:}" docker compose run --rm --name "$migrate" "migrate-$env"
 rm -f "$run/migrating"
 
-# The healthcheck's one-liner, reading the body.
-probe="fetch('http://127.0.0.1:4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>r.json()).then((b)=>process.exit(b.ready&&b.listed&&b.signer==='ok'?0:1),()=>process.exit(1))"
+# The healthcheck's one-liner, reading the body, at the address the facilitator listens on.
+probe="fetch('http://'+process.env.LISTEN_HOST+':4021/health',{signal:AbortSignal.timeout(5000)}).then((r)=>r.json()).then((b)=>process.exit(b.ready&&b.listed&&b.signer==='ok'?0:1),()=>process.exit(1))"
 started() {
   restart || return 1
   deadline=$(($(date +%s) + 120))

@@ -50,8 +50,10 @@ describe("the facilitator's /metrics", () => {
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
     // By the name the agent scrapes, which is this facilitator's alone once mainnet's joins its own network.
     expect(facilitator).toMatch(
-      /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet\]\n/m,
+      /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet, facilitator-testnet-metrics\]\n/m,
     );
+    // /metrics listens on the name it has on the agent's network alone (ADR 0011, "The client IP").
+    expect(PRODUCTION).toMatch(/^ {6}METRICS_HOST: facilitator-testnet-metrics$/m);
     // A network per facilitator: the agent is on it, node_exporter is not.
     expect(PRODUCTION).toMatch(
       /^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,
