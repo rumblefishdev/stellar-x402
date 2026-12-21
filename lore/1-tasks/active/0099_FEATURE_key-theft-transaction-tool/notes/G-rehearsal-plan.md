@@ -22,8 +22,8 @@ is fixed (decision 47).
 
 ## Before it
 
-- **The CLI is in the server's image** (decision 38): the team's next release of develop to
-  `deploy/production` holds #395. Check: `sudo /usr/local/libexec/x402/x402-compose testnet run
+- **The CLI is in the server's image** (decision 38): the rehearsal's own deploy of develop at
+  `b1714506` to `deploy/production`. Check: `sudo /usr/local/libexec/x402/x402-compose testnet run
   --rm --no-deps -T facilitator ls dist/move-key.js`.
 - **The outside wallet** has about 250 XLM on testnet (Friendbot): 100 for the fallback create,
   the rest for replacing a lost channel account if one shows.

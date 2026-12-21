@@ -222,8 +222,11 @@ Decided by okarcz on 2026-12-21, before the rehearsal.
 37. **Intact first, then fallback:** `stellar-testnet` moves to `stellar-testnet-2` in intact
     mode; then `stellar-testnet-2`'s fee account is drained and it moves to `stellar-testnet-3` in
     fallback mode. Testnet ends on `stellar-testnet-3`.
-38. **The CLI reaches the server with the team's next release** of develop to `deploy/production`,
-    not a promotion made for the rehearsal and not a one-off image. The rehearsal waits for it.
+38. **The CLI reaches the server in a deploy of its own for the rehearsal:** develop at `b1714506`
+    (2026-12-21, which holds #395) promoted to `deploy/production` through the usual pipeline, not
+    a one-off image. The rehearsal waits for it, and this PR merges only after it, so what the
+    rehearsal ran is what develop held. (Changed by okarcz on 2026-12-21 from "the team's next
+    release": `deploy/production` was 182 commits behind.)
 39. **The rehearsal times the whole outage, with laps:** from stopping the facilitator to `/settle`
     working on the new key, split into the root token, the new key, the dry run, `--send`, the new
     key's policy and AppRole, and the restart. One timing per mode.
