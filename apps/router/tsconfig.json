@@ -1,7 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": "."
+    // `scripts/openapi.ts` reads the facilitator's OpenAPI registrations from its sources.
+    "rootDir": "../.."
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "scripts"]
 }

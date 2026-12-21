@@ -599,6 +599,13 @@ describe("the workflows", () => {
     expect(ignored).toContain("apps/router/**");
     expect(ignored).toContain(".github/workflows/deploy-router-production.yml");
   });
+
+  test("a push that changes only the OpenAPI registrations doesn't deploy the facilitator", () => {
+    // Its build leaves them out (tsconfig.build.json); the router's document carries them.
+    expect(pushList(facilitators, "paths-ignore")).toContain(
+      "apps/facilitator/src/http/*.openapi.ts",
+    );
+  });
 });
 
 describe("the CloudWatch agent, for the router", () => {

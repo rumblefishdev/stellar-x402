@@ -4,5 +4,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src"]
+  "include": ["src"],
+  // The OpenAPI registrations feed only `apps/router/scripts/openapi.ts`, never the running app.
+  "exclude": ["src/**/*.openapi.ts"]
 }

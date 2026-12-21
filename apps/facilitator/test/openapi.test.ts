@@ -6,6 +6,7 @@ import { createApp, type AppDeps } from "../src/http/app.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { signerEnv } from "./fake-openbao.js";
 
+/** The address's document, which the router's `scripts/openapi.ts` writes from `src/http/*.openapi.ts`. */
 const document = JSON.parse(
   readFileSync(new URL("../../router/openapi.json", import.meta.url), "utf8"),
 ) as {

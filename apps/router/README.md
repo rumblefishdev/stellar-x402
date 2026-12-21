@@ -19,8 +19,8 @@ the router sends each request to the right one:
   own id. The router keeps no earlier answer: while any network's facilitator doesn't answer, 503
   `facilitator_unavailable` with `Retry-After: 5`, never a list short of a network, which a
   seller's server would take as the truth at its start.
-- `GET /openapi.json`: the API's description (`openapi.json`, copied into the
-  router's image), readable from any origin, with no facilitator asked. The API hub's reference page
+- `GET /openapi.json`: the API's description (`openapi.json`, copied into the router's image),
+  readable from any origin, with no facilitator asked. The API hub's reference page
   reads it (task 0197).
 
 A path matches as on a facilitator: in any letter case, with or without one slash at its end.
@@ -36,3 +36,8 @@ on the tunnel's network alone, so a facilitator, which shares a network with the
 call it as a client; unset, every interface. Its log lines go to stdout as JSON with `time`, `level` and `event`,
 as the facilitator's, and with `network` and the failure's cause where a line is about one network. `pnpm test` runs the router against
 fake facilitators.
+
+`openapi.json` is generated: `pnpm -C apps/router openapi` writes it from the facilitator's
+registrations beside its routes (`apps/facilitator/src/http/*.openapi.ts`) and the router's own
+(`src/router.openapi.ts`), which adds `/supported`, `/health` and its 502 on the forwarded routes.
+`test/openapi.test.ts` fails when the committed file differs from what they generate.

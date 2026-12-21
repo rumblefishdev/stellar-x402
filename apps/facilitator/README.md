@@ -7,17 +7,21 @@ discovery routes. Design: [the M1 spine](../../docs/architecture/m1-spine.md) (A
 
 ## `openapi.json`
 
-[`apps/router/openapi.json`](../router/openapi.json) describes the public routes as OpenAPI 3.1, as the one address
-answers them, the router's own answers included
+[`apps/router/openapi.json`](../router/openapi.json) describes the public routes as OpenAPI 3.1,
+as the one address answers them, the router's own answers included
 ([ADR 0016](../../docs/adr/0016-a-facilitator-per-network.md)). The router's image carries it, and
 the router answers it at `GET /openapi.json`, so it changes with each deploy of the router. It is for
 a seller, for a generator, and for the API hub's reference page at `sorobanscan.com/api/docs/x402`,
 which reads it from there.
 
-It is written by hand, from this README, `src/http/app.ts` and the router's `src/router.ts`.
-`test/openapi.test.ts` fails when a route of `src/http/app.ts` is missing from it. Nothing compares
-the rest, so a change to a status, a parameter, a limit or an answer's shape has to be made in the
-document too.
+It is generated, not written by hand. Each route is described beside its handler, in
+`src/http/<file>.openapi.ts` (`app.openapi.ts` for `/verify` and `/settle`, `discovery.openapi.ts`,
+`search.openapi.ts`), and the router describes its own answers in its `src/router.openapi.ts`.
+`pnpm -C apps/router openapi` writes the document from them. The router's `test/openapi.test.ts`
+fails when the committed document differs from what they generate, and this package's
+`test/openapi.test.ts` when a route of `src/http/app.ts` is missing from it. Nothing compares the
+descriptions with what the routes answer, so a change to a status, a parameter, a limit or an
+answer's shape has to be made in the registration too.
 
 ## Settings that shape `/settle`
 

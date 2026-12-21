@@ -79,7 +79,8 @@ path only.
   - It refuses to start when the default network isn't in its table.
   - It holds no key and no state.
   - It answers `GET /openapi.json` itself, with `apps/router/openapi.json` from its image, to
-    any origin, so the API hub's page can read it (task 0197).
+    any origin, so the API hub's page can read it (task 0197). The document is generated from
+    registrations beside the routes (task 0204).
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
   Testnet's server stays as it is. Every backup and WAL signal carries its network, so a healthy

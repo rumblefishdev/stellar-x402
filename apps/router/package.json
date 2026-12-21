@@ -13,10 +13,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist .turbo",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "openapi": "tsx scripts/openapi.ts && prettier --write openapi.json"
   },
   "devDependencies": {
-    "@types/node": "^22.20.4"
+    "@asteasolutions/zod-to-openapi": "^9.3.0",
+    "@types/node": "^22.20.4",
+    "zod": "^4.6.7"
   },
   "dependencies": {
     "httpxy": "^0.5.6"
