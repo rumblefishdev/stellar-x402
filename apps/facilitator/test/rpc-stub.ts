@@ -20,8 +20,8 @@ export const hardened = (facilitator: string): StubAccount => ({
 /**
  * A Stellar RPC over HTTP for `main()`, which builds its own RPC from `RPC_URLS`: it answers
  * `getNetwork` with `passphrase`, `getLedgerEntries` for `accounts` (any other account, and any
- * key not an account's, such as the UptoProxy's, doesn't exist), and every other method with a
- * 503. `reads` lists each account read, in order.
+ * key not an account's, such as the UptoProxy's or the link verifier's, doesn't exist), and every
+ * other method with a 503. `reads` lists each account read, in order.
  */
 export async function rpcStub(
   accounts: Record<string, StubAccount>,
