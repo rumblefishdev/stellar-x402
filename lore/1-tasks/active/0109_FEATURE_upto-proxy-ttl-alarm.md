@@ -39,8 +39,10 @@ task keeps it from being lost when 0027 is archived.
 
 - From 0035, carried in 0027: settlements hold a used proxy's TTL at or just under
   `TTL_EXTEND_TO` (518,400 ledgers), so an alarm at that value would stay on.
-- 0027's off-server check is where it runs: it already reads the network every 5 minutes, off the
-  server.
+- The task first named 0027's off-server check, which reads the network every 5 minutes off the
+  server and publishes to CloudWatch. Since 0139's switch, CloudWatch keeps only what must fire
+  with the server down, so the alarm is a facilitator gauge and a Prometheus rule instead
+  (Implementation, decision 1).
 - **A quiet proxy pays no rent** (0176, 2026-12-08). `settle_upto` adds at most 720 ledgers
   (about 1 hour) per call, and only below 30 days, so it keeps pace only with about one `upto`
   settlement an hour. With fewer, the TTL falls toward archival.
@@ -95,7 +97,7 @@ from the off-server check, so it costs nothing.
   stellar-cli 30.1.0 from a fresh Friendbot account (`GAMVOQHM…5JTJ`), extended the instance from
   ledger 8,820,871 to 9,477,906 and the code to 9,477,907 (`max_entry_ttl` 3,110,400); the same
   run then read 3,110,389 ledgers, 180 days.
-- Tests: `proxy-ttl.test.ts` (6), the gauge registration in `metrics-gauges.test.ts`, the promtool
+- Tests: `proxy-ttl.test.ts` (7), the gauge registration in `metrics-gauges.test.ts`, the promtool
   scenario (2 tests; fails with a 30-day threshold), and the infra and catalog lists.
 
 ## Design Decisions
@@ -114,8 +116,9 @@ from the off-server check, so it costs nothing.
 
 4. **Not in `gauges-silent`/`gauge-stale`.** Those expect every watched gauge on every network,
    and only testnet has a proxy, so mainnet would fire for ever. The countdown covers a failed
-   read instead (decision 3); a read that fails from the start leaves no sample, logged as
-   `upto_proxy_ttl_read_failed`.
+   read instead (decision 3). A start whose reads keep failing serves 0 after 3 tries (about 2
+   hours), not nothing: otherwise the rule would resolve an alarm already firing (Oskar's review of
+   #415; akot chose this over a failed-read alarm, keeping one alarm).
 5. **The extend step fetches the deployed wasm** (`stellar contract fetch`) and extends it with
    `--wasm`, as `deploy-contract.sh` does, instead of `--wasm-hash`: it needs no hash from
    elsewhere, and it is the code the proxy runs.
