@@ -30,7 +30,8 @@
   runs, a planned rotation takes two steps a window apart,
   [ADR 0017](0017-facilitator-upto-authorization.md)); 2026-12-14 (task 0100: whether the server can
   have a TPM, and mainnet starting without one); 2026-12-15 (task 0100 canceled: the upgrade path
-  says when a TPM comes back)
+  says when a TPM comes back); 2026-12-18 (task 0195: the team lead makes mainnet's top-ups, and
+  anyone on the team who can when they are away)
 - Supersedes: the key custody part of [ADR 0011](0011-facilitator-hosting.md) ("Keys, secrets and
   access": the SSM parameter for `FACILITATOR_SECRET` and the mainnet KMS key)
 
@@ -323,7 +324,6 @@
 
 ## Open questions
 
-- **Who makes mainnet top-ups,** and a backup person (before mainnet, 0026).
 - **Two facts the first drill settles:** whether a restore needs `-force`, and the AppRole
   re-login after a restore.
 
