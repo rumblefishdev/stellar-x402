@@ -557,6 +557,19 @@ describe("main()", () => {
         { write: () => {} },
       ),
     ).rejects.toThrow(/ENOTFOUND/);
+    // The same for the routes' own listener.
+    await expect(
+      main(
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "no-such-host.invalid",
+          LOG_LEVEL: "error",
+        },
+        { write: () => {} },
+      ),
+    ).rejects.toThrow(/ENOTFOUND/);
   });
 
   it("listens on every interface, both listeners, with LISTEN_HOST unset, as the container needs (0175)", async () => {
