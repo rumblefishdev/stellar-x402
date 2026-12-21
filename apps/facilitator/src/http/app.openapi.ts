@@ -217,7 +217,7 @@ const SettleResponse = z
     }),
     amount: z.string().optional().meta({
       description:
-        "With `upto` only: the amount charged, in the token's smallest unit; `\"0\"` when nothing was sent.",
+        'With `upto` only: the amount charged, in the token\'s smallest unit; `"0"` when nothing was sent.',
       example: "1500",
     }),
     errorReason: z.string().optional().meta({
