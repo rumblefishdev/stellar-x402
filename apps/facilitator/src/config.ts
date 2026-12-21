@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { isIP } from "node:net";
 import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
@@ -143,20 +142,24 @@ const envFields = z.object({
   /** 0 lets the system pick a free port; the `listening` log line names it. */
   PORT: int(0, 65_535).default("4021"),
   /**
-   * The address both listeners take, the public one and `/metrics`: an IP address. Unset, they
-   * listen on every interface, as the container needs. The router's variable of the same name
-   * takes a name as well (`router-entry`). The tests set `127.0.0.1`: on macOS a process that
+   * The address the public listener takes: an IP address, or a name that resolves to one, as the
+   * router's variable of the same name. On the server it is the name this facilitator has on the
+   * router's network alone, so only the router reaches the routes: a container on its other
+   * networks could otherwise call them with a client address of its choice (ADR 0011, "The client
+   * IP"). Unset, it listens on every interface. The tests set `127.0.0.1`: on macOS a process that
    * binds `127.0.0.1:P` takes the connections to it from a listener on every interface (0175).
    */
-  LISTEN_HOST: z
-    .string()
-    .refine((value) => isIP(value) !== 0, "must be an IP address")
-    .optional(),
+  LISTEN_HOST: z.string().min(1).optional(),
   /**
    * `GET /metrics` for the metrics agent, on its own listener off the public port (ADR 0011,
    * "Metrics"). Unset, nothing listens: the tests and a local run need none. 0 picks a free port.
    */
   METRICS_PORT: int(0, 65_535).optional(),
+  /**
+   * The address `/metrics` takes, an IP address or a name, on its own: on the server the name this
+   * facilitator has on the metrics agent's network alone. Unset, every interface.
+   */
+  METRICS_HOST: z.string().min(1).optional(),
   LOG_LEVEL: oneOf(["debug", "info", "warn", "error"]).default("info"),
   /** The commit the image was built from (its Dockerfile); unset on a local run. */
   GIT_COMMIT: z.string().optional(),
@@ -370,6 +373,15 @@ const envSchema = envFields
     message: "must be above MIN_VALIDITY_LEDGERS",
     path: ["MAX_VALIDITY_LEDGERS"],
   })
+  // Whoever keeps the routes to one address keeps /metrics there too: unset, it would listen on
+  // every interface and show the facilitator's traffic and balances to anyone around.
+  .refine(
+    (env) =>
+      env.LISTEN_HOST === undefined ||
+      env.METRICS_PORT === undefined ||
+      env.METRICS_HOST !== undefined,
+    { message: "is required when LISTEN_HOST and METRICS_PORT are set", path: ["METRICS_HOST"] },
+  )
   // A repeat waits at most what the call it repeats could take.
   .refine((env) => (env.SETTLE_TIMEOUT_MS ?? 0) <= env.SETTLE_BUDGET_MS, {
     message: "must be at most SETTLE_BUDGET_MS",
@@ -503,6 +515,8 @@ export interface Config {
   /** Unset: every interface. */
   host?: string;
   metricsPort?: number;
+  /** Unset: every interface. */
+  metricsHost?: string;
   logLevel: "debug" | "info" | "warn" | "error";
   gitCommit?: string;
   rpcUrls: string[];
@@ -641,6 +655,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     port: e.PORT,
     ...(e.LISTEN_HOST !== undefined && { host: e.LISTEN_HOST }),
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
+    ...(e.METRICS_HOST !== undefined && { metricsHost: e.METRICS_HOST }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,
     rpcUrls: e.RPC_URLS,

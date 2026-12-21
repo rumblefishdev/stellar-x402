@@ -716,7 +716,7 @@ export async function main(
     if (config.metricsPort !== undefined) {
       metricsServer = createServer(metricsListener(metrics.render)).listen({
         port: config.metricsPort,
-        host: config.host,
+        host: config.metricsHost,
       });
       await once(metricsServer, "listening");
       const bound = metricsServer.address() as AddressInfo;

@@ -334,9 +334,10 @@ graph TD
 - **Rule:**
   - The response uses the upstream discovery list types.
   - Filters: `type`, `payTo`, `network`, `extensions`, `limit`, `offset`. Upstream's client also
-    sends `scheme`: `exact` (all T1 settles) matches every entry and any other scheme none, until
-    `upto` is cataloged (0015). The catalog holds its facilitator's network only (ADR 0012): any
-    other `network`, Stellar's other one included, matches nothing.
+    sends `scheme`: it matches the entries with an offer in that scheme, read from each entry's
+    stored `accepts` (0178), and an entry comes with all its offers. The catalog holds its
+    facilitator's network only (ADR 0012): any other `network`, Stellar's other one included,
+    matches nothing.
   - `limit` is bounded, with a fixed default (20, at most 100); `offset` at most 1 000 000, and
     `total` is exact.
   - Malformed values are a 400; an empty value counts as absent, `limit=0` gives the total alone,
