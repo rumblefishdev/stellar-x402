@@ -44,7 +44,7 @@ describe("catalog: listing", () => {
     first = body.items[0]!;
   });
 
-  it("answers a default page of testnet exact listings", async () => {
+  it("answers a default page of testnet listings", async () => {
     const { status, body } = await list("");
     expect(status).toBe(200);
     expect(body.x402Version).toBe(2);
@@ -52,9 +52,10 @@ describe("catalog: listing", () => {
     expect(body.items.length).toBeLessThanOrEqual(20);
     expect(body.pagination.total).toBeGreaterThanOrEqual(body.items.length);
     for (const item of body.items) {
+      // Any scheme: a listing keeps every offer of the seller's 402, and one may offer `upto` alone.
       expect(item.accepts.length).toBeGreaterThan(0);
       for (const offer of item.accepts) {
-        expect(offer).toMatchObject({ scheme: "exact", network: "stellar:testnet" });
+        expect(offer).toMatchObject({ network: "stellar:testnet" });
       }
     }
   });
