@@ -18,7 +18,10 @@ import type {
 } from "../ports/index.js";
 import { assertCount, extensionKeys } from "./rules.js";
 
-/** `resource` and the filter columns copied from it, which every write keeps in step. */
+/**
+ * `resource` and the filter columns copied from it, which every write keeps in step. `schemes` is
+ * not among them: the database fills it from `resource` (0178), whatever release writes.
+ */
 const resourceColumns = (resource: DiscoveryResource) => [
   JSON.stringify(resource),
   resource.type ?? null,
