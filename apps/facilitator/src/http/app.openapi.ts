@@ -87,7 +87,7 @@ export const PaymentRequirements = PaymentRequirementsV2Schema.extend({
       "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
     example: "stellar:testnet",
   }),
-  // `parsePaymentRequest` refuses an amount that is not digits, which x402's schema lets through.
+  // `parsePaymentRequest` refuses `paymentRequirements` whose amount is not digits; x402 doesn't.
   amount: requirementsFields.amount.regex(/^\d+$/).meta({
     description:
       "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",

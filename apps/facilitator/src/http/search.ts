@@ -1,4 +1,5 @@
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
+import type { SearchDiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
@@ -16,7 +17,7 @@ import {
   misspelledKnown,
   text,
 } from "./discovery.js";
-import type { SearchDiscoveryResourcesResponse } from "./search.openapi.js";
+import type { SearchAnswer } from "./search.openapi.js";
 
 /** The longest query served (0120): a description of a need fits, a pasted document does not. */
 export const MAX_QUERY_LENGTH = 2_000;
@@ -174,7 +175,7 @@ export function discoverySearch(
     }
     if (parsed.kind === "empty") {
       // No ranking could find a match, so none was left out.
-      const body: z.infer<typeof SearchDiscoveryResourcesResponse> = {
+      const body: SearchDiscoveryResourcesResponse & SearchAnswer = {
         x402Version: 2,
         resources: [],
         partialResults: false,
@@ -221,7 +222,7 @@ export function discoverySearch(
     }
     const page = hits.slice(0, parsed.limit);
     const more = hits.length > parsed.limit;
-    const body: z.infer<typeof SearchDiscoveryResourcesResponse> = {
+    const body: SearchDiscoveryResourcesResponse & SearchAnswer = {
       x402Version: 2,
       resources: page.map((hit) => hit.resource),
       // Partial too while a listing that passes the filters has no vector yet: search by meaning

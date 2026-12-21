@@ -1,9 +1,10 @@
+import type { DiscoveryResourcesResponse } from "@x402/extensions/bazaar";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
 import type { ProcessMetrics } from "../metrics.js";
 import type { CatalogQuery, CatalogStore } from "../ports/index.js";
-import type { DiscoveryResourcesResponse } from "./discovery.openapi.js";
+import type { DiscoveryAnswer } from "./discovery.openapi.js";
 
 /**
  * AD-20: `limit` is bounded, with a fixed default: x402 spec v2 §8.1's 20, and its range's top.
@@ -123,7 +124,7 @@ export function discoveryResources(
     const { limit, offset } = parsed;
     const page =
       parsed.kind === "empty" ? { items: [], total: 0 } : await catalog.list(parsed.query, now());
-    const body: z.infer<typeof DiscoveryResourcesResponse> = {
+    const body: DiscoveryResourcesResponse & DiscoveryAnswer = {
       x402Version: 2,
       items: page.items,
       pagination: { limit, offset, total: page.total },

@@ -10,7 +10,7 @@ import { MAX_CURSOR_LENGTH, MAX_QUERY_LENGTH, type QUERY } from "./search.js";
  * to the route's `QUERY` as `discovery.openapi.ts` says.
  */
 
-export const SearchDiscoveryResourcesResponse = z
+const SearchDiscoveryResourcesResponse = z
   .object({
     x402Version: z.number().int().meta({
       description: "The protocol version of the answer: `2`.",
@@ -37,6 +37,7 @@ export const SearchDiscoveryResourcesResponse = z
       .meta({ description: "The page's size and where the next one starts." }),
   })
   .meta({ id: "SearchDiscoveryResourcesResponse", description: "One page of search results." });
+export type SearchAnswer = z.infer<typeof SearchDiscoveryResourcesResponse>;
 
 export function register(registry: OpenAPIRegistry): void {
   registry.registerPath({
@@ -55,8 +56,7 @@ export function register(registry: OpenAPIRegistry): void {
           .max(MAX_QUERY_LENGTH)
           .meta({
             param: {
-              description:
-                "What the resource should do, in words: at most 2,000 characters, and more than spaces.",
+              description: `What the resource should do, in words: at most ${MAX_QUERY_LENGTH.toLocaleString("en-US")} characters, and more than spaces.`,
               example: "weather forecast for a city",
             },
           }),
@@ -68,8 +68,7 @@ export function register(registry: OpenAPIRegistry): void {
           .default(DISCOVERY_LIMIT.default)
           .meta({
             param: {
-              description:
-                "How many results a page holds: 20 by default, from 1 to 100. A value outside is clamped.",
+              description: `How many results a page holds: ${DISCOVERY_LIMIT.default} by default, from 1 to ${DISCOVERY_LIMIT.max}. A value outside is clamped.`,
               example: 20,
             },
           }),

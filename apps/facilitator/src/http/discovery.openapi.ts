@@ -150,7 +150,7 @@ const Pagination = z
     description: "Where the page is among the entries the filters match.",
   });
 
-export const DiscoveryResourcesResponse = z
+const DiscoveryResourcesResponse = z
   .object({
     x402Version: z.number().int().meta({
       description: "The protocol version of the answer: `2`.",
@@ -163,6 +163,7 @@ export const DiscoveryResourcesResponse = z
     pagination: Pagination,
   })
   .meta({ id: "DiscoveryResourcesResponse", description: "One page of the catalog." });
+export type DiscoveryAnswer = z.infer<typeof DiscoveryResourcesResponse>;
 
 export function register(registry: OpenAPIRegistry): void {
   registry.registerPath({
@@ -184,8 +185,7 @@ export function register(registry: OpenAPIRegistry): void {
           .default(DISCOVERY_LIMIT.default)
           .meta({
             param: {
-              description:
-                "How many entries a page holds: 20 by default, at most 100. A larger value is clamped, and `pagination.limit` echoes the one used. `0` gives `total` alone.",
+              description: `How many entries a page holds: ${DISCOVERY_LIMIT.default} by default, at most ${DISCOVERY_LIMIT.max}. A larger value is clamped, and \`pagination.limit\` echoes the one used. \`0\` gives \`total\` alone.`,
               example: 20,
             },
           }),
@@ -196,7 +196,10 @@ export function register(registry: OpenAPIRegistry): void {
           .max(MAX_OFFSET)
           .default(0)
           .meta({
-            param: { description: "How many entries to skip: at most 1,000,000.", example: 0 },
+            param: {
+              description: `How many entries to skip: at most ${MAX_OFFSET.toLocaleString("en-US")}.`,
+              example: 0,
+            },
           }),
       } satisfies Record<keyof typeof QUERY.shape, z.ZodType>),
     },
@@ -206,7 +209,7 @@ export function register(registry: OpenAPIRegistry): void {
         content: { "application/json": { schema: DiscoveryResourcesResponse } },
       },
       400: errorResponse(
-        "A parameter is malformed, and `param` names it: `limit` or `offset` not plain digits, `offset` above 1,000,000, a repeated parameter, a value over 256 characters or with a control character, a `network` that isn't CAIP-2, or a known name written otherwise (`type[]`, `payto`)",
+        `A parameter is malformed, and \`param\` names it: \`limit\` or \`offset\` not plain digits, \`offset\` above ${MAX_OFFSET.toLocaleString("en-US")}, a repeated parameter, a value over ${MAX_VALUE_LENGTH} characters or with a control character, a \`network\` that isn't CAIP-2, or a known name written otherwise (\`type[]\`, \`payto\`)`,
         { error: "bad_request", param: "limit" },
       ),
       429: errorResponse(

@@ -19,11 +19,16 @@ It is generated: `pnpm -C apps/facilitator openapi` writes it from the descripti
 `test/openapi.test.ts` fails when the committed file is stale, or when a route of `src/http/app.ts`
 is missing from it.
 
-What follows the code: the request's fields come from the x402 schemas the route reads it with; an
-answer's fields, the query parameters' names and their limits are held to the code by the compiler or
-come from its constants. What is written by hand: the statuses, the texts, and all of `/supported`
-and `/health`, which the router merges (`apps/router/src/router.ts`). A change to one of those has to
-be made in the description too.
+What follows the code:
+
+- the request's fields come from the x402 schemas the route reads it with, all but what `exact` puts
+  in `payload`;
+- the compiler holds the answers' fields and the query parameters' names to the handlers;
+- the limits of `/discovery/*` are the routes' constants.
+
+What is written by hand: the statuses, the texts, what is inside `extra`, and all of `/supported` and
+`/health`, which the router merges (`apps/router/src/router.ts`). A change to one of those has to be
+made in the description too.
 
 ## Settings that shape `/settle`
 
