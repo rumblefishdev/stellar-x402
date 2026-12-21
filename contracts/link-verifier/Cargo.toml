@@ -1,0 +1,19 @@
+[package]
+name = "link-verifier"
+version = "0.0.0"
+description = "Proves that a C account authorizes a link challenge: simulated by the facilitator, never sent"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = "2.2.0"
+test-wallet = { path = "../test-wallet" }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["upto-proxy", "test-token", "hostile-token", "test-wallet"]
+members = ["upto-proxy", "test-token", "hostile-token", "test-wallet", "link-verifier"]
 
 [workspace.package]
 edition = "2021"
