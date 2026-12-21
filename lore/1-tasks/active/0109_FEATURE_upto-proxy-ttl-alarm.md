@@ -74,9 +74,9 @@ from the off-server check, so it costs nothing.
       fires with the extend step (`deploy/metrics/rules/upto-proxy-ttl.test.yml`)
 - [x] Given a proxy kept extended by settlements, just under 30 days, then it doesn't fire (same
       scenario)
-- [ ] The runbook has the extend step, and running it from an account other than the deployer's
-      raises both the deployed proxy's instance TTL and its code TTL to the maximum (step written;
-      the testnet run is still to do)
+- [x] The runbook has the extend step, and running it from an account other than the deployer's
+      raises both the deployed proxy's instance TTL and its code TTL to the maximum (2026-12-21,
+      below)
 
 ## Implementation Notes
 
@@ -90,6 +90,11 @@ from the off-server check, so it costs nothing.
   `infra/src/lib/alarms/settlement.ts`, group `facilitator`; `route` sends it to Prometheus.
 - Docs: `docs/monitoring.md` (section, metric row, on with the next rules deploy),
   `docs/runbook.md` (Extending the UptoProxy's TTL), and 0027's G-alarm-list and G-metrics.
+- Testnet, 2026-12-21: `test/live/upto-proxy-ttl.ts` on a facilitator built by `main()` read
+  2,454,096 ledgers (142 days), equal to the RPC's own read. The runbook's step, run with
+  stellar-cli 30.1.0 from a fresh Friendbot account (`GAMVOQHM…5JTJ`), extended the instance from
+  ledger 8,820,871 to 9,477,906 and the code to 9,477,907 (`max_entry_ttl` 3,110,400); the same
+  run then read 3,110,389 ledgers, 180 days.
 - Tests: `proxy-ttl.test.ts` (6), the gauge registration in `metrics-gauges.test.ts`, the promtool
   scenario (2 tests; fails with a 30-day threshold), and the infra and catalog lists.
 
