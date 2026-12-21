@@ -1,5 +1,6 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -84,7 +85,9 @@ describe("the key file", () => {
     const path = keyFile(buyer.secret(), mode);
     for (const network of [TESTNET, PUBNET]) {
       const message = refusal({ ...network, STELLAR_X402_SECRET_KEY_FILE: path });
-      expect(message).toContain("STELLAR_X402_SECRET_KEY_FILE can be read by other users");
+      expect(message).toContain(
+        "STELLAR_X402_SECRET_KEY_FILE can be read or changed by other users",
+      );
       expect(message).not.toContain(buyer.secret());
     }
   });
@@ -110,6 +113,40 @@ describe("the key file", () => {
     const path = join(dir, "missing.key");
     const message = refusal({ ...TESTNET, STELLAR_X402_SECRET_KEY_FILE: path });
     expect(message).toContain("STELLAR_X402_SECRET_KEY_FILE cannot be read (ENOENT)");
+  });
+
+  it("follows a link to the file's own mode", () => {
+    const target = join(dir, "open.key");
+    writeFileSync(target, `${buyer.secret()}\n`, { mode: 0o644 });
+    chmodSync(target, 0o644);
+    const link = join(dir, "link.key");
+    symlinkSync(target, link);
+    expect(refusal({ ...TESTNET, STELLAR_X402_SECRET_KEY_FILE: link })).toContain(
+      "can be read or changed by other users",
+    );
+  });
+
+  it("refuses a directory and a named pipe without waiting", () => {
+    expect(refusal({ ...TESTNET, STELLAR_X402_SECRET_KEY_FILE: dir })).toContain(
+      "STELLAR_X402_SECRET_KEY_FILE is not a file",
+    );
+    const pipe = join(dir, "pipe.key");
+    execFileSync("mkfifo", ["-m", "600", pipe]);
+    expect(refusal({ ...TESTNET, STELLAR_X402_SECRET_KEY_FILE: pipe })).toContain(
+      "STELLAR_X402_SECRET_KEY_FILE is not a file",
+    );
+  });
+
+  it("reads a key written with Windows line ends", () => {
+    const path = join(dir, "crlf.key");
+    writeFileSync(path, `${buyer.secret()}\r\n`, { mode: 0o600 });
+    const config = loadConfig({ ...TESTNET, STELLAR_X402_SECRET_KEY_FILE: path });
+    expect(config.payment?.signer.address).toBe(buyer.publicKey());
+  });
+
+  it("treats an empty key variable on mainnet as not given", () => {
+    const config = loadConfig({ ...PUBNET, STELLAR_X402_SECRET_KEY: "" });
+    expect(config.payment).toBeUndefined();
   });
 
   it("refuses a relative path, which would follow each server's working directory", () => {

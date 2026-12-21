@@ -1,7 +1,7 @@
 import type { ServerConfig } from "./server.js";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { createEd25519Signer, getUsdcAddress } from "@x402/stellar";
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -164,22 +164,29 @@ function readSecretKey(vars: z.infer<typeof ENV>) {
     return { setting: "STELLAR_X402_SECRET_KEY", value: inline };
   }
   if (file === undefined) return undefined;
-  let mode: number;
-  let value: string;
+  // One open file is checked and read, so it cannot be swapped between the two. Without waiting:
+  // opening a named pipe would otherwise hang the start.
+  let fd: number;
   try {
-    mode = statSync(file).mode;
-    value = readFileSync(file, "utf8").trim();
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     throw new Error(
       `STELLAR_X402_SECRET_KEY_FILE cannot be read (${(error as NodeJS.ErrnoException).code}).`,
       { cause: error },
     );
   }
-  // Group and others: no read, write or run.
-  if ((mode & 0o077) !== 0) {
-    throw new Error(
-      `STELLAR_X402_SECRET_KEY_FILE can be read by other users: run chmod 600 on it.`,
-    );
+  try {
+    const stats = fstatSync(fd);
+    if (!stats.isFile()) throw new Error("STELLAR_X402_SECRET_KEY_FILE is not a file.");
+    // Mode 0600: group and others may not read, change or run it.
+    if ((stats.mode & 0o077) !== 0) {
+      throw new Error(
+        "STELLAR_X402_SECRET_KEY_FILE can be read or changed by other users: run chmod 600 on it.",
+      );
+    }
+    const value = readFileSync(fd, "utf8").trim();
+    return { setting: "STELLAR_X402_SECRET_KEY_FILE", value };
+  } finally {
+    closeSync(fd);
   }
-  return { setting: "STELLAR_X402_SECRET_KEY_FILE", value };
 }

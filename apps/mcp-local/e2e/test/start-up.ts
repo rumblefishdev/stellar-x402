@@ -65,7 +65,7 @@ describe("start-up", () => {
       [
         "q",
         paying({ STELLAR_X402_SECRET_KEY_FILE: keyFile(keys.buyerSecret, 0o644) }),
-        "STELLAR_X402_SECRET_KEY_FILE can be read by other users",
+        "STELLAR_X402_SECRET_KEY_FILE can be read or changed by other users",
       ],
     ];
     for (const [id, env, says] of cases) {
