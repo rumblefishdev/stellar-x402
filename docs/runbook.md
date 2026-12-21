@@ -44,7 +44,7 @@ portal's backend, below).
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
 | `x402@pubnet`                       | mainnet's facilitator, skipped until its first deploy     |
 | `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL                                      |
-| `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
+| `x402-tunnel@production`            | `cloudflared`, for the router and the portal              |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
@@ -133,9 +133,9 @@ in a planned break, with the services it touches stopped.
    done.
 
 3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
-   its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
-   first, which drains, so no settlement loses its database or the tunnel mid-request, then
-   restart the others and start it again.
+   its database's: stop the facilitator first, which drains, so no settlement loses its database
+   mid-request, then restart the others and start it again. The tunnel has its own file, and its own
+   order (below).
    OpenBao's compose file and `config.hcl` are `x402-openbao`'s alone. Run it while `/settle` is
    idle: the drain then ends in seconds, and the whole window takes 30 to 60 s. With every unit
    at its cap it can take about 8 minutes, past `uptime`'s 7; once that alarm is on, post in the
@@ -145,8 +145,32 @@ in a planned break, with the services it touches stopped.
    sudo systemctl stop x402@testnet
    sudo systemctl restart x402-openbao   # only when its files changed; /settle is down anyway
    sudo systemctl restart x402-db-testnet@testnet
-   sudo systemctl restart x402-tunnel@production
    sudo systemctl start x402@testnet
+   ```
+
+   **The tunnel** (`tunnel.compose.yaml`) carries both networks, and a stop gives its requests 10 s.
+   So stop the router first: it takes no new request and answers the ones it has, for up to 125 s.
+   The public address is down from that stop until the router is back, on both networks, and so
+   are the API hub's calls to the portal. Run this right after the playbook: until both restart,
+   the tunnel and the portal can be on different networks. A portal deploy, or a tunnel that
+   crashes and comes back, in between leaves the portal's address answering 502 until the other one
+   restarts too:
+
+   ```sh
+   sudo systemctl stop x402-router@production
+   sudo systemctl restart x402-tunnel@production
+   sudo systemctl start x402-router@production
+   sudo systemctl restart x402-portal@production   # only when its files changed
+   ```
+
+   Then check that both addresses answer through the tunnel, and that neither container is still on
+   testnet's `edge`:
+
+   ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/health   # `networks` in the body
+   curl -s https://x402-portal.sorobanscan.com/health        # {"ready":true}
+   sudo docker inspect -f '{{json .NetworkSettings.Networks}}' \
+     x402-tunnel-production-cloudflared-1 x402-portal-production-portal-1 | jq -c keys
    ```
 
    `x402@testnet` starts `digest.good`, so the new image isn't running yet. If step 2 ran
@@ -328,9 +352,9 @@ or remove it after the restart.
 - The repo's Actions settings: default workflow permissions read-only, and "Allow GitHub Actions
   to create and approve pull requests" off, so no workflow can approve its own way onto
   `deploy/production` (both were the other way on 2026-10-29).
-- The playbook, then the credentials, then `sudo systemctl start x402-db-testnet@testnet`. The
-  tunnel joins testnet's `edge` network, which only the facilitator's or pgBackRest's start makes,
-  so start it after the first deploy: `sudo systemctl start x402-tunnel@production`.
+- The playbook, then the credentials, then `sudo systemctl start x402-db-testnet@testnet` and
+  `sudo systemctl start x402-tunnel@production`. The playbook makes every network the tunnel joins,
+  so it needs no facilitator first.
 - OpenBao set up, with testnet's key, policy and AppRole in it (OpenBao, below).
 - Outbound 7844 over UDP and TCP allowed on the server (`cloudflared`).
 - Cloudflare: Browser Integrity Check off for the hostname, Bot Fight Mode off (0026).
@@ -1872,8 +1896,9 @@ sign-in, session or CORS. The four calls, their answers and the settings are in 
 [README](../apps/portal/README.md).
 
 It is `x402-portal@production`, one container in a Compose project of its own,
-`x402-portal-production` (`portal.compose.yaml`), on the facilitator's two networks and reached
-through its tunnel. It has its own image, deploy key, workflow and digest files, so nothing below
+`x402-portal-production` (`portal.compose.yaml`). The tunnel reaches it on `x402-portal`, which the
+playbook makes and which holds only the two, and it reaches testnet's database on that project's
+`db`. Neither has a route out. It has its own image, deploy key, workflow and digest files, so nothing below
 restarts the facilitator, and a facilitator deploy never restarts it.
 
 It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
@@ -2104,7 +2129,7 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 - **A `502`, or an error page with 1010, is not the backend's answer.** It comes from Cloudflare
   or the tunnel, and the backend never saw the request. 1010 is Browser Integrity Check
   (Cloudflare, below). A 502 is the tunnel not reaching `portal:4022`: the backend is down or not
-  on the `edge` network, and `systemctl status x402-portal@production` and the end of
+  on the `x402-portal` network, and `systemctl status x402-portal@production` and the end of
   `portal.log` say why.
 - **`{"ready":false} 503`** from `/health`: the backend runs and its database didn't answer its
   last probe, at most 2 s old (`not_ready` in `portal.log`, once in 2 s at most).
@@ -2615,7 +2640,9 @@ curl -s https://x402-facilitator.sorobanscan.com/supported
 ```
 
 A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
-`http://facilitator:4021` again: the facilitator stays on `edge` under its old name for this.
+`http://facilitator:4021` again, only while the tunnel was on testnet's `edge` network. Since task
+0191's playbook it isn't, and that route answers 502: the way back is the router's previous image
+(Deploy and rollback, below).
 
 ### Deploy and rollback
 
@@ -3373,7 +3400,8 @@ links. Once the cleanup ran, this copy-back is the only rollback: the old files 
 
 If the public address already goes to the router (The router, The switch), first set its route back
 to `http://facilitator:4021` and check it: the old tunnel can't reach the router, so every public
-request would fail.
+request would fail. Since task 0191 the tunnel isn't on testnet's `edge` network, so first join it:
+`sudo docker network connect x402-production-edge x402-tunnel-production-cloudflared-1`.
 
 ```sh
 curl -s https://x402-facilitator.sorobanscan.com/health   # `ready`, and no `networks` key: the facilitator answers
