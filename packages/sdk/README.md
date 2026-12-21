@@ -142,15 +142,15 @@ A failure of the underlying `fetch` before any payment was sent is thrown as it 
 
 ## Options
 
-| Option    | Meaning                                                                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signer`  | holds the buyer's key, such as `createEd25519Signer(secret, network)`; its `address` pays and keys the budget                                                       |
-| `network` | the one network this buyer pays on, `stellar:testnet` or `stellar:pubnet`; a seller's offer on another is never paid                                                |
-| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                                                                           |
-| `budget`  | where the day's spending is kept; required with a `daily`                                                                                                           |
-| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose                                             |
-| `now`     | the clock that decides the day                                                                                                                                      |
-| `rpcUrl`  | the network's Soroban RPC, an https URL; by default the public one on testnet. Mainnet has no default: without `rpcUrl`, `createPayingFetch` throws when it is made |
+| Option    | Meaning                                                                                                                                                                                                                                                                                         |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signer`  | holds the buyer's key, such as `createEd25519Signer(secret, network)`; its `address` pays and keys the budget                                                                                                                                                                                   |
+| `network` | the one network this buyer pays on, `stellar:testnet` or `stellar:pubnet`; a seller's offer on another is never paid                                                                                                                                                                            |
+| `assets`  | per asset contract: `maxPerCall` and an optional `daily`, in atomic units                                                                                                                                                                                                                       |
+| `budget`  | where the day's spending is kept; required with a `daily`                                                                                                                                                                                                                                       |
+| `fetch`   | the fetch every request goes through, the unpaid one and the paid retry; pass a guarded one for URLs you did not choose                                                                                                                                                                         |
+| `now`     | the clock that decides the day                                                                                                                                                                                                                                                                  |
+| `rpcUrl`  | the network's Soroban RPC, an https URL; by default the public one on testnet. Mainnet has no default: without `rpcUrl`, `createPayingFetch` throws when it is made. Stellar lists [public RPC providers](https://developers.stellar.org/docs/data/apis/rpc/providers#publicly-accessible-apis) |
 
 A request's `signal` is honored before the payment leaves: a payment signed after it aborted is not
 sent, its amount goes back, and the signal's reason is thrown.
