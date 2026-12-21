@@ -25,6 +25,595 @@
     }
   ],
   "security": [{}],
+  "components": {
+    "securitySchemes": {
+      "api_key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle` for `stellar:pubnet`, and on `/settle` for a facilitator-delegated `upto` payment on any network; otherwise, for any other network, the header is not read. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
+      }
+    },
+    "schemas": {
+      "VerifyResponse": {
+        "type": "object",
+        "properties": {
+          "isValid": {
+            "type": "boolean",
+            "description": "Whether the payment meets the requirements and would settle now.",
+            "example": true
+          },
+          "invalidReason": {
+            "type": "string",
+            "description": "Why the payment was refused, as a stable code: an `invalid_exact_stellar_*` reason, `invalid_network`, or a `settle_exact_stellar_breaker_open_*` reason while settlements of this payer, recipient or asset keep failing on chain. Absent when `isValid` is true."
+          },
+          "invalidMessage": {
+            "type": "string",
+            "description": "The refusal in a sentence, for a person. Not stable: read `invalidReason` in code."
+          },
+          "payer": {
+            "type": "string",
+            "description": "The buyer's address, when the payment names one.",
+            "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded."
+          }
+        },
+        "required": ["isValid"],
+        "description": "The verdict of `/verify`."
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `search_model_unavailable`, `facilitator_unavailable`, `no_lease` or `shutting_down`.",
+            "example": "bad_request"
+          },
+          "param": {
+            "type": "string",
+            "description": "The query parameter a `400` or `503` from `/discovery/*` is about."
+          }
+        },
+        "required": ["error"],
+        "description": "Every answer that is not a `200`: a code, and for a bad query parameter its name."
+      },
+      "PaymentRequest": {
+        "type": "object",
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "enum": [2],
+            "description": "The protocol version. Only `2` is accepted.",
+            "example": 2
+          },
+          "paymentPayload": {
+            "$ref": "#/components/schemas/PaymentPayload"
+          },
+          "paymentRequirements": {
+            "$ref": "#/components/schemas/PaymentRequirements"
+          }
+        },
+        "required": ["x402Version", "paymentPayload", "paymentRequirements"],
+        "description": "The body of `/verify` and `/settle`: an x402 version 2 payment and the requirements it must meet."
+      },
+      "PaymentPayload": {
+        "type": "object",
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "enum": [2],
+            "description": "The protocol version the buyer paid under. Only `2` is accepted.",
+            "example": 2
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ResourceInfo"
+          },
+          "accepted": {
+            "$ref": "#/components/schemas/PaymentRequirements"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/StellarExactPayload"
+          },
+          "extensions": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Extension data the buyer's client echoes from the seller's `402` answer. With a `bazaar` entry, a successful settlement lists the resource in the catalog."
+          }
+        },
+        "required": ["x402Version", "accepted", "payload"],
+        "description": "What the buyer sent with its paid request, in the `PAYMENT-SIGNATURE` header: the requirement it chose and the transaction it signed. The seller passes it on unchanged."
+      },
+      "ResourceInfo": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The resource's address.",
+            "example": "https://api.example.com/weather"
+          },
+          "description": {
+            "type": "string",
+            "description": "What the resource does, in the seller's words. A catalog listing shows it, cut to 500 characters.",
+            "example": "Current temperature for a city"
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "The media type of the resource's answer. A catalog listing shows it.",
+            "example": "application/json"
+          },
+          "serviceName": {
+            "type": "string",
+            "description": "The seller's name for its service. A catalog listing shows it when it is 1 to 32 printable ASCII characters, and leaves it out otherwise."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Short tags for the service. A catalog listing keeps up to 5, each 1 to 32 printable ASCII characters and none twice, and leaves the rest out."
+          },
+          "iconUrl": {
+            "type": "string",
+            "description": "The address of the service's icon. A catalog listing shows it when it is an `https` address on a public host name, at most 2048 characters, and leaves it out otherwise."
+          }
+        },
+        "required": ["url"],
+        "description": "The resource the payment is for, as the seller described it."
+      },
+      "PaymentRequirements": {
+        "type": "object",
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "description": "The payment scheme. This facilitator settles `exact`.",
+            "example": "exact"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
+            "example": "stellar:testnet"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+$",
+            "description": "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",
+            "example": "10000"
+          },
+          "asset": {
+            "type": "string",
+            "description": "The token's contract address (`C…`): a Stellar Asset Contract or another SEP-41 token.",
+            "example": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+          },
+          "payTo": {
+            "type": "string",
+            "description": "The seller's address, which receives the payment. For a classic asset it must hold a trustline to it.",
+            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
+          },
+          "maxTimeoutSeconds": {
+            "type": "integer",
+            "description": "How long the buyer's signature may stay valid, in seconds. At most 300; a larger value is refused.",
+            "example": 300,
+            "minimum": 1
+          },
+          "extra": {
+            "type": ["object", "null"],
+            "additionalProperties": true,
+            "description": "Scheme data. `areFeesSponsored: true` says the facilitator pays the network fee, as `GET /supported` advertises.",
+            "example": {
+              "areFeesSponsored": true
+            }
+          }
+        },
+        "required": ["scheme", "network", "amount", "asset", "payTo", "maxTimeoutSeconds"],
+        "description": "What a payment must pay: one entry of the `accepts` list in the seller's `402` answer."
+      },
+      "StellarExactPayload": {
+        "type": "object",
+        "properties": {
+          "transaction": {
+            "type": "string",
+            "description": "The transaction the buyer built, as base64 XDR: one call of the token's `transfer`, with the buyer's signed authorization entry. The facilitator rebuilds it on an account of its own and pays its fee.",
+            "example": "AAAAAgAAAAA..."
+          }
+        },
+        "required": ["transaction"],
+        "description": "The `exact` scheme's payload on Stellar."
+      },
+      "SettleResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether the payment is final on chain and this call is the one that gets its success. Answered `true` once per payment.",
+            "example": true
+          },
+          "transaction": {
+            "type": "string",
+            "description": "The hash of the transaction, 64 hex digits. Empty when nothing was sent. On a failure it is the last hash stored for the payment, which may never have reached the network.",
+            "example": "3f1c8a6d2b9e4f70a1c5d8e2b7f4a9c0d3e6f1a2b5c8d7e0f9a4b3c2d1e0f6a7"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network the payment was for.",
+            "example": "stellar:testnet"
+          },
+          "payer": {
+            "type": "string",
+            "description": "The buyer's address.",
+            "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
+          },
+          "errorReason": {
+            "type": "string",
+            "description": "Why the payment did not settle, as a stable code: `settlement_pending`, a `settle_exact_stellar_*` reason, one of the checks' `invalid_exact_stellar_*` reasons, `invalid_network` or `unexpected_settle_error`. Absent on success."
+          },
+          "errorMessage": {
+            "type": "string",
+            "description": "The failure in a sentence, for a person. Not stable: read `errorReason` and `extra` in code."
+          },
+          "extra": {
+            "type": "object",
+            "properties": {
+              "retryable": {
+                "type": "boolean",
+                "description": "`true`: nothing was sent, so send the same payment again as it is. `false`: this payment ended, and a new one must be signed, but only once `expirationLedger` has closed."
+              },
+              "expirationLedger": {
+                "type": "integer",
+                "description": "The last ledger in which the buyer's signature is valid. Until it has closed, the payment can still land; a new payment signed before then could charge the buyer twice."
+              },
+              "resetsAt": {
+                "type": "string",
+                "format": "date-time",
+                "description": "With `settle_exact_stellar_quota_exhausted` only: when the account's payments for the month come back, the start of the next calendar month in UTC, as RFC 3339 without fractional seconds.",
+                "example": "2026-12-01T00:00:00Z"
+              }
+            },
+            "additionalProperties": true,
+            "description": "What to do after a failed settlement. Absent on success. A refusal by the checks carries `expirationLedger` alone. Absent too for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded."
+          }
+        },
+        "required": ["success", "transaction", "network"],
+        "description": "The outcome of `/settle`."
+      },
+      "DiscoveryResourcesResponse": {
+        "type": "object",
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "description": "The protocol version of the answer: `2`.",
+            "example": 2
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryResource"
+            },
+            "description": "The page's entries, in the order they were first listed. An entry that is refreshed keeps its place, so paging doesn't shift."
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": ["x402Version", "items", "pagination"],
+        "description": "One page of the catalog."
+      },
+      "DiscoveryResource": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "The kind of resource.",
+            "example": "http"
+          },
+          "resource": {
+            "type": "string",
+            "description": "The resource's address: request it, and it answers `402` with the same requirements.",
+            "example": "https://api.example.com/weather"
+          },
+          "x402Version": {
+            "type": "integer",
+            "description": "The protocol version the resource is paid under: `2`.",
+            "example": 2
+          },
+          "accepts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentRequirements"
+            },
+            "description": "What the resource asks for: the network, the asset, the price and the recipient, as last paid or as its `402` offered when the entry was seeded."
+          },
+          "description": {
+            "type": "string",
+            "description": "What the resource does, in the seller's words.",
+            "example": "Current temperature for a city"
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "The media type of the resource's answer.",
+            "example": "application/json"
+          },
+          "serviceName": {
+            "type": "string",
+            "description": "The seller's name for its service: 1 to 32 printable ASCII characters.",
+            "example": "Example Weather"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The seller's tags for the service: at most 5, each 1 to 32 printable ASCII characters.",
+            "example": ["weather", "forecast"]
+          },
+          "iconUrl": {
+            "type": "string",
+            "description": "The address of the service's icon: an `https` address on a public host name.",
+            "example": "https://api.example.com/icon.png"
+          },
+          "curated": {
+            "type": "boolean",
+            "description": "Whether the seller proved that `payTo` is its own: the host's `stellar.toml` lists the account, and the account's `home_domain` names the host. A proof counts for 30 days.",
+            "example": false
+          },
+          "lastUpdated": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When a settlement or the seed last added or refreshed the entry.",
+            "example": "2026-11-12T15:02:50.313Z"
+          },
+          "extensions": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The seller's `bazaar` declaration: `info` holds an example of the resource's input and output, and `schema` a JSON Schema of them, so an agent can build a request without reading any other documentation.",
+            "example": {
+              "bazaar": {
+                "info": {
+                  "input": {
+                    "type": "http",
+                    "method": "GET",
+                    "queryParams": {
+                      "city": "Warsaw"
+                    }
+                  },
+                  "output": {
+                    "type": "json",
+                    "example": {
+                      "city": "Warsaw",
+                      "tempC": 14
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": ["type", "resource", "x402Version", "accepts", "lastUpdated", "curated"],
+        "description": "A paid resource: where it is, what it costs and how to call it."
+      },
+      "Pagination": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "The limit used, after clamping.",
+            "example": 20
+          },
+          "offset": {
+            "type": "integer",
+            "description": "The offset used: how many matching entries the page skipped. `0` unless the request gave one.",
+            "example": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many entries the filters match, on every page together.",
+            "example": 1
+          }
+        },
+        "required": ["limit", "offset", "total"],
+        "description": "Where the page is among the entries the filters match."
+      },
+      "SearchDiscoveryResourcesResponse": {
+        "type": "object",
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "description": "The protocol version of the answer: `2`.",
+            "example": 2
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryResource"
+            },
+            "description": "The page's results, the best match first."
+          },
+          "partialResults": {
+            "type": "boolean",
+            "description": "`true` when resources that match by meaning may be missing: search ranked by words alone, or a new entry isn't ready for search by meaning yet.",
+            "example": false
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "description": "How many results this page holds.",
+                "example": 20
+              },
+              "cursor": {
+                "type": ["string", "null"],
+                "description": "Send it back as `cursor` for the next page. `null` on the last page."
+              }
+            },
+            "required": ["limit", "cursor"],
+            "description": "The page's size and where the next one starts."
+          }
+        },
+        "required": ["x402Version", "resources", "partialResults", "pagination"],
+        "description": "One page of search results."
+      },
+      "SupportedResponse": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupportedKind"
+            },
+            "description": "One entry per version, scheme and network."
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The extensions this address understands.",
+            "example": ["bazaar"]
+          },
+          "signers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The accounts that sign and pay the fees, by network id. A facilitator that runs alone, for one network, lists its address under `stellar:*`.",
+            "example": {
+              "stellar:testnet": ["GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP"],
+              "stellar:pubnet": ["GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK"]
+            }
+          }
+        },
+        "required": ["kinds", "extensions", "signers"],
+        "description": "What this address verifies and settles."
+      },
+      "SupportedKind": {
+        "type": "object",
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "description": "The protocol version: `2`.",
+            "example": 2
+          },
+          "scheme": {
+            "type": "string",
+            "description": "The payment scheme: `exact`.",
+            "example": "exact"
+          },
+          "network": {
+            "type": "string",
+            "description": "The network this kind is for, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`.",
+            "example": "stellar:testnet"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Scheme data. `areFeesSponsored: true`: the facilitator pays the network fee.",
+            "example": {
+              "areFeesSponsored": true
+            }
+          }
+        },
+        "required": ["x402Version", "scheme", "network"],
+        "description": "One thing this address verifies and settles: a protocol version, a scheme and a network."
+      },
+      "HealthStatus": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+            "example": true
+          },
+          "signer": {
+            "type": "string",
+            "enum": ["unchecked", "ok", "failed"],
+            "description": "Whether the instance's signing key works, from its last signature.",
+            "example": "ok"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether the instance has read its open settlements since it started.",
+            "example": true
+          },
+          "commit": {
+            "type": "string",
+            "description": "The build that answers, as a git commit.",
+            "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+          },
+          "error": {
+            "type": "string",
+            "description": "`unreachable`: the default network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent."
+          },
+          "network": {
+            "type": "string",
+            "description": "The default network, whose status the top level repeats and whose catalog `/discovery/*` reads without a `network`.",
+            "example": "stellar:testnet"
+          },
+          "networks": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NetworkHealth"
+            },
+            "description": "Each network's status, by its CAIP-2 id.",
+            "example": {
+              "stellar:testnet": {
+                "ready": true,
+                "signer": "ok",
+                "listed": true,
+                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+              },
+              "stellar:pubnet": {
+                "ready": true,
+                "signer": "ok",
+                "listed": true,
+                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+              }
+            }
+          }
+        },
+        "required": ["ready", "network", "networks"],
+        "description": "The status of every network, and the default network's on top."
+      },
+      "NetworkHealth": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+            "example": true
+          },
+          "signer": {
+            "type": "string",
+            "enum": ["unchecked", "ok", "failed"],
+            "description": "Whether the instance's signing key works, from its last signature.",
+            "example": "ok"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether the instance has read its open settlements since it started.",
+            "example": true
+          },
+          "commit": {
+            "type": "string",
+            "description": "The build that answers, as a git commit.",
+            "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
+          },
+          "error": {
+            "type": "string",
+            "description": "`unreachable`: the network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent.",
+            "example": "unreachable"
+          }
+        },
+        "required": ["ready"],
+        "description": "One network's status: whether `/settle` serves, whether its signing key works, and which build answers."
+      }
+    }
+  },
   "paths": {
     "/verify": {
       "post": {
@@ -64,11 +653,11 @@
             "description": "The body is not an x402 version 2 request: malformed JSON, a missing or mistyped field, an `amount` that is not digits, or a body nested too deeply",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "bad_request"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -77,11 +666,11 @@
             "description": "A request for `stellar:pubnet` without an active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for another scheme, a malformed key, an unknown key or a revoked one. Answered with `WWW-Authenticate: Bearer`. Nothing was checked, and the request counts in no rate limit",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "missing_api_key"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -90,11 +679,11 @@
             "description": "The body is larger than 65,536 bytes",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "payload_too_large"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -103,11 +692,11 @@
             "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON, not compressed",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "unsupported_media_type"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -116,11 +705,11 @@
             "description": "The caller is over its budget for this route. `Retry-After` gives the seconds until the window ends; the other routes still answer",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "too_many_requests"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -129,11 +718,11 @@
             "description": "An error of the facilitator's. Send the same request again",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -142,11 +731,11 @@
             "description": "The network's facilitator gave no answer. Send the same request again",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "facilitator_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -155,11 +744,11 @@
             "description": "No verdict. `rpc_unavailable`: no Stellar RPC judged the payment. `store_unavailable`: the refusal could not be recorded within 2 seconds, and answering it unrecorded would invite a second signature. Send the same request again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "rpc_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -205,11 +794,11 @@
             "description": "The body is not an x402 version 2 request: malformed JSON, a missing or mistyped field, an `amount` that is not digits, or a body nested too deeply",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "bad_request"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -218,11 +807,11 @@
             "description": "A request for `stellar:pubnet`, or for a facilitator-delegated `upto` payment on any network, without an active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for another scheme, a malformed key, an unknown key or a revoked one. Answered with `WWW-Authenticate: Bearer`. Nothing was settled, and the request counts in no rate limit",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "invalid_api_key"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -231,11 +820,11 @@
             "description": "The body is larger than 65,536 bytes",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "payload_too_large"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -244,11 +833,11 @@
             "description": "The body's charset or `Content-Encoding` is one the facilitator doesn't read. Send UTF-8 JSON, not compressed",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "unsupported_media_type"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -257,11 +846,11 @@
             "description": "The caller is over its budget for this route. `Retry-After` gives the seconds until the window ends; the other routes still answer",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "too_many_requests"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -270,11 +859,11 @@
             "description": "An error of the facilitator's. Send the same request again; never sign a new payment because of it. If the answer is then `settle_exact_stellar_already_settled`, the payment landed: its success was already answered, most likely in the answer you lost",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -283,11 +872,11 @@
             "description": "The network's facilitator gave no answer. The payment may have reached it and may still settle: send the same payment again, as it is, for the outcome. Don't have a new one signed. If the answer is then `settle_exact_stellar_already_settled`, the payment landed: its success was already answered, most likely in the answer you lost",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "facilitator_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -296,11 +885,11 @@
             "description": "This instance can't settle right now: `no_lease` or `shutting_down`. Nothing was read or settled: send the same request again after `Retry-After`",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "shutting_down"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -317,84 +906,84 @@
         "security": [{}],
         "parameters": [
           {
-            "name": "type",
-            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
             "required": false,
             "description": "The kind of resource, such as `http`.",
+            "example": "http",
+            "name": "type",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "http"
-          },
-          {
-            "name": "payTo",
-            "in": "query",
             "required": false,
             "description": "The address a resource is paid to: every resource of one seller.",
+            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+            "name": "payTo",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
-          },
-          {
-            "name": "network",
-            "in": "query",
             "required": false,
             "description": "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
+            "example": "stellar:testnet",
+            "name": "network",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "stellar:testnet"
-          },
-          {
-            "name": "scheme",
-            "in": "query",
             "required": false,
             "description": "A payment scheme one of the entry's offers accepts, such as `exact` or `upto`.",
+            "example": "exact",
+            "name": "scheme",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "exact"
-          },
-          {
-            "name": "extensions",
-            "in": "query",
             "required": false,
             "description": "The extension an entry carries. Every entry has `bazaar`.",
-            "schema": {
-              "type": "string",
-              "maxLength": 256
-            },
-            "example": "bazaar"
+            "example": "bazaar",
+            "name": "extensions",
+            "in": "query"
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "How many entries a page holds: 20 by default, at most 100. A larger value is clamped, and `pagination.limit` echoes the one used. `0` gives `total` alone.",
             "schema": {
               "type": "integer",
               "minimum": 0,
               "default": 20
             },
-            "example": 20
+            "required": false,
+            "description": "How many entries a page holds: 20 by default, at most 100. A larger value is clamped, and `pagination.limit` echoes the one used. `0` gives `total` alone.",
+            "example": 20,
+            "name": "limit",
+            "in": "query"
           },
           {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "description": "How many entries to skip: at most 1,000,000.",
             "schema": {
               "type": "integer",
               "minimum": 0,
               "maximum": 1000000,
               "default": 0
             },
-            "example": 0
+            "required": false,
+            "description": "How many entries to skip: at most 1,000,000.",
+            "example": 0,
+            "name": "offset",
+            "in": "query"
           }
         ],
         "responses": {
@@ -412,12 +1001,12 @@
             "description": "A parameter is malformed, and `param` names it: `limit` or `offset` not plain digits, `offset` above 1,000,000, a repeated parameter, a value over 256 characters or with a control character, a `network` that isn't CAIP-2, or a known name written otherwise (`type[]`, `payto`)",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "bad_request",
                   "param": "limit"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -426,11 +1015,11 @@
             "description": "The caller is over its budget for `/discovery`. `Retry-After` gives the seconds until the window ends",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "too_many_requests"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -439,11 +1028,11 @@
             "description": "An error of the facilitator's",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -452,11 +1041,11 @@
             "description": "The network's facilitator gave no answer. Send the same request again",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "facilitator_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -473,92 +1062,92 @@
         "security": [{}],
         "parameters": [
           {
-            "name": "query",
-            "in": "query",
-            "required": true,
-            "description": "What the resource should do, in words: at most 2,000 characters, and more than spaces.",
             "schema": {
               "type": "string",
               "maxLength": 2000
             },
-            "example": "weather forecast for a city"
+            "required": true,
+            "description": "What the resource should do, in words: at most 2,000 characters, and more than spaces.",
+            "example": "weather forecast for a city",
+            "name": "query",
+            "in": "query"
           },
           {
-            "name": "type",
-            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
             "required": false,
             "description": "The kind of resource, such as `http`.",
+            "example": "http",
+            "name": "type",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "http"
-          },
-          {
-            "name": "payTo",
-            "in": "query",
             "required": false,
             "description": "The address a resource is paid to: every resource of one seller.",
+            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+            "name": "payTo",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
-          },
-          {
-            "name": "network",
-            "in": "query",
             "required": false,
             "description": "The network whose catalog to read, as a CAIP-2 id: `stellar:pubnet` or `stellar:testnet`. Anything that isn't a CAIP-2 id is a `400`.",
+            "example": "stellar:testnet",
+            "name": "network",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "stellar:testnet"
-          },
-          {
-            "name": "scheme",
-            "in": "query",
             "required": false,
             "description": "A payment scheme one of the entry's offers accepts, such as `exact` or `upto`.",
+            "example": "exact",
+            "name": "scheme",
+            "in": "query"
+          },
+          {
             "schema": {
               "type": "string",
               "maxLength": 256
             },
-            "example": "exact"
-          },
-          {
-            "name": "extensions",
-            "in": "query",
             "required": false,
             "description": "The extension an entry carries. Every entry has `bazaar`.",
-            "schema": {
-              "type": "string",
-              "maxLength": 256
-            },
-            "example": "bazaar"
+            "example": "bazaar",
+            "name": "extensions",
+            "in": "query"
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "How many results a page holds: 20 by default, from 1 to 100. A value outside is clamped.",
             "schema": {
               "type": "integer",
               "minimum": 0,
               "default": 20
             },
-            "example": 20
+            "required": false,
+            "description": "How many results a page holds: 20 by default, from 1 to 100. A value outside is clamped.",
+            "example": 20,
+            "name": "limit",
+            "in": "query"
           },
           {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "description": "Where the next page starts: `pagination.cursor` of the page before, as it is.",
             "schema": {
               "type": "string",
               "maxLength": 4096
-            }
+            },
+            "required": false,
+            "description": "Where the next page starts: `pagination.cursor` of the page before, as it is.",
+            "name": "cursor",
+            "in": "query"
           }
         ],
         "responses": {
@@ -576,12 +1165,12 @@
             "description": "A parameter is missing or malformed, and `param` names it: no `query`, a value that is too long, repeated or holds a control character, `limit` not plain digits, a `network` that isn't CAIP-2, a known name written otherwise (`type[]`, `payto`), or a `cursor` that isn't one or that a different ranking wrote. After a refused `cursor`, search again without it",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "bad_request",
                   "param": "query"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -590,11 +1179,11 @@
             "description": "The caller is over its budget for `/discovery`. `Retry-After` gives the seconds until the window ends",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "too_many_requests"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -603,11 +1192,11 @@
             "description": "An error of the facilitator's",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "internal_error"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -616,11 +1205,11 @@
             "description": "The network's facilitator gave no answer. Send the same request again",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "facilitator_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -629,12 +1218,12 @@
             "description": "Search ranks by words alone for now, and the `cursor` comes from a page ranked by meaning. Send the same request again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "search_model_unavailable",
                   "param": "cursor"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -664,11 +1253,11 @@
             "description": "One network's facilitator gave no answer, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
                 "example": {
                   "error": "facilitator_unavailable"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -698,9 +1287,6 @@
             "description": "The default network is not ready: it is starting, stopping or gives no answer. Another network may still be ready",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HealthStatus"
-                },
                 "example": {
                   "ready": false,
                   "error": "unreachable",
@@ -717,598 +1303,12 @@
                       "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
                 }
               }
             }
-          }
-        }
-      }
-    }
-  },
-  "components": {
-    "securitySchemes": {
-      "api_key": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle` for `stellar:pubnet`, and on `/settle` for a facilitator-delegated `upto` payment on any network; otherwise, for any other network, the header is not read. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
-      }
-    },
-    "schemas": {
-      "PaymentRequest": {
-        "type": "object",
-        "description": "The body of `/verify` and `/settle`: an x402 version 2 payment and the requirements it must meet.",
-        "required": ["x402Version", "paymentPayload", "paymentRequirements"],
-        "properties": {
-          "x402Version": {
-            "type": "integer",
-            "enum": [2],
-            "description": "The protocol version. Only `2` is accepted.",
-            "example": 2
-          },
-          "paymentPayload": {
-            "$ref": "#/components/schemas/PaymentPayload"
-          },
-          "paymentRequirements": {
-            "$ref": "#/components/schemas/PaymentRequirements"
-          }
-        }
-      },
-      "PaymentPayload": {
-        "type": "object",
-        "description": "What the buyer sent with its paid request, in the `PAYMENT-SIGNATURE` header: the requirement it chose and the transaction it signed. The seller passes it on unchanged.",
-        "required": ["x402Version", "accepted", "payload"],
-        "properties": {
-          "x402Version": {
-            "type": "integer",
-            "description": "The protocol version the buyer paid under. Only `2` is accepted.",
-            "enum": [2],
-            "example": 2
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ResourceInfo"
-          },
-          "accepted": {
-            "$ref": "#/components/schemas/PaymentRequirements"
-          },
-          "payload": {
-            "$ref": "#/components/schemas/StellarExactPayload"
-          },
-          "extensions": {
-            "type": "object",
-            "description": "Extension data the buyer's client echoes from the seller's `402` answer. With a `bazaar` entry, a successful settlement lists the resource in the catalog.",
-            "additionalProperties": true
-          }
-        }
-      },
-      "StellarExactPayload": {
-        "type": "object",
-        "description": "The `exact` scheme's payload on Stellar.",
-        "required": ["transaction"],
-        "properties": {
-          "transaction": {
-            "type": "string",
-            "description": "The transaction the buyer built, as base64 XDR: one call of the token's `transfer`, with the buyer's signed authorization entry. The facilitator rebuilds it on an account of its own and pays its fee.",
-            "example": "AAAAAgAAAAA..."
-          }
-        }
-      },
-      "PaymentRequirements": {
-        "type": "object",
-        "description": "What a payment must pay: one entry of the `accepts` list in the seller's `402` answer.",
-        "required": ["scheme", "network", "amount", "asset", "payTo", "maxTimeoutSeconds"],
-        "properties": {
-          "scheme": {
-            "type": "string",
-            "description": "The payment scheme. This facilitator settles `exact`.",
-            "example": "exact"
-          },
-          "network": {
-            "type": "string",
-            "description": "The network, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`. `GET /supported` lists the ones this address serves.",
-            "example": "stellar:testnet"
-          },
-          "amount": {
-            "type": "string",
-            "pattern": "^\\d+$",
-            "description": "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",
-            "example": "10000"
-          },
-          "asset": {
-            "type": "string",
-            "description": "The token's contract address (`C…`): a Stellar Asset Contract or another SEP-41 token.",
-            "example": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
-          },
-          "payTo": {
-            "type": "string",
-            "description": "The seller's address, which receives the payment. For a classic asset it must hold a trustline to it.",
-            "example": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3"
-          },
-          "maxTimeoutSeconds": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "How long the buyer's signature may stay valid, in seconds. At most 300; a larger value is refused.",
-            "example": 300
-          },
-          "extra": {
-            "type": ["object", "null"],
-            "description": "Scheme data. `areFeesSponsored: true` says the facilitator pays the network fee, as `GET /supported` advertises.",
-            "additionalProperties": true,
-            "example": {
-              "areFeesSponsored": true
-            }
-          }
-        }
-      },
-      "ResourceInfo": {
-        "type": "object",
-        "description": "The resource the payment is for, as the seller described it.",
-        "required": ["url"],
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "The resource's address.",
-            "example": "https://api.example.com/weather"
-          },
-          "description": {
-            "type": "string",
-            "description": "What the resource does, in the seller's words. A catalog listing shows it, cut to 500 characters.",
-            "example": "Current temperature for a city"
-          },
-          "mimeType": {
-            "type": "string",
-            "description": "The media type of the resource's answer. A catalog listing shows it.",
-            "example": "application/json"
-          },
-          "serviceName": {
-            "type": "string",
-            "description": "The seller's name for its service. A catalog listing shows it when it is 1 to 32 printable ASCII characters, and leaves it out otherwise."
-          },
-          "tags": {
-            "type": "array",
-            "description": "Short tags for the service. A catalog listing keeps up to 5, each 1 to 32 printable ASCII characters and none twice, and leaves the rest out.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "iconUrl": {
-            "type": "string",
-            "description": "The address of the service's icon. A catalog listing shows it when it is an `https` address on a public host name, at most 2048 characters, and leaves it out otherwise."
-          }
-        }
-      },
-      "VerifyResponse": {
-        "type": "object",
-        "description": "The verdict of `/verify`.",
-        "required": ["isValid"],
-        "properties": {
-          "isValid": {
-            "type": "boolean",
-            "description": "Whether the payment meets the requirements and would settle now.",
-            "example": true
-          },
-          "invalidReason": {
-            "type": "string",
-            "description": "Why the payment was refused, as a stable code: an `invalid_exact_stellar_*` reason, `invalid_network`, or a `settle_exact_stellar_breaker_open_*` reason while settlements of this payer, recipient or asset keep failing on chain. Absent when `isValid` is true."
-          },
-          "invalidMessage": {
-            "type": "string",
-            "description": "The refusal in a sentence, for a person. Not stable: read `invalidReason` in code."
-          },
-          "payer": {
-            "type": "string",
-            "description": "The buyer's address, when the payment names one.",
-            "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
-          },
-          "extra": {
-            "type": "object",
-            "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
-            "additionalProperties": true
-          }
-        }
-      },
-      "SettleResponse": {
-        "type": "object",
-        "description": "The outcome of `/settle`.",
-        "required": ["success", "transaction", "network"],
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "description": "Whether the payment is final on chain and this call is the one that gets its success. Answered `true` once per payment.",
-            "example": true
-          },
-          "transaction": {
-            "type": "string",
-            "description": "The hash of the transaction, 64 hex digits. Empty when nothing was sent. On a failure it is the last hash stored for the payment, which may never have reached the network.",
-            "example": "3f1c8a6d2b9e4f70a1c5d8e2b7f4a9c0d3e6f1a2b5c8d7e0f9a4b3c2d1e0f6a7"
-          },
-          "network": {
-            "type": "string",
-            "description": "The network the payment was for.",
-            "example": "stellar:testnet"
-          },
-          "payer": {
-            "type": "string",
-            "description": "The buyer's address.",
-            "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
-          },
-          "errorReason": {
-            "type": "string",
-            "description": "Why the payment did not settle, as a stable code: `settlement_pending`, a `settle_exact_stellar_*` reason, one of the checks' `invalid_exact_stellar_*` reasons, `invalid_network` or `unexpected_settle_error`. Absent on success."
-          },
-          "errorMessage": {
-            "type": "string",
-            "description": "The failure in a sentence, for a person. Not stable: read `errorReason` and `extra` in code."
-          },
-          "extra": {
-            "type": "object",
-            "description": "What to do after a failed settlement. Absent on success. A refusal by the checks carries `expirationLedger` alone. Absent too for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
-            "additionalProperties": true,
-            "properties": {
-              "retryable": {
-                "type": "boolean",
-                "description": "`true`: nothing was sent, so send the same payment again as it is. `false`: this payment ended, and a new one must be signed, but only once `expirationLedger` has closed."
-              },
-              "expirationLedger": {
-                "type": "integer",
-                "description": "The last ledger in which the buyer's signature is valid. Until it has closed, the payment can still land; a new payment signed before then could charge the buyer twice."
-              },
-              "resetsAt": {
-                "type": "string",
-                "format": "date-time",
-                "description": "With `settle_exact_stellar_quota_exhausted` only: when the account's payments for the month come back, the start of the next calendar month in UTC, as RFC 3339 without fractional seconds.",
-                "example": "2026-12-01T00:00:00Z"
-              }
-            }
-          }
-        }
-      },
-      "SupportedResponse": {
-        "type": "object",
-        "description": "What this address verifies and settles.",
-        "required": ["kinds", "extensions", "signers"],
-        "properties": {
-          "kinds": {
-            "type": "array",
-            "description": "One entry per version, scheme and network.",
-            "items": {
-              "$ref": "#/components/schemas/SupportedKind"
-            }
-          },
-          "extensions": {
-            "type": "array",
-            "description": "The extensions this address understands.",
-            "items": {
-              "type": "string"
-            },
-            "example": ["bazaar"]
-          },
-          "signers": {
-            "type": "object",
-            "description": "The accounts that sign and pay the fees, by network id. A facilitator that runs alone, for one network, lists its address under `stellar:*`.",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "example": {
-              "stellar:testnet": ["GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP"],
-              "stellar:pubnet": ["GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK"]
-            }
-          }
-        }
-      },
-      "SupportedKind": {
-        "type": "object",
-        "description": "One thing this address verifies and settles: a protocol version, a scheme and a network.",
-        "required": ["x402Version", "scheme", "network"],
-        "properties": {
-          "x402Version": {
-            "type": "integer",
-            "description": "The protocol version: `2`.",
-            "example": 2
-          },
-          "scheme": {
-            "type": "string",
-            "description": "The payment scheme: `exact`.",
-            "example": "exact"
-          },
-          "network": {
-            "type": "string",
-            "description": "The network this kind is for, as a CAIP-2 id: `stellar:testnet` or `stellar:pubnet`.",
-            "example": "stellar:testnet"
-          },
-          "extra": {
-            "type": "object",
-            "description": "Scheme data. `areFeesSponsored: true`: the facilitator pays the network fee.",
-            "additionalProperties": true,
-            "example": {
-              "areFeesSponsored": true
-            }
-          }
-        }
-      },
-      "DiscoveryResourcesResponse": {
-        "type": "object",
-        "description": "One page of the catalog.",
-        "required": ["x402Version", "items", "pagination"],
-        "properties": {
-          "x402Version": {
-            "type": "integer",
-            "description": "The protocol version of the answer: `2`.",
-            "example": 2
-          },
-          "items": {
-            "type": "array",
-            "description": "The page's entries, in the order they were first listed. An entry that is refreshed keeps its place, so paging doesn't shift.",
-            "items": {
-              "$ref": "#/components/schemas/DiscoveryResource"
-            }
-          },
-          "pagination": {
-            "$ref": "#/components/schemas/Pagination"
-          }
-        }
-      },
-      "DiscoveryResource": {
-        "type": "object",
-        "description": "A paid resource: where it is, what it costs and how to call it.",
-        "required": ["type", "resource", "x402Version", "accepts", "lastUpdated", "curated"],
-        "properties": {
-          "type": {
-            "type": "string",
-            "description": "The kind of resource.",
-            "example": "http"
-          },
-          "resource": {
-            "type": "string",
-            "description": "The resource's address: request it, and it answers `402` with the same requirements.",
-            "example": "https://api.example.com/weather"
-          },
-          "x402Version": {
-            "type": "integer",
-            "description": "The protocol version the resource is paid under: `2`.",
-            "example": 2
-          },
-          "accepts": {
-            "type": "array",
-            "description": "What the resource asks for: the network, the asset, the price and the recipient, as last paid or as its `402` offered when the entry was seeded.",
-            "items": {
-              "$ref": "#/components/schemas/PaymentRequirements"
-            }
-          },
-          "description": {
-            "type": "string",
-            "description": "What the resource does, in the seller's words.",
-            "example": "Current temperature for a city"
-          },
-          "mimeType": {
-            "type": "string",
-            "description": "The media type of the resource's answer.",
-            "example": "application/json"
-          },
-          "serviceName": {
-            "type": "string",
-            "description": "The seller's name for its service: 1 to 32 printable ASCII characters.",
-            "example": "Example Weather"
-          },
-          "tags": {
-            "type": "array",
-            "description": "The seller's tags for the service: at most 5, each 1 to 32 printable ASCII characters.",
-            "items": {
-              "type": "string"
-            },
-            "example": ["weather", "forecast"]
-          },
-          "iconUrl": {
-            "type": "string",
-            "description": "The address of the service's icon: an `https` address on a public host name.",
-            "example": "https://api.example.com/icon.png"
-          },
-          "curated": {
-            "type": "boolean",
-            "description": "Whether the seller proved that `payTo` is its own: the host's `stellar.toml` lists the account, and the account's `home_domain` names the host. A proof counts for 30 days.",
-            "example": false
-          },
-          "lastUpdated": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When a settlement or the seed last added or refreshed the entry.",
-            "example": "2026-11-12T15:02:50.313Z"
-          },
-          "extensions": {
-            "type": "object",
-            "description": "The seller's `bazaar` declaration: `info` holds an example of the resource's input and output, and `schema` a JSON Schema of them, so an agent can build a request without reading any other documentation.",
-            "additionalProperties": true,
-            "example": {
-              "bazaar": {
-                "info": {
-                  "input": {
-                    "type": "http",
-                    "method": "GET",
-                    "queryParams": {
-                      "city": "Warsaw"
-                    }
-                  },
-                  "output": {
-                    "type": "json",
-                    "example": {
-                      "city": "Warsaw",
-                      "tempC": 14
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "Pagination": {
-        "type": "object",
-        "description": "Where the page is among the entries the filters match.",
-        "required": ["limit", "offset", "total"],
-        "properties": {
-          "limit": {
-            "type": "integer",
-            "description": "The limit used, after clamping.",
-            "example": 20
-          },
-          "offset": {
-            "type": "integer",
-            "description": "The offset used: how many matching entries the page skipped. `0` unless the request gave one.",
-            "example": 0
-          },
-          "total": {
-            "type": "integer",
-            "description": "How many entries the filters match, on every page together.",
-            "example": 1
-          }
-        }
-      },
-      "SearchDiscoveryResourcesResponse": {
-        "type": "object",
-        "description": "One page of search results.",
-        "required": ["x402Version", "resources", "partialResults", "pagination"],
-        "properties": {
-          "x402Version": {
-            "type": "integer",
-            "description": "The protocol version of the answer: `2`.",
-            "example": 2
-          },
-          "resources": {
-            "type": "array",
-            "description": "The page's results, the best match first.",
-            "items": {
-              "$ref": "#/components/schemas/DiscoveryResource"
-            }
-          },
-          "partialResults": {
-            "type": "boolean",
-            "description": "`true` when resources that match by meaning may be missing: search ranked by words alone, or a new entry isn't ready for search by meaning yet.",
-            "example": false
-          },
-          "pagination": {
-            "type": "object",
-            "description": "The page's size and where the next one starts.",
-            "required": ["limit", "cursor"],
-            "properties": {
-              "limit": {
-                "type": "integer",
-                "description": "How many results this page holds.",
-                "example": 20
-              },
-              "cursor": {
-                "type": ["string", "null"],
-                "description": "Send it back as `cursor` for the next page. `null` on the last page."
-              }
-            }
-          }
-        }
-      },
-      "NetworkHealth": {
-        "type": "object",
-        "description": "One network's status: whether `/settle` serves, whether its signing key works, and which build answers.",
-        "required": ["ready"],
-        "properties": {
-          "ready": {
-            "type": "boolean",
-            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
-            "example": true
-          },
-          "signer": {
-            "type": "string",
-            "enum": ["unchecked", "ok", "failed"],
-            "description": "Whether the instance's signing key works, from its last signature.",
-            "example": "ok"
-          },
-          "listed": {
-            "type": "boolean",
-            "description": "Whether the instance has read its open settlements since it started.",
-            "example": true
-          },
-          "commit": {
-            "type": "string",
-            "description": "The build that answers, as a git commit.",
-            "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
-          },
-          "error": {
-            "type": "string",
-            "description": "`unreachable`: the network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent.",
-            "example": "unreachable"
-          }
-        }
-      },
-      "HealthStatus": {
-        "type": "object",
-        "description": "The status of every network, and the default network's on top.",
-        "required": ["ready", "network", "networks"],
-        "properties": {
-          "ready": {
-            "type": "boolean",
-            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
-            "example": true
-          },
-          "signer": {
-            "type": "string",
-            "enum": ["unchecked", "ok", "failed"],
-            "description": "Whether the instance's signing key works, from its last signature.",
-            "example": "ok"
-          },
-          "listed": {
-            "type": "boolean",
-            "description": "Whether the instance has read its open settlements since it started.",
-            "example": true
-          },
-          "commit": {
-            "type": "string",
-            "description": "The build that answers, as a git commit.",
-            "example": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
-          },
-          "error": {
-            "type": "string",
-            "description": "`unreachable`: the default network's facilitator gave no answer, and `signer`, `listed` and `commit` are absent."
-          },
-          "network": {
-            "type": "string",
-            "description": "The default network, whose status the top level repeats and whose catalog `/discovery/*` reads without a `network`.",
-            "example": "stellar:testnet"
-          },
-          "networks": {
-            "type": "object",
-            "description": "Each network's status, by its CAIP-2 id.",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/NetworkHealth"
-            },
-            "example": {
-              "stellar:testnet": {
-                "ready": true,
-                "signer": "ok",
-                "listed": true,
-                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
-              },
-              "stellar:pubnet": {
-                "ready": true,
-                "signer": "ok",
-                "listed": true,
-                "commit": "7a5ce70d939fe39e4c651e97ff4efdf896165b13"
-              }
-            }
-          }
-        }
-      },
-      "Error": {
-        "type": "object",
-        "description": "Every answer that is not a `200`: a code, and for a bad query parameter its name.",
-        "required": ["error"],
-        "properties": {
-          "error": {
-            "type": "string",
-            "description": "A stable code: `bad_request`, `missing_api_key`, `invalid_api_key`, `not_found`, `payload_too_large`, `unsupported_media_type`, `too_many_requests`, `internal_error`, `rpc_unavailable`, `store_unavailable`, `search_model_unavailable`, `facilitator_unavailable`, `no_lease` or `shutting_down`.",
-            "example": "bad_request"
-          },
-          "param": {
-            "type": "string",
-            "description": "The query parameter a `400` or `503` from `/discovery/*` is about."
           }
         }
       }
