@@ -705,9 +705,32 @@ Decided by okarcz on 2026-12-21, before any code.
    with a wrong-key and a wrong-call refusal. Rejected for now: a hand-run link from a real passkey
    wallet.
 
-Open for the Implementation checkpoint: the verifier is only simulated, so no sent transaction
-renews its TTL. The deploy extends it to the network's maximum (ADR 0010 D10), and something must
-renew it before it is archived, or every C proof fails until a restore.
+6. **The verifier's TTL is watched, and renewed by hand.** It is only simulated, so no sent
+   transaction renews it. The deploy extends it to the network's maximum (ADR 0010 D10). The
+   facilitator reads its `liveUntilLedger` at start and every 24 hours, and logs
+   `link_verifier_ttl_low` (warn) under 30 days; an alarm counts that line over the last 24 hours,
+   so it stays raised between two readings. The runbook renews it by rerunning
+   `deploy-contract.sh`, which any account can pay. An archived verifier answers 503
+   `link_verifier_unavailable`, not `link_signature_invalid`. Daily, not hourly: the alarm fires 30
+   days ahead, so a day-old reading costs nothing. Rejected: the facilitator renewing it from the
+   fee account (the OpenBao key would sign a non-settlement, a second exception to 0036 decision
+   15), and a calendar step alone (a missed date shows up only as failing C proofs).
+7. **The signed call is `prove(challenge)`:** `require_auth_for_args` with the text as its one
+   argument, as ADR 0018 says. The payTo is a line of the text, and the facilitator checks the
+   entry's address. Rejected: plain `require_auth`, signing `[payTo, challenge]` (nothing safer).
+8. **The facilitator sets the entry's expiry ledger:** the latest ledger plus the challenge's five
+   minutes and a margin, so the entry works as given in any wallet. `/links/challenge` reads the
+   RPC for a `C…` payTo and answers 503 `rpc_unavailable` with `Retry-After` when it can't.
+   Neither the nonce nor the expiry is stored: the host checks the expiry, and the used-up
+   challenge row stops replays. Rejected: the wallet setting it (a wallet that signs the entry as
+   given gets `link_signature_invalid`).
+9. **The TTL reaches an alarm through a gauge** (found while coding, decided by okarcz on
+   2026-12-21). Decision 6's "an alarm counts the log line" doesn't fit: the facilitator's alarms
+   are rules on metrics, from the alarm rows in `infra/`. Each daily reading sets the
+   `link_verifier_ttl_ledgers` gauge (0 when the verifier can't be found), beside the log line;
+   the alarm row, its `docs/monitoring.md` section and its drill are task 0202. The first alarm
+   can't come sooner than about 180 days after the deploy. Rejected: the alarm in this PR (infra
+   and monitoring work in a payments PR), the log line alone (a calendar check, rejected in 6).
 
 ## Acceptance Criteria
 
