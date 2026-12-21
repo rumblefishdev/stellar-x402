@@ -34,8 +34,8 @@ zero-amount `upto` does to the catalog.
 - An `exact` payment of 0 is refused at `/verify`, so the catalog has never listed a resource
   nothing was paid for, apart from the operator's seed (ADR 0008). Whether a payment that moved
   nothing may add or refresh a listing is ADR 0008's question.
-- Until then a seller's `upto` offers reach the catalog only through the seed, which reads the
-  seller's own 402 (0155), and `scheme=upto` finds those.
+- Until then a seller's `upto` offers reach the catalog only from the seller's own 402, which
+  both the seed (0155) and an `exact` payment's check read whole, and `scheme=upto` finds those.
 
 ## Implementation
 

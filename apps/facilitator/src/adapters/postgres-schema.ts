@@ -470,11 +470,12 @@ CREATE TABLE payto_owners (
     // definition: the schemes that are strings of 1 to 256 characters, distinct and sorted, `{}`
     // when `accepts` isn't an array. A query's value is at most 256 characters too, and a seller's
     // offer may name a scheme of any length: one over about 2.7 KB would fail the GIN index, and
-    // with it the seller's listing, or this migration over a stored one. The fill is one statement, and the trigger comes after it so a row isn't computed
-    // twice: the column's ACCESS EXCLUSIVE lock holds to the commit, so no write slips between
-    // them. Measured locally on 18 with ~6 KB listings, it took 83 ms at mainnet's 1,553 entries
-    // and 949 ms at 20,000; past that the fill nears the 1 s statement timeout, and a catalog that
-    // size needs an online backfill (0080).
+    // with it the seller's listing, or this migration over a stored one. The fill is one
+    // statement, and the trigger comes after it so a row isn't computed twice: the column's ACCESS
+    // EXCLUSIVE lock holds to the commit, so no write slips between them. Measured locally on 18
+    // with ~6 KB listings, it took 83 ms at mainnet's 1,553 entries, about 450 ms at 10,000 and
+    // 949 ms at 20,000, near the 1 s statement timeout. Past about 10,000 entries it holds the
+    // lock past the 500 ms above, and a catalog that size needs an online backfill (0080).
     name: "0024_catalog_schemes",
     sql: `
 CREATE FUNCTION catalog_schemes(resource jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE

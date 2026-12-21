@@ -810,9 +810,10 @@ grace as a new claim, so a sweep doesn't end it while the call signs.
 
 Not yet: only the current fee account is signed for, so the fee account must not be rotated while
 delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
-catalog, though `scheme=upto` finds a seller's `upto` offers that the seed stored (0200), and
-`/supported` doesn't list `upto`. With the flag off, every `upto` payment
-is refused with `unsupported_scheme` before anything is recorded.
+catalog (0200), and `/supported` doesn't list `upto`. A listing still holds every offer of the
+seller's own 402, `upto` ones included, whether the seed or an `exact` payment's check read it,
+and `scheme=upto` finds those. With the flag off, every `upto` payment is refused with
+`unsupported_scheme` before anything is recorded.
 
 ## `/settle` answers
 
