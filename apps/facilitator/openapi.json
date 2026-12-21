@@ -728,7 +728,7 @@
       "api_key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle`, on testnet and mainnet alike; each network has keys of its own. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
+        "description": "The seller's API key, `x402_` and 43 characters, sent as `Authorization: Bearer <key>`. Required on `/verify` and `/settle`, on testnet and mainnet alike. One key is for both networks; for now a key from the dashboard works on testnet only. One active key per account, from the dashboard at `https://sorobanscan.com/api/dashboard/x402`. A revoked key stops working from the next request."
       }
     },
     "schemas": {

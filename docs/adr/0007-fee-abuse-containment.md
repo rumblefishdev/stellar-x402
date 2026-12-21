@@ -6,8 +6,9 @@
   the budgets bound), 2026-11-03 (task 0024: API keys on pubnet, and the floor at 5 XLM for
   task 0027's alarms), 2026-11-13 (task 0105: how a key is checked and counted), 2026-11-23
   (task 0107: each account's quota and fee budget), 2026-12-04 (task 0126: the rule in
-  either network's process, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-15 (task
-  0010: a fixed fee bid that does not rise with the queue; task 0171: testnet requires an API key)
+  either network's process, [ADR 0016](0016-a-facilitator-per-network.md)), 2026-12-15 (task
+  0010: a fixed fee bid that does not rise with the queue; task 0171: testnet requires an API key),
+  and 2026-12-21 (task 0196: one key for both networks)
 
 ## Context
 
@@ -259,11 +260,15 @@ stellar-prices-api's plans. Decided by akot with it:
   its quota on testnet, not first on mainnet, and both networks run the same path. It replaces
   "Testnet ignores a key" in the amendment of 2026-11-03.
 - **Testnet stays free**, within the free plan: 1,000 payments a month, the same as pubnet's.
-- **Each network has a registry of its own,** so neither facilitator needs the other's database (ADR
-  0016). A key issued for testnet alone spends nothing on mainnet. The keys issued before the portal
-  opens on mainnet are copied there (task 0196), so those work on both.
+- **One key works on both networks** (decided 2026-12-21). The registry gets a database of its own,
+  and each network's database holds a read-only copy, so neither facilitator needs the other's
+  database (ADR 0016). Until task 0196 builds it, each network reads its own registry and the portal
+  writes testnet's alone, so its keys work on testnet only; they move to the common registry
+  unchanged.
+- **The plan is one for both networks, its payments are counted on each** (decided 2026-12-21): 1,000
+  payments on testnet take nothing from mainnet's 1,000.
 - **There is no transition period.** The requirement starts once the sellers the team runs send a
-  testnet key; until then it isn't deployed.
+  key; until then it isn't deployed.
 - **The payer, `payTo`, asset and tier budgets bound no payment any more**, since they are for a
   settlement without a key. The shared-budget residual accepted on testnet goes with them: there
   too, it moves to the free tier.

@@ -1718,8 +1718,8 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. A plan holds on one network only, and the hub's tab reads testnet's
-   database until the portal serves mainnet (0196).
+   plan is the same command. An account's plan is one for both networks (0196); until they
+   share a registry, set it on each. The hub's tab reads testnet's database until then.
 
    `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
    owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
@@ -1907,7 +1907,7 @@ pin.
 ## The portal's backend
 
 The backend of x402's API keys (`apps/portal`, task 0106): it issues, shows and revokes a seller's
-testnet key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
+key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
 `https://sorobanscan.com/api`) signs members in with Discord and shows them an x402 tab. Its
 backend calls this one server to server, at `https://x402-portal.sorobanscan.com/api/hub/v1/`,
 with a token on each call that lives 60 seconds and names one account and one act (`read`,
@@ -1922,7 +1922,7 @@ playbook makes and which holds only the two, and it reaches testnet's database o
 restarts the facilitator, and a facilitator deploy never restarts it.
 
 It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
-it issues so that the hub can show the key again. Until the portal opens on mainnet (0196) both
+it issues so that the hub can show the key again. Until the networks share a registry (0196) both
 are testnet's. The facilitator asks for these keys there, so sellers pay with them.
 
 ```sh

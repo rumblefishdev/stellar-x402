@@ -15,7 +15,7 @@
   network's catalog holds only that network's listings) and 2026-12-04 (task 0126: a process and
   a PostgreSQL server per network, [ADR 0016](0016-a-facilitator-per-network.md)) and 2026-12-14
   (task 0126: issued API keys move to pubnet's registry) and 2026-12-15 (task 0171: testnet's
-  registry is read too)
+  registry is read too) and 2026-12-21 (task 0196: one registry for both networks)
 
 ## Context
 
@@ -65,8 +65,9 @@ The first version of this ADR assumed ECS Fargate and RDS; it is in git history.
       has a database (0106 decision 19). _Since 2026-12-14:_ those keys move to pubnet's registry
       unchanged when the portal does (task 0171), since the API hub offers them for mainnet.
       _Since 2026-12-15:_ testnet requires a key too (ADR 0007), so each network's registry is read
-      for its own payments. The keys issued so far stay in testnet's and are copied to pubnet's
-      (task 0196).
+      for its own payments. _Since 2026-12-21_ a key is for both networks: the registry gets a
+      database of its own, and each network's database holds a read-only copy of `api_keys` and
+      `account_plans` (task 0196). Until that is built, the keys issued so far stay in testnet's.
     - Beside it, `api_key_copies` (task 0106, migration `0014`) holds a sealed copy of each key
       the portal issues, so the API hub can show it again: AES-256-GCM under the portal's
       `KEY_ENCRYPTION_KEY`, which the database never holds, bound to the key's owner and hash,

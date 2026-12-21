@@ -306,7 +306,7 @@ listens() {
 listens tc x402-router-testnet x402-metrics-testnet
 listens pc x402-router-pubnet x402-metrics-pubnet
 
-# An API key of one unit's own registry: each network has keys of its own.
+# An API key of one unit's own registry: until task 0196 each network reads its own.
 issue_key() {
   $1 exec -T facilitator node dist/keys.js issue rehearsal | sed -n 's/^key: //p'
 }

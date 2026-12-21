@@ -49,7 +49,7 @@ document too.
 ## Callers and rate limits
 
 A `/verify` or `/settle` request requires an API key on testnet and pubnet alike (0105, "API keys"
-below), each network its own; `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
+below), the same key on both; `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
@@ -103,8 +103,9 @@ one without the lease, answers with a 503. `/supported` has no limit.
 
 A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
 `stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
-0105). Each network has keys of its own, in its own registry. The rule follows the network the request names,
-not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
+0105). One key is for both networks; until they share a registry (task 0196), each reads its own,
+and the portal writes testnet's alone, so its keys work on testnet only. The rule follows the network
+the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:

@@ -14,7 +14,7 @@ a payment it needs an API key, on testnet too, which your server sends (step 2).
 
 ## What you need
 
-- A testnet API key of the facilitator, from [sorobanscan.com/api](https://sorobanscan.com/api/).
+- An API key of the facilitator, from [sorobanscan.com/api](https://sorobanscan.com/api/).
   Keep it on your server, like any secret.
 - Node 22 and pnpm, for the TypeScript examples. Other languages work too: the steps that need code
   name what the code must do. In Rust, [the Rust seller's page](../guides/rust-seller.md) takes

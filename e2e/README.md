@@ -26,7 +26,7 @@ the same buyer, such as another `pnpm e2e` or `apps/mcp-local/e2e`.
 | `E2E_API_KEY`         | none; the payments area needs one          |
 | `E2E_COMMIT`          | unset: any commit                          |
 
-`E2E_API_KEY` is a testnet API key of the facilitator under test: `/verify` and `/settle` refuse a
+`E2E_API_KEY` is an API key of the facilitator under test: `/verify` and `/settle` refuse a
 payment without one. The MCP area needs none, since the seller it pays sends its own.
 
 `E2E_FACILITATOR_URL` points the service, payment and catalog areas at another facilitator, such

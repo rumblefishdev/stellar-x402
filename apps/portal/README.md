@@ -37,7 +37,7 @@ can lose that row in a race with its next payment: it then shows fewer payments 
 facilitator counts, until a later payment of the account writes the row again. What the
 facilitator refuses is unaffected: its count reads the payments themselves. It is `null` when the
 plan or the count can't be read (logged as `hub_usage_unavailable`), and the key is answered all
-the same. Until the portal opens on mainnet (0196) it counts testnet's payments.
+the same. Until the networks share a registry (0196) it counts testnet's payments.
 
 ### Errors
 

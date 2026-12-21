@@ -618,7 +618,7 @@ covered here.
   Cloudflare gives no thresholds for it.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
-  behind it and may get a 500. Each network has a process and a registry of its own, so a flood on
+  behind it and may get a 500. Each network has a process and a database of its own, so a flood on
   testnet holds up no mainnet payment. Counting these requests by IP would stop it, but one caller without a key could then lock out
   every seller behind its address, as sellers on Cloudflare Workers are (0060). A budget of their
   own for refused requests has the same fault if it is checked before the read, and spares no read
@@ -824,20 +824,16 @@ plaintext.
 - **Attack:** A seller's client sends its key on every `/verify` and `/settle`, whatever the network
   (`createAuthHeaders` in `@x402/core` isn't told the network). Whoever runs code in testnet's
   container could collect the keys and use them on mainnet.
-- **Mitigation:** Each network has a registry of its own, so a key issued for testnet alone isn't
-  valid on mainnet. Two kinds of seller are exposed: one that sends its mainnet key to testnet, and
-  one whose key is copied to mainnet's registry when the portal opens there (decided 2026-12-18,
-  task 0196), until it takes a new one. With `exact`, a key moves no funds: it spends its
-  owner's budgets, and is revoked
-  as in "A key leaks". Testnet's container is read-only, has no capabilities and doesn't run as
+- **Mitigation:** With `exact`, a key moves no funds: it spends its owner's budgets, and is revoked
+  as in "A key leaks". Until the networks share a registry (task 0196), the portal's keys aren't
+  valid on mainnet. Testnet's container is read-only, has no capabilities and doesn't run as
   root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
   network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be
   checked on the server itself, task 0171).
-- **Residual risk:** Accepted (2026-12-15): the router passes a key on to both networks, as both
-  require one. A seller on both networks with one SDK client sends testnet its mainnet key, since
-  the client sends its one key whatever the network. A break-in can also write to testnet's registry
-  ("The registry or its backup is read"): a key added there would reach mainnet if those rows are
-  ever copied, unless they are checked first (task 0171).
+- **Residual risk:** Accepted (2026-12-15): one key works on both networks (decided
+  2026-12-21), so once they share a registry, a key read on testnet works on mainnet too. A break-in
+  can also write to testnet's registry ("The registry or its backup is read"): a key added there would reach mainnet when those
+  rows move to the common registry, unless they are checked first (task 0196).
 
 #### Code runs in the router's container
 
