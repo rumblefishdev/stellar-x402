@@ -89,7 +89,11 @@ ansible-playbook -i inventory.ini playbook.yaml
 It enables the units, mainnet's included, and starts only the timers of the watchdogs, the host
 probe and the rotation; `x402@pubnet` stays skipped until its first deploy (Mainnet's unit). A changed unit or compose file takes
 effect at that unit's next restart; a restart of `x402@testnet` drains it, so plan it like a
-deploy.
+deploy. A run that changes a facilitator's addresses or names on the router's or the metrics
+agent's network (task 0191) restarts the metrics agent at its end, so until each running
+facilitator restarts (`x402@testnet`, and `x402@pubnet` if it runs), the agent finds no target
+there and `target-down` fires. An image from before task 0191's `METRICS_HOST` keeps `/metrics` on
+the router's address, where the agent doesn't look: deploy the newer image, or the alarm stays.
 
 **A run that stops part way** leaves some files new and some old, and systemd may still hold the
 old units: a unit and the compose file or script it names can then disagree until the next run.

@@ -471,7 +471,9 @@ One request or one stop must never outlast the layer in front of it:
   the router's network (`LISTEN_HOST`), and `/metrics` only on its address on the metrics agent's
   (`METRICS_HOST`), so only the router reaches the routes. Its other networks (the database's, the
   search model's, the route out) and what shares them (the portal, the search model, pgBackRest)
-  reach neither port (task 0191). Never another network's facilitator, and never the network where
+  reach neither port (task 0191). Linux takes a packet for that address on any of the container's
+  interfaces, so this holds because none of those services can build its own packets or routes:
+  each drops every capability (`cap_drop: [ALL]`). Never another network's facilitator, and never the network where
   the tunnel reaches the router (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with
   sorobanscan and the Prices API, so the in-app limits (AD-11, AD-18) carry the load. Mainnet
