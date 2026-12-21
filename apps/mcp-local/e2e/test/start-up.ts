@@ -20,7 +20,27 @@ describe("start-up", () => {
       ],
       ["e", base({ STELLAR_X402_NETWORK: "" }), "STELLAR_X402_NETWORK"],
       // Mainnet has no RPC to fall back to.
-      ["f", paying({ STELLAR_X402_NETWORK: "stellar:pubnet" }), "STELLAR_X402_RPC_URL is required"],
+      [
+        "f",
+        paying({ STELLAR_X402_NETWORK: "stellar:pubnet", STELLAR_X402_ALLOW_INSECURE_LOCAL: "0" }),
+        "STELLAR_X402_RPC_URL is required",
+      ],
+      // http to this machine is for tests only.
+      [
+        "n",
+        paying({ STELLAR_X402_NETWORK: "stellar:pubnet" }),
+        "STELLAR_X402_ALLOW_INSECURE_LOCAL must be 0",
+      ],
+      // A testnet RPC given to a mainnet server.
+      [
+        "o",
+        paying({
+          STELLAR_X402_NETWORK: "stellar:pubnet",
+          STELLAR_X402_ALLOW_INSECURE_LOCAL: "0",
+          STELLAR_X402_RPC_URL: "https://soroban-testnet.stellar.org",
+        }),
+        "STELLAR_X402_RPC_URL is an RPC of another network",
+      ],
       ["g", paying({ STELLAR_X402_MAX_PER_CALL: "1e3" }), "STELLAR_X402_MAX_PER_CALL"],
       ["h", base({ STELLAR_X402_TIMEOUT_MS: "0" }), "STELLAR_X402_TIMEOUT_MS"],
       ["i", base({ STELLAR_X402_MAX_PERCALL: "10" }), "STELLAR_X402_MAX_PERCALL"],

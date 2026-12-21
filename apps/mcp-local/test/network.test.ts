@@ -111,6 +111,28 @@ describe("the network setting", () => {
   });
 });
 
+describe("the setting for a seller on this machine", () => {
+  it("is refused on mainnet", () => {
+    const env = {
+      ...BROWSING,
+      STELLAR_X402_NETWORK: "stellar:pubnet",
+      STELLAR_X402_ALLOW_INSECURE_LOCAL: "1",
+    };
+    expect(() => loadConfig(env)).toThrow(
+      "STELLAR_X402_ALLOW_INSECURE_LOCAL must be 0 on stellar:pubnet",
+    );
+  });
+
+  it("is taken on testnet", () => {
+    const env = {
+      ...BROWSING,
+      STELLAR_X402_NETWORK: "stellar:testnet",
+      STELLAR_X402_ALLOW_INSECURE_LOCAL: "1",
+    };
+    expect(loadConfig(env).allowInsecureLocal).toBe(true);
+  });
+});
+
 describe("the RPC URL setting", () => {
   it.each([undefined, ""])("is required to pay on mainnet: %j", (url) => {
     const env = { ...PAYING, STELLAR_X402_NETWORK: "stellar:pubnet", STELLAR_X402_RPC_URL: url };
@@ -180,10 +202,11 @@ describe.each([TESTNET, PUBNET])(
         STELLAR_X402_NETWORK: network,
         STELLAR_X402_RPC_URL: rpcUrl,
         STELLAR_X402_STATE_DIR: stateDir,
-        STELLAR_X402_ALLOW_INSECURE_LOCAL: "1",
       });
       const server = createServer({
         ...config,
+        // The fake seller and catalog run on this machine, over http.
+        allowInsecureLocal: true,
         discoveryUrl: catalog.url,
         log: () => {},
         payment: { ...payment!, signer: fakeSigner(BUYER) },

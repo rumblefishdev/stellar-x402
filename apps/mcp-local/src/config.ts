@@ -94,6 +94,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
   if (network === STELLAR_NETWORKS.pubnet && vars.STELLAR_X402_RPC_URL?.startsWith("http://")) {
     throw new Error(`STELLAR_X402_RPC_URL must start with https:// on ${network}.`);
   }
+  // http to this machine is for a seller run in tests; on mainnet it would carry real payments.
+  if (network === STELLAR_NETWORKS.pubnet && vars.STELLAR_X402_ALLOW_INSECURE_LOCAL === "1") {
+    throw new Error(`STELLAR_X402_ALLOW_INSECURE_LOCAL must be 0 on ${network}.`);
+  }
   const config: CliConfig = {
     network,
     discoveryUrl: vars.STELLAR_X402_DISCOVERY_URL,
