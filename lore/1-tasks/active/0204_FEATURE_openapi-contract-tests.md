@@ -2,7 +2,8 @@
 id: "0204"
 title: "Check the facilitator's and the router's real answers against openapi.json"
 type: FEATURE
-status: backlog
+status: active
+owner: karolkow
 related_adr: ["0016"]
 related_tasks: ["0197"]
 tags: ["facilitator", "router", "docs", "effort-medium", "priority-medium"]
@@ -14,6 +15,10 @@ history:
     note: >
       Spawned after #409 merged: the router now serves openapi.json to the API hub, and only the
       list of routes is compared with the code.
+  - date: 2026-12-21
+    status: active
+    who: karolkow
+    note: Started.
 ---
 
 # Check the facilitator's and the router's real answers against openapi.json
