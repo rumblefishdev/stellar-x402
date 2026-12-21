@@ -1,9 +1,11 @@
 {
   "network": "stellar:testnet",
   "rpc": "https://soroban-testnet.stellar.org",
-  "verifier": "CCIO4KZOHLCHRI4IFYWTPFPEBDP5PVPQGJT3V7YRPCI6LUZDLNFEKUFK",
-  "wallet": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
-  "ranAt": "2026-12-21T14:58:00.506Z",
+  "verifier": "CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ",
+  "verifierWasm": "ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894",
+  "canonical": true,
+  "wallet": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
+  "ranAt": "2026-12-21T15:56:05.361Z",
   "passed": true,
   "steps": [
     {
@@ -11,7 +13,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
+        "payTo": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
         "owner": "operator:links-c-live",
         "moved": false
       },
@@ -21,10 +23,10 @@
     {
       "step": "1a. the stored link",
       "link": {
-        "payTo": "CDVC4EVOXJ4RGYAONCZLTGKJ34SFKXA3DU763WC3H7ORDOH5VMD6KD2H",
+        "payTo": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
         "owner": "operator:links-c-live",
         "proof": "c_verifier",
-        "linkedAt": 1797865078727
+        "linkedAt": 1797868563222
       },
       "ok": true
     },

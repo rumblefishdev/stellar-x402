@@ -1140,7 +1140,8 @@ medium threshold. A payTo whose master key is retired, or below medium in a mult
 this way. On testnet the operator can link such a payTo with `keys link`; **on mainnet it can't
 link at all**, so it can't take facilitator-delegated `upto` payments there: an operator's link
 doesn't count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
-Self-managed `upto` and `exact` need no link.
+Neither can a contract payTo link on mainnet until a link verifier is deployed there (task 0038):
+it gets `link_payto_not_supported`. Self-managed `upto` and `exact` need no link.
 
 ### A contract payTo
 
@@ -1165,8 +1166,12 @@ The verifier is immutable, one per network (`LINK_VERIFIER` in `src/links/c-proo
 `LINK_VERIFIER_CONTRACT` overrides it). A network without one answers a contract payTo
 `link_payto_not_supported`. Since it is only simulated, no transaction renews its TTL: the
 facilitator reads it at start and daily, warns `link_verifier_ttl_low` under 30 days left, and sets
-the `link_verifier_ttl_ledgers` gauge. The runbook renews it ("The link verifier's TTL"). An
-archived verifier answers 503 `link_verifier_unavailable`; the same proof links once it is renewed.
+the `link_verifier_ttl_ledgers` gauge. The runbook renews it ("The link verifier's TTL"). Since
+Protocol 23 a simulation restores archived entries itself, so an archived verifier, or an archived
+payTo, still proves. A verifier that isn't on the ledger (after a testnet reset, or a wrong
+`LINK_VERIFIER_CONTRACT`), or an RPC that asks for a restore by hand, answers 503
+`link_verifier_unavailable`: the operator fixes it, and the seller then asks for a new challenge,
+since the entry and the challenge expire within minutes.
 
 ### Unlinking
 
@@ -1176,25 +1181,24 @@ since `keys unlink` is refused off testnet too.
 
 ### Errors, logs and settings
 
-| `error`                     | Status | Meaning                                                                      |
-| --------------------------- | ------ | ---------------------------------------------------------------------------- |
-| `missing_api_key`           | 401    | no `Authorization: Bearer` key                                               |
-| `invalid_api_key`           | 401    | the key isn't active                                                         |
-| `bad_request`               | 400    | a field is missing or isn't a string, or `payTo` isn't an address            |
-| `invalid_network`           | 400    | `network` isn't one this facilitator serves                                  |
-| `link_payto_not_supported`  | 400    | a contract payTo on a network with no link verifier                          |
-| `link_challenge_unknown`    | 400    | no open challenge has this nonce: never issued, used, replaced or deleted    |
-| `link_challenge_expired`    | 400    | the challenge's five minutes are over; ask for a new one (see below)         |
-| `link_owner_mismatch`       | 403    | the challenge was issued to another key's owner                              |
-| `link_owner_changed`        | 409    | the payTo's owner changed since the challenge; ask for a new one             |
-| `link_payto_mismatch`       | 400    | the challenge was issued for another payTo                                   |
-| `link_signature_invalid`    | 400    | not the payTo's SEP-53 signature, or a contract payTo's authorization, of it |
-| `link_payto_not_found`      | 400    | the payTo has no account on this network                                     |
-| `link_master_key_too_weak`  | 400    | the payTo's master key is retired or below its medium threshold              |
-| `link_auth_entry_invalid`   | 400    | a contract payTo's `authEntry` isn't the entry issued for its challenge      |
-| `link_payto_archived`       | 400    | the contract payTo, or its code, is archived; restore it and prove again     |
-| `rpc_unavailable`           | 503    | the ledger couldn't be read; send the same request again after `Retry-After` |
-| `link_verifier_unavailable` | 503    | the link verifier is archived; send the same proof again after `Retry-After` |
+| `error`                     | Status | Meaning                                                                       |
+| --------------------------- | ------ | ----------------------------------------------------------------------------- |
+| `missing_api_key`           | 401    | no `Authorization: Bearer` key                                                |
+| `invalid_api_key`           | 401    | the key isn't active                                                          |
+| `bad_request`               | 400    | a field is missing (`signature` for `G…`, `authEntry` for `C…`) or malformed  |
+| `invalid_network`           | 400    | `network` isn't one this facilitator serves                                   |
+| `link_payto_not_supported`  | 400    | a contract payTo on a network with no link verifier                           |
+| `link_challenge_unknown`    | 400    | no open challenge has this nonce: never issued, used, replaced or deleted     |
+| `link_challenge_expired`    | 400    | the challenge's five minutes are over; ask for a new one (see below)          |
+| `link_owner_mismatch`       | 403    | the challenge was issued to another key's owner                               |
+| `link_owner_changed`        | 409    | the payTo's owner changed since the challenge; ask for a new one              |
+| `link_payto_mismatch`       | 400    | the challenge was issued for another payTo                                    |
+| `link_signature_invalid`    | 400    | not the payTo's SEP-53 signature, or a contract payTo's authorization, of it  |
+| `link_payto_not_found`      | 400    | the payTo has no account, or no contract, on this network                     |
+| `link_master_key_too_weak`  | 400    | the payTo's master key is retired or below its medium threshold               |
+| `link_auth_entry_invalid`   | 400    | a contract payTo's `authEntry` isn't the entry issued for its challenge       |
+| `rpc_unavailable`           | 503    | the ledger couldn't be read; send the same request again after `Retry-After`  |
+| `link_verifier_unavailable` | 503    | the proof can't be checked now (see "A contract payTo"); retry, then ask anew |
 
 A late proof usually gets `link_challenge_unknown`, not `link_challenge_expired`: issuing any
 challenge deletes the expired ones, so `expired` comes only when none was issued since.
@@ -1205,7 +1209,7 @@ a proof refused for its body (`bad_request`, `invalid_network`, `link_payto_not_
 logged, nor is a refused challenge. A linked proof names the owner a move took the link from
 (`previous`); a contract payTo's refused proof carries the simulation's error (`detail`). A
 request whose account or ledger couldn't be read is `link_rpc_unavailable` (warn), and a proof
-that met an archived verifier `link_verifier_unavailable` (warn). They never hold the challenge's
+whose verifier couldn't check it `link_verifier_unavailable` (warn, with why in `detail`). They never hold the challenge's
 text, the signature or the entry.
 
 | Setting                  | Default                            | Meaning                                           |

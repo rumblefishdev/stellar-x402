@@ -217,19 +217,25 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
     });
   });
 
-  it("answers the verifier unavailable when its instance is archived, the payTo archived otherwise", async () => {
-    expect(
-      await check(signed(), deps({ simulate: vi.fn(async () => restore(instanceKey(VERIFIER))) })),
-    ).toEqual({
+  it("answers the verifier unavailable, simulating nothing, when the verifier isn't on the ledger", async () => {
+    const d = deps({ contractExists: vi.fn(async (address: string) => address !== VERIFIER) });
+    expect(await check(signed(), d)).toEqual({
       unavailable: "link_verifier_unavailable",
-      detail: "the verifier's instance is archived",
+      detail: "the verifier isn't on the ledger",
     });
-    expect(
-      await check(signed(), deps({ simulate: vi.fn(async () => restore(instanceKey(PAY_TO))) })),
-    ).toEqual({
-      refusal: "link_payto_archived",
-      detail: "the payTo's contract or code is archived",
-    });
+    expect(d.contractExists).toHaveBeenCalledWith(PAY_TO);
+    expect(d.contractExists).toHaveBeenCalledWith(VERIFIER);
+    expect(d.simulate).not.toHaveBeenCalled();
+  });
+
+  it("answers the verifier unavailable when the RPC asks for a restore by hand, whatever is archived", async () => {
+    // Since Protocol 23 a simulation restores archived entries itself; the preamble is the RPC's
+    // fallback, and the proof can't be judged until someone restores them.
+    for (const key of [instanceKey(VERIFIER), instanceKey(PAY_TO)])
+      expect(await check(signed(), deps({ simulate: vi.fn(async () => restore(key)) }))).toEqual({
+        unavailable: "link_verifier_unavailable",
+        detail: "the RPC asks for a restore",
+      });
   });
 
   it("lets an RPC that gave no answer through, for the route's 503", async () => {

@@ -35,14 +35,15 @@ export const AUTH_ENTRY_LEDGERS = Math.ceil(CHALLENGE_TTL_MS / 5_000) + 12;
 
 /** Why a contract payTo's proof links nothing; each is the error code `/links/proof` answers. */
 export type CProofRefusal =
-  | "link_auth_entry_invalid"
-  | "link_signature_invalid"
-  | "link_payto_not_found"
-  | "link_payto_archived";
+  "link_auth_entry_invalid" | "link_signature_invalid" | "link_payto_not_found";
 
 /**
- * The outcome of {@link checkCProof}: linked (`undefined`), a refusal of the proof, or the verifier
- * itself archived (503: the operator restores it, and the same proof links after).
+ * The outcome of {@link checkCProof}: linked (`undefined`), a refusal of the proof, or a proof that
+ * can't be checked now (503): the verifier isn't on the ledger, or the RPC asks for a restore by
+ * hand. Since Protocol 23 a simulation restores archived entries itself (they are listed in its
+ * `archivedSorobanEntries`), so an archived verifier or payTo still proves; a `restorePreamble`
+ * is only the RPC's rare fallback. The seller asks for a new challenge once it is fixed: the
+ * entry and the challenge expire within minutes.
  */
 export type CProofOutcome =
   | undefined
@@ -130,16 +131,6 @@ function isIssuedCall(
   return entry.rootInvocation().toXDR("base64") === proveInvocation(verifier, text).toXDR("base64");
 }
 
-/** Whether `key` is the verifier's contract instance. */
-function isVerifierInstance(key: xdr.LedgerKey, verifier: string): boolean {
-  if (key.switch() !== xdr.LedgerEntryType.contractData()) return false;
-  const data = key.contractData();
-  return (
-    Address.fromScAddress(data.contract()).toString() === verifier &&
-    data.key().switch() === xdr.ScValType.scvLedgerKeyContractInstance()
-  );
-}
-
 /**
  * Whether `authEntry` (base64 XDR) is a contract payTo's authorization of the challenge `text`
  * (ADR 0018 decision 4, task 0015 slice 5 PR 2). The entry must be the call the facilitator
@@ -157,6 +148,10 @@ export async function checkCProof(
   if (!isIssuedCall(entry, deps.verifier, proof.payTo, proof.text))
     return { refusal: "link_auth_entry_invalid" };
   if (!(await deps.contractExists(proof.payTo))) return { refusal: "link_payto_not_found" };
+  // A verifier that isn't there (a testnet reset, a wrong override) would fail every simulation:
+  // that is ours to fix, not the seller's signature.
+  if (!(await deps.contractExists(deps.verifier)))
+    return { unavailable: "link_verifier_unavailable", detail: "the verifier isn't on the ledger" };
   const sequence = await deps.sequence(deps.source);
   // The fee account missing is the deploy's fault, not the proof's: a 500, as `upto`'s draft.
   if (sequence === undefined) throw new Error(`the draft's source ${deps.source} doesn't exist`);
@@ -177,14 +172,9 @@ export async function checkCProof(
   const sim = await deps.simulate(draft);
   if (rpc.Api.isSimulationError(sim))
     return { refusal: "link_signature_invalid", detail: sim.error };
-  if (rpc.Api.isSimulationRestore(sim)) {
-    // The verifier's instance archived is ours to restore (decision 6); anything else archived is
-    // the payTo's contract or its code, which its owner restores.
-    const keys = sim.restorePreamble.transactionData.build().resources().footprint().readWrite();
-    return keys.some((key) => isVerifierInstance(key, deps.verifier))
-      ? { unavailable: "link_verifier_unavailable", detail: "the verifier's instance is archived" }
-      : { refusal: "link_payto_archived", detail: "the payTo's contract or code is archived" };
-  }
+  // The RPC's fallback when an archived entry can't be restored within the simulation.
+  if (rpc.Api.isSimulationRestore(sim))
+    return { unavailable: "link_verifier_unavailable", detail: "the RPC asks for a restore" };
   if (!rpc.Api.isSimulationSuccess(sim))
     return { refusal: "link_signature_invalid", detail: "unexpected simulation response" };
   return undefined;

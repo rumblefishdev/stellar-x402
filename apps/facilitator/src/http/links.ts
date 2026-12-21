@@ -224,7 +224,7 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     const checkContract = async (authEntry: string, text: string) => {
       const checked = await deps.contracts!.check({ payTo, text, authEntry });
       if (checked === undefined) return undefined;
-      return "unavailable" in checked ? ("unavailable" as const) : checked;
+      return "unavailable" in checked ? { unavailable: checked.detail } : checked;
     };
     if (!wellFormed) return refused("link_challenge_unknown");
     const held = await deps.challenges.challengeOf(nonce);
@@ -235,7 +235,8 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     // account read still links, rather than being called unknown.
     const at = now();
     if (held.expiresAt <= at) return refused("link_challenge_expired");
-    let outcome: { refusal: LinkRefusal; detail?: string } | "unavailable" | undefined;
+    let outcome:
+      { refusal: LinkRefusal; detail?: string } | { unavailable: string | undefined } | undefined;
     try {
       outcome = contract
         ? await checkContract(signature, held.text)
@@ -245,9 +246,16 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       deps.logger.warn("link_rpc_unavailable", { owner, payTo, nonce, error });
       return rpcUnavailable(res);
     }
-    if (outcome === "unavailable") {
-      // The verifier is archived: ours to restore (decision 6), and the same proof links after.
-      deps.logger.warn("link_verifier_unavailable", { owner, payTo, nonce });
+    if (outcome && "unavailable" in outcome) {
+      // The verifier isn't there, or the RPC asks for a restore: ours to fix. The challenge stays
+      // open, but its entry and the challenge expire within minutes, so once it is fixed the seller
+      // usually asks for a new one.
+      deps.logger.warn("link_verifier_unavailable", {
+        owner,
+        payTo,
+        nonce,
+        ...(outcome.unavailable !== undefined && { detail: outcome.unavailable }),
+      });
       res.setHeader("Retry-After", `${LINK_RPC_RETRY_AFTER_S}`);
       res.status(503).json({ error: "link_verifier_unavailable" });
       return;

@@ -308,7 +308,7 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
     });
   });
 
-  it("refuses a contract payTo until its proof exists (decision 1)", async () => {
+  it("refuses a contract payTo on a network with no link verifier, at both routes", async () => {
     const t = await serve(network);
     const key = await t.issue("discord:111");
     const contract = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -316,6 +316,13 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
       status: 400,
       body: { error: "link_payto_not_supported" },
     });
+    expect(
+      await t.post(
+        "/links/proof",
+        { network, payTo: contract, nonce: "0".repeat(64), authEntry: "c2ln" },
+        key,
+      ),
+    ).toEqual({ status: 400, body: { error: "link_payto_not_supported" } });
   });
 
   it("refuses a request for another network than its own", async () => {
@@ -642,6 +649,21 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
     );
   });
 
+  it("answers link_auth_entry_invalid for an entry that isn't the call issued, and links nothing", async () => {
+    const t = await serve(
+      network,
+      {},
+      { contracts: contracts(async () => ({ refusal: "link_auth_entry_invalid" })) },
+    );
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    expect(
+      await t.post("/links/proof", { network, payTo, nonce: body.nonce, authEntry: "c2ln" }, key),
+    ).toEqual({ status: 400, body: { error: "link_auth_entry_invalid" } });
+    expect(await t.stores.payToOwners.linkOf(payTo)).toBeUndefined();
+  });
+
   it("needs authEntry, not signature, from a contract payTo", async () => {
     const t = await serve(network, {}, { contracts: contracts() });
     const key = await t.issue("discord:111");
@@ -678,10 +700,12 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
     expect(await t.stores.payToOwners.linkOf(payTo)).toBeUndefined();
   });
 
-  it("answers 503 link_verifier_unavailable for an archived verifier, and the same proof links after", async () => {
-    let archived = true;
+  it("answers 503 link_verifier_unavailable, logging why, and keeps the challenge open", async () => {
+    let missing = true;
     const c = contracts(async () =>
-      archived ? { unavailable: "link_verifier_unavailable" } : undefined,
+      missing
+        ? { unavailable: "link_verifier_unavailable", detail: "the verifier isn't on the ledger" }
+        : undefined,
     );
     const t = await serve(network, {}, { contracts: c });
     const key = await t.issue("discord:111");
@@ -696,8 +720,11 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("5");
     expect(await response.json()).toEqual({ error: "link_verifier_unavailable" });
-    expect(t.events("link_verifier_unavailable")).toHaveLength(1);
-    archived = false;
+    expect(t.events("link_verifier_unavailable")).toEqual([
+      expect.objectContaining({ payTo, detail: "the verifier isn't on the ledger" }),
+    ]);
+    // Within the challenge's five minutes the same proof still links.
+    missing = false;
     expect((await t.post("/links/proof", proof, key)).status).toBe(200);
   });
 

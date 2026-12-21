@@ -733,6 +733,28 @@ Decided by okarcz on 2026-12-21, before any code.
    can't come sooner than about 180 days after the deploy. Rejected: the alarm in this PR (infra
    and monitoring work in a payments PR), the log line alone (a calendar check, rejected in 6).
 
+## Decisions (code review of slice 5 PR 2)
+
+Decided by okarcz on 2026-12-21, on the code review of PR 2 before it was opened. Each finding was
+checked against the code first.
+
+1. **An archived verifier still proves; decision 6's 503 is for what can't.** Since Protocol 23 a
+   simulation restores archived entries itself (SDF's simulateTransaction docs; 0066 relies on the
+   same), so the `restorePreamble` the code read is only the RPC's fallback. `link_payto_archived`
+   is gone. A verifier missing from the ledger (a testnet reset, a wrong override) or a restore
+   asked by hand answers 503 `link_verifier_unavailable`, not `link_signature_invalid`; the seller
+   asks for a new challenge once it is fixed. 0202's alarm drops to low priority. Rejected:
+   reading the verifier's wasm hash to tell its archived code from the payTo's (a branch the RPC
+   no longer takes).
+2. **The live run goes through the verifier that ships.** The first run deployed its own verifier
+   with `cargo build` (wasm `942224b0…`); the constant's, built by `stellar contract build`, is
+   `ee427e7d…`. The script takes `--canonical` to use `LINK_VERIFIER` and records the wasm hash.
+3. **The review's patches:** the mainnet gap for a C payTo written down again (until 0038); the
+   TTL gauge cleared after a failed read, so it goes missing rather than stale;
+   `LINK_VERIFIER_CONTRACT` checked by its checksum and refused off testnet (decision 3); tests of
+   `linkContracts` (enforcing mode, the fee account), of `compose()`'s wiring per network and of
+   the gauge's registration; the route's remaining refusals; and the docs' rows.
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`

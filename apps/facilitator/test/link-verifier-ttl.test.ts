@@ -101,6 +101,23 @@ describe("the link verifier's TTL (slice 5 PR 2, decision 6)", () => {
     expect(watch.ledgersLeft()).toBe(700);
   });
 
+  it("clears the gauge's value when a later read fails, so it goes missing rather than stale", async () => {
+    const good = ledger(LATEST + 700, LATEST + 900);
+    let up = true;
+    const watch = createVerifierTtlWatch({
+      verifier: VERIFIER,
+      getLedgerEntries: vi.fn(async (key: xdr.LedgerKey) =>
+        up ? good(key) : Promise.reject(new Error("down")),
+      ) as never,
+      logger: logger(),
+    });
+    await watch.check();
+    expect(watch.ledgersLeft()).toBe(700);
+    up = false;
+    await watch.check();
+    expect(watch.ledgersLeft()).toBeUndefined();
+  });
+
   it("warns with no ledgers left when the verifier can't be found", async () => {
     const log = logger();
     await createVerifierTtlWatch({

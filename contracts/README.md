@@ -20,7 +20,10 @@ Soroban contracts, in a Cargo workspace.
 
 `stellar contract build` builds all five. Without stellar-cli, the spend matrix's three wasm files
 build with
-`SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 cargo build --release --target wasm32v1-none -p test-token -p hostile-token -p test-wallet`.
+`SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 cargo build --release --target wasm32v1-none -p test-token -p hostile-token -p test-wallet`. The
+link verifier's live run builds `-p link-verifier -p test-wallet` the same way. A `cargo build`
+gives other wasm, and another hash, than `stellar contract build`, which `deploy-contract.sh` uses
+(task 0203).
 
 ```sh
 pnpm contracts:test        # cargo test (unit, real-signature and property tests)

@@ -1653,8 +1653,10 @@ facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
 A contract (`C…`) payTo links through the link verifier (`contracts/link-verifier`, ADR 0018,
 task 0015 slice 5 PR 2). The facilitator only simulates it, so no transaction renews its TTL: a
 deploy extends it to the network's maximum, about 180 days, and then it has to be renewed by hand.
-Once archived, every contract payTo's proof answers 503 `link_verifier_unavailable`; `G…` payTos
-aren't affected.
+Since Protocol 23 a simulation restores archived entries itself, so an archived verifier still
+proves, but the RPC may fall back to asking for a restore by hand, and then every contract payTo's
+proof answers 503 `link_verifier_unavailable` (as it does when the verifier isn't on the ledger at
+all); `G…` payTos aren't affected. Renewing on time avoids both.
 
 The facilitator reads it at start and daily: `link_verifier_ttl_low` (warn) in its log under 30
 days left, and the `link_verifier_ttl_ledgers` gauge (its alarm is task 0202). Renew it then.
@@ -1695,7 +1697,11 @@ things then stop a payment, in this order.
 **The facilitator's own accounts.** The fee account and its channels are gone:
 [watch-errors](monitoring.md#watch-errors) fires with `Account not found`. Friendbot creates the
 fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), step 6, with the
-same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs. The
+same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs, as
+long as the deployer key and the stellar-cli build are the same (task 0203). Check that the link
+verifier it prints is `LINK_VERIFIER` in `apps/facilitator/src/links/c-proof.ts`: until a release
+names a new one, contract payTos get 503 `link_verifier_unavailable`, and `LINK_VERIFIER_CONTRACT`
+bridges the gap. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
 **The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet

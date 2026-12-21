@@ -5,7 +5,7 @@ type: FEATURE
 status: backlog
 related_adr: ["0018"]
 related_tasks: ["0015", "0139"]
-tags: ["alarms", "payments", "effort-small", "priority-medium"]
+tags: ["alarms", "payments", "effort-small", "priority-low"]
 links: []
 history:
   - date: 2026-12-21
@@ -19,10 +19,8 @@ history:
 ## Summary
 
 The link verifier (`contracts/link-verifier`, 0015 slice 5 PR 2) lets a contract payTo link
-itself. The facilitator only simulates it, so no sent transaction renews its TTL; once archived,
-every contract payTo's proof answers 503 `link_verifier_unavailable` until someone restores it.
-The facilitator reads it daily and sets the `link_verifier_ttl_ledgers` gauge. Nothing alarms on
-that gauge yet.
+itself. The facilitator only simulates it, so no sent transaction renews its TTL. The facilitator
+reads it daily and sets the `link_verifier_ttl_ledgers` gauge. Nothing alarms on that gauge yet.
 
 ## Context
 
@@ -30,6 +28,13 @@ that gauge yet.
 facilitator's alarms are rules on metrics, made from the alarm rows in `infra/src/lib/alarms/`, so
 decision 9 put a gauge in PR 2 and the alarm here. A deploy extends the verifier to the network's
 maximum, about 180 days, so the first alarm can't come sooner than that after the deploy.
+
+**Lower stakes than first thought** (code review of PR 2, 2026-12-21): since Protocol 23 a
+simulation restores archived entries itself, so an archived verifier still proves. It fails only
+if the RPC falls back to asking for a restore by hand, which answers 503
+`link_verifier_unavailable` until someone restores it, or once state archival moves old entries
+out of the network's reach. Weigh that against the alarm's cost; folding the reading into 0109's
+check may be enough.
 
 ## Implementation
 
