@@ -69,8 +69,8 @@ one without the lease, answers with a 503. `/supported` has no limit.
 | `BODY_LIMIT_BYTES`     | 65 536   | a larger request body is a 413                                                      |
 | `CLIENT_IP`            | required | `cloudflare`: the `CF-Connecting-IP` header; `socket`: the connection's own address |
 
-- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle`, where
-  it is the API key's owner. The seller's server calls `/verify` and `/settle`
+- **A client is its IP**, an IPv6 one its /56, except on `/verify`, `/settle` and
+  `/links/*`, where it is the API key's owner. The seller's server calls `/verify` and `/settle`
   for all of its buyers, so a budget is a budget per seller: a seller above 120 paid requests
   a minute needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
   settles after serving: a payment refused there was work given away. The spend budgets (AD-18),
@@ -106,8 +106,9 @@ one without the lease, answers with a 503. `/supported` has no limit.
 A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
 `stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
 0105). One key is for both networks; until they share a registry (task 0196), each reads its own,
-and the portal writes testnet's alone, so its keys work on testnet only. The rule follows the network
-the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
+and the portal writes testnet's alone, so its keys work on testnet only. `/links/challenge` and `/links/proof` need
+the key too, since the key's owner is what gets linked ("Linking a payTo" below). The rule follows
+the network the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:
@@ -770,7 +771,8 @@ slice 4) settles the same way, with three differences:
 
 - **Only the payTo's owner sets the amount** (ADR 0018). Here the facilitator signs the receiver
   authorization itself, so the chain proves nothing about who chose the amount. The owner of
-  `/settle`'s API key must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
+  `/settle`'s API key must be linked to the offer's `payTo`: by the seller's own proof on any
+  network ("Linking a payTo" below), or on testnet also by the operator's `keys link` above. Anyone else, the
   client with its own key included, is refused `settle_upto_stellar_caller_not_payto_owner` before
   the record lookup, and nothing is recorded, so the seller's own call settles after it. `/verify`
   refuses an offer whose `payTo` has no link that counts here (none, or an
@@ -1111,9 +1113,19 @@ network: its owner is what gets linked.
    `{"nonce", "challenge", "expiresAt"}`. `challenge` names the facilitator, the network, the
    payTo, the owner, the nonce and when it expires, five minutes later; when another owner holds
    the payTo, it says the link replaces that owner, without naming it. A new challenge for the
-   same owner and payTo replaces the open one.
-2. The payTo signs `challenge`, exactly as given, as a SEP-53 message: in a wallet that signs
-   messages, or with the SDK's `Keypair.signMessage(challenge)`.
+   same owner and payTo replaces the open one. `challenge` is a JSON string with line breaks:
+   take it decoded (`curl … | jq -r .challenge`), not copied from the raw JSON, which holds a
+   literal `\n`.
+2. The payTo signs `challenge`, exactly as given, as a SEP-53 message, within its five minutes:
+   - Stellar Lab's `/sign-message`, with the secret key or with Freighter through its extension
+     tab; it gives the signature in base64;
+   - `stellar message sign` (stellar CLI v25 or later), with a secret key or an identity;
+   - the SDK: `Buffer.from(keypair.signMessage(challenge)).toString("base64")`. `signMessage`
+     returns a `Uint8Array` from `@stellar/stellar-sdk` 17, whose own `toString` gives no base64.
+
+   A Ledger signs messages only as a Ledger account in Freighter, with the Stellar app 6.0.0 or
+   later; Lab's hardware tab and the CLI don't.
+
 3. `POST /links/proof` with `{"network", "payTo", "nonce", "signature"}`, the signature in base64,
    answers `{"linked": true, "payTo", "owner", "moved"}`. The challenge is used up; `moved` says
    the link was taken from another owner, which a proof may do (ADR 0018 decision 5). A proof
@@ -1124,13 +1136,14 @@ network: its owner is what gets linked.
 The proof counts only from the payTo's master key, and only when its weight meets the account's
 medium threshold. A payTo whose master key is retired, or below medium in a multisig, can't link
 this way, and neither can a contract (`C…`) payTo yet, whose proof through a verifier contract
-comes next. On testnet the operator links either with `keys link`; **on mainnet they can't link at
-all**, so they can't take facilitator-delegated `upto` payments there: an operator's link doesn't
-count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
+comes next. On testnet the operator can link such a payTo with `keys link`; **on mainnet it can't
+link at all**, so it can't take facilitator-delegated `upto` payments there: an operator's link
+doesn't count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
 Self-managed `upto` and `exact` need no link.
 
-A seller can't unlink its payTo or list its links through these routes; the operator does both on
-testnet with `keys unlink` and `keys links` (0198).
+A seller can't unlink its payTo or list its links through these routes (0198). On testnet the
+operator does both with `keys unlink` and `keys links`; on mainnet nobody can remove a link yet,
+since `keys unlink` is refused off testnet too.
 
 | `error`                    | Status | Meaning                                                                     |
 | -------------------------- | ------ | --------------------------------------------------------------------------- |
@@ -1140,7 +1153,7 @@ testnet with `keys unlink` and `keys links` (0198).
 | `invalid_network`          | 400    | `network` isn't one this facilitator serves                                 |
 | `link_payto_not_supported` | 400    | a contract payTo, whose proof isn't built yet                               |
 | `link_challenge_unknown`   | 400    | no open challenge has this nonce: never issued, used, replaced or deleted   |
-| `link_challenge_expired`   | 400    | the challenge's five minutes are over; ask for a new one                    |
+| `link_challenge_expired`   | 400    | the challenge's five minutes are over; ask for a new one (see below)        |
 | `link_owner_mismatch`      | 403    | the challenge was issued to another key's owner                             |
 | `link_owner_changed`       | 409    | the payTo's owner changed since the challenge; ask for a new one            |
 | `link_payto_mismatch`      | 400    | the challenge was issued for another payTo                                  |
@@ -1149,10 +1162,20 @@ testnet with `keys unlink` and `keys links` (0198).
 | `link_master_key_too_weak` | 400    | the payTo's master key is retired or below its medium threshold             |
 | `rpc_unavailable`          | 503    | the account couldn't be read; send the same proof again after `Retry-After` |
 
-The logs name the owner, the payTo and the nonce of each challenge and proof (`link_challenge`,
-`link_proof`), and the owner a move took the link from (`previous`), never the challenge's text
-or the signature. `LINK_DOMAIN`
-(`x402-facilitator.sorobanscan.com` by default) is the hostname each challenge names.
+A late proof usually gets `link_challenge_unknown`, not `link_challenge_expired`: issuing any
+challenge deletes the expired ones, so `expired` comes only when none was issued since.
+
+The logs name the owner, the payTo and the nonce of each challenge issued (`link_challenge`, info)
+and of each proof that got as far as its nonce (`link_proof`, info, with the `error` when refused):
+a proof refused for its body (`bad_request`, `invalid_network`, `link_payto_not_supported`) is not
+logged, nor is a refused challenge. A linked proof names the owner a move took the link from
+(`previous`). A proof whose account couldn't be read is `link_rpc_unavailable` (warn). They never
+hold the challenge's text or the signature.
+
+| Setting            | Default                            | Meaning                             |
+| ------------------ | ---------------------------------- | ----------------------------------- |
+| `LINK_DOMAIN`      | `x402-facilitator.sorobanscan.com` | the hostname each challenge names   |
+| `RATE_LIMIT_LINKS` | 30                                 | see "Callers and rate limits" above |
 
 ## `/discovery/resources`
 

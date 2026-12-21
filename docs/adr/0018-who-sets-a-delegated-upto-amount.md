@@ -77,8 +77,10 @@
   and `/links/proof`, behind an API key on every network, with their own rate limit, and a rule
   in the router that sends them to the network their body names. The portal is not in the path:
   the key already names the owner, so no service vouches for one to another, and the portal needs
-  no RPC. A portal page may call the two routes later. The operator links on mainnet the same way,
-  with an `operator:` key; `keys link` stays for testnet.
+  no RPC. A portal page can call the two routes later from its backend, with the portal's sealed
+  copy of the key (`api_key_copies`), and the browser only asks the wallet to sign: `/links/*`
+  need no CORS. The operator links on mainnet the same way, with an `operator:` key; `keys link`
+  stays for testnet.
 - **Revoking a key stops its owner's delegated settlements** from the next request, since `admit`
   reads the registry on every request. A seller that loses its key gets a new one and keeps its
   links.
@@ -96,11 +98,11 @@
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove
   through its `home_domain`, which can create a link but not take one over. If its linked owner
   leaves, the link stays until the seller gives the master key medium weight for a SEP-53 proof or
-  an operator unlinks it by hand: the "first owner must release" case below, accepted for these
-  sellers only. **Until that proof is built** (task 0015 slice 5 decision 4), such a seller, and a
-  C seller until its proof exists, can't link on mainnet at all, since an operator's link counts
-  on testnet only: it can't take facilitator-delegated `upto` payments there, and self-managed
-  `upto` stays open to it.
+  an operator unlinks it by hand, which only testnet allows for now: the "first owner must
+  release" case below, accepted for these sellers only. **Until that proof is built** (task 0015
+  slice 5 decision 4), such a seller, and a C seller until its proof exists, can't link on mainnet
+  at all, since an operator's link counts on testnet only: it can't take facilitator-delegated
+  `upto` payments there, and self-managed `upto` stays open to it.
 - **A link whose owner changed since its challenge isn't moved** (code review of task 0015 slice 5
   PR 1): the proof links only while the payTo has the owner it had when the challenge was issued,
   so the signed text is always right about whom it replaces (decision 5).

@@ -10,6 +10,11 @@ the router sends each request to the right one:
   gets the router's own 413 `payload_too_large`. A network the router doesn't list gets the
   router's own `invalid_network`, shaped as a facilitator's. A facilitator that can't be reached
   gives a 502 at once, never a retry or another network.
+- `POST /links/challenge` and `POST /links/proof`: to the facilitator of the network the body's
+  `network` names, since a seller's links live in each network's own database (ADR 0018). A body
+  naming no network goes to the default network's facilitator, which refuses it; one past 65,536
+  bytes gets the router's own 413 `payload_too_large`, and a network the router doesn't list its
+  own 400 `invalid_network`.
 - `GET /discovery/*`: to the network the `network` query names, or the default network, also
   when the query names a network the router doesn't list.
 - `GET /health`: the default network's own `/health` fields on top, and every network's own

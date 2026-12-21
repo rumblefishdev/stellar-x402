@@ -1603,8 +1603,8 @@
           },
           "payTo": {
             "type": "string",
-            "pattern": "^G[A-Z2-7]{55}$",
-            "description": "The payTo: a Stellar account (`G…`).",
+            "pattern": "^[GC][A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which gets `link_payto_not_supported` for now.",
             "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
           }
         }
@@ -1641,8 +1641,8 @@
           },
           "payTo": {
             "type": "string",
-            "pattern": "^G[A-Z2-7]{55}$",
-            "description": "The payTo: a Stellar account (`G…`).",
+            "pattern": "^[GC][A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which gets `link_payto_not_supported` for now.",
             "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
           },
           "nonce": {
