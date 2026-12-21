@@ -1,6 +1,6 @@
 ---
 id: "0204"
-title: "Check the facilitator's and the router's real answers against openapi.json"
+title: "Generate openapi.json from registrations beside the routes"
 type: FEATURE
 status: active
 owner: karolkow
@@ -21,65 +21,64 @@ history:
     note: Started.
 ---
 
-# Check the facilitator's and the router's real answers against openapi.json
+# Generate openapi.json from registrations beside the routes
 
 ## Summary
 
-`apps/facilitator/openapi.json` describes the one public address: the facilitator's routes and
-the router's own answers. Since #409 the router serves it at `/openapi.json` and the API hub
-reads it from there. It is written by hand, and only `apps/facilitator/test/openapi.test.ts`
-compares it with the code: every route of `src/http/app.ts` must be in it. A status, a
-parameter or an answer's shape that changes in the code stays old in the document, and a seller
-who builds a client from it gets a wrong one. This task makes the tests check each real answer
-against the document, so such a change fails CI.
+The facilitator's one public address serves an OpenAPI document that the API hub shows to
+sellers. Since #409 the router serves it at `/openapi.json`. It was written by hand, and only
+`apps/facilitator/test/openapi.test.ts` compared it with the code: every route of `src/http/app.ts`
+had to be in it. A status, a parameter or an answer's shape that changed in the code stayed old in
+the document. This task generates the document from descriptions beside each route, as the
+explorer does, so the description changes in the same diff as the code.
 
 ## Context
 
-- **Why not generate the document from the code.** Generating from zod (`zod/v4`
-  `toJSONSchema`, `@asteasolutions/zod-to-openapi`) covers only the request bodies and queries.
-  The answers have no runtime schema: upstream's `VerifyResponse`, `SettleResponse` and
-  `SupportedResponse` are TypeScript types only, and `/health` and the error bodies are object
-  literals. The statuses are spread over `app.ts`, `admit.ts` and body-parser. The router is
-  another process, so its own answers (413 `payload_too_large`, 502 `facilitator_unavailable`,
-  `invalid_network`, the merged `/supported` and `/health`) can't come from the facilitator's
-  code. Even a generator that derives schemas from code, like `utoipa` in Rust, still takes the list
-  of statuses per route from a hand-written annotation. Neither x402 nor its specs publish an
-  OpenAPI document for a facilitator.
-- **Why the document stays the source.** Checking answers against it adds no second description
-  of the API, and it covers the router too.
-- `ajv` 8.20.0 and `ajv-formats` 3 are already in `pnpm-lock.yaml`, as dependencies of other
-  packages; OpenAPI 3.1 schemas are JSON Schema 2020-12 (`ajv/dist/2020`).
+- The explorer (`soroban-block-explorer`) annotates each handler with utoipa: its statuses, prose
+  and body types. A binary writes `openapi.json`, and CI checks that the committed file equals the
+  generated one. Nothing checks that a handler answers only what its annotation lists.
+- `@asteasolutions/zod-to-openapi` is that library for zod: a route is registered with its
+  request, its responses per status and its prose, and a generator writes the document.
+- Upstream's `@x402/core` parses the facilitator's answers with zod schemas it doesn't export
+  (`verifyResponseSchema`, `settleResponseSchema`, `supportedResponseSchema`), so the answers are
+  described here.
+- The router is another process with answers of its own (413 `payload_too_large`, 502
+  `facilitator_unavailable`, the merged `/supported` and `/health`); it describes them beside its
+  own code.
 
 ## Implementation
 
-1. A test helper that takes a route, a method, a status and a body, finds the operation in
-   `openapi.json`, and checks that the status is listed and the body matches its schema
-   (`$ref`s resolved). An unlisted status fails.
-2. Call it from the facilitator's route tests (`verify-route`, `settle-route`, `discovery`,
-   `search`, `refusals`, `api-key-route`, the `/supported` and `/health` tests) on every answer
-   they already read.
-3. Call it from `apps/router/test/router.test.ts` on the router's own answers.
-4. Check the request fixtures of those tests against the document's request schemas, so the
-   document and upstream's zod schemas agree.
-5. Add `apps/facilitator/openapi.json` to `paths-ignore` in
-   `.github/workflows/deploy-production.yml`. Since #409 only the router's image uses it, so a
-   change to the document alone restarts testnet's facilitator for nothing.
-6. Update the README's `## openapi.json` section: what is now checked, and what is not.
+Changed on 2026-12-21, before any code: the document is generated from the code, as the explorer
+generates its document from utoipa annotations above each handler, instead of written by hand and
+checked against the answers the tests read. The research behind it: no generator sees the statuses
+that middleware or the router answers, so the answer checks would have been needed beside any
+generator; the explorer's way is the simplest that keeps the description beside the code.
+
+1. Move the facilitator to zod 4: the generator (`@asteasolutions/zod-to-openapi` 9) needs it, and
+   upstream's request schemas already are zod 4.
+2. Describe each route beside its handler: `apps/facilitator/src/http/<file>.openapi.ts` for the
+   facilitator's routes, `apps/router/src/router.openapi.ts` for `/supported`, `/health` and the
+   router's own statuses on the routes it forwards. `pnpm -C apps/router openapi` writes
+   `apps/router/openapi.json`, which the router serves; a router test fails when the committed file
+   differs from what the registrations generate.
+3. The registrations stay out of both builds, and a change to them alone deploys no facilitator.
+4. Describe what the routes answer and the document left out: `amount` on an `upto` success,
+   `extra.reason`, the router's 500 on `/supported` and `/health`.
+5. Update the READMEs and ADR 0016.
 
 ## Acceptance Criteria
 
-- [ ] A status or an answer's field that the code changes and the document doesn't fails a test,
-      for the facilitator and for the router's own answers
-- [ ] Every status a test reads is listed in the document, or the test fails
-- [ ] The request fixtures pass the document's request schemas
-- [ ] A change to `openapi.json` alone starts no deploy of testnet's facilitator
-- [ ] `apps/facilitator/README.md` says what the tests check and what they leave out: an answer
-      no test reads, and the prose
+- [ ] `apps/router/openapi.json` is generated from registrations beside the routes, and a test fails
+      when the committed file is stale
+- [ ] The generated document says what the hand-written one said, apart from the library's own
+      spelling, and the known gaps (`amount`, `extra.reason`, the router's 500) are described
+- [ ] A change to the registrations or to `openapi.json` alone starts no deploy of testnet's
+      facilitator
+- [ ] `apps/facilitator/README.md` and `apps/router/README.md` say how the document is made and that
+      nothing compares it with what the routes answer
 
 ## Notes
 
-- Left out: a branch no test reaches can still drift, and so can the prose. A route table that
-  builds Express, the router and the document from one source would remove drift fully (~40 h,
-  both processes rewritten); not planned.
-- Left out: validating live requests with the document (`express-openapi-validator`). It would
-  change the 400 answers on the payment path and duplicate `parsePaymentRequest`.
+- Left out, as in the explorer: nothing checks that a route answers only what its registration
+  lists. A check of real answers against the document could come later if drift shows up.
+- Left out: naming every refusal code in the document (74 in the code, 8 named today).
