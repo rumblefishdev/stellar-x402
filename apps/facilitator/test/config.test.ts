@@ -250,9 +250,9 @@ describe("parseConfig", () => {
     );
   });
 
-  it("puts /metrics on METRICS_HOST, or on LISTEN_HOST without one", () => {
+  it("puts /metrics on METRICS_HOST alone, and on every interface without it", () => {
     expect(parseConfig(minimal).metricsHost).toBeUndefined();
-    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).metricsHost).toBe("127.0.0.1");
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).metricsHost).toBeUndefined();
     expect(
       parseConfig({ ...minimal, LISTEN_HOST: "a-router", METRICS_HOST: "a-metrics" }).metricsHost,
     ).toBe("a-metrics");

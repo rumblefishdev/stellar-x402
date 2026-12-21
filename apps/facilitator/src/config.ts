@@ -156,8 +156,8 @@ const envFields = z.object({
    */
   METRICS_PORT: int(0, 65_535).optional(),
   /**
-   * The address `/metrics` takes, as {@link LISTEN_HOST}: on the server the name this facilitator
-   * has on the metrics agent's network alone. Unset, it is `LISTEN_HOST`'s.
+   * The address `/metrics` takes, an IP address or a name, on its own: on the server the name this
+   * facilitator has on the metrics agent's network alone. Unset, every interface.
    */
   METRICS_HOST: z.string().min(1).optional(),
   LOG_LEVEL: oneOf(["debug", "info", "warn", "error"]).default("info"),
@@ -641,14 +641,12 @@ function parseEnv<S extends z.ZodTypeAny>(
 
 export function parseConfig(env: Record<string, string | undefined>): Config {
   const e = parseEnv(envSchema, env);
-  // `/metrics` keeps the public listener's address unless it has its own.
-  const metricsHost = e.METRICS_HOST ?? e.LISTEN_HOST;
   return {
     network: e.NETWORK,
     port: e.PORT,
     ...(e.LISTEN_HOST !== undefined && { host: e.LISTEN_HOST }),
     ...(e.METRICS_PORT !== undefined && { metricsPort: e.METRICS_PORT }),
-    ...(metricsHost !== undefined && { metricsHost }),
+    ...(e.METRICS_HOST !== undefined && { metricsHost: e.METRICS_HOST }),
     logLevel: e.LOG_LEVEL,
     gitCommit: e.GIT_COMMIT,
     rpcUrls: e.RPC_URLS,

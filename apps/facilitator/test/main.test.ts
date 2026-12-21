@@ -464,6 +464,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -488,7 +489,7 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
-  it("listens on LISTEN_HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+  it("listens on LISTEN_HOST and METRICS_HOST alone, so no one else takes either port (0175)", async () => {
     const app = await main(
       {
         ...env,
@@ -496,6 +497,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -612,6 +614,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: String(port),
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
