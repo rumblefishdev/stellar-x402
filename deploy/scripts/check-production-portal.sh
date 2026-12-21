@@ -66,7 +66,10 @@ grants=$(sed -n 's/^ *\(GRANT .* TO x402_portal;\)$/\1/p' "$runbook")
 config=$(docker compose config --format json)
 postgres_image=$(echo "$config" | jq -r '.services["postgres-testnet"].image')
 postgres_user=$(echo "$config" | jq -r '.services["postgres-testnet"].user')
-network=$(echo "$config" | jq -r '.networks.portal.name')
+# The portal's own file names the network the tunnel reaches it on.
+network=$(docker compose -f ../production/portal.compose.yaml config --no-interpolate --format json |
+  jq -r '.networks.portal.name // empty')
+[ -n "$network" ] || fail "no portal network in production/portal.compose.yaml"
 
 # no-new-privileges, unless this Docker is a snap (above): then an override file takes it off.
 nnp="[no-new-privileges:true]"

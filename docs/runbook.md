@@ -43,7 +43,7 @@ portal's backend, below).
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
 | `x402@pubnet`                       | mainnet's facilitator, skipped until its first deploy     |
 | `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL                                      |
-| `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
+| `x402-tunnel@production`            | `cloudflared`, for the router and the portal              |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
@@ -150,15 +150,26 @@ in a planned break, with the services it touches stopped.
    **The tunnel** (`tunnel.compose.yaml`) carries both networks, and a stop gives its requests 10 s.
    So stop the router first: it takes no new request and answers the ones it has, for up to 125 s.
    The public address is down from that stop until the router is back, on both networks, and so
-   are the API hub's calls to the portal. Run this right after the playbook: until the tunnel
-   restarts, it isn't on `x402-portal`, so a portal deploy in between moves the portal where the
-   tunnel can't reach it, and the portal's address answers 502:
+   are the API hub's calls to the portal. Run this right after the playbook: until both restart,
+   the tunnel and the portal can be on different networks. A portal deploy, or a tunnel that
+   crashes and comes back, in between leaves the portal's address answering 502 until the other one
+   restarts too:
 
    ```sh
    sudo systemctl stop x402-router@production
    sudo systemctl restart x402-tunnel@production
-   sudo systemctl restart x402-portal@production   # only when its files changed
    sudo systemctl start x402-router@production
+   sudo systemctl restart x402-portal@production   # only when its files changed
+   ```
+
+   Then check that both addresses answer through the tunnel, and that neither container is still on
+   testnet's `edge`:
+
+   ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/health   # `networks` in the body
+   curl -s https://x402-portal.sorobanscan.com/health        # {"ready":true}
+   sudo docker inspect -f '{{json .NetworkSettings.Networks}}' \
+     x402-tunnel-production-cloudflared-1 x402-portal-production-portal-1 | jq -c keys
    ```
 
    `x402@testnet` starts `digest.good`, so the new image isn't running yet. If step 2 ran
@@ -2601,9 +2612,7 @@ curl -s https://x402-facilitator.sorobanscan.com/supported
 A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
 `http://facilitator:4021` again, only while the tunnel was on testnet's `edge` network. Since task
 0191's playbook it isn't, and that route answers 502: the way back is the router's previous image
-(Deploy and rollback, below). If the router can't come back, join the tunnel to `edge` by hand, as
-"Moving testnet to /srv/x402/testnet" says; that lasts until the tunnel's container is next
-recreated.
+(Deploy and rollback, below).
 
 ### Deploy and rollback
 

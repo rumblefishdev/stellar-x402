@@ -147,7 +147,6 @@ a whole zone, to Cloudflare on the Free plan.
   of its own, all part of its compose project (testnet's keep `production` in their names until
   task 0172), beside those the playbook makes for the router, the metrics agent, the tunnel and the portal
   (ADR 0016).
-  The tunnel and the portal, which serve the whole server, are on networks of their own (below):
   - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. pgBackRest
     is on it too, for the Storage Box;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration

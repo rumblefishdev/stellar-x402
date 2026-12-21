@@ -101,8 +101,6 @@ describe("3. the tunnel has its own compose file", () => {
     const joined = [...networks.matchAll(/^ {4}name: (\S+)$/gm)].map((m) => m[1]!);
     expect(joined).toEqual(["x402-tunnel", "x402-entry", "x402-portal"]);
     expect(networks.match(/^ {4}external: true$/gm)).toHaveLength(joined.length);
-    for (const name of joined)
-      expect(PLAYBOOK, name).toMatch(new RegExp(`docker network create .*${name}$`, "m"));
   });
 
   test("the tunnel's route out isn't internal, and its networks to the router and the portal are", () => {

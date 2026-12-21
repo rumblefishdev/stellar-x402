@@ -97,8 +97,7 @@ client IP").
   forged `CF-Connecting-IP`, and through it mainnet.
 - The tunnel's restart can cut the answer to a payment that still settles, so it comes before any
   seller pays on mainnet. It needs no longer `stop_grace_period`: the router stops first and answers
-  what it holds (runbook, Deploy, step 3). Over QUIC `cloudflared` 2026.10.1 waits its whole grace
-  period at every stop, even with no request open, so a longer one only lengthens the outage.
+  what it holds (runbook, Deploy, step 3).
 - The tests that name the network change with it (`parity`, `testnet-dir`, `router`), and so do
   `check-production-portal.sh`, the runbook and ADR 0011.
 
