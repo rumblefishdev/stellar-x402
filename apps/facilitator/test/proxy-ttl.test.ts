@@ -1,6 +1,10 @@
 import type { xdr } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
-import { createProxyTtl, PROXY_TTL_POLL_MS } from "../src/settlement/proxy-ttl.js";
+import {
+  createProxyTtl,
+  PROXY_TTL_POLL_MS,
+  PROXY_TTL_UNREAD_FAILURES,
+} from "../src/settlement/proxy-ttl.js";
 import type { Scheduler } from "../src/timers.js";
 import { PROXY, PROXY_WASM_HASH, proxyAnswer } from "./proxy-entries.js";
 
@@ -60,6 +64,22 @@ describe("upto_proxy_ttl_ledgers", () => {
     await reader.runOnce();
     expect(reader.ledgersLeft()).toBe(500_000 - 17_280);
     expect(warnings).toEqual(["upto_proxy_ttl_read_failed"]);
+  });
+
+  test("is 0 after 3 failed reads with no good one since the start, so a firing alarm stays on", async () => {
+    const state = { instance: 1_500_000, code: 1_500_000, latest: 1_000_000, fail: true };
+    const { reader, warnings } = setup(state);
+    for (let i = 1; i < PROXY_TTL_UNREAD_FAILURES; i++) {
+      await reader.runOnce();
+      expect(reader.ledgersLeft()).toBeUndefined();
+    }
+    await reader.runOnce();
+    expect(reader.ledgersLeft()).toBe(0);
+    expect(warnings).toHaveLength(PROXY_TTL_UNREAD_FAILURES);
+    // The first good read serves the real value.
+    state.fail = false;
+    await reader.runOnce();
+    expect(reader.ledgersLeft()).toBe(500_000);
   });
 
   test("is 0 when the instance or the code is gone, as after a testnet reset", async () => {

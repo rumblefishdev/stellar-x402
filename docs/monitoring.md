@@ -686,18 +686,22 @@ them, so read the log for each record.
 ### upto-proxy-ttl
 
 The network's UptoProxy has under 28 days (483,840 ledgers) before its instance or its code is
-archived, or the RPC no longer finds it (task 0109). Archived, it makes every `upto` settlement
+archived, the RPC no longer finds it, or no read has reached it in the 3 tries (about 2 hours)
+since the facilitator started (task 0109). Archived, it makes every `upto` settlement
 pay for a restore first, over the fee ceiling, so `upto` stops on that network; `exact` goes on.
 Settlements extend the proxy only below 30 days and by about an hour each, so a proxy with fewer
 than one `upto` payment an hour falls, and one nobody uses reaches this about 150 days after its
 last extension. Only a process that settles `upto` (`UPTO_VERIFY`) has the gauge. It reads the TTL
 every hour and counts down between reads, so a failed read makes it fire early, never late
-(`upto_proxy_ttl_read_failed` in the app logs).
+(`upto_proxy_ttl_read_failed` in the app logs). A start whose reads keep failing serves 0 after the
+third, so a restart never ends an alarm that is firing.
 
 1. Extend the instance and the code as [runbook, Extending the UptoProxy's TTL](runbook.md#extending-the-uptoproxys-ttl)
    says. Any funded account can.
 2. If the RPC finds no proxy, as after a testnet reset, deploy it again
    ([runbook, After a testnet reset](runbook.md#after-a-testnet-reset)).
+3. If `upto_proxy_ttl_read_failed` repeats since the last start, the reads fail, not the proxy:
+   check the RPC ([rpc-stalled](#rpc-stalled)), then the proxy's TTL with the runbook's step.
 
 ### submit-failed
 
