@@ -677,7 +677,7 @@
             }
           },
           "400": {
-            "description": "`bad_request`: a field is missing or isn't a string, or `payTo` isn't an address. `invalid_network`: a network this facilitator doesn't serve. `link_payto_not_supported`: a contract payTo",
+            "description": "`bad_request`: a field is missing or isn't a string, or `payTo` isn't an address. `invalid_network`: a network this facilitator doesn't serve. `link_payto_not_supported`: a contract payTo on a network with no link verifier",
             "content": {
               "application/json": {
                 "schema": {
@@ -740,6 +740,19 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "For a `C…` payTo, the latest ledger couldn't be read for the entry's expiry: `rpc_unavailable`. Nothing was issued; send the same request again after `Retry-After` (5 seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "rpc_unavailable"
+                }
+              }
+            }
           }
         }
       }
@@ -777,7 +790,7 @@
             }
           },
           "400": {
-            "description": "The proof links nothing. `bad_request`, `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold",
+            "description": "The proof links nothing. `bad_request`, `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge, or, for a `C…` payTo, an entry whose simulation fails; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold; for a `C…` payTo, `link_auth_entry_invalid`: `authEntry` isn't the entry issued for the challenge, and `link_payto_archived`: the payTo's contract or its code is archived",
             "content": {
               "application/json": {
                 "schema": {
@@ -868,7 +881,7 @@
             }
           },
           "503": {
-            "description": "`rpc_unavailable`: the payTo's account couldn't be read. Nothing was linked and the challenge stays open: send the same proof again after `Retry-After` (5 seconds)",
+            "description": "`rpc_unavailable`: the payTo's account or contract couldn't be read, or the simulation couldn't run; `link_verifier_unavailable`: the link verifier is archived, until the operator renews it. Nothing was linked and the challenge stays open: send the same proof again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1604,7 +1617,7 @@
           "payTo": {
             "type": "string",
             "pattern": "^[GC][A-Z2-7]{55}$",
-            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which gets `link_payto_not_supported` for now.",
+            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which proves through the network's link verifier (`link_payto_not_supported` where there is none).",
             "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
           }
         }
@@ -1620,18 +1633,23 @@
           },
           "challenge": {
             "type": "string",
-            "description": "The text the payTo signs as a SEP-53 message, exactly as given."
+            "description": "The text the payTo signs, exactly as given: as a SEP-53 message for a `G…` payTo; for a `C…` payTo it is the one argument of the call `authEntry` authorizes."
           },
           "expiresAt": {
             "type": "string",
             "format": "date-time",
             "description": "When the challenge stops counting, five minutes after it was issued."
+          },
+          "authEntry": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "For a `C…` payTo only: the unsigned Soroban authorization entry (XDR, base64) of the payTo for the link verifier's `prove(challenge)`, with its nonce and an expiry ledger about six minutes ahead. The payTo's wallet signs it as it is."
           }
         }
       },
       "LinkProofRequest": {
         "type": "object",
-        "required": ["network", "payTo", "nonce", "signature"],
+        "required": ["network", "payTo", "nonce"],
         "properties": {
           "network": {
             "type": "string",
@@ -1642,7 +1660,7 @@
           "payTo": {
             "type": "string",
             "pattern": "^[GC][A-Z2-7]{55}$",
-            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which gets `link_payto_not_supported` for now.",
+            "description": "The payTo: a Stellar account (`G…`), or a contract (`C…`), which proves through the network's link verifier (`link_payto_not_supported` where there is none).",
             "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
           },
           "nonce": {
@@ -1653,9 +1671,15 @@
           "signature": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "The payTo's SEP-53 signature of the challenge: 64 bytes in base64."
+            "description": "For a `G…` payTo: its SEP-53 signature of the challenge, 64 bytes in base64."
+          },
+          "authEntry": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "For a `C…` payTo, in place of `signature`: the entry `authEntry` from `/links/challenge`, signed by the payTo's wallet, in base64 XDR."
           }
-        }
+        },
+        "description": "`signature` for a `G…` payTo, `authEntry` for a `C…` one; the other is ignored."
       },
       "LinkResult": {
         "type": "object",
@@ -1667,8 +1691,8 @@
           },
           "payTo": {
             "type": "string",
-            "pattern": "^G[A-Z2-7]{55}$",
-            "description": "The payTo: a Stellar account (`G…`).",
+            "pattern": "^[GC][A-Z2-7]{55}$",
+            "description": "The payTo: a Stellar account (`G…`) or a contract (`C…`).",
             "example": "GAHPYWLK6YRN7CVYZOO4H3VDRZ7PVF5UJGLZCSPAEIKJE2XSWF5LAGER"
           },
           "owner": {
