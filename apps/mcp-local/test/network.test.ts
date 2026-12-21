@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Asset, Keypair, Networks } from "@stellar/stellar-sdk";
 import type { SchemeNetworkClient } from "@x402/core/types";
 import { USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,9 +71,12 @@ const PUBNET = {
 };
 
 const BROWSING = { STELLAR_X402_DISCOVERY_URL: "https://catalog.example.com" };
+// Mainnet takes the key from a file only its owner can read; testnet takes it too.
+const KEY_FILE = join(mkdtempSync(join(tmpdir(), "key-")), "buyer.key");
+writeFileSync(KEY_FILE, `${Keypair.random().secret()}\n`, { mode: 0o600 });
 const PAYING = {
   ...BROWSING,
-  STELLAR_X402_SECRET_KEY: Keypair.random().secret(),
+  STELLAR_X402_SECRET_KEY_FILE: KEY_FILE,
   STELLAR_X402_MAX_PER_CALL: "10000",
   STELLAR_X402_DAILY_BUDGET: "200000",
 };

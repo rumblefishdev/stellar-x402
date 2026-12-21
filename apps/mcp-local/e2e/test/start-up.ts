@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { failedStart, startServer } from "../src/cli.js";
 import { startFakeSeller } from "../src/fakes.js";
 import { row } from "../src/results.js";
-import { base, httpArgs, keys, paying, PRICE, terms } from "./context.js";
+import { base, httpArgs, keyFile, keys, paying, PRICE, terms } from "./context.js";
 
 describe("start-up", () => {
   it("E-01 refuses wrong settings, exits on its own and names the variable", async () => {
@@ -47,10 +47,26 @@ describe("start-up", () => {
       ["j", paying({ STELLAR_X402_BUDGET: "100" }), "STELLAR_X402_BUDGET is not a setting"],
       [
         "l",
-        paying({ STELLAR_X402_SECRET_KEY: "SNOTAVALIDKEY0123456789" }),
-        "STELLAR_X402_SECRET_KEY",
+        paying({ STELLAR_X402_SECRET_KEY_FILE: keyFile("SNOTAVALIDKEY0123456789") }),
+        "STELLAR_X402_SECRET_KEY_FILE is not a Stellar secret key",
       ],
       ["m", paying({ STELLAR_X402_STATE_DIR: "relative/dir" }), "STELLAR_X402_STATE_DIR"],
+      // On mainnet the key comes only from a file, and only its owner may read that file.
+      [
+        "p",
+        paying({
+          STELLAR_X402_NETWORK: "stellar:pubnet",
+          STELLAR_X402_ALLOW_INSECURE_LOCAL: "0",
+          STELLAR_X402_SECRET_KEY_FILE: "",
+          STELLAR_X402_SECRET_KEY: keys.buyerSecret,
+        }),
+        "STELLAR_X402_SECRET_KEY is not taken on stellar:pubnet",
+      ],
+      [
+        "q",
+        paying({ STELLAR_X402_SECRET_KEY_FILE: keyFile(keys.buyerSecret, 0o644) }),
+        "STELLAR_X402_SECRET_KEY_FILE can be read by other users",
+      ],
     ];
     for (const [id, env, says] of cases) {
       const { code: exit, stderr } = await failedStart(env);

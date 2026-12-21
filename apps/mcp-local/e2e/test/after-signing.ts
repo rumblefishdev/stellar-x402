@@ -12,6 +12,7 @@ import {
   freshDir,
   hitsOf,
   httpArgs,
+  keyFile,
   keys,
   paidAt,
   paying,
@@ -69,7 +70,7 @@ describe("call_paid_http after signing (fake seller, no money moves)", () => {
     const xlmBefore = await xlmBalance(unfunded.publicKey());
     const server = await startServer(
       paying({
-        STELLAR_X402_SECRET_KEY: unfunded.secret(),
+        STELLAR_X402_SECRET_KEY_FILE: keyFile(unfunded.secret()),
         STELLAR_X402_DAILY_BUDGET: PRICE,
       }),
     );
@@ -107,7 +108,9 @@ describe("call_paid_http after signing (fake seller, no money moves)", () => {
     drained = empty.secret();
     await friendbot(empty.publicKey());
     await openUsdcTrustline(empty);
-    const server = await startServer(paying({ STELLAR_X402_SECRET_KEY: empty.secret() }));
+    const server = await startServer(
+      paying({ STELLAR_X402_SECRET_KEY_FILE: keyFile(empty.secret()) }),
+    );
     const answer = await server.call("call_paid_http", httpArgs(weather()));
     await server.close();
     row(

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -77,6 +77,17 @@ export function freshDir(): string {
   return join(scratch, `state-${++dirs}`);
 }
 
+/**
+ * A file holding `secret`, readable by its owner only, as mainnet requires; a `mode` other than 0600
+ * makes one the server refuses.
+ */
+export function keyFile(secret: string, mode = 0o600): string {
+  const path = join(scratch, `key-${++dirs}`);
+  writeFileSync(path, `${secret}\n`);
+  chmodSync(path, mode);
+  return path;
+}
+
 /** Settings without a key; a 3 s time limit keeps the scenarios that wait short. */
 export function base(extra: Record<string, string> = {}): Record<string, string> {
   return {
@@ -95,7 +106,8 @@ export function base(extra: Record<string, string> = {}): Record<string, string>
 export function paying(extra: Record<string, string> = {}): Record<string, string> {
   return base({
     STELLAR_X402_TIMEOUT_MS: "30000",
-    STELLAR_X402_SECRET_KEY: keys.buyerSecret,
+    // From a file, the one way a key is given on mainnet, so every payment here goes through it.
+    STELLAR_X402_SECRET_KEY_FILE: keyFile(keys.buyerSecret),
     STELLAR_X402_MAX_PER_CALL: PRICE,
     STELLAR_X402_DAILY_BUDGET: "1000000",
     STELLAR_X402_STATE_DIR: freshDir(),

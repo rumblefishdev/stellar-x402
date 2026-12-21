@@ -1,6 +1,7 @@
 import type { ServerConfig } from "./server.js";
 import { STELLAR_NETWORKS } from "@stellar-x402/config";
 import { createEd25519Signer, getUsdcAddress } from "@x402/stellar";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -26,6 +27,15 @@ const ATOMIC = z
   .string()
   .regex(/^\d+$/, "must be an amount in atomic units (10000 = 0.001 USDC)")
   .transform(BigInt);
+
+/**
+ * An MCP client passes env values as written, with no shell to expand `~`; it is expanded here, as
+ * the reference MCP servers do.
+ */
+const PATH = z
+  .string()
+  .transform((path) => (path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path))
+  .refine(isAbsolute, "must be an absolute path or start with ~/");
 
 const ENV = z.object({
   // No default: the one who sets the server up says whether it spends real money.
@@ -57,17 +67,10 @@ const ENV = z.object({
   ),
   STELLAR_X402_MAX_PER_CALL: optional(ATOMIC),
   STELLAR_X402_DAILY_BUDGET: optional(ATOMIC),
-  // An MCP client passes env values as written, with no shell to expand `~`; it is expanded here,
-  // as the reference MCP servers do. A relative path would follow each server's working directory,
-  // giving every project its own daily budget.
-  STELLAR_X402_STATE_DIR: optional(
-    z
-      .string()
-      .transform((path) =>
-        path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path,
-      )
-      .refine(isAbsolute, "must be an absolute path or start with ~/"),
-  ),
+  // A relative path would follow each server's working directory, giving every project its own
+  // daily budget.
+  STELLAR_X402_STATE_DIR: optional(PATH),
+  STELLAR_X402_SECRET_KEY_FILE: optional(PATH),
 });
 
 /** Outside any project, so every Claude session of the user counts against the same day. */
@@ -105,7 +108,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
     maxResponseBytes: vars.STELLAR_X402_MAX_RESPONSE_BYTES,
     allowInsecureLocal: vars.STELLAR_X402_ALLOW_INSECURE_LOCAL === "1",
   };
-  if (vars.STELLAR_X402_SECRET_KEY === undefined) return config;
+  const secretKey = readSecretKey(vars);
+  if (secretKey === undefined) return config;
   // Spending needs both limits: the server never guesses how much it may pay.
   if (vars.STELLAR_X402_MAX_PER_CALL === undefined) {
     throw new Error("STELLAR_X402_MAX_PER_CALL is required.");
@@ -119,10 +123,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
   }
   let signer;
   try {
-    signer = createEd25519Signer(vars.STELLAR_X402_SECRET_KEY, network);
+    signer = createEd25519Signer(secretKey.value, network);
   } catch {
     // The library's message could quote the key, so it is not passed on.
-    throw new Error("STELLAR_X402_SECRET_KEY is not a Stellar secret key.");
+    throw new Error(`${secretKey.setting} is not a Stellar secret key.`);
   }
   return {
     ...config,
@@ -139,4 +143,43 @@ export function loadConfig(env: NodeJS.ProcessEnv): CliConfig {
       dailyDir: vars.STELLAR_X402_STATE_DIR ?? DEFAULT_STATE_DIR,
     },
   };
+}
+
+/**
+ * The buyer's key: from a file only its owner can read, or on testnet also from the variable. On
+ * mainnet the key stays out of the MCP client's config, where every program of the user reads it.
+ */
+function readSecretKey(vars: z.infer<typeof ENV>) {
+  const file = vars.STELLAR_X402_SECRET_KEY_FILE;
+  const inline = vars.STELLAR_X402_SECRET_KEY;
+  if (file !== undefined && inline !== undefined) {
+    throw new Error("Set STELLAR_X402_SECRET_KEY_FILE or STELLAR_X402_SECRET_KEY, not both.");
+  }
+  if (inline !== undefined) {
+    if (vars.STELLAR_X402_NETWORK === STELLAR_NETWORKS.pubnet) {
+      throw new Error(
+        `STELLAR_X402_SECRET_KEY is not taken on ${vars.STELLAR_X402_NETWORK}: put the key in a file and set STELLAR_X402_SECRET_KEY_FILE.`,
+      );
+    }
+    return { setting: "STELLAR_X402_SECRET_KEY", value: inline };
+  }
+  if (file === undefined) return undefined;
+  let mode: number;
+  let value: string;
+  try {
+    mode = statSync(file).mode;
+    value = readFileSync(file, "utf8").trim();
+  } catch (error) {
+    throw new Error(
+      `STELLAR_X402_SECRET_KEY_FILE cannot be read (${(error as NodeJS.ErrnoException).code}).`,
+      { cause: error },
+    );
+  }
+  // Group and others: no read, write or run.
+  if ((mode & 0o077) !== 0) {
+    throw new Error(
+      `STELLAR_X402_SECRET_KEY_FILE can be read by other users: run chmod 600 on it.`,
+    );
+  }
+  return { setting: "STELLAR_X402_SECRET_KEY_FILE", value };
 }

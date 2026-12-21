@@ -12,7 +12,7 @@ you choose in its settings; the agent cannot change it.
 | `call_paid_http`   | calls the resource, pays the 402 price within the limits and, with the `listing` the agent chose, the listing's price and `payTo`; returns the response and the transaction hash | yes         |
 | `check_payment`    | asks the network what became of a payment `call_paid_http` sent and could not confirm: settled (with its transaction), pending, not settled, or too long ago to tell             | yes         |
 
-Without `STELLAR_X402_SECRET_KEY`, `call_paid_http` and `check_payment` are not offered: the client's tool list does not
+Without a key, `call_paid_http` and `check_payment` are not offered: the client's tool list does not
 have it. `list_resources` and `search_resources` make one catalog request per call and never loop
 over pages: the agent pages with `limit` and `offset`, or with search's `pagination.cursor`. A search's `query` goes to the catalog in the request URL, so
 the catalog's access log may keep it. Seller-written text is returned as data and cut to the catalog's
@@ -71,7 +71,7 @@ Add to `claude_desktop_config.json` (Settings → Developer → Edit Config):
       "env": {
         "STELLAR_X402_NETWORK": "stellar:testnet",
         "STELLAR_X402_DISCOVERY_URL": "https://x402-facilitator.sorobanscan.com",
-        "STELLAR_X402_SECRET_KEY": "S... (a testnet-only key)",
+        "STELLAR_X402_SECRET_KEY_FILE": "~/.stellar-x402-mcp/buyer.key",
         "STELLAR_X402_MAX_PER_CALL": "10000",
         "STELLAR_X402_DAILY_BUDGET": "100000"
       }
@@ -107,7 +107,7 @@ without `start` or `end`, and a batch of at most 5 of those two. Its 402 comes b
 so for a request outside the sandbox the payment is sent, the seller refuses it with `403` and
 nothing settles; the call still ends as `payment_unknown`, counted against the daily budget.
 
-Without `STELLAR_X402_SECRET_KEY` the server only lists and previews, and its log says so at the
+Without a key the server only lists and previews, and its log says so at the
 start; the payment settings are then not used.
 
 ## Settings
@@ -116,7 +116,8 @@ start; the payment settings are then not used.
 | ----------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `STELLAR_X402_NETWORK`              | required                       | the one network this server pays on and lists: `stellar:testnet`, or `stellar:pubnet` for mainnet and real money                                                                                                    |
 | `STELLAR_X402_DISCOVERY_URL`        | required                       | base URL of a server with `GET /discovery/resources` and `GET /discovery/search`                                                                                                                                    |
-| `STELLAR_X402_SECRET_KEY`           | none                           | the buyer's Stellar secret key; enables `call_paid_http`                                                                                                                                                            |
+| `STELLAR_X402_SECRET_KEY_FILE`      | none                           | a file holding the buyer's Stellar secret key alone, readable by its owner only (`chmod 600`); enables `call_paid_http`. The only way to give a key on mainnet                                                      |
+| `STELLAR_X402_SECRET_KEY`           | none                           | the key itself, on testnet only, instead of the file                                                                                                                                                                |
 | `STELLAR_X402_RPC_URL`              | required on mainnet with a key | the URL of a Soroban RPC of that network, for payments and `check_payment`, checked at start to be of that network: `https` on mainnet, `http` also allowed on testnet; on testnet, Stellar's public one by default |
 | `STELLAR_X402_MAX_PER_CALL`         | required with a key            | the largest price one call may pay, in atomic units (`10000` = 0.001 USDC)                                                                                                                                          |
 | `STELLAR_X402_DAILY_BUDGET`         | required with a key            | the most one key may spend in one UTC day, all its processes together, in atomic units                                                                                                                              |
@@ -139,9 +140,19 @@ malformed key is refused without repeating it.
   works on both networks, so do not use one key for both. The asset paid is USDC, which needs a
   trustline on the key's account first; testnet USDC is free at <https://faucet.circle.com> (Stellar
   Testnet).
-- **Any program running under your user can read the key**, other MCP servers in the same client
-  config included: it sits in plain text there. On mainnet
-  that key spends real money, outside this server's limits too: keep only a small amount on it.
+- **Keep the key in its own file**, out of the client's config, where every MCP server it starts can
+  read it. On mainnet the server takes the key only from `STELLAR_X402_SECRET_KEY_FILE`, and refuses
+  a file other users can read. This writes the key you paste, without showing it or keeping it in
+  the shell's history:
+
+  ```bash
+  mkdir -p ~/.stellar-x402-mcp && (umask 077 && read -rs KEY && printf '%s\n' "$KEY" > ~/.stellar-x402-mcp/buyer.key)
+  ```
+
+  The file still sits in plain text on disk: any program running under your user can read it. On
+  mainnet that key spends real money, outside this server's limits too: keep only a small amount on
+  it.
+
 - **No allowlist of sellers yet.** A `call_paid_http` without a `listing` pays any account the seller's
   402 names, within the two limits below. On mainnet, pass the `listing` from the catalog: the
   server then refuses a seller that changed its account or price.
