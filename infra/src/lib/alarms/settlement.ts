@@ -391,7 +391,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       comparison: "<",
       threshold: UPTO_PROXY_TTL_ALARM_LEDGERS,
       description: {
-        what: `The UptoProxy on ${network} has under 28 days (${UPTO_PROXY_TTL_ALARM_LEDGERS} ledgers) before its instance or code is archived, or the RPC no longer finds it. Settlements extend it only while about one upto payment an hour comes in. Once archived, every upto settlement would pay for a restore first, over the fee ceiling, so upto stops on ${network}; exact goes on.`,
+        what: `The UptoProxy on ${network} has under 28 days (${UPTO_PROXY_TTL_ALARM_LEDGERS} ledgers) before its instance or code is archived, the RPC no longer finds it, or no read has reached it in the 3 tries (about 2 hours) since the facilitator started. Settlements extend it only while about one upto payment an hour comes in. Once archived, every upto settlement would pay for a restore first, over the fee ceiling, so upto stops on ${network}; exact goes on.`,
         next: "Extend the proxy's instance and code as docs/runbook.md, Extending the UptoProxy's TTL, says: any funded account can. The alarm's value is the ledgers left, at 5 s a ledger.",
         noData:
           "Keeps its state; facilitator-silent covers a stopped process. Only a process that settles upto has it.",
