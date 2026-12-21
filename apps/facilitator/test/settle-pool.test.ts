@@ -15,6 +15,7 @@ import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "
 import { openBaoSigner } from "../src/adapters/openbao-signer.js";
 import { parseConfig, type Config, type Env } from "../src/config.js";
 import { jsonLogger, rpcEndpointName } from "../src/logger.js";
+import { LINK_VERIFIER } from "../src/links/c-proof.js";
 import { buildChecks, buildRpc, buildSettlement, compose } from "../src/main.js";
 import { prometheusMetrics, type MetricIssue } from "../src/adapters/prometheus-metrics.js";
 import { memoryMetrics, type ProcessMetrics } from "../src/metrics.js";
@@ -711,6 +712,18 @@ describe("main()'s composition (compose)", () => {
     expect(deps.links?.account).toBeTypeOf("function");
   });
 
+  // Without it a testnet `C…` payTo is refused `link_payto_not_supported`, and every route test
+  // still passes, since each injects its own (slice 5 PR 2 review).
+  it("gives the link routes testnet's link verifier, or the override in its place", async () => {
+    expect((await composed()).deps.links?.contracts?.verifier).toBe(
+      LINK_VERIFIER["stellar:testnet"],
+    );
+    const override = StrKey.encodeContract(Buffer.alloc(32, 7));
+    expect(
+      (await composed({ LINK_VERIFIER_CONTRACT: override })).deps.links?.contracts?.verifier,
+    ).toBe(override);
+  });
+
   it("counts in memory without opts.metrics", async () => {
     const { deps, metrics, fake } = await composed();
     const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);
@@ -933,6 +946,12 @@ describe("main()'s composition (compose)", () => {
         undefined,
         owner === null ? undefined : { owner },
       );
+
+    it("links no contract payTo, since mainnet has no link verifier yet", async () => {
+      const { deps } = await keyed();
+      expect(deps.links?.account).toBeTypeOf("function");
+      expect(deps.links?.contracts).toBeUndefined();
+    });
 
     it("counts a keyed settlement in its account, free and global alone (criterion 1)", async () => {
       const graph = await keyed();

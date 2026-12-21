@@ -2,9 +2,11 @@
  * Testnet run of linking a contract payTo through the link verifier (task 0015 slice 5 PR 2, decision
  * 5), on the facilitator's app with the real testnet RPC simulating the proof.
  *
- * Setup: a friendbot-funded account deploys a fresh `link-verifier` and a `test-wallet` (one
- * ed25519 key, `__check_auth`) as the contract payTo, and stands in for the fee account, the
- * simulation's source.
+ * Setup: a friendbot-funded account deploys a `test-wallet` (one ed25519 key, `__check_auth`) as
+ * the contract payTo, and stands in for the fee account, the simulation's source. The verifier is
+ * testnet's `LINK_VERIFIER` constant, the one that ships, with `--canonical`; otherwise the run
+ * deploys a fresh `link-verifier` and passes it as `LINK_VERIFIER_CONTRACT`. The result records
+ * the verifier's wasm hash, read from its instance.
  *
  * 1. The wallet's own key signs the entry the challenge answers with: linked, as `c_verifier`.
  * 2. The same proof again: `link_challenge_unknown`, the challenge is used up.
@@ -12,7 +14,8 @@
  * 4. A signed entry for another challenge, sent with this one's nonce: `link_auth_entry_invalid`.
  * 5. A contract payTo that doesn't exist: `link_payto_not_found`.
  *
- * The wasm files must be built first (no stellar-cli needed):
+ * The wasm files must be built first (no stellar-cli needed; `link-verifier` only without
+ * `--canonical`):
  *
  *   cd contracts && SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 cargo build --release \
  *     --target wasm32v1-none -p link-verifier -p test-wallet
@@ -21,7 +24,7 @@
  * `links_c_live`, made afresh and dropped at the end. Keys, the challenge text and the entries
  * stay out of the output.
  *
- *   cd apps/facilitator && npx tsx test/live/links-c-testnet.ts
+ *   cd apps/facilitator && npx tsx test/live/links-c-testnet.ts [--canonical]
  *
  * The result goes to `test/live/results/links-c-testnet.json` and to stdout. Testnet only.
  */
@@ -46,6 +49,8 @@ import { postgresStores } from "../../src/adapters/postgres.js";
 import { migrate } from "../../src/adapters/postgres-schema.js";
 import { supportedResponse } from "../../src/http/supported.js";
 import { jsonLogger } from "../../src/logger.js";
+import { LINK_VERIFIER, linkVerifierFor } from "../../src/links/c-proof.js";
+import { instanceKey } from "../../src/links/verifier-ttl.js";
 import { accountReader, linkContracts } from "../../src/main.js";
 import { memoryMetrics } from "../../src/metrics.js";
 import { start } from "../../src/start.js";
@@ -114,8 +119,19 @@ async function main() {
   if (!funded.ok) throw new Error(`friendbot: ${funded.status}`);
   const owner = Keypair.random();
   const stranger = Keypair.random();
-  log("deploying link-verifier and test-wallet");
-  const verifier = await deploy(funder, "link_verifier");
+  const canonical = process.argv.includes("--canonical");
+  log(`deploying ${canonical ? "" : "link-verifier and "}test-wallet`);
+  const verifier = canonical
+    ? LINK_VERIFIER["stellar:testnet"]!
+    : await deploy(funder, "link_verifier");
+  const instance = await server.getLedgerEntries(instanceKey(verifier));
+  const verifierWasm = instance.entries[0]?.val
+    .contractData()
+    .val()
+    .instance()
+    .executable()
+    .wasmHash()
+    .toString("hex");
   const wallet = await deploy(funder, "test_wallet", [xdr.ScVal.scvBytes(owner.rawPublicKey())]);
 
   const base = new URL(process.env.DATABASE_URL || COMPOSE_DATABASE_URL);
@@ -138,7 +154,7 @@ async function main() {
       CHANNELS: Keypair.random().publicKey(),
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",
-      LINK_VERIFIER_CONTRACT: verifier,
+      ...(!canonical && { LINK_VERIFIER_CONTRACT: verifier }),
     }),
     network: network as "stellar:testnet",
   };
@@ -158,7 +174,12 @@ async function main() {
     supported: supportedResponse(network, funder.publicKey()),
     links: {
       account: accountReader(server),
-      contracts: linkContracts(config, server as never, verifier),
+      // Resolved as `compose()` resolves it: the override, else the network's constant.
+      contracts: linkContracts(
+        config,
+        server as never,
+        linkVerifierFor(config.network, config.links.verifierOverride)!,
+      ),
     },
   });
   const url = `http://127.0.0.1:${app.port}`;
@@ -244,6 +265,8 @@ async function main() {
     network,
     rpc: RPC_URL,
     verifier,
+    verifierWasm,
+    canonical,
     wallet,
     ranAt: new Date().toISOString(),
     passed: steps.every((s) => s.ok !== false),

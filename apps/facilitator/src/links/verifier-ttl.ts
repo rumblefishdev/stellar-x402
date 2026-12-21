@@ -54,7 +54,8 @@ export async function verifierLiveUntil(
  * it: under {@link VERIFIER_TTL_LOW_LEDGERS} left, or when it can't be found, it logs
  * `link_verifier_ttl_low` (warn), and each reading sets the `link_verifier_ttl_ledgers` gauge an
  * alarm watches (decision 9, task 0202); the runbook renews it. A read
- * the RPC didn't answer logs `link_verifier_ttl_unread` and waits for the next one.
+ * the RPC didn't answer logs `link_verifier_ttl_unread`, clears the gauge's value and waits for the
+ * next one.
  */
 export function createVerifierTtlWatch(deps: {
   verifier: string;
@@ -87,6 +88,8 @@ export function createVerifierTtlWatch(deps: {
       if (ledgersLeft < VERIFIER_TTL_LOW_LEDGERS) deps.logger.warn("link_verifier_ttl_low", fields);
       else deps.logger.info("link_verifier_ttl", fields);
     } catch (error) {
+      // No reading, no sample: the gauge goes missing rather than repeat an old healthy value.
+      lastLedgersLeft = undefined;
       deps.logger.warn("link_verifier_ttl_unread", { verifier: deps.verifier, error });
     }
   };

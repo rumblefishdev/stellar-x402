@@ -100,9 +100,12 @@
   its own `web_auth_verify` contract and a server-signed entry, with a server key that can't be
   the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our flow.
 - **Nothing renews the verifier's TTL by use,** since it is only simulated. The facilitator reads
-  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it by its ID. An
-  archived verifier stops every C seller's proof (503) until it is renewed; G sellers aren't
-  affected.
+  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it by its ID. Since
+  Protocol 23 a simulation restores archived entries itself, so an archived verifier still proves;
+  one missing from the ledger, or an RPC that asks for a restore by hand, stops every C seller's
+  proof (503) until the operator fixes it. G sellers aren't affected.
+- **A C seller can't link on mainnet yet:** no verifier is deployed there (task 0038), so a `C…`
+  payTo gets `link_payto_not_supported` and can't take facilitator-delegated `upto` payments.
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove
   through its `home_domain`, which can create a link but not take one over. If its linked owner
   leaves, the link stays until the seller gives the master key medium weight for a SEP-53 proof or

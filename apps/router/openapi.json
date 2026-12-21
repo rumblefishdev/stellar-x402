@@ -790,7 +790,7 @@
             }
           },
           "400": {
-            "description": "The proof links nothing. `bad_request`, `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge, or, for a `C…` payTo, an entry whose simulation fails; `link_payto_not_found`: the payTo has no account on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold; for a `C…` payTo, `link_auth_entry_invalid`: `authEntry` isn't the entry issued for the challenge, and `link_payto_archived`: the payTo's contract or its code is archived",
+            "description": "The proof links nothing. `bad_request` as on `/links/challenge`, or `signature` missing for a `G…` payTo, `authEntry` for a `C…` one; `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge, or, for a `C…` payTo, an entry whose simulation fails; `link_payto_not_found`: the payTo has no account, or no contract, on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold; for a `C…` payTo, `link_auth_entry_invalid`: `authEntry` isn't the entry issued for the challenge",
             "content": {
               "application/json": {
                 "schema": {
@@ -881,7 +881,7 @@
             }
           },
           "503": {
-            "description": "`rpc_unavailable`: the payTo's account or contract couldn't be read, or the simulation couldn't run; `link_verifier_unavailable`: the link verifier is archived, until the operator renews it. Nothing was linked and the challenge stays open: send the same proof again after `Retry-After` (5 seconds)",
+            "description": "`rpc_unavailable`: the payTo's account or contract couldn't be read, or the simulation couldn't run: send the same proof again after `Retry-After` (5 seconds). `link_verifier_unavailable`: the proof can't be checked now, since the link verifier isn't on the ledger or the RPC asks for a restore by hand; once the operator fixes it, ask for a new challenge, since the entry and the challenge expire within minutes. Nothing was linked.",
             "content": {
               "application/json": {
                 "schema": {

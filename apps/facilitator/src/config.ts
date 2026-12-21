@@ -312,10 +312,11 @@ const envFields = z.object({
   /**
    * The link verifier a contract payTo proves through (slice 5 PR 2), in place of the network's
    * constant (`LINK_VERIFIER`): for tests and a testnet redeploy before the constant changes.
+   * Testnet only: mainnet's verifier is the reviewed constant (decision 3).
    */
   LINK_VERIFIER_CONTRACT: z
     .string()
-    .regex(/^C[A-Z2-7]{55}$/, "must be a contract address (C…)")
+    .refine((value) => StrKey.isValidContract(value), "must be a contract address (C…)")
     .optional(),
 
   /** Rolling window of every spend budget (AD-18); a store window, not a timer. */
@@ -433,6 +434,10 @@ const envSchema = envFields
   .refine((env) => !env.CATALOG_LIST_LOCAL || env.NETWORK === STELLAR_NETWORKS.testnet, {
     message: "is only allowed on testnet",
     path: ["CATALOG_LIST_LOCAL"],
+  })
+  .refine((env) => !env.LINK_VERIFIER_CONTRACT || env.NETWORK === STELLAR_NETWORKS.testnet, {
+    message: "is only allowed on testnet",
+    path: ["LINK_VERIFIER_CONTRACT"],
   })
   .refine((env) => env.TRUSTED_PROXY_HOPS === undefined, {
     message: "is replaced by CLIENT_IP",

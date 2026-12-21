@@ -395,6 +395,21 @@ describe("parseConfig", () => {
     ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
   });
 
+  it("takes LINK_VERIFIER_CONTRACT on testnet only, as a contract address with its checksum", () => {
+    const verifier = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L";
+    expect(
+      parseConfig({ ...minimal, LINK_VERIFIER_CONTRACT: verifier }).links.verifierOverride,
+    ).toBe(verifier);
+    // The right shape with a wrong checksum: `new Address()` would throw at every challenge.
+    expect(problems({ ...minimal, LINK_VERIFIER_CONTRACT: `${verifier.slice(0, -1)}A` })).toEqual([
+      "LINK_VERIFIER_CONTRACT must be a contract address (C…)",
+    ]);
+    // Mainnet's verifier is the reviewed constant (slice 5 PR 2, decision 3).
+    expect(problems({ ...minimal, ...pubnet, LINK_VERIFIER_CONTRACT: verifier })).toEqual([
+      "LINK_VERIFIER_CONTRACT is only allowed on testnet",
+    ]);
+  });
+
   it("judges upto at /verify on testnet only, and only when asked (0015)", () => {
     expect(parseConfig(minimal).upto.verify).toBe(false);
     expect(parseConfig({ ...minimal, UPTO_VERIFY: "true" }).upto.verify).toBe(true);
