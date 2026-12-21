@@ -1354,9 +1354,15 @@ Transit key after it.
 
 The key keeps its full power on the fee account and the channels
 ([ADR 0015](adr/0015-hot-key-full-power.md)), so a thief can add a signer, remove ours and take
-the float. This section moves the facilitator to a new key, a new fee account and new channels,
-and abandons the old ones with their XLM (about 130 XLM at launch). Shown for testnet; mainnet's
-names come with 0038.
+the float. This section moves the facilitator to a new key by one of two paths, which step 2 picks:
+
+- **A, the move,** while the old key still signs: the old key moves the channel accounts, and the
+  fee account's XLM when the chain allows, to the new key (task 0099). The new key keeps the
+  channel accounts the thief hasn't taken.
+- **B, abandon,** when the old key is gone for good: a new fee account and new channel accounts,
+  and the old ones abandoned with their XLM (about 130 XLM at launch).
+
+Shown for testnet; mainnet's names come with 0038.
 
 **When:**
 
@@ -1385,11 +1391,11 @@ payment's deadline.
 2. **Decide whether this server stays.** A new key in an OpenBao that someone else can read is
    stolen the same way.
 
-   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-   | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step 3's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step 3's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@testnet` again: step 1 stopped it, and it reads a new secret ID only at a start. |
-   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy" and OpenBao's steps 1–6 with the two changes below, and every secret the server held rotated ([Credentials](#credentials)). Then steps 6 and 7 below.                                                                                                                                                                                                                                                                                                   |
-   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step 3.                                                                                                                                                                                     |
+   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+   | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step B1's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step B1's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@testnet` again: step 1 stopped it, and it reads a new secret ID only at a start. |
+   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy", and every secret the server held rotated ([Credentials](#credentials)). Its OpenBao starts from the newest snapshot, which still holds the old key, and path A runs there ("From a clean server", at path A's end). If no snapshot holds the key, OpenBao's steps 1–6 with the two changes below, then path B from step B4.                                                                                                                              |
+   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step B1. Path B: no old key is left to move with.                                                                                                                                             |
 
    The backup secret lives in AWS, so it outlives any server: in the last two rows it already
    exists, and two of OpenBao's steps change:
@@ -1416,113 +1422,252 @@ payment's deadline.
    - **Then the snapshots' AppRole again:** "OpenBao snapshots → Setting it up", step 4. The old
      one went with the old storage, so every nightly snapshot fails until it runs.
 
-3. **A new version of the key, and new credentials.** In a root shell with a root token ([A new
-   root token](#openbao)), one command per paste, each with its indented continuation lines, as
-   in OpenBao's step 4. The key keeps its name, so
-   the AppRole's policy (`transit/sign/stellar-testnet`) still fits and nothing in the repo
-   changes. `min_encryption_version` stops anyone signing with an older version; then every token
-   the AppRole issued is revoked and every secret ID destroyed, and a new secret ID goes into the
-   facilitator's credential.
+### A: the move
 
-   ```sh
-   sudo -i
-   cd /srv/x402/openbao
-   read -rs BAO_TOKEN && export BAO_TOKEN   # paste the root token, Enter
-   bao() { docker compose exec -T -e BAO_TOKEN openbao bao "$@"; }
-   n=testnet
-   bao write -f transit/keys/stellar-$n/rotate </dev/null >/dev/null
-   v=$(bao read -field=latest_version transit/keys/stellar-$n </dev/null) && echo "version $v"
-   bao write transit/keys/stellar-$n/config min_encryption_version=$v </dev/null >/dev/null
-   bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
-   ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
-     python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
-   for a in $ids; do
-     bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
-   done
-   s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
-     printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
-       /srv/x402/$n/creds/approle-secret-id.$n.cred
-   [ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
-     /srv/x402/$n/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
-   unset s
-   bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
-   bao token revoke -self; unset BAO_TOKEN
-   ```
+The old key moves what is still ours to a new key in one transaction, or two when the fee account
+is drained or gone (task 0099, `move-key`): the new key's account, every channel account the old
+key still alone signs for, and the old fee account's XLM when the chain allows the merge. A channel
+account the thief already took is reported as lost and replaced (A7). In a root shell on the
+server, one command per paste, as in OpenBao's step 4; the clock runs from step 1. Shown for the
+first move (`stellar-testnet` → `stellar-testnet-2`); a second one takes the next number.
 
-   Paste the `s=` line and its two continuation lines as one: they take the secret ID and write
-   the credential in one command, and `[ -n "$s" ]` stops an empty one. The check after it
-   compares the credential with `$s`, so it must print `credential ok`; a byte count alone would
-   pass on the old file, whose destroyed secret ID is 36 bytes too. Run each line once: in the
-   2026-11-26 drill an encrypt line most likely ran a second time after `unset s`, the
-   credential held nothing, and `x402@` failed at its start (step 6). A line that wraps in the
-   terminal can also reach the shell cut, which is why the loop above is on several lines.
+The theft alarm fires on the move: the old fee account's XLM leaves it (decision 4 of 0099). Expect
+it, and read its history in A10.
 
-   The address comes from that public key with OpenBao's step 4 `node -e` line. Note `v`: it goes
-   into `.env` in step 5.
+Durations come from the testnet rehearsal (0099), per step and in all, intact and fallback:
+_(rehearsal: not run yet)_.
 
-4. **A new fee account and new channels** for that address: OpenBao's step 6. On testnet Friendbot
-   funds the fee account with 10,000 XLM; mainnet's float comes from the company's exchange account
-   ([Topping up the fee account](#topping-up-the-fee-account)).
+A1. **A root token** on this server: [A new root token](#openbao), in a root shell that stays open
+to A9. The facilitator's AppRole secret may be what leaked, so the move never uses it.
 
-5. **The four values in `.env`**, written whole, with the version from step 3. They go to
-   `.env.new` first, are read back, and only then replace `.env`: a write straight to `.env` that
-   stops half way (a placeholder the shell refuses, Ctrl-C) leaves it empty, and every start of
-   `x402@` then stops at interpolation. It writes the four values only: add back by hand any
-   comment line the old file had. Each block is its own paste:
+```sh
+n=testnet
+NEW=stellar-$n-2
+role=x402-${NEW#stellar-}
+```
 
-   ```sh
-   printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
-     stellar-testnet VERSION ADDRESS CHANNELS |
-     ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/testnet/.env.new'
-   ssh SERVER 'sudo cat -A /srv/x402/testnet/.env.new'
-   ```
+A2. **Cut off the old key's AppRole:** every token it issued revoked and every secret ID destroyed,
+so a leaked secret ID signs nothing more. It gets no new secret ID: the facilitator moves to
+the new key's AppRole in A6.
 
-   `cat -A` ends every line in `$` and shows nothing else. Only then, the move, which keeps the
-   old file as `.env.old` and refuses a `.env.new` without its channels; the Compose check shows
-   the four values as Compose reads them:
+```sh
+bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
+ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
+  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
+for a in $ids; do
+  bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
+done
+```
 
-   ```sh
-   ssh SERVER 'cd /srv/x402/testnet && sudo grep -q "^CHANNELS_TESTNET=G" .env.new && sudo cp -p .env .env.old && sudo mv .env.new .env && sudo /usr/local/libexec/x402/x402-compose testnet config facilitator | grep -E "OPENBAO_KEY|FACILITATOR_ADDRESS|CHANNELS" | cut -c1-90'
-   ```
+The snapshots' AppRole logs in again at its next run: the prefix revokes its token too.
 
-6. **Start it, and check the signer.** A well-formed version, or an address the channels accept,
-   doesn't stop the start, even when it's wrong: the
-   facilitator runs, `/health` says `signer: failed`, the log has `signer_failed` with its reason
-   (`address_mismatch` for a wrong address, `error` for a version below `min_encryption_version`,
-   which OpenBao answers with a 500, `denied` for a credential), and every settle fails until it
-   is fixed.
+A3. **The new key,** under its own name (decision 3 of 0099), so the old AppRole's policy can't
+sign with it:
 
-   ```sh
-   sudo systemctl start x402@testnet
-   sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
-     node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
-   curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
-   ```
+```sh
+bao write -f transit/keys/$NEW type=ed25519 exportable=false allow_plaintext_backup=false </dev/null
+```
 
-   `ready`, `listed` and `signer: "ok"`, and one paid request settles.
+A4. **The dry run.** The CLI runs in a one-off container of the facilitator's image, where the
+socket and the network's env are; the root token goes in on stdin, never as an argument or in
+the environment. It loads the accounts, picks the mode and prints the plan; it signs nothing.
 
-   Three mistakes stop the start instead, before `/health` exists, so the check above has nothing
-   to talk to: a malformed version (`VERSION`, `v2`, `0`) fails the config check, an address
-   that isn't the channels' signer fails `checkChannels` with `facilitator-not-signer`, and an
-   empty secret ID credential (step 3) fails with `OPENBAO_SECRET_ID_FILE is empty`. `x402@`
-   restarts until systemd gives up (5 starts in 5 minutes). The journal has only systemd's
-   `status=1/FAILURE`; the reason (`startup_failed`, `facilitator-not-signer`) is in the
-   facilitator's own log, as in [The watchdog](#the-watchdog):
-   `sudo tail -n 20 /var/log/x402/testnet/facilitator.log`. Fix `.env`, then
-   `sudo systemctl reset-failed x402@testnet` and start it again. An empty credential needs
-   no change to `.env`: a new root token, step 3's `ids=` and `for` lines (they destroy the
-   secret ID that step made), its `s=` line and the check after it, then `reset-failed` and the
-   start. In the drill that took 4 minutes.
+```sh
+printf %s "$BAO_TOKEN" | /usr/local/libexec/x402/x402-compose $n run --rm --no-deps -T \
+  facilitator node dist/move-key.js --new-key $NEW
+```
 
-7. **The alarms on the new fee account:** a pull request that changes `feeAccounts` in
-   `infra/envs/production.json`, then in `infra/` both stacks that hold the address:
-   `make diff-production-watch` and `make deploy-production-watch` (what Watch reads), then
-   `make diff-production-alarms` and `make deploy-production-alarms` (the text of `balance-low`
-   and `balance-critical`, "Top up <account>"). Until both run, those alarms read the old account
-   and fire as it drains, and their text tells whoever is on call to top up the abandoned account
-   the thief holds: don't. The facilitator doesn't wait for this.
+Read: the new key's address (it goes into `.env` in A8), the mode, the channel accounts to move
+and the lost ones, whether the merge is planned and why not, and the fee. `intact`: the old fee
+account pays for one transaction. `fallback`: it is drained, gone, or no longer the old key's
+alone, and the outside wallet creates the new account first (A5). Lost channel accounts are
+replaced in A7.
 
-**After it:**
+_Not yet checked: whether `compose run` finds its secret files with `x402@` stopped
+(`/run/x402/testnet`); the rehearsal settles it._
+
+A5. **The move:** the same line with `--send`.
+
+```sh
+printf %s "$BAO_TOKEN" | /usr/local/libexec/x402/x402-compose $n run --rm --no-deps -T \
+  facilitator node dist/move-key.js --new-key $NEW --send
+```
+
+In `fallback` mode it first prints the new address and 100 XLM, and waits: send them from the
+outside wallet (the one that tops up the float), in that wallet's own app, so its secret never
+reaches this server. It reads the chain about every 5 seconds and goes on once the account
+exists; Ctrl-C there is safe, since nothing is signed yet.
+
+It prints the transaction's hash before it sends, then the result and the check after: each
+moved channel account passes `checkChannel` for the new key, the old fee account is gone and
+the new one has only the new key. When it says the transaction may have reached the network,
+or that it can't tell, look the hash up before anything else: **don't run it again blindly.** A
+failed check after a move that landed says so, and the move isn't run again either.
+
+A6. **The new key's policy and AppRole,** whose role ID and secret ID replace the facilitator's
+credentials under the same file names, so nothing in `deploy/` changes. Paste the `s=` line
+and its continuation lines as one, as in path B's step B1.
+
+```sh
+printf 'path "transit/sign/%s" {\n  capabilities = ["update"]\n}\n' $NEW | bao policy write $role -
+bao write auth/approle/role/$role token_policies=$role token_no_default_policy=true \
+  token_ttl=1h token_max_ttl=1h secret_id_ttl=0 </dev/null
+r=$(bao read -field=role_id auth/approle/role/$role/role-id </dev/null) && [ -n "$r" ] &&
+  printf %s "$r" | systemd-creds encrypt --with-key=host --name=approle-role-id.$n - \
+    /srv/x402/$n/creds/approle-role-id.$n.cred
+s=$(bao write -f -field=secret_id auth/approle/role/$role/secret-id </dev/null) && [ -n "$s" ] &&
+  printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
+    /srv/x402/$n/creds/approle-secret-id.$n.cred
+[ -n "$r" ] && [ "$(systemd-creds decrypt --name=approle-role-id.$n \
+  /srv/x402/$n/creds/approle-role-id.$n.cred -)" = "$r" ] && echo "role ok" || echo 'role bad: stop here'
+[ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
+  /srv/x402/$n/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+unset r s
+```
+
+A7. **Lost channel accounts replaced,** only if A4 or A5 listed any: new ones for the new key's
+address with `create-channels.ts`, as in OpenBao's step 6, funded by the outside wallet. The
+old key isn't needed for them. Their addresses join `CHANNELS_TESTNET` in A8.
+
+A8. **`.env`:** path B's step B3, with `OPENBAO_KEY_TESTNET=$NEW`, `OPENBAO_KEY_VERSION_TESTNET=1`,
+the new address from A4, and `CHANNELS_TESTNET` without the lost channel accounts and with
+A7's.
+
+A9. **Start it, check the signer and settle once:** path B's step B4. Then `bao token revoke -self;
+unset BAO_TOKEN`, and leave the root shell. The clock stops at the first settlement.
+
+A10. **The alarms on the new fee account:** path B's step B5. The theft alarm fired on the move;
+its history must show no other drop from the old fee account than the move's. Another one is
+what the thief took: record it in the weekly review.
+
+**From a clean server** (step 2's second row; 0099 decision 50). The old key and the new one must
+be in one OpenBao, and the new one must never be in an OpenBao the thief can read. So the clean
+server's OpenBao starts from the newest snapshot, which holds the old key: its seal key and
+recovery key from the backup secret, the snapshot restored with `-force`, as in
+[The restore drill](#the-restore-drill)'s steps 4–6, on the clean server instead of the admin's
+machine. Then path A from A1, unchanged: A2 also cuts off every AppRole secret ID the snapshot
+brought back. Once A9's first settlement works, and before its `revoke -self`, the old key goes
+from this OpenBao, so the next snapshot no longer holds it:
+
+```sh
+bao write transit/keys/stellar-$n/config deletion_allowed=true </dev/null
+bao delete transit/keys/stellar-$n </dev/null
+```
+
+The move waits for the clean server, so the thief has longer: fallback mode and A7 bound the loss.
+_Not rehearsed:_ the testnet rehearsal runs path A on the server that stays (0099 decision 36).
+
+### B: abandon
+
+The old key's accounts are left to the thief; everything is made new. Steps B1-B5:
+
+B1. **A new version of the key, and new credentials.** In a root shell with a root token ([A new
+root token](#openbao)), one command per paste, each with its indented continuation lines, as
+in OpenBao's step 4. The key keeps its name, so
+the AppRole's policy (`transit/sign/stellar-testnet`) still fits and nothing in the repo
+changes. `min_encryption_version` stops anyone signing with an older version; then every token
+the AppRole issued is revoked and every secret ID destroyed, and a new secret ID goes into the
+facilitator's credential.
+
+```sh
+sudo -i
+cd /srv/x402/openbao
+read -rs BAO_TOKEN && export BAO_TOKEN   # paste the root token, Enter
+bao() { docker compose exec -T -e BAO_TOKEN openbao bao "$@"; }
+n=testnet
+bao write -f transit/keys/stellar-$n/rotate </dev/null >/dev/null
+v=$(bao read -field=latest_version transit/keys/stellar-$n </dev/null) && echo "version $v"
+bao write transit/keys/stellar-$n/config min_encryption_version=$v </dev/null >/dev/null
+bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
+ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
+  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
+for a in $ids; do
+  bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
+done
+s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
+  printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
+    /srv/x402/$n/creds/approle-secret-id.$n.cred
+[ -n "$s" ] && [ "$(systemd-creds decrypt --name=approle-secret-id.$n \
+  /srv/x402/$n/creds/approle-secret-id.$n.cred -)" = "$s" ] && echo "credential ok" || echo 'credential bad: stop here'
+unset s
+bao read -format=json transit/keys/stellar-$n </dev/null   # .data.keys["<v>"].public_key
+bao token revoke -self; unset BAO_TOKEN
+```
+
+Paste the `s=` line and its two continuation lines as one: they take the secret ID and write
+the credential in one command, and `[ -n "$s" ]` stops an empty one. The check after it
+compares the credential with `$s`, so it must print `credential ok`; a byte count alone would
+pass on the old file, whose destroyed secret ID is 36 bytes too. Run each line once: in the
+2026-11-26 drill an encrypt line most likely ran a second time after `unset s`, the
+credential held nothing, and `x402@` failed at its start (step B4). A line that wraps in the
+terminal can also reach the shell cut, which is why the loop above is on several lines.
+
+The address comes from that public key with OpenBao's step 4 `node -e` line. Note `v`: it goes
+into `.env` in step B3.
+
+B2. **A new fee account and new channels** for that address: OpenBao's step 6. On testnet Friendbot
+funds the fee account with 10,000 XLM; mainnet's float comes from the company's exchange account
+([Topping up the fee account](#topping-up-the-fee-account)).
+
+B3. **The four values in `.env`**, written whole, with the version from step B1. They go to
+`.env.new` first, are read back, and only then replace `.env`: a write straight to `.env` that
+stops half way (a placeholder the shell refuses, Ctrl-C) leaves it empty, and every start of
+`x402@` then stops at interpolation. It writes the four values only: add back by hand any
+comment line the old file had. Each block is its own paste:
+
+```sh
+printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
+  stellar-testnet VERSION ADDRESS CHANNELS |
+  ssh SERVER 'sudo install -o x402 -g x402 -m 0644 /dev/stdin /srv/x402/testnet/.env.new'
+ssh SERVER 'sudo cat -A /srv/x402/testnet/.env.new'
+```
+
+`cat -A` ends every line in `$` and shows nothing else. Only then, the move, which keeps the
+old file as `.env.old` and refuses a `.env.new` without its channels; the Compose check shows
+the four values as Compose reads them:
+
+```sh
+ssh SERVER 'cd /srv/x402/testnet && sudo grep -q "^CHANNELS_TESTNET=G" .env.new && sudo cp -p .env .env.old && sudo mv .env.new .env && sudo /usr/local/libexec/x402/x402-compose testnet config facilitator | grep -E "OPENBAO_KEY|FACILITATOR_ADDRESS|CHANNELS" | cut -c1-90'
+```
+
+B4. **Start it, and check the signer.** A well-formed version, or an address the channels accept,
+doesn't stop the start, even when it's wrong: the
+facilitator runs, `/health` says `signer: failed`, the log has `signer_failed` with its reason
+(`address_mismatch` for a wrong address, `error` for a version below `min_encryption_version`,
+which OpenBao answers with a 500, `denied` for a credential), and every settle fails until it
+is fixed.
+
+```sh
+sudo systemctl start x402@testnet
+sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
+  node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
+curl -s https://x402-facilitator.sorobanscan.com/supported   # signers: the new address
+```
+
+`ready`, `listed` and `signer: "ok"`, and one paid request settles.
+
+Three mistakes stop the start instead, before `/health` exists, so the check above has nothing
+to talk to: a malformed version (`VERSION`, `v2`, `0`) fails the config check, an address
+that isn't the channels' signer fails `checkChannels` with `facilitator-not-signer`, and an
+empty secret ID credential (step B1) fails with `OPENBAO_SECRET_ID_FILE is empty`. `x402@`
+restarts until systemd gives up (5 starts in 5 minutes). The journal has only systemd's
+`status=1/FAILURE`; the reason (`startup_failed`, `facilitator-not-signer`) is in the
+facilitator's own log, as in [The watchdog](#the-watchdog):
+`sudo tail -n 20 /var/log/x402/testnet/facilitator.log`. Fix `.env`, then
+`sudo systemctl reset-failed x402@testnet` and start it again. An empty credential needs
+no change to `.env`: a new root token, step B1's `ids=` and `for` lines (they destroy the
+secret ID that step made), its `s=` line and the check after it, then `reset-failed` and the
+start. In the drill that took 4 minutes.
+
+B5. **The alarms on the new fee account:** a pull request that changes `feeAccounts` in
+`infra/envs/production.json`, then in `infra/` both stacks that hold the address:
+`make diff-production-watch` and `make deploy-production-watch` (what Watch reads), then
+`make diff-production-alarms` and `make deploy-production-alarms` (the text of `balance-low`
+and `balance-critical`, "Top up <account>"). Until both run, those alarms read the old account
+and fire as it drains, and their text tells whoever is on call to top up the abandoned account
+the thief holds: don't. The facilitator doesn't wait for this.
+
+### After either path
 
 - An OpenBao snapshot now, so the new key version is off the server before the nightly run:
   `sudo systemctl start x402-openbao-snapshot.service`, checked as in
@@ -1533,7 +1678,8 @@ payment's deadline.
   (ADR 0015).
 - Open `upto` authorizations bound to the old address can't be revoked; they expire within their
   window (threat model, "A stolen key charges open `upto` authorizations").
-- Record the time, the abandoned addresses and the XLM left behind in the weekly review.
+- Record the time, the steps' durations, and on path B the abandoned addresses and the XLM left
+  behind, in the weekly review.
 
 ## Topping up the fee account
 
