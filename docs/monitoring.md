@@ -80,6 +80,10 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 
 `search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
 
+`x402-upto-proxy-ttl` (task 0109), in `facilitator`, is on with the next rules deploy, and only for
+a process with `UPTO_VERIFY` on. Not fired live: a proxy far from archival writes its real ledgers
+left; `deploy/metrics/rules/upto-proxy-ttl.test.yml` fires it in `promtool`.
+
 A network-scoped alarm has the network at the end of its name (`balance-low-testnet`), and
 `breaker-opened` its kind after the network (`breaker-opened-testnet-payer`). `log-volume` ends in
 its log group (`log-volume-app`, `log-volume-metrics`). A Prometheus rule's alert has the network
@@ -679,6 +683,22 @@ them, so read the log for each record.
    being handled.
 2. Check its hashes on Horizon, and close the record by hand (0019 decision 22).
 
+### upto-proxy-ttl
+
+The network's UptoProxy has under 28 days (483,840 ledgers) before its instance or its code is
+archived, or the RPC no longer finds it (task 0109). Archived, it makes every `upto` settlement
+pay for a restore first, over the fee ceiling, so `upto` stops on that network; `exact` goes on.
+Settlements extend the proxy only below 30 days and by about an hour each, so a proxy with fewer
+than one `upto` payment an hour falls, and one nobody uses reaches this about 150 days after its
+last extension. Only a process that settles `upto` (`UPTO_VERIFY`) has the gauge. It reads the TTL
+every hour and counts down between reads, so a failed read makes it fire early, never late
+(`upto_proxy_ttl_read_failed` in the app logs).
+
+1. Extend the instance and the code as [runbook, Extending the UptoProxy's TTL](runbook.md#extending-the-uptoproxys-ttl)
+   says. Any funded account can.
+2. If the RPC finds no proxy, as after a testnet reset, deploy it again
+   ([runbook, After a testnet reset](runbook.md#after-a-testnet-reset)).
+
 ### submit-failed
 
 Settle failed with `unexpected_settle_error` before anything was sent: the payer got status 200
@@ -1236,6 +1256,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `rpc_on_fallback`                           | `x402-facilitator` | gauge, None    | `network`                                                | [gauges-silent](#gauges-silent), [rpc-on-fallback](#rpc-on-fallback)                                          |
 | `rpc_stalled_seconds`                       | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [rpc-stalled](#rpc-stalled)                                                  |
 | `balance_reading_age_seconds`               | `x402-facilitator` | gauge, Seconds | `network`                                                | [balance-stale](#balance-stale), [gauges-silent](#gauges-silent)                                              |
+| `upto_proxy_ttl_ledgers`                    | `x402-facilitator` | gauge, None    | `network`                                                | [upto-proxy-ttl](#upto-proxy-ttl)                                                                             |
 | `fee_charged_stroops`                       | `x402-facilitator` | counter, None  | `network`                                                | none                                                                                                          |
 | `channel_longest_hold_seconds`              | `x402-facilitator` | gauge, Seconds | `network`                                                | `channel-held` (off), [gauges-silent](#gauges-silent)                                                         |
 | `openbao_up`                                | `x402-host`        | gauge, None    | none                                                     | [openbao-down](#openbao-down)                                                                                 |

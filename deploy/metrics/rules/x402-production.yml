@@ -114,6 +114,19 @@
           }
         },
         {
+          "alert": "x402-upto-proxy-ttl",
+          "expr": "min by (network) (min_over_time(upto_proxy_ttl_ledgers{project=\"x402\"}[60m])) < 483840",
+          "labels": {
+            "check": "upto-proxy-ttl",
+            "severity": "warning",
+            "shape": "level",
+            "project": "x402"
+          },
+          "annotations": {
+            "description": "The UptoProxy on {{ $labels.network }} has under 28 days (483840 ledgers) before its instance or code is archived, or the RPC no longer finds it. Settlements extend it only while about one upto payment an hour comes in. Once archived, every upto settlement would pay for a restore first, over the fee ceiling, so upto stops on {{ $labels.network }}; exact goes on. Next: Extend the proxy's instance and code as docs/runbook.md, Extending the UptoProxy's TTL, says: any funded account can. The alarm's value is the ledgers left, at 5 s a ledger. No data: Resolves once its series stops, which is no recovery; facilitator-silent covers a stopped process. Only a process that settles upto has it. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, upto-proxy-ttl."
+          }
+        },
+        {
           "alert": "x402-disk-root",
           "expr": "max(max_over_time((100 * (1 - node_filesystem_avail_bytes{project=\"x402\",mountpoint=\"/\"} / node_filesystem_size_bytes{project=\"x402\",mountpoint=\"/\"}))[5m:15s])) > 80",
           "for": "10m",
