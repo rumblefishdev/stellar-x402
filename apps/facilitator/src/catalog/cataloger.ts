@@ -126,8 +126,9 @@ const contentHash = (resource: Omit<DiscoveryResource, "lastUpdated">) =>
     .digest("hex");
 
 /**
- * `upto` settlements stay out of the catalog, its listing and its header until 0178 adds the
- * catalog's schemes column (task 0015, slice 3 decision 9). Remove this with 0178.
+ * `upto` settlements stay out of the catalog, its listing and its header (task 0015, slice 3
+ * decision 9). The schemes column they waited for is in (0178); 0200 decides how a zero-amount
+ * `upto`, which settles with no ledger, may list before this goes.
  */
 function notCataloged(requirements: Pick<PaymentRequirements, "scheme">): boolean {
   return requirements.scheme === "upto";
