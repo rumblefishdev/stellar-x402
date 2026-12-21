@@ -25,7 +25,7 @@ import { longestSpendWindowMs } from "../src/spend/limits.js";
 import { start, type Started } from "../src/start.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { testDatabase } from "./database.js";
-import { hardened, ledgerEntries, rpcStub } from "./rpc-stub.js";
+import { hardened, latestLedger, ledgerEntries, rpcStub } from "./rpc-stub.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
 import { noSearchModel } from "./vectors.js";
 
@@ -1056,7 +1056,7 @@ describe("main()", () => {
 
 describe("upstream's console.error in main()", () => {
   it("never writes an RPC URL's key to a log line or stderr when upstream's RPC calls fail", async () => {
-    // Both URLs answer 503, so upstream's simulation fails and it prints the AxiosError. On the
+    // Both URLs answer 503 to all but the latest ledger, so upstream's simulation fails and it prints the AxiosError. On the
     // second request the second URL answers a failed simulation: a verdict, from `RPC_URLS[1]`.
     // Upstream's 503 is `unexpected_verify_error`, which moves no client (0045 decision 22).
     let request = 0;
@@ -1081,6 +1081,10 @@ describe("upstream's console.error in main()", () => {
           return void res.end(
             JSON.stringify({ jsonrpc: "2.0", id, result: ledgerEntries(params.keys, accounts) }),
           );
+        }
+        // Read before upstream's checks (0049): without it upstream wouldn't run.
+        if (method === "getLatestLedger") {
+          return void res.end(JSON.stringify({ jsonrpc: "2.0", id, result: latestLedger() }));
         }
         if (request < 2 || !req.url?.includes("0TH3R")) return void res.writeHead(503).end();
         res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { latestLedger: 1, error: "boom" } }));
