@@ -2,7 +2,7 @@
 id: "0044"
 title: "Prepare the MCP server for mainnet: assets, networks, catalog guard"
 type: FEATURE
-status: active
+status: completed
 milestone: 3
 owner: karolkow
 related_adr: []
@@ -54,6 +54,13 @@ history:
     note: >
       Started: 0171 switched mainnet on. The code builds on 0183's PR #386, where the buyer names
       its network and RPC URL.
+  - date: "2026-12-21"
+    status: completed
+    who: karolkow
+    note: >
+      PR #405 merged: the server pays USDC on mainnet, and two mainnet payments of 0.002 USDC
+      settled. The remaining items were decided without new code; the threat model has the MCP
+      server's section and the README says what a listing doesn't protect from.
 ---
 
 # Prepare the MCP server for mainnet: assets, networks, catalog guard
@@ -77,20 +84,16 @@ is decided with the owner (options and a recommendation) before it is built.
 
 ## Must hold before real money
 
-- **Catalog guard.** The catalog request has a time limit but no address guard (0037, "the catalog
-  is trusted as the operator's choice"); a public catalog needs one. Its size is capped: upstream's
-  discovery client reads at most 4 MiB (0145).
-- **Entries the client can't call (from 0053).** Our catalog now lists `http://`, loopback, private
-  and `mcp://tool/<name>` resource URLs as sellers send them. `list_resources` shows them and
-  `checkUrl` then refuses them as `unsafe_url`. With `STELLAR_X402_ALLOW_INSECURE_LOCAL=1`, an
-  agent pointed at a public catalog would call a `localhost` entry on its own machine. Filter or
-  mark them in `list_resources`, and say in the README that the flag is for a local catalog only.
-  Since 0054 our catalog lists only `http(s)` URLs with a public host on every network (unless
-  a local run sets `CATALOG_LIST_LOCAL`), so this is about other operators' catalogs; the rule
-  (`isPublicResourceUrl` in `packages/bazaar/src/url.ts`) could be exported for the filter.
-- **Threat model entry (from the 0053 review).** `docs/threat-model.md` plans "SSRF in Bazaar
-  metadata" but has no catalog entry, and 0053 left the SSRF check on resource URLs to whoever
-  fetches them. Write it with the catalog guard: the catalog request, then each listed URL.
+- **Catalog guard: not built** (decided 2026-12-21). The person who sets the server up names the
+  catalog, never the agent or a seller, so any address is allowed, also `http` or a private one. The
+  catalog's answer is capped at 4 MiB (0145) and has the time limit.
+- **Entries the client can't call (from 0053): shown unmarked** (decided 2026-12-21). A call to one is
+  refused as `unsafe_url` before anything is signed. Since 0054 our catalog lists only `http(s)` URLs
+  with a public host, so this is about other operators' catalogs. The README says to set
+  `STELLAR_X402_ALLOW_INSECURE_LOCAL=1` only with a catalog the user runs; mainnet refuses it.
+- **Threat model entry (from the 0053 review): written**, as "MCP server that pays" in
+  `docs/threat-model.md`: a steered agent, a listed URL inside the buyer's network, a catalog that
+  lies, a stolen key.
 
 ## From the comparison with other servers (lore/3-wiki/mcp/x402-mcp-server-comparison.md)
 
@@ -99,7 +102,8 @@ is decided with the owner (options and a recommendation) before it is built.
   the chain what became of a payment, and one stays valid for at most 66 ledgers; 0043 decided
   against a payment journal.
 - **A daily limit enforced on chain** by a smart wallet, which a compromised server process cannot
-  exceed (agentpay-mcp; its contract enforcement not yet confirmed).
+  exceed (agentpay-mcp; its contract enforcement not yet confirmed). **Put off** until upstream
+  accepts such payments (decided 2026-12-21).
   Measured 2026-11-09 on testnet: our facilitator refuses a payment from an OpenZeppelin smart account
   with the spending-limit policy, also one under the limit. Its verify runs upstream `@x402/stellar`,
   which rejects any simulation event that is not a `transfer`, while the spec forbids only other
@@ -108,8 +112,8 @@ is decided with the owner (options and a recommendation) before it is built.
   merged 2026-12-07). Such a payment
   simulated at 467,344 stroops of fee, above our `MAX_FEE_STROOPS` default of 250,000. A plain contract
   account without a policy settled. On pubnet no spending-limit policy ran in the 7 days to 2026-11-09.
-- **A cap on `STELLAR_X402_TIMEOUT_MS`:** today any value is accepted, also one past the MCP
-  client's 60 s.
+- **A cap on `STELLAR_X402_TIMEOUT_MS`: not built** (decided 2026-12-21). Any value is accepted, also
+  one past the MCP client's 60 s; the default is 30 s, and the README says what a longer one risks.
 
 ## First step: drop `wrapFetchWithPayment`
 
@@ -146,7 +150,32 @@ on the money path. The `pay.test.ts` tests go through a fake seller and never mo
 
 ## Acceptance Criteria
 
-- [ ] Each item above has an owner decision recorded here, and the chosen ones are built
+- [x] Each item above has an owner decision recorded here, and the chosen ones are built
 - [x] A paid call on mainnet with a small amount: 0.002 USDC on 2026-12-18 and again on 2026-12-21,
       both successful on chain. The transaction hashes are kept outside the repo (decided
       2026-12-21), because they name the project's wallet
+
+## Implementation Notes
+
+- PR #386 (0183): the SDK's buyer signs only the transfer it chose, and names its network and RPC.
+- PR #405: `STELLAR_X402_NETWORK` and `STELLAR_X402_RPC_URL`, USDC on mainnet, the RPC's network checked
+  at start, `check_payment` on the same network, and the tool texts. Its testnet e2e passed 31 of 31.
+- Closing, docs only: the threat model's section and four README corrections. One was stale: it said
+  the catalog's answer has no size limit.
+
+## Design Decisions
+
+### From Plan
+
+1. **One network per server, required, with no default.** A tool argument could come from a seller's
+   text; the person who sets the server up says whether it spends real money.
+2. **USDC only.** 1,552 of the 1,553 mainnet listings on 2026-12-18 were in USDC.
+3. **The key stays in the environment variable; there is no payee allowlist** ("Out of scope").
+
+### Emerged
+
+4. **Three rules are stricter on mainnet:** the RPC URL is required, it must be `https`, and
+   `STELLAR_X402_ALLOW_INSECURE_LOCAL` is refused. Stellar runs no public mainnet RPC to default to.
+5. **No ceiling on the limits.** The user sets both, on mainnet as on testnet.
+6. **No idempotency key.** The tool text, `check_payment` and the daily budget guard a second payment.
+7. **The server doesn't ask the user before it pays.** That is the MCP client's part.
