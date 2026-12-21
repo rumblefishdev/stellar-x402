@@ -2,7 +2,8 @@
 id: "0178"
 title: "Store each catalog entry's schemes, so the scheme filter works once upto is cataloged"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: []
 related_tasks: ["0015", "0032"]
@@ -15,6 +16,12 @@ history:
     note: >
       Split from 0015: the column and the filter don't depend on the upto spec upstream (#3781),
       and can land before upto is cataloged.
+  - date: "2026-12-21"
+    status: active
+    who: akot
+    note: >
+      Started: with 0109 it is what keeps `/supported` from listing `upto`, and so 0187 from
+      publishing the crate. Discovery's code is Karol's, so the change is agreed with him first.
 ---
 
 # Store each catalog entry's schemes, so the scheme filter works once upto is cataloged

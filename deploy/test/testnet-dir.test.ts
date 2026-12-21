@@ -95,11 +95,35 @@ describe("3. the tunnel has its own compose file", () => {
     expect(name).not.toBe("x402-production");
   });
 
-  test("cloudflared joins testnet's edge network as an external network", () => {
+  test("cloudflared joins only networks the playbook makes, so it starts without testnet's project", () => {
     expect(block(tunnel(), "services")).toMatch(/^ {2}cloudflared:$/m);
     const networks = block(tunnel(), "networks");
-    expect(networks).toMatch(/^\s+external: true$/m);
-    expect(networks).toMatch(/^\s+name: x402-production-edge$/m);
+    const joined = [...networks.matchAll(/^ {4}name: (\S+)$/gm)].map((m) => m[1]!);
+    expect(joined).toEqual(["x402-tunnel", "x402-entry", "x402-portal"]);
+    expect(networks.match(/^ {4}external: true$/gm)).toHaveLength(joined.length);
+  });
+
+  test("the tunnel's route out isn't internal, and its networks to the router and the portal are", () => {
+    expect(PLAYBOOK).toMatch(/docker network create --subnet \S+ x402-tunnel$/m);
+    for (const name of ["x402-entry", "x402-portal"])
+      expect(PLAYBOOK, name).toMatch(
+        new RegExp(`docker network create --internal .*${name}$`, "m"),
+      );
+  });
+
+  test("the tunnel is alone on its route out, and only the portal shares its network to the portal", () => {
+    for (const file of [
+      "testnet/compose.yaml",
+      "pubnet/compose.yaml",
+      "metrics/compose.yaml",
+      "openbao/compose.yaml",
+      "production/router.compose.yaml",
+      "production/portal.compose.yaml",
+    ]) {
+      expect(read(file), file).not.toMatch(/^ {4}name: x402-tunnel$/m);
+      if (file !== "production/portal.compose.yaml")
+        expect(read(file), file).not.toMatch(/^ {4}name: x402-portal$/m);
+    }
   });
 
   test("testnet's compose file no longer has cloudflared or the tunnel token", () => {

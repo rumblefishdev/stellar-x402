@@ -1,0 +1,188 @@
+{
+  "network": "stellar:testnet",
+  "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
+  "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+  "buyer": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+  "cases": [
+    {
+      "name": "USDC, a G receiver authorizer, 5 s ledgers",
+      "required": {
+        "x402Version": 2,
+        "error": "Payment required",
+        "resource": {
+          "url": "http://localhost:4021/metered",
+          "description": "Pays for what a request used",
+          "mimeType": "application/json"
+        },
+        "accepts": [
+          {
+            "scheme": "upto",
+            "network": "stellar:testnet",
+            "amount": "10000",
+            "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+            "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+            "maxTimeoutSeconds": 300,
+            "extra": {
+              "areFeesSponsored": true,
+              "receiverAuthorizer": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG"
+            }
+          }
+        ]
+      },
+      "rpc": {
+        "getLatestLedger": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "protocolVersion": "25",
+          "sequence": 1000000,
+          "closeTime": "1800000000"
+        },
+        "getLedgerEntries": {
+          "entries": [
+            {
+              "key": "AAAACAAAABA=",
+              "xdr": "AAAACAAAABAAABOIAAAD6AAAA+gAAAPoAAAD6A==",
+              "lastModifiedLedgerSeq": 1
+            }
+          ],
+          "latestLedger": 1000000
+        }
+      },
+      "asked": {
+        "getLedgerEntries": {
+          "keys": ["AAAACAAAABA="]
+        }
+      },
+      "draws": {
+        "nonce": "-1234567890123456789",
+        "paymentId": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186"
+      },
+      "window": {
+        "ledgerCloseSeconds": 5,
+        "validAfter": "1799999990",
+        "deadline": "1800000290",
+        "allowanceExpirationLedger": 1000060
+      },
+      "authorization": "AAAAAQAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1zu3e8LghZ+6wAPQnwAAAAQAAAAAQAAAAEAAAARAAAAAQAAAAIAAAAPAAAACnB1YmxpY19rZXkAAAAAAA0AAAAgiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAPAAAACXNpZ25hdHVyZQAAAAAAAA0AAABAyzkBKmvJmP27XyJXuC0gbTB1nueTgYPig5ujkYfLon2yL4HoqMUYKWFwYA7xr56qP23QjKjv2tMfl2oo9e0sCwAAAAAAAAAB3nRxOGys0EC3oDILTDQOF5zGxaeL4iUHXKYF+Ym13VIAAAALc2V0dGxlX3VwdG8AAAAABwAAABIAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAABIAAAAAAAAAAO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfRAAAACgAAAAAAAAAAAAAAAAAAJxAAAAANAAAAIAswVXqfxOkOM1h9osfsETZbgKXK7xQ5XoOozfIXPGGGAAAABQAAAABrSdH2AAAABQAAAABrSdMiAAAAAQAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAHYXBwcm92ZQAAAAAEAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAd50cThsrNBAt6AyC0w0DhecxsWni+IlB1ymBfmJtd1SAAAACgAAAAAAAAAAAAAAAAAAJxAAAAADAA9CfAAAAAA="
+    },
+    {
+      "name": "XLM, C payTo and receiver authorizer, 4.5 s ledgers",
+      "required": {
+        "x402Version": 2,
+        "error": "Payment required",
+        "resource": {
+          "url": "http://localhost:4021/metered",
+          "description": "Pays for what a request used",
+          "mimeType": "application/json"
+        },
+        "accepts": [
+          {
+            "scheme": "upto",
+            "network": "stellar:testnet",
+            "amount": "170141183460469231731687303715884105727",
+            "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+            "payTo": "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
+            "maxTimeoutSeconds": 600,
+            "extra": {
+              "areFeesSponsored": true,
+              "receiverAuthorizer": "CACQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQKBIFAUCQLC2U"
+            }
+          }
+        ]
+      },
+      "rpc": {
+        "getLatestLedger": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "protocolVersion": "25",
+          "sequence": 1000000,
+          "closeTime": "1800000000"
+        },
+        "getLedgerEntries": {
+          "entries": [
+            {
+              "key": "AAAACAAAABA=",
+              "xdr": "AAAACAAAABAAABGUAAAD6AAAA+gAAAPoAAAD6A==",
+              "lastModifiedLedgerSeq": 1
+            }
+          ],
+          "latestLedger": 1000000
+        }
+      },
+      "asked": {
+        "getLedgerEntries": {
+          "keys": ["AAAACAAAABA="]
+        }
+      },
+      "draws": {
+        "nonce": "9223372036854775807",
+        "paymentId": "fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe"
+      },
+      "window": {
+        "ledgerCloseSeconds": 4.5,
+        "validAfter": "1799999990",
+        "deadline": "1800000590",
+        "allowanceExpirationLedger": 1000134
+      },
+      "authorization": "AAAAAQAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1x//////////wAPQsYAAAAQAAAAAQAAAAEAAAARAAAAAQAAAAIAAAAPAAAACnB1YmxpY19rZXkAAAAAAA0AAAAgiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAPAAAACXNpZ25hdHVyZQAAAAAAAA0AAABAUYnlzb54YcD6cuaQPA2+/VuhiE3hitHgsCOueEXoo7Q+AAv9dwHPzH20xLAXegBBqdzxiAv4AtPmi++Mxvz/BAAAAAAAAAAB3nRxOGys0EC3oDILTDQOF5zGxaeL4iUHXKYF+Ym13VIAAAALc2V0dGxlX3VwdG8AAAAABwAAABIAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAASAAAAAQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJAAAAEgAAAAEFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQAAAAp/////////////////////AAAADQAAACD+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/v7+/gAAAAUAAAAAa0nR9gAAAAUAAAAAa0nUTgAAAAEAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAAB2FwcHJvdmUAAAAABAAAABIAAAAAAAAAAIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAAEgAAAAHedHE4bKzQQLegMgtMNA4XnMbFp4viJQdcpgX5ibXdUgAAAAp/////////////////////AAAAAwAPQsYAAAAA"
+    },
+    {
+      "name": "XLM, the shortest window the buyer signs, 5 s ledgers",
+      "required": {
+        "x402Version": 2,
+        "error": "Payment required",
+        "resource": {
+          "url": "http://localhost:4021/metered",
+          "description": "Pays for what a request used",
+          "mimeType": "application/json"
+        },
+        "accepts": [
+          {
+            "scheme": "upto",
+            "network": "stellar:testnet",
+            "amount": "1000",
+            "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+            "payTo": "GDPBXAO27ZR2M2TM6DVG5IVJ5D3C6DLHPE5FXYXKAUTM6XKPIACDAIH3",
+            "maxTimeoutSeconds": 31,
+            "extra": {
+              "areFeesSponsored": true,
+              "receiverAuthorizer": "GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG"
+            }
+          }
+        ]
+      },
+      "rpc": {
+        "getLatestLedger": {
+          "id": "0000000000000000000000000000000000000000000000000000000000000000",
+          "protocolVersion": "25",
+          "sequence": 1000000,
+          "closeTime": "1800000000"
+        },
+        "getLedgerEntries": {
+          "entries": [
+            {
+              "key": "AAAACAAAABA=",
+              "xdr": "AAAACAAAABAAABOIAAAD6AAAA+gAAAPoAAAD6A==",
+              "lastModifiedLedgerSeq": 1
+            }
+          ],
+          "latestLedger": 1000000
+        }
+      },
+      "asked": {
+        "getLedgerEntries": {
+          "keys": ["AAAACAAAABA="]
+        }
+      },
+      "draws": {
+        "nonce": "42",
+        "paymentId": "3131313131313131313131313131313131313131313131313131313131313131"
+      },
+      "window": {
+        "ledgerCloseSeconds": 5,
+        "validAfter": "1799999990",
+        "deadline": "1800000021",
+        "allowanceExpirationLedger": 1000007
+      },
+      "authorization": "AAAAAQAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAAAAAAKgAPQkcAAAAQAAAAAQAAAAEAAAARAAAAAQAAAAIAAAAPAAAACnB1YmxpY19rZXkAAAAAAA0AAAAgiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAPAAAACXNpZ25hdHVyZQAAAAAAAA0AAABAY/vkVxl/8tC5O1UpVzmVgMioAKz+2vX0MrDwUhG9aax+j+0PZ2hnNCYgsXRUtag+loptsQXJHO2SpF+m2JHrDQAAAAAAAAAB3nRxOGys0EC3oDILTDQOF5zGxaeL4iUHXKYF+Ym13VIAAAALc2V0dGxlX3VwdG8AAAAABwAAABIAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAASAAAAAAAAAADeG4Ha/mOmamzw6m6iqej2Lw1neTpb4uoFJs9dT0AEMAAAABIAAAAAAAAAAO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfRAAAACgAAAAAAAAAAAAAAAAAAA+gAAAANAAAAIDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExAAAABQAAAABrSdH2AAAABQAAAABrSdIVAAAAAQAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAAHYXBwcm92ZQAAAAAEAAAAEgAAAAAAAAAAiojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAASAAAAAd50cThsrNBAt6AyC0w0DhecxsWni+IlB1ymBfmJtd1SAAAACgAAAAAAAAAAAAAAAAAAA+gAAAADAA9CRwAAAAA="
+    }
+  ]
+}

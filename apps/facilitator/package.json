@@ -18,7 +18,8 @@
     "start": "node dist/server.js",
     "migrate": "node dist/migrate.js",
     "keys": "node dist/keys.js",
-    "seed": "node dist/seed.js"
+    "seed": "node dist/seed.js",
+    "move-key": "node dist/move-key.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",

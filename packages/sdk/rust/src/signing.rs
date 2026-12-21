@@ -1,15 +1,17 @@
 //! Signing Soroban authorization entries with an account's key (feature `signing`).
 //!
 //! Two things in x402 on Stellar are signed this way. A buyer signs the entry that authorizes
-//! its payment ([`crate::Buyer`]). A seller that charges with `upto` and keeps the amount in its
-//! own hands signs, for each settlement, the entry that authorizes the actual amount
+//! its payment, a transfer for `exact` and an allowance for `upto` ([`crate::Buyer`]). A seller
+//! that charges with `upto` and keeps the amount in its own hands signs, for each settlement, the
+//! entry that authorizes the actual amount
 //! ([`PaymentGate::charge_up_to_signed`](crate::PaymentGate::charge_up_to_signed)).
 //!
 //! The XDR is `stellar-xdr` 22.2, the newest that builds with the crate's oldest Rust. It lacks
 //! what later protocols added: a muxed account as an address inside a contract call, which the
-//! crate refuses by name, and the second kind of address credentials (`AddressV2`). Those have
-//! the first kind's layout under another number and are signed over another preimage, so the
-//! crate reads them, in a buyer's `upto` authorization, and signs only the first kind itself.
+//! crate refuses by name, and the second kind of address credentials (`AddressV2`, in
+//! `stellar-xdr` from 27.0, which needs Rust 1.84). Those have the first kind's layout under
+//! another number and are signed over another preimage, so the crate reads them, in a buyer's
+//! `upto` authorization, and signs only the first kind itself: the README's "Signing" says why.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signer as _, SigningKey};
@@ -318,8 +320,8 @@ pub(crate) fn i128_val(value: i128) -> ScVal {
     })
 }
 
-fn bytes(value: &[u8]) -> ScVal {
+pub(crate) fn bytes(value: &[u8]) -> ScVal {
     ScVal::Bytes(ScBytes(
-        BytesM::try_from(value.to_vec()).expect("a key or a signature"),
+        BytesM::try_from(value.to_vec()).expect("a key, a signature or a payment ID"),
     ))
 }

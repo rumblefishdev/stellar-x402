@@ -136,6 +136,18 @@ history:
       Adam requested changes on #393 (slice 4) at f07d3014: three blockers (an AddressV2 client
       entry never signed, a txBadSeq attempt left `sent` so the payment never reopens, a late
       `resolved` ending a reopened claim). Decisions recorded under "Decisions (review of #393)".
+  - date: "2026-12-18"
+    status: active
+    who: okarcz
+    note: >
+      Slices 3 and 4 merged on 2026-12-17: #391 (/settle for self-managed upto) and #393
+      (facilitator-delegated upto, the owner link and the reopen after a missed bound), both
+      approved by Adam, #393 after its three blockers were rerun on testnet at its fixed head.
+      Four criteria ticked: settlement through the pool, the zero amount, upto's own fee ceiling
+      at /settle, the delegated owner check. Adam's notes on #393: the reopen metric's labels are
+      in #393 (95396f6c); the testnet env needs checking for `free <= global` before the next
+      deploy. Left: slice 5 (ADR 0018's owner proofs) and /supported, which waits on 0178 and
+      0109. #391's review follow-ups are 0193.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -560,17 +572,17 @@ and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) ar
 
 ## Acceptance Criteria
 
-- [ ] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
-- [ ] A zero-amount `upto` settlement submits nothing
+- [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
+- [x] A zero-amount `upto` settlement submits nothing
 - [x] `/verify` refuses an `upto` allowance that outlives the payment window or ends before the
       deadline, a signature expiry that differs from it, `from` equal to the facilitator, and a
       token other than the asset
-- [ ] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
+- [x] `upto` settlements use their own fee ceiling (about 500,000 by default), and a settlement
       whose simulated fee is between 250,000 and 500,000 stroops is accepted (`/verify` side done
-      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` waits on slice 3)
+      in #351, `UPTO_MAX_FEE_STROOPS`; `/settle` in #391)
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
-- [ ] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
+- [x] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

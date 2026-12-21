@@ -2,7 +2,7 @@
 id: "0181"
 title: "Bind the example seller the MCP e2e starts to 127.0.0.1"
 type: BUG
-status: active
+status: completed
 owner: akot
 related_adr: []
 related_tasks: ["0175"]
@@ -17,6 +17,12 @@ history:
     status: active
     who: akot
     note: "Started."
+  - date: "2026-12-18"
+    status: completed
+    who: akot
+    note: >
+      PR #401 merged. Both criteria met. The three listeners outside the examples stay in Future
+      Work, with no task yet.
 ---
 
 # Bind the example seller the MCP e2e starts to 127.0.0.1

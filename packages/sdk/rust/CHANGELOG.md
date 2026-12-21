@@ -14,7 +14,9 @@ The first release.
 - **Integrations:** axum 0.8 (feature `axum`, on by default), hyper through a tower layer on the
   `http` crate's types (feature `tower`, with an example), actix-web 4.14 or newer (feature
   `actix`).
-- **Signing** (feature `signing`): a `Buyer` pays a 402 with the `exact` scheme (`Offer` reads
-  what the 402 asks before anything is signed), and a seller can
-  authorize each `upto` amount with its own key (`PaymentGate::charge_up_to_signed`).
+- **Signing** (feature `signing`): a `Buyer` pays a 402 with the `exact` scheme, or with `upto`
+  up to a limit per token (`Buyer::accept_up_to`); `Offer` and `Buyer::offer` read what the 402
+  asks before anything is signed, its `Scheme` among it. A seller can authorize each `upto`
+  amount with its own key (`PaymentGate::charge_up_to_signed`). Both sign the first kind of
+  address credentials (the README's "Signing" says why).
 - **Oldest Rust:** 1.81, and 1.88 for the feature `actix`.

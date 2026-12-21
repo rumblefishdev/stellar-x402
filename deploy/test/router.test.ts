@@ -221,7 +221,7 @@ describe("testnet's facilitator on the router network", () => {
   test("the facilitator joins it as facilitator-testnet and stays on edge", () => {
     expect(names(joined("facilitator"), 6)).toContain(routerKey);
     expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(ALIAS);
-    // The tunnel's old route to facilitator:4021 still works for a rollback.
+    // Its route out, to its RPC URLs.
     expect(names(joined("facilitator"), 6)).toContain("edge");
   });
 
@@ -266,7 +266,7 @@ describe("the router network", () => {
     expect(made[0]).toMatch(/--internal\b|internal: true/);
   });
 
-  test("the playbook makes the entry network too, internal, and the tunnel joins it beside edge", () => {
+  test("the playbook makes the entry network too, internal, and the tunnel joins it", () => {
     const made = tasks.filter(
       (t) => t.includes("docker network create") && t.includes(ENTRY_NETWORK),
     );
@@ -274,7 +274,7 @@ describe("the router network", () => {
     expect(made[0]).toMatch(/--internal\b/);
     const tunnel = readFileSync(join(DEPLOY, SERVER_DIR, "tunnel.compose.yaml"), "utf8");
     expect(child(child(block(tunnel, "services"), "cloudflared", 2), "networks", 4).trimEnd()).toBe(
-      "      - edge\n      - entry",
+      "      - tunnel\n      - entry\n      - portal",
     );
     const entry = child(block(tunnel, "networks"), "entry", 2);
     expect(entry).toMatch(/^ {4}external: true$/m);

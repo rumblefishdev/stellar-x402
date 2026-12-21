@@ -91,11 +91,13 @@ client IP").
 - The playbook makes two networks, as it makes `x402-entry`: the tunnel's route out, with the tunnel
   alone on it, and an internal one for the tunnel and the portal.
 - Both leave `edge`. The portal keeps testnet's `db` network until it moves to mainnet's database.
+  There it still reaches testnet's facilitator, and can forge the client IP: accepted (the owner,
+  2026-12-18), since the portal can already add API keys to the registry (ADR 0011, "The client IP").
 - The portal doesn't join `x402-entry`, as 0172 planned: there it could call the router with a
   forged `CF-Connecting-IP`, and through it mainnet.
 - The tunnel's restart can cut the answer to a payment that still settles, so it comes before any
-  seller pays on mainnet. The tunnel's compose file sets no `stop_grace_period`: check whether it
-  needs one.
+  seller pays on mainnet. It needs no longer `stop_grace_period`: the router stops first and answers
+  what it holds (runbook, Deploy, step 3).
 - The tests that name the network change with it (`parity`, `testnet-dir`, `router`), and so do
   `check-production-portal.sh`, the runbook and ADR 0011.
 

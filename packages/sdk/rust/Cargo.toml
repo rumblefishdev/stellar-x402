@@ -35,9 +35,9 @@ tower = [
 # The tower layer with what axum's router knows: `stellar_x402::axum`. On unless a seller on
 # another framework turns the default features off.
 axum = ["tower", "dep:axum"]
-# Signs Soroban authorization entries with an account's key: the buyer's side of `exact`
-# (`stellar_x402::Buyer`) and a seller's own receiver authorizer for `upto`.
-signing = ["dep:ed25519-dalek", "dep:sha2", "dep:stellar-xdr"]
+# Signs Soroban authorization entries with an account's key: the buyer's side of `exact` and
+# `upto` (`stellar_x402::Buyer`) and a seller's own receiver authorizer for `upto`.
+signing = ["dep:ed25519-dalek", "dep:getrandom", "dep:sha2", "dep:stellar-xdr"]
 # The gate as actix-web middleware: `stellar_x402::actix`. Needs Rust 1.88 or newer, as
 # actix-web does from 4.13: see the README's "On actix-web".
 actix = ["dep:actix-web"]
@@ -50,6 +50,9 @@ axum = { version = "0.8", default-features = false, features = ["matched-path", 
 base64 = "0.22"
 bytes = { version = "1", optional = true }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"], optional = true }
+# The operating system's random numbers, for a buyer's `upto` payment ID and nonce. 0.2 is the
+# version rustls's ring already builds, so it adds no crate.
+getrandom = { version = "0.2", optional = true }
 http = { version = "1", optional = true }
 http-body = { version = "1", optional = true }
 http-body-util = { version = "0.1", optional = true }

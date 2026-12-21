@@ -5,7 +5,7 @@ service. The seller signs nothing and holds no key: the buyer signs the payment,
 checks it, settles it and pays the network fee.
 
 The seller's side of the `exact` and `upto` schemes, on axum, on actix-web and on hyper (a tower
-layer on the `http` crate's types); with the feature `signing`, the buyer's side of `exact` too.
+layer on the `http` crate's types); with the feature `signing`, the buyer's side of both too.
 
 New to it? [A seller's first paid request on testnet](https://github.com/rumblefishdev/stellar-x402/blob/develop/docs/guides/rust-seller.md)
 takes about fifteen minutes.
@@ -269,6 +269,7 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 | `PaymentGate::charge_up_to_signed(…, signer)`    | the same, with each amount signed by the seller's own key (feature `signing`)                                                                                                                                                                    |
 | `Signer::from_secret("S…")`                      | an account's key, for `charge_up_to_signed` and for `Buyer::new` (feature `signing`)                                                                                                                                                             |
 | `Buyer::rpc_url(url)`, `Buyer::horizon_url(url)` | where a buyer reads the network; SDF's public testnet servers unless set, and pubnet needs an RPC named                                                                                                                                          |
+| `Buyer::accept_up_to(price)`                     | the most a buyer authorizes for one `upto` payment in `price`'s token; without it the buyer pays no `upto` terms                                                                                                                                 |
 | `SettlementOverrides::base_units(n)`             | what a route asks to settle, returned before its answer in axum; `usdc("0.0005")` for a decimal of USDC                                                                                                                                          |
 | `Price::usdc("0.001")`                           | USDC as a decimal, read as text and never as a float; at most 7 decimals                                                                                                                                                                         |
 | `Price::token(contract, base_units)`             | any SEP-41 token, in its base units; zero is refused, as for USDC                                                                                                                                                                                |
@@ -384,8 +385,8 @@ was served without the middleware, unpaid and without a word.
 
 ## Pay a 402
 
-The feature `signing` adds the buyer's side of the `exact` scheme: from a seller's 402 to the
-payment that answers it.
+The feature `signing` adds the buyer's side of the `exact` and `upto` schemes: from a seller's 402
+to the payment that answers it.
 
 ```toml
 stellar-x402 = { git = "https://github.com/rumblefishdev/stellar-x402", branch = "develop", default-features = false, features = ["signing"] }
@@ -408,24 +409,26 @@ let paid = http
 ```
 
 `Buyer::pay` takes the 402's `PAYMENT-REQUIRED` header and returns the `PAYMENT-SIGNATURE` header
-to ask again with. It pays the first `exact` terms on a Stellar network that it can read (an entry
-with an amount that is no number, a fee the buyer would pay or an account the crate cannot name
-is passed over for a later one), in any SEP-41 token the account holds. The buyer signs one
-authorization entry and no transaction, and pays no fee: the seller's facilitator sends the
-transfer.
+to ask again with. It pays the first terms on a Stellar network that it can read and pay, in the
+order the seller lists them (an entry with an amount that is no number, a fee the buyer would pay
+or an account the crate cannot name is passed over for a later one), in any SEP-41 token the
+account holds: `exact` terms, and `upto` terms within a limit the buyer was given (below). The
+buyer signs one authorization entry and no transaction, and pays no fee: the seller's facilitator
+sends the transaction.
 
-**`pay` has no limit: it signs whatever the seller asks**, any amount of any token the account
-holds. `Offer::from_header` reads the same header without signing and gives the terms `pay` would
-pay (`network`, `asset`, `pay_to`, `amount` in base units), so a caller checks them first, as
-above. `examples/buyer.rs` pays one URL, says what it was asked for, and pays at most
-`MAX_AMOUNT` base units (100000 unless set):
+**For `exact`, `pay` has no limit: it signs whatever the seller asks**, any amount of any token
+the account holds. `Offer::from_header` reads the same header without signing and gives the terms
+`pay` would pay (`scheme`, `network`, `asset`, `pay_to`, `amount` in base units), so a caller
+checks them first, as above; `Buyer::offer` reads them with the buyer's `upto` limits.
+`examples/buyer.rs` pays one URL, says what it was asked for, and pays at most `MAX_AMOUNT` base
+units (100000 unless set), and `upto` terms too in the token `UPTO_TOKEN` names:
 
 ```bash
 BUYER_SECRET=S... cargo run --features signing --example buyer -- "http://localhost:4020/weather?city=Warsaw"
 ```
 
-- It does what `@x402/stellar`'s client does, request for request: the latest ledger from a
-  Soroban RPC, the pace of ledgers from Horizon (5 s when Horizon does not answer), and the
+- For `exact` it does what `@x402/stellar`'s client does, request for request: the latest ledger
+  from a Soroban RPC, the pace of ledgers from Horizon (5 s when Horizon does not answer), and the
   transfer simulated before and after it is signed. A test holds the payment equal, byte for byte,
   to the one `@x402/stellar` 2.34.0 signs from the same answers
   (`tests/fixtures/exact-client-upstream.json`).
@@ -434,9 +437,49 @@ BUYER_SECRET=S... cargo run --features signing --example buyer -- "http://localh
 - On testnet it reads SDF's public RPC and Horizon. Pubnet has no public RPC:
   `Buyer::rpc_url` must name one (`Buyer::horizon_url` for another Horizon).
 - The signature lasts for the terms' `maxTimeoutSeconds`, and can be settled once.
-- There is no `upto` buyer yet: it waits for a facilitator that settles `upto` (task 0015).
 - The secret seed is read from text (`Signer::from_secret`) and never printed: `Debug` shows the
   address.
+
+### Pay with `upto`
+
+A route priced with `upto` asks the buyer to authorize a maximum, of which the seller settles what
+the request used. A buyer pays such terms only once it is told the most it authorizes, per token:
+
+```rust,ignore
+let buyer = Buyer::new(signer).accept_up_to(Price::usdc("0.01")?);
+let offer = buyer.offer(required)?; // Scheme::Upto, amount = the maximum
+let payment = buyer.pay(required).await?;
+```
+
+- Terms in a token the buyer has no limit for are passed over as a scheme it does not pay, so a
+  buyer given no limit pays `exact` alone, as `Offer::from_header` reads. Terms whose maximum is
+  above the limit are passed over for a later entry; when no entry can be paid the first one's
+  refusal is the error, `BuyerError::AboveLimit` for these.
+- Two refusals come only once the network is read, after the entry is chosen, and are the error
+  then: a `maxTimeoutSeconds` longer than an allowance lasts (17,280 ledgers) and one too short to
+  settle in: 30 s or less at 5 s ledgers, the 10 s the window starts early, two ledgers for a
+  facilitator whose RPC is ahead of the buyer's, and the two it wants left to settle in.
+- When a 402 offers both schemes the buyer pays the first it can, in the seller's order, the order
+  of preference x402 gives `accepts` and the one upstream's `x402Client` picks by.
+- The buyer builds the one entry the scheme's spec describes, `settle_upto` on the network's
+  canonical UptoProxy with the token's `approve` of the maximum under it, and signs it; nothing is
+  simulated, since every part of it is the terms' or the buyer's own. It asks the RPC for two
+  things: the latest ledger, and the network's ledger close time (CAP-0070, as the spec asks, not
+  5 s assumed). The window starts at the latest ledger's close time less 10 s, the facilitator's
+  "now" on an RPC up to two ledgers behind, and lasts `maxTimeoutSeconds`, so a facilitator up to
+  two ledgers either way takes it; the allowance and the
+  signature expire `ceil(maxTimeoutSeconds / ledgerCloseSeconds)` ledgers after the latest, at
+  most the contract's 17,280. The payment ID and the Soroban nonce are random, from the operating
+  system (`getrandom`).
+- Pubnet has no canonical UptoProxy in the spec yet, so `upto` terms there are refused.
+- A test holds the entry equal, byte for byte, to the one our facilitator's `clientInvocation`
+  builds and `@stellar/stellar-sdk`'s `authorizeEntry` signs from the same input
+  (`tests/fixtures/upto-client-facilitator.json`, made by
+  `apps/facilitator/test/rust-upto-fixture.ts`). The facilitator's own tests build the fixture
+  again and run `/verify`'s checks on each entry, so a change on its side fails there first.
+  Upstream has no `upto` client for Stellar to compare with yet.
+
+### Signing
 
 The feature's XDR is `stellar-xdr` 22.2, the newest that builds with Rust 1.81. What it lacks from
 later protocols: a muxed account (`M…`) cannot be named inside a contract call, so a buyer cannot
@@ -444,6 +487,20 @@ pay one (`SigningError::Muxed`; a seller's `charge` still takes a muxed `payTo` 
 other SDKs), and the crate signs the first kind of address credentials. `@x402/stellar` from 2.34
 asks the RPC for the newer kind (`AddressV2`) and signs that; a facilitator takes either, and a
 self-managed seller reads either in a buyer's `upto` payment.
+
+The first kind stays, for `exact` and for `upto`, for these reasons:
+
+- Both kinds are valid by both schemes' specs and on the network, and our facilitator takes both.
+- The newer kind puts the address into what is signed (CAP-71), so a key that signs for several
+  accounts cannot have its signature moved to another account's entry. The buyer's entries name
+  the payer inside what is signed already, `transfer`'s `from` and `approve`'s `from`, so such a
+  moved signature authorizes nothing.
+- `stellar-xdr` has the type from 27.0, which needs Rust 1.84, and the oldest Rust is raised only
+  in a minor version. The preimage could be built by hand, as the crate already reads the newer
+  kind on the bytes, but nothing asks for it yet.
+
+The crate signs the newer kind once a facilitator or the network stops taking the first, or once
+the crate's oldest Rust reaches a `stellar-xdr` with the type.
 
 ## Versions
 
@@ -472,6 +529,11 @@ done
 # A payment on testnet through the public facilitator, for a seller on axum, on hyper and on
 # actix-web (new friendbot accounts, 0.0001 XLM each):
 cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
+# An `upto` payment settled by a facilitator on this machine (the test's doc says how to start
+# one):
+FACILITATOR_URL=http://127.0.0.1:4022 \
+  cargo test --all-features --test testnet an_upto_payment_is_settled_for_what_the_route_used \
+  -- --ignored --exact --nocapture
 ```
 
 The oldest supported Rust is 1.81, with the versions in `Cargo.lock`, for every feature but

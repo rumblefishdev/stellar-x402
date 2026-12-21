@@ -14,11 +14,8 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  AuthEntryRefusedError,
-  openBaoSigner,
-  SignerError,
-} from "../src/adapters/openbao-signer.js";
+import { AuthEntryRefusedError, openBaoSigner } from "../src/adapters/openbao-signer.js";
+import { SignerError } from "../src/adapters/openbao-transit.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { receiverEntry } from "../src/settlement/receiver-entry.js";
 import { clientInvocation, type UptoTerms } from "../src/settlement/verify-upto.js";
@@ -89,7 +86,9 @@ describe("openBaoSigner", () => {
     const tx = transaction();
     const signed = await sign(signer, tx);
 
-    expect(fake.signs).toEqual([{ token: "s.token-1", input: tx.hash(), keyVersion: 1 }]);
+    expect(fake.signs).toEqual([
+      { name: "stellar-testnet", token: "s.token-1", input: tx.hash(), keyVersion: 1 },
+    ]);
     expect(signed.signatures).toHaveLength(1);
     expect(KEY.verify(tx.hash(), signed.signatures[0]!.signature())).toBe(true);
     expect(signer.address).toBe(KEY.publicKey());

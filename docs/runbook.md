@@ -1,10 +1,11 @@
 # Runbook
 
 The facilitator's `production` environment on the company Hetzner server
-([ADR 0011](adr/0011-facilitator-hosting.md)): one facilitator, today serving testnet, behind
-Cloudflare Tunnel at `https://x402-facilitator.sorobanscan.com`. Commands on the server run as an
-admin with `sudo`; the admins are the explorer's (`soroban-block-explorer`'s
-`infra-hetzner/ansible`). The portal's backend runs beside it, with a deploy of its own (The
+([ADR 0011](adr/0011-facilitator-hosting.md)): a facilitator for testnet and one for mainnet, behind
+one router and Cloudflare Tunnel at `https://x402-facilitator.sorobanscan.com`. The procedures write
+testnet's names; for mainnet's, see [Testnet's commands, for mainnet](#testnets-commands-for-mainnet).
+Commands on the server run as an admin with `sudo`; the admins are the explorer's
+(`soroban-block-explorer`'s `infra-hetzner/ansible`). The portal's backend runs beside it, with a deploy of its own (The
 portal's backend, below).
 
 ## What is where
@@ -43,7 +44,7 @@ portal's backend, below).
 | `x402-db-testnet@testnet`           | testnet's PostgreSQL                                      |
 | `x402@pubnet`                       | mainnet's facilitator, skipped until its first deploy     |
 | `x402-db-pubnet@pubnet`             | mainnet's PostgreSQL                                      |
-| `x402-tunnel@production`            | `cloudflared`, for the facilitator and the portal         |
+| `x402-tunnel@production`            | `cloudflared`, for the router and the portal              |
 | `x402-openbao`                      | OpenBao, the signer of every network                      |
 | `x402-deploy@testnet`               | a deploy (a oneshot, started by `deploy.sh`)              |
 | `x402-portal@production`            | the portal's backend                                      |
@@ -132,9 +133,9 @@ in a planned break, with the services it touches stopped.
    done.
 
 3. A restart of each unit whose files changed. Testnet's compose file is the facilitator's and
-   its database's, and the tunnel has its own (`tunnel.compose.yaml`): stop the facilitator
-   first, which drains, so no settlement loses its database or the tunnel mid-request, then
-   restart the others and start it again.
+   its database's: stop the facilitator first, which drains, so no settlement loses its database
+   mid-request, then restart the others and start it again. The tunnel has its own file, and its own
+   order (below).
    OpenBao's compose file and `config.hcl` are `x402-openbao`'s alone. Run it while `/settle` is
    idle: the drain then ends in seconds, and the whole window takes 30 to 60 s. With every unit
    at its cap it can take about 8 minutes, past `uptime`'s 7; once that alarm is on, post in the
@@ -144,8 +145,32 @@ in a planned break, with the services it touches stopped.
    sudo systemctl stop x402@testnet
    sudo systemctl restart x402-openbao   # only when its files changed; /settle is down anyway
    sudo systemctl restart x402-db-testnet@testnet
-   sudo systemctl restart x402-tunnel@production
    sudo systemctl start x402@testnet
+   ```
+
+   **The tunnel** (`tunnel.compose.yaml`) carries both networks, and a stop gives its requests 10 s.
+   So stop the router first: it takes no new request and answers the ones it has, for up to 125 s.
+   The public address is down from that stop until the router is back, on both networks, and so
+   are the API hub's calls to the portal. Run this right after the playbook: until both restart,
+   the tunnel and the portal can be on different networks. A portal deploy, or a tunnel that
+   crashes and comes back, in between leaves the portal's address answering 502 until the other one
+   restarts too:
+
+   ```sh
+   sudo systemctl stop x402-router@production
+   sudo systemctl restart x402-tunnel@production
+   sudo systemctl start x402-router@production
+   sudo systemctl restart x402-portal@production   # only when its files changed
+   ```
+
+   Then check that both addresses answer through the tunnel, and that neither container is still on
+   testnet's `edge`:
+
+   ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/health   # `networks` in the body
+   curl -s https://x402-portal.sorobanscan.com/health        # {"ready":true}
+   sudo docker inspect -f '{{json .NetworkSettings.Networks}}' \
+     x402-tunnel-production-cloudflared-1 x402-portal-production-portal-1 | jq -c keys
    ```
 
    `x402@testnet` starts `digest.good`, so the new image isn't running yet. If step 2 ran
@@ -327,9 +352,9 @@ or remove it after the restart.
 - The repo's Actions settings: default workflow permissions read-only, and "Allow GitHub Actions
   to create and approve pull requests" off, so no workflow can approve its own way onto
   `deploy/production` (both were the other way on 2026-10-29).
-- The playbook, then the credentials, then `sudo systemctl start x402-db-testnet@testnet`. The
-  tunnel joins testnet's `edge` network, which only the facilitator's or pgBackRest's start makes,
-  so start it after the first deploy: `sudo systemctl start x402-tunnel@production`.
+- The playbook, then the credentials, then `sudo systemctl start x402-db-testnet@testnet` and
+  `sudo systemctl start x402-tunnel@production`. The playbook makes every network the tunnel joins,
+  so it needs no facilitator first.
 - OpenBao set up, with testnet's key, policy and AppRole in it (OpenBao, below).
 - Outbound 7844 over UDP and TCP allowed on the server (`cloudflared`).
 - Cloudflare: Browser Integrity Check off for the hostname, Bot Fight Mode off (0026).
@@ -1541,8 +1566,44 @@ through, and the balance alarm reads OK at the off-server check's next run. Trie
 between two one-off accounts: 9,999.99999 XLM arrived. If the fee account is gone, after
 testnet's reset, Friendbot creates it again (OpenBao, step 6).
 
-**Mainnet.** A withdrawal from the company's exchange account to the fee account. Who makes it,
-and a backup person, are named before mainnet (ADR 0013, 0026).
+**Mainnet.** XLM sent by hand from the company's exchange account, or from a wallet. The team
+lead makes it. The alarm names the address; if the team lead hasn't answered it, send it to them.
+When they are away, anyone on the team who can send XLM does it.
+
+**Lookalike addresses.** Someone sends 0.0001 XLM from an address that shares the first and the
+last four characters with ours, seconds after each of our accounts is created. This happened to
+the fee account and to the channels created so far. Their senders also land in the history of whoever funded
+them. A copy from a wallet's or an exchange's history, or from "recent recipients", may be the
+lookalike, and XLM sent there is gone. So the address in the send form always comes from step 1,
+and is compared with it in full, every character.
+
+1. The address, read from two places. Go on only if both print the same one:
+
+   ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/supported | jq -r '.signers["stellar:pubnet"][]'
+   jq -r '.feeAccounts["stellar:pubnet"]' infra/envs/production.json   # in the repo, on develop
+   ```
+
+   If they differ, send nothing: after a key theft `.env` names the new account before
+   `feeAccounts` does, and the alarm then names the account the thief holds (Lost access to the
+   facilitator's accounts, step 7). Ask whoever runs that procedure which address is live.
+
+2. The balance now, with that address for ADDRESS:
+
+   ```sh
+   curl -s https://horizon.stellar.org/accounts/ADDRESS |
+     jq -r '.balances[] | select(.asset_type == "native").balance'
+   ```
+
+3. Paste step 1's address into the send form, then compare the form's address with step 1's,
+   every character. Send 1 XLM, on the Stellar network, with no memo: the account is ours alone.
+   An exchange may have a higher withdrawal minimum; then send that.
+4. Wait until step 2's command prints the old balance plus what you sent. Only then send the
+   rest the same way, step 3's comparison included: up to 100 XLM in all, the float ADR 0013
+   sets.
+
+Nothing restarts: the facilitator reads the balance by itself, and the balance alarms read OK at the
+off-server check's next run.
 
 ## After a testnet reset
 
@@ -1795,11 +1856,20 @@ sudo systemd-creds decrypt --name=cloudwatch-agent-key "$c/cloudwatch-agent-key.
   openssl req -new -key /dev/stdin -subj /CN=x402-cloudwatch-agent-production \
     -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature' \
     -addext 'extendedKeyUsage=clientAuth'   # the CSR, for the CA holder
+sudo systemd-creds decrypt --name=cloudwatch-agent-key "$c/cloudwatch-agent-key.$d.cred" - |
+  openssl pkey -pubout -outform DER | openssl dgst -sha256 -r   # the public key's hash
 ```
 
-The CA holder reissues the CN (`--force`) from the CSR, and the certificate goes through a pull
-request to `deploy/production`. Once its deploy has ended, in one sitting: the key first, since
-the playbook refuses a certificate that isn't the active key's.
+Post the hash from your own account in the task or pull request that asks for the certificate: the
+CA holder compares it with the CSR's before signing, so a CSR swapped on the way gets no
+certificate. Only a hash from the account of one of the server's admins counts, since anyone can
+comment in this public repo.
+
+The CA holder signs the CSR for the same CN (soroban-block-explorer's
+`docs/runbooks/internal-ca-and-certificates.md`, "Sign a CSR"), never with `issue-client-cert.sh`,
+which would make a second key. The certificate goes through a pull request to `deploy/production`.
+Once its deploy has ended, in one sitting: the key first, since the playbook refuses a certificate
+that isn't the active key's.
 
 ```sh
 # The first renewal only: today's key becomes its first dated version.
@@ -1842,8 +1912,9 @@ sign-in, session or CORS. The four calls, their answers and the settings are in 
 [README](../apps/portal/README.md).
 
 It is `x402-portal@production`, one container in a Compose project of its own,
-`x402-portal-production` (`portal.compose.yaml`), on the facilitator's two networks and reached
-through its tunnel. It has its own image, deploy key, workflow and digest files, so nothing below
+`x402-portal-production` (`portal.compose.yaml`). The tunnel reaches it on `x402-portal`, which the
+playbook makes and which holds only the two, and it reaches testnet's database on that project's
+`db`. Neither has a route out. It has its own image, deploy key, workflow and digest files, so nothing below
 restarts the facilitator, and a facilitator deploy never restarts it.
 
 It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
@@ -2074,7 +2145,7 @@ curl -s -A '' -w ' %{http_code}\n' -H 'Authorization: Bearer v1.probe.probe' \
 - **A `502`, or an error page with 1010, is not the backend's answer.** It comes from Cloudflare
   or the tunnel, and the backend never saw the request. 1010 is Browser Integrity Check
   (Cloudflare, below). A 502 is the tunnel not reaching `portal:4022`: the backend is down or not
-  on the `edge` network, and `systemctl status x402-portal@production` and the end of
+  on the `x402-portal` network, and `systemctl status x402-portal@production` and the end of
   `portal.log` say why.
 - **`{"ready":false} 503`** from `/health`: the backend runs and its database didn't answer its
   last probe, at most 2 s old (`not_ready` in `portal.log`, once in 2 s at most).
@@ -2585,7 +2656,9 @@ curl -s https://x402-facilitator.sorobanscan.com/supported
 ```
 
 A `networks` key in the `/health` body says the router answered. **Back** is the same line set to
-`http://facilitator:4021` again: the facilitator stays on `edge` under its old name for this.
+`http://facilitator:4021` again, only while the tunnel was on testnet's `edge` network. Since task
+0191's playbook it isn't, and that route answers 502: the way back is the router's previous image
+(Deploy and rollback, below).
 
 ### Deploy and rollback
 
@@ -3343,7 +3416,8 @@ links. Once the cleanup ran, this copy-back is the only rollback: the old files 
 
 If the public address already goes to the router (The router, The switch), first set its route back
 to `http://facilitator:4021` and check it: the old tunnel can't reach the router, so every public
-request would fail.
+request would fail. Since task 0191 the tunnel isn't on testnet's `edge` network, so first join it:
+`sudo docker network connect x402-production-edge x402-tunnel-production-cloudflared-1`.
 
 ```sh
 curl -s https://x402-facilitator.sorobanscan.com/health   # `ready`, and no `networks` key: the facilitator answers
@@ -3416,15 +3490,7 @@ a deploy writes `digest`; the last two until their marker exists (Opening mainne
 
 Its backups go to testnet's repository on the Storage Box under the stanza `pubnet`, with the same
 key and passphrase. Its stamps are in `/var/lib/x402/last-ok/pubnet/`, so they never make
-testnet's look fresh. pgBackRest's checks and its backup by hand hold for it with `pubnet` for
-`testnet`, and so does [the restore drill](#the-databases-restore-drill). A restore into the live
-volume doesn't by names alone: its volume is `x402-pubnet-postgres-pubnet` (Docker
-makes an empty one for a name that doesn't exist), and the portal doesn't read this database, so
-it keeps running.
-
-**Its rollback** is not Rollback's, which deploys testnet: it is Opening mainnet's step 6 with an
-earlier digest from `/var/log/x402/pubnet/deploy.log`, one our workflow signed (Deploy, A refused
-image). An image older than its first deploy's refuses mainnet.
+testnet's look fresh.
 
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
@@ -3441,6 +3507,47 @@ FACILITATOR_ADDRESS_PUBNET=  # its OpenBao key's account (G…)
 CHANNELS_PUBNET=             # its channels, never testnet's
 OPENBAO_KEY_PUBNET=stellar-pubnet
 OPENBAO_KEY_VERSION_PUBNET=1
+```
+
+### Testnet's commands, for mainnet
+
+Write `pubnet` for `testnet` and `PUBNET` for `TESTNET` in a procedure's units, paths, services and
+variables: The RPC URL list, A refused image, Long migrations, The watchdog, pgBackRest, its drill
+and a restore, and [monitoring](monitoring.md)'s steps. A test holds mainnet's files to testnet's
+under that rule (`deploy/test/parity.test.ts`). What the rule doesn't give:
+
+| For                           | Testnet                                                        | Mainnet                                                       |
+| ----------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- |
+| the Compose project           | `x402-production`                                              | `x402-pubnet`                                                 |
+| the database's volume         | `x402-production-postgres-testnet`                             | `x402-pubnet-postgres-pubnet`                                 |
+| the backups' and WAL's stamps | `/var/lib/x402/last-ok/`                                       | `/var/lib/x402/last-ok/pubnet/`                               |
+| Horizon                       | `https://horizon-testnet.stellar.org`                          | `https://horizon.stellar.org`                                 |
+| the SDK's passphrase          | `Networks.TESTNET`                                             | `Networks.PUBLIC`                                             |
+| the fee account's XLM         | friendbot                                                      | Topping up the fee account, Mainnet                           |
+| a deploy or a rollback        | **Deploy production**                                          | by hand (below), until **Deploy pubnet** works                |
+| a restore's first stop        | also stops `x402-portal@production`, which reads this database | leaves the portal alone, until it moves to mainnet's database |
+
+Use the volume's name as the table has it: Docker makes an empty volume for a name that doesn't exist.
+A restore into the live database has no commands for its steps 4 and 5 on either network.
+`-e rpc_urls_override=true` replaces the hand edits of both networks' RPC lists at once, so compare
+both with the repo's first.
+
+**A restart or a deploy stops mainnet's payments while it runs,** so do it on testnet first where that
+is possible. After it, from anywhere:
+
+```sh
+curl -s https://x402-facilitator.sorobanscan.com/health | jq -c '.networks["stellar:pubnet"]'
+# {"ready":true,"signer":"ok","listed":true,"commit":"…"}
+```
+
+**A deploy or a rollback by hand.** A rollback takes an earlier digest from the log; a new image takes
+one that settled a payment on testnet (Opening mainnet, step 6, has that check). The server refuses a
+digest our workflow didn't sign (Deploy, A refused image), and an image older than mainnet's first
+deploy refuses to serve mainnet.
+
+```sh
+sudo grep 'deployed sha256:' /var/log/x402/pubnet/deploy.log | tail -n 5   # the last one runs now
+sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/pubnet/deploy.sh && echo deployed
 ```
 
 ### Opening mainnet

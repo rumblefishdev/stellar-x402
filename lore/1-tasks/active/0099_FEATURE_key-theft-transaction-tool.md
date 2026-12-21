@@ -56,6 +56,161 @@ after 0048, whose decision can change the transaction.
 - Rehearse on testnet with the service stopped, time it, and write the steps into
   `docs/runbook.md`.
 
+## Decisions
+
+Decided by okarcz on 2026-12-15, before any code.
+
+1. **The builder lives in `packages/signer-pool`, the signing in a CLI of the facilitator.** A pure
+   `buildMoveKeyTx`, next to `buildCreateChannelsTx`, with unit tests; a thin CLI in
+   `apps/facilitator` signs it through the OpenBao adapter and runs on the server, where the socket
+   is.
+2. **A root token signs with the old key.** Generated from the recovery key, short-lived and
+   revoked after the move. Creating the new key needs one anyway, and the facilitator's AppRole
+   secret may be what leaked.
+3. **The new key has a new name** (`stellar-<network>-2`), with its own policy, AppRole and secret.
+   A leaked AppRole secret of the old key can't sign with it. The switch changes `OPENBAO_KEY` and
+   `FACILITATOR_ADDRESS`; `OPENBAO_KEY_VERSION` stays 1.
+4. **The theft alarm fires on the move.** The runbook says to expect it and to check its history
+   for any other signature. The alarm gets no exception a thief could use.
+5. **0036 decision 15 names the move as its only exception.** Payments (okarcz) agrees.
+6. **Order in a theft:** root token, revoke the old AppRole's secret IDs, create the new key, the
+   move, the new key's policy and AppRole, restart the facilitator on it.
+7. **The CLI checks before it sends:** each channel's signers and the fee account on chain, one
+   transaction, and it stops if there are more than 49 channel accounts.
+8. **And after:** `checkChannel` passes for the new key, and a transaction signed by the old key is
+   refused.
+9. **Operations in order:** create the new key's account, swap each channel's signer, merge the old
+   fee account last, since the merge deletes it.
+10. **A channel's swap removes the old key, then adds the new one.** A channel holds exactly 1.5 XLM
+    (`setup.ts`), so adding first needs 2.0 XLM and fails with `LOW_RESERVE`. Removing first relies
+    on signatures being checked before any operation applies. **Confirmed by a testnet spike
+    (2026-12-15, fresh accounts, local keys):** create, remove-then-add on 2 channels and the merge,
+    signed by the old key only, succeeded (fee 600 stroops); each channel was left with the new key
+    as its only signer and the fee account was merged. Add-then-remove on a 1.5 XLM channel failed
+    with `op_low_reserve`. The fallback mode also passed: an account drained to 1.001 XLM refused
+    the create (`op_underfunded`); an outside wallet created the new account, and the move sourced
+    from it, signed by both keys (swaps and merge), succeeded (fee 500). After both moves, the old
+    key's signature for a channel counted for nothing (`tx_bad_auth_extra`).
+11. **The builder takes loaded data and calls no network.** The CLI loads the accounts, runs the
+    checks and picks the mode.
+12. **Two modes, picked from the chain** (the thief may have drained the fee account to its reserve
+    or merged it away, and then the create, the merge and so the whole move fail):
+    - **intact:** the fee account exists and can pay the starting balance and the fee above its
+      reserve. One transaction from the old fee account: create, swaps, merge.
+    - **fallback:** otherwise. The outside wallet that tops up the float (0036 decision 15) creates
+      the new key's account first; the move is sourced from the new account and signed by both
+      keys: the swaps, and the merge only if the old fee account still exists. ADR 0013's "one
+      transaction" becomes "or two when the fee account is drained or gone".
+13. **A channel the thief already took** (the old key isn't its only signer, or it's gone) is
+    reported as lost and left out, so it doesn't fail the rest.
+14. **The rehearsal runs both modes,** the fallback one with the fee account drained first.
+15. **The CLI runs in the facilitator image** (`node dist/move-key.js` in a one-off container, as
+    `keys` and `seed` do), where the OpenBao socket and the network's env already are. Nothing is
+    installed on the host during a race.
+16. **The channel list is `CHANNELS` from the network's env,** the list the facilitator uses. No
+    Horizon.
+17. **A dry run first, then `--send`.** By default the CLI loads, checks, picks the mode and prints
+    the plan and the fee; only `--send` signs and submits.
+18. **One sign-and-verify function for both.** The Transit call and the address check move out of
+    `openBaoSigner` into a function that takes the token (`transitSignature`). The facilitator
+    keeps its AppRole login and gains no root-token mode; the CLI passes the root token, once per
+    key that signs. Rejected: a token option on `openBaoSigner` (a full-power token mode in the
+    settlement signer), and a second signing path in the CLI (no address check unless copied).
+19. **The root token reaches the CLI on stdin,** never in the container's env (`docker inspect`) or
+    on disk, and is revoked after the move.
+20. **A thief with root on the server** can stop OpenBao or delete the key, so the move can't run
+    there. The runbook then restores the newest snapshot on the admin's machine, as the restore
+    drill does, makes a root token there, runs the CLI against that OpenBao and destroys it after.
+21. **Lost channels are replaced, not waited for.** The facilitator needs only the new key's
+    account, channels signed by the new key and its config, so the runbook replaces lost channels
+    with `create-channels.ts` (runbook step 6), funded by the outside wallet, updates `CHANNELS`
+    and restarts. The old key isn't needed for that; the move only saves what is still ours.
+22. **In fallback mode the CLI prints the create and waits.** It shows the new key's address and the
+    amount; the operator sends it from the outside wallet in that wallet's own app, and the CLI
+    goes on once the account exists on chain. The wallet's secret never reaches a server the thief
+    may own. The amount is the float's refill (100 XLM, ADR 0013), so the facilitator can restart
+    without a second top-up.
+
+## Decisions (Implementation checkpoint)
+
+Decided by okarcz on 2026-12-16, before any code.
+
+23. **Order: the builder, then the refactor, then the CLI.** The pure builder rests on the spike and
+    fixes what the CLI must load; `transitSignature` comes out of `openBaoSigner` next, checked by
+    the signer's existing tests; the CLI joins both last.
+24. **One builder for both modes.** `buildMoveKeyTx` takes the mode, the source, the old and new
+    keys, the channels to move and whether the old fee account still exists, and returns the
+    transaction with the keys that must sign it (the old one, or both in fallback mode), so the
+    CLI signs exactly what the builder says.
+25. **Unit tests cover the builder, the refactor and the CLI's plan.** The builder: operation
+    order, signers per mode, no merge when the old fee account is gone, more than 49 channels
+    refused. `transitSignature`: the address check and its errors. The CLI: the mode it picks,
+    lost channels and the checks before and after, against a fake RPC and a fake Transit. The
+    chain itself is the rehearsal's.
+26. **Two PRs.** The first holds the code with its unit tests, a commit per piece. The second holds
+    the testnet rehearsal of both modes, its timings, the runbook's steps, ADR 0013's wording and
+    0036 decision 15's exception.
+
+## Decisions (the CLI, step 3)
+
+Decided by okarcz on 2026-12-17, before any code.
+
+27. **A pure plan and a thin runner.** `planMove` takes the loaded accounts, the keys and the env
+    and returns the mode, the channels to move, the lost ones, the failed checks and the builder's
+    arguments, from plain data. A runner with injected ports (RPC, Transit, stdin, sleep) loads,
+    prints, waits and sends; a few runner tests use fakes, the rules are the plan's tests.
+28. **The mode reads the balance and the signers.** Intact only if the fee account exists, its
+    balance above its reserve pays the create and the fee, and the old key alone still meets its
+    high threshold (a thief may add a signer without draining). Otherwise fallback, with the merge
+    only if the old key can still sign it. A channel is lost if it is missing or the old key isn't
+    its only signer with enough weight.
+29. **The fallback wait polls every ledger, with no timeout.** The CLI reads the new account about
+    every 5 seconds, prints a line every 30 and goes on once it exists with at least the refill.
+    Ctrl-C is safe there: nothing is signed yet.
+30. **The check after reads the chain.** Each moved channel passes `checkChannel` for the new key,
+    the old fee account is gone and the new one has only the new key, so the old key can authorize
+    nothing. The old key signs nothing else (decision 15's one exception); decision 8's "a
+    transaction signed by the old key is refused" is checked this way, and by hand in the
+    rehearsal.
+
+## Decisions (Stan's review of #395)
+
+Decided by okarcz on 2026-12-18, on Stan's review of #395 (at `2cd590ed`). Each point was checked
+against the code first.
+
+31. **A merge the chain would refuse is left out, and intact mode still moves the channels.**
+    `accountMerge` fails for an account with a trustline, offer or data entry (signers don't
+    count), one that sponsors entries, `AUTH_IMMUTABLE`, or a sequence at the next ledger's
+    starting sequence, and the old key alone can cause each. One failed operation fails the whole
+    transaction, so a thief's trustline stopped every channel's swap, on every rerun. The plan
+    reads the four from the old fee account and the latest ledger, and plans no merge when one
+    applies, in intact and in fallback mode; the output says why, and what the old fee account
+    holds stays there, where the stolen key could take it anyway. This narrows decisions 9 and 28
+    ("intact always merges"). Rejected: fallback when the merge can't apply (it waits for the
+    outside wallet, and the old XLM is lost either way).
+32. **A swap sets the channel's thresholds back to 0** in the operation that adds the new key. A
+    thief who raised a channel's thresholds and the old key's weight left the new key, at weight
+    1, below them: the channel's 1.5 XLM locked for good. The old key's signature, checked before
+    any operation applies (decision 10), covers the change. Rejected: counting such a channel as
+    lost.
+33. **After the send, the CLI never says "nothing moved" unless it knows.** It prints the hash
+    before sending; a send that throws says the transaction may have reached the network, with
+    its hash. It reads the result through RPC errors, and judges the time bound by the RPC's
+    latest ledger close time (`cannotLand`, as the pool does), not the local clock; past the bound
+    plus 10 minutes on the local clock without an answer, it says it can't tell. A failed read in
+    the check after says the move landed and not to run it again. A rerun after a move that
+    landed says so, instead of "nothing to move: no channel and no fee account".
+34. **A failed transaction names its first failing operation,** e.g. `txFailed: operation 5
+    accountMergeHasSubEntries` (Stan's nit).
+35. **An old fee account at the largest sequence number moves in fallback mode** (Stan's
+    re-review, at `ee3ad50e`). The old key alone can bump the sequence to `INT64_MAX`, and such an
+    account sources no transaction, since one takes its sequence plus one: the plan stayed intact
+    (decision 31 only left the merge out), and every rerun failed with no channel moved. Fallback
+    sources the move from the new account; the merge stays out, as `mergeBlocker` still refuses
+    the sequence. Any lower sequence still sources a transaction, so it stays intact. This narrows
+    decision 28's intact mode, and doesn't undo decision 31's rejection, which was about a merge
+    that can't apply, not a source that can't sign.
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
