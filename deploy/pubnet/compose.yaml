@@ -25,7 +25,7 @@ services:
       NETWORK: stellar:pubnet
       # The router dials facilitator-pubnet:4021 (apps/router/src/main.ts).
       PORT: "4021"
-      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet
+      # /metrics for the metrics agent, over the `metrics` network as facilitator-pubnet-metrics
       # (deploy/metrics/prometheus.yml).
       METRICS_PORT: "9464"
       # Each listener takes this facilitator's fixed address on one network alone, so only the

@@ -65,7 +65,11 @@ describe("the facilitator's /metrics", () => {
       // Inside its container a facilitator answers only there: the healthcheck asks it there.
       expect(service).toContain("fetch('http://'+process.env.LISTEN_HOST+':4021/health'");
     }
-    expect(pubnet).toMatch(/^ {8}aliases: \[facilitator-pubnet-metrics\]$/m);
+    // Mainnet's agent target is that facilitator's name on its own metrics network.
+    expect(CONFIG).toContain(
+      '- targets: [facilitator-pubnet-metrics:9464]\n        labels: { network: "stellar:pubnet" }',
+    );
+    expect(pubnet).toMatch(/^ {6}metrics:\n {8}aliases: \[facilitator-pubnet-metrics\]$/m);
     expect(read("libexec/x402-deploy")).toContain(
       "if(!process.env.LISTEN_HOST)process.exit(2);fetch('http://'+process.env.LISTEN_HOST+':4021/health'",
     );
