@@ -25,6 +25,8 @@ it("openapi.json describes every route of the app, and no other", () => {
     }),
     metrics: memoryMetrics(),
     stores: {},
+    // `/links/*` is served only with link deps (0015 slice 5).
+    links: {},
   } as unknown as AppDeps);
   const routes = app.router.stack.flatMap(({ route }) =>
     route ? route.stack.map(({ method }) => `${method} ${route.path}`) : [],
