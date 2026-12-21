@@ -253,6 +253,40 @@ Decided by okarcz on 2026-12-21, before the rehearsal.
     Rejected: the script in a Node container that mounts the socket, signing through
     `transitSignature` with the token on stdin (Linux-only `node_modules`, the socket's group).
 
+## Decisions (the runbook, PR 2)
+
+Decided by okarcz on 2026-12-21, before the draft.
+
+46. **The move comes first in "Lost access to the facilitator's accounts", and the abandon path
+    stays.** When the old key still signs, here or from a restored snapshot (decision 20), the
+    move; when it is gone for good (OpenBao's data lost and the restore failed), the abandon path
+    as it is now. Step 2's table picks the path.
+47. **The steps are drafted before the rehearsal,** with the durations left open, and the
+    rehearsal follows the draft line by line: a wrong step is fixed when it shows.
+48. **The rehearsal's record goes in the task's notes:** 0099 becomes a directory (README.md and
+    `notes/`), and the runbook gets the durations and the lessons inline, as earlier drills did.
+49. **0036 decision 15's row names the exceptions:** the key move (decision 5) and the rehearsal's
+    drain (decisions 40-45), edited in the archived task, as acceptance criterion 1 asks.
+
+50. **A server that doesn't stay moves on the clean server, from the snapshot** (found while
+    drafting: step 2's table sends every real theft there, and `move-key` needs the old key and
+    the new one in one OpenBao). The clean server's OpenBao starts from the newest snapshot, which
+    holds the old key; path A runs there unchanged, so the new key is born in an OpenBao only we
+    read; the old key is deleted from it after. No CLI change. The move waits for the clean
+    server, so the thief has longer: fallback mode and replacing lost channel accounts bound the
+    loss. This replaces decision 20's restore on the admin's machine for the move (the drain
+    still runs there, decision 41). Rejected: a quick move on this server and a second one from
+    the clean server (two outages, and the first new key in an OpenBao we don't trust), and
+    splitting step 2's row by whether the thief had root (a judgment under stress that, wrong,
+    hands over the new key too).
+51. **The drain script takes `--signer` for the old key's refusal** (decision 30's check by hand):
+    it checks the pasted signature against `--signer` instead of `--from`, so a transaction from
+    a moved channel account, signed by the old key through `bao`, can be sent and seen refused
+    (`tx_bad_auth`). Rejected: the stellar CLI and `bao` by hand (error-prone), and the chain read
+    alone (nothing refused on chain; acceptance criterion 3 would need rewording).
+
+The rehearsal's plan and record: [notes/G-rehearsal-plan.md](notes/G-rehearsal-plan.md).
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
