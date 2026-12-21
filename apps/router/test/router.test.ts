@@ -1146,5 +1146,8 @@ describe("11. /openapi.json", () => {
     expect(answer.headers["content-type"]).toBe("application/json");
     expect(answer.headers["access-control-allow-origin"]).toBe("*");
     expect(answer.body).toEqual(OPENAPI);
+    // Only this path: the routes that carry payments stay same-origin.
+    const other = await send(base, "GET", "/health");
+    expect(other.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });
