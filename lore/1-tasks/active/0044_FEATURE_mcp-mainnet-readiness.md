@@ -1,6 +1,6 @@
 ---
 id: "0044"
-title: "Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage"
+title: "Prepare the MCP server for mainnet: assets, networks, payee allowlist"
 type: FEATURE
 status: active
 milestone: 3
@@ -56,12 +56,12 @@ history:
       its network and RPC URL.
 ---
 
-# Prepare the MCP server for mainnet: assets, networks, payee allowlist, key storage
+# Prepare the MCP server for mainnet: assets, networks, payee allowlist
 
 ## Summary
 
 0037 builds the MCP server as a testnet prototype: one network, one asset. Before it pays with
-real money it needs the scope the prototype leaves out and three security guards. Each item below
+real money it needs the scope the prototype leaves out and two security guards. Each item below
 is decided with the owner (options and a recommendation) before it is built.
 
 ## Done so far
@@ -82,8 +82,6 @@ is decided with the owner (options and a recommendation) before it is built.
   Since 0068, `call_paid_http` refuses a live `payTo` other than the listing's the agent passed
   (`payto_changed`). That holds a seller to what it listed, not to a payee anyone vouched for: a
   listing can still name any account (ADR 0008), and a call without a listing is held to nothing.
-- **Key storage.** The secret key sits in plain text in the MCP client's config file. Options: the
-  OS keychain, an external signer, a hardware wallet.
 - **Catalog guard.** The catalog request has a time limit but no address guard (0037, "the catalog
   is trusted as the operator's choice"); a public catalog needs one. Its size is capped: upstream's
   discovery client reads at most 4 MiB (0145).
@@ -135,6 +133,16 @@ on the money path. The `pay.test.ts` tests go through a fake seller and never mo
 - Lost from the wrapper, none in use: the `onPaymentRequired` hook, the recovery retry and the
   "Payment already attempted" guard (the SDK refuses a caller's payment header before counting
   anything, from #248's review). The `Access-Control-Expose-Headers` request line stays.
+
+## Out of scope
+
+- **Key storage** (decided 2026-12-21). The secret key stays in `STELLAR_X402_SECRET_KEY`, set in
+  the MCP client's config, as most MCP servers and x402 buyers take theirs. Keeping that config
+  safe on the user's computer is the user's job. The server's job is that it never writes the key
+  out (no log, error or tool answer carries it), signs only the transfer it chose (0183), and holds
+  the per-call and daily limits. A key file, the OS keychain and an external signer were weighed: a
+  file or the keychain guards only against another account on the same computer, and the agent
+  must pay on its own, without a signer outside it.
 
 ## Acceptance Criteria
 
