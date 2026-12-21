@@ -211,6 +211,48 @@ against the code first.
     decision 28's intact mode, and doesn't undo decision 31's rejection, which was about a merge
     that can't apply, not a source that can't sign.
 
+## Decisions (the rehearsal, PR 2)
+
+Decided by okarcz on 2026-12-21, before the rehearsal.
+
+36. **The rehearsal runs on the real testnet facilitator,** its OpenBao, fee account and channel
+    accounts, with the facilitator stopped. It tests the incident's own steps (root token, one-off
+    container, socket, restart), not only the transaction, which the spike already proved.
+    Testnet is down for each move, and its key changes for good.
+37. **Intact first, then fallback:** `stellar-testnet` moves to `stellar-testnet-2` in intact
+    mode; then `stellar-testnet-2`'s fee account is drained and it moves to `stellar-testnet-3` in
+    fallback mode. Testnet ends on `stellar-testnet-3`.
+38. **The CLI reaches the server with the team's next release** of develop to `deploy/production`,
+    not a promotion made for the rehearsal and not a one-off image. The rehearsal waits for it.
+39. **The rehearsal times the whole outage, with laps:** from stopping the facilitator to `/settle`
+    working on the new key, split into the root token, the new key, the dry run, `--send`, the new
+    key's policy and AppRole, and the restart. One timing per mode.
+40. **A `test/live` script drains the fee account** before the fallback move: one payment of
+    everything above the reserve to the outside wallet, on testnet only. Decision 5's one exception
+    gains a note: this drain, for the rehearsal only, on testnet only. (How it signs: decision 45.)
+41. **The drain runs on the admin's machine, against a restored snapshot.** A snapshot is taken
+    after the intact move, so it holds `stellar-testnet-2`; the restore drill brings it up locally,
+    a root token comes from it, the script runs there with `tsx`, and the restored OpenBao is
+    destroyed after. Nothing ships in an image. The local copy of `stellar-testnet-2` is worthless
+    once the fallback move retires that key, so `stellar-testnet-3` is created on the server after
+    the snapshot, and the copy never holds it. This also rehearses decision 20's path. The restore
+    is the thief's side, so decision 39's laps leave it out. Rejected: the script in `src/` (a
+    drain tool in every image, mainnet's too), and a bundle mounted into a container on the server
+    (build and mount steps for this script alone).
+42. **The drain leaves exactly the reserve:** everything above it, less the payment's own fee, as
+    a thief would.
+43. **`move-key`'s dry run confirms fallback mode** after the drain: it prints the mode it picks
+    from the chain before anything is signed. The drain script doesn't check it.
+44. **The drain prints first and sends with `--send`:** by default the source, the amount, the
+    destination and the fee; only `--send` signs through Transit and submits (as decision 17).
+45. **The drain script never reaches OpenBao; the operator signs with `bao`.** The restored
+    OpenBao's socket is a tmpfs Docker volume the host can't open, so the script prints the
+    payment's hash and the `bao write transit/sign/...` line for it; the operator runs it with the
+    drill's `bao()` and pastes the signature back. The script checks it against the fee account's
+    address (`Keypair.verify`) before it submits. The root token stays in the drill's shell.
+    Rejected: the script in a Node container that mounts the socket, signing through
+    `transitSignature` with the token on stdin (Linux-only `node_modules`, the socket's group).
+
 ## Acceptance Criteria
 
 - [ ] Given 0036 decision 15, when the tool lands, then the decision names this exception and Payments agreed to it
