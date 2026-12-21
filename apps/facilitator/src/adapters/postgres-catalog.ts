@@ -143,12 +143,13 @@ export class PostgresCatalogStore implements CatalogStore {
    * padded listings can't make a query costly.
    */
   async list(query: CatalogQuery, now: number): Promise<CatalogPage> {
-    const { type, payTo, network, extensions, limit, offset } = query;
+    const { type, payTo, network, extensions, scheme, limit, offset } = query;
     const matches = `catalog
          WHERE ($1::text IS NULL OR type = $1)
            AND ($2::text IS NULL OR pay_to = $2)
            AND ($3::text IS NULL OR network = $3)
-           AND ($4::text IS NULL OR extension_keys @> ARRAY[$4::text])`;
+           AND ($4::text IS NULL OR extension_keys @> ARRAY[$4::text])
+           AND ($7::text IS NULL OR schemes @> ARRAY[$7::text])`;
     const { rows } = await this.listPool.query<{ total: string; items: StoredListing[] }>(
       `SELECT (SELECT count(*) FROM ${matches}) AS total,
               coalesce((SELECT jsonb_agg(jsonb_build_object('key', jsonb_build_object(
@@ -157,7 +158,15 @@ export class PostgresCatalogStore implements CatalogStore {
                         FROM (SELECT seq FROM ${matches} ORDER BY seq LIMIT $5 OFFSET $6) p
                         JOIN catalog c USING (seq)),
                        '[]') AS items`,
-      [type ?? null, payTo ?? null, network ?? null, extensions ?? null, limit, offset],
+      [
+        type ?? null,
+        payTo ?? null,
+        network ?? null,
+        extensions ?? null,
+        limit,
+        offset,
+        scheme ?? null,
+      ],
     );
     const page = rows[0]!;
     return { items: await this.withCuration(page.items, now), total: Number(page.total) };
@@ -191,7 +200,7 @@ export class PostgresCatalogStore implements CatalogStore {
    */
   async search(query: CatalogSearch, now: number): Promise<CatalogSearchHit[]> {
     if (query.meaning !== undefined) return this.searchFused(query, query.meaning, now);
-    const { text, type, payTo, network, limit, after } = query;
+    const { text, type, payTo, network, scheme, limit, after } = query;
     const { rows } = await this.listPool.query<HitRow>(
       `WITH m AS MATERIALIZED (
                SELECT seq, network, pay_to, method, resource_url, description, resource->'accepts' AS accepts, host,
@@ -208,7 +217,8 @@ export class PostgresCatalogStore implements CatalogStore {
                 WHERE words @@ words_query
                   AND ($2::text IS NULL OR type = $2)
                   AND ($3::text IS NULL OR pay_to = $3)
-                  AND ($4::text IS NULL OR network = $4)),
+                  AND ($4::text IS NULL OR network = $4)
+                  AND ($14::text IS NULL OR schemes @> ARRAY[$14::text])),
        paid AS (
          SELECT m.seq, count(DISTINCT s.payer) AS payers
            FROM m
@@ -270,6 +280,7 @@ export class PostgresCatalogStore implements CatalogStore {
         now - PAYERS_WINDOW_MS,
         TUNNEL_HOSTS,
         now - CURATION_VALID_MS,
+        scheme ?? null,
       ],
     );
     return rows.map(hitOf);
@@ -313,8 +324,15 @@ export class PostgresCatalogStore implements CatalogStore {
           WHERE model IS DISTINCT FROM $4
             AND ($1::text IS NULL OR type = $1)
             AND ($2::text IS NULL OR pay_to = $2)
-            AND ($3::text IS NULL OR network = $3)) AS waiting`,
-      [query.type ?? null, query.payTo ?? null, query.network ?? null, this.searchModel],
+            AND ($3::text IS NULL OR network = $3)
+            AND ($5::text IS NULL OR schemes @> ARRAY[$5::text])) AS waiting`,
+      [
+        query.type ?? null,
+        query.payTo ?? null,
+        query.network ?? null,
+        this.searchModel,
+        query.scheme ?? null,
+      ],
     );
     return rows[0]!.waiting;
   }
@@ -337,7 +355,7 @@ export class PostgresCatalogStore implements CatalogStore {
     meaning: number[],
     now: number,
   ): Promise<CatalogSearchHit[]> {
-    const { text, type, payTo, network, limit, after } = query;
+    const { text, type, payTo, network, scheme, limit, after } = query;
     const { rows } = await this.listPool.query<HitRow>(
       `WITH m AS MATERIALIZED (
                SELECT seq, network, pay_to, method, resource_url, description, accepts, host,
@@ -363,7 +381,8 @@ export class PostgresCatalogStore implements CatalogStore {
                         WHERE model = $6
                           AND ($2::text IS NULL OR type = $2)
                           AND ($3::text IS NULL OR pay_to = $3)
-                          AND ($4::text IS NULL OR network = $4)) scored
+                          AND ($4::text IS NULL OR network = $4)
+                          AND ($16::text IS NULL OR schemes @> ARRAY[$16::text])) scored
                 WHERE similarity >= 0.60),
        paid AS (
          SELECT m.seq, count(DISTINCT s.payer) AS payers
@@ -428,6 +447,7 @@ export class PostgresCatalogStore implements CatalogStore {
         now - PAYERS_WINDOW_MS,
         TUNNEL_HOSTS,
         now - CURATION_VALID_MS,
+        scheme ?? null,
       ],
     );
     return rows.map(hitOf);
