@@ -709,8 +709,9 @@ Decided by okarcz on 2026-12-21, before any code.
    transaction renews it. The deploy extends it to the network's maximum (ADR 0010 D10). The
    facilitator reads its `liveUntilLedger` at start and every 24 hours, and logs
    `link_verifier_ttl_low` (warn) under 30 days; an alarm counts that line over the last 24 hours,
-   so it stays raised between two readings. The runbook renews it by rerunning
-   `deploy-contract.sh`, which any account can pay. An archived verifier answers 503
+   so it stays raised between two readings. The runbook renews it by its ID with `stellar contract
+   extend`, which any account can pay, never by rerunning `deploy-contract.sh`, whose ID follows
+   the build (0109, 0203; corrected 2026-12-21). An archived verifier answers 503
    `link_verifier_unavailable`, not `link_signature_invalid`. Daily, not hourly: the alarm fires 30
    days ahead, so a day-old reading costs nothing. Rejected: the facilitator renewing it from the
    fee account (the OpenBao key would sign a non-settlement, a second exception to 0036 decision

@@ -35,9 +35,10 @@ maximum, about 180 days, so the first alarm can't come sooner than that after th
 
 - An alarm row (level shape) on `link_verifier_ttl_ledgers` below 518,400 ledgers (30 days), per
   network; no data for over a day means the reading stopped, not a recovery.
-- Its section in `docs/monitoring.md`: what it means, and the renewal (`stellar contract extend`
-  on the verifier's instance and code, which any account can pay, or rerun
-  `deploy/scripts/deploy-contract.sh link-verifier` with the deployer).
+- Its section in `docs/monitoring.md`: what it means, and the renewal, the runbook's "The link
+  verifier's TTL" (`stellar contract extend` by the verifier's ID, never `deploy-contract.sh`,
+  whose ID follows the build: 0109, 0203).
+- Weigh folding it into 0109's off-server check, which reads the UptoProxy's TTL the same way.
 - The generated rules (`make rules` in `infra/`) and the infra tests.
 - A drill that fires it, as 0139 asks of every alarm.
 
