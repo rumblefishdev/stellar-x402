@@ -102,6 +102,14 @@ describe("gauge registration", () => {
     // No sweep has listed the records yet: no sample, rather than a 0 that reads as nothing open.
     expect(read("settlement_oldest_open_seconds")).toBeUndefined();
   });
+
+  test("registers upto_proxy_ttl_ledgers only when the process settles upto (0109)", () => {
+    expect(composed().gauges.filter((g) => g.name === "upto_proxy_ttl_ledgers")).toEqual([]);
+    const upto = composed({ UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
+    // Unstarted: no read yet, so no sample rather than a 0 that would fire the alarm.
+    expect(upto.read("upto_proxy_ttl_ledgers")).toBeUndefined();
+    expect(upto.proxyTtl).toBeDefined();
+  });
 });
 
 describe("rpc_stalled_seconds and balance_reading_age_seconds", () => {
