@@ -1,0 +1,59 @@
+import type { SorobanRpc } from "@stellar-x402/signer-pool";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../src/config.js";
+import { buildRpc } from "../src/main.js";
+
+/** The limits `main()` gives its RPC client (0049), over a first URL under test and a healthy one. */
+function client(first: Partial<SorobanRpc>) {
+  const healthy = {
+    getLatestLedger: async () => ({ sequence: 200, closeTime: String(Date.now() / 1000) }),
+    getLedgerEntries: async () => ({ entries: [], latestLedger: 200 }),
+    simulateTransaction: async () => ({ latestLedger: 200 }),
+  };
+  const config = {
+    network: "stellar:testnet",
+    rpcUrls: ["https://first.test", "https://second.test"],
+  } as unknown as Config;
+  const logger = { warn: vi.fn(), info: vi.fn() };
+  const rpc = buildRpc(
+    config,
+    logger,
+    (url) => (url === "https://first.test" ? first : healthy) as unknown as SorobanRpc,
+  );
+  return { rpc, logger };
+}
+
+const hang = () => new Promise<never>(() => {});
+
+describe("the RPC limits main() sets", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    [15, 100],
+    [16, 200],
+  ])("a latest ledger %d s old: the answer is ledger %d", async (age, sequence) => {
+    const closeTime = String(Date.now() / 1000 - age);
+    const { rpc, logger } = client({
+      getLatestLedger: async () => ({ sequence: 100, closeTime }) as never,
+    });
+    expect((await rpc.getLatestLedger()).sequence).toBe(sequence);
+    expect(logger.warn.mock.calls.map(([event, fields]) => [event, fields.reason])).toEqual(
+      age > 15 ? [["rpc_failover", "error:StaleLedgerError"]] : [],
+    );
+  });
+
+  it.each([
+    ["getLedgerEntries", 5_000],
+    ["simulateTransaction", 10_000],
+  ] as const)("%s that hangs is given up after %d ms", async (method, ms) => {
+    const { rpc } = client({ [method]: hang });
+    let answered = false;
+    const call = (rpc[method] as () => Promise<unknown>)().then(() => (answered = true));
+    await vi.advanceTimersByTimeAsync(ms - 1);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await call;
+    expect(answered).toBe(true);
+  });
+});
