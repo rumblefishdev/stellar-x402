@@ -11,6 +11,12 @@ import { z } from "zod";
 /** The facilitator's `Error` schema, which the facilitator's registrations add to the document. */
 const ERROR = { $ref: "#/components/schemas/Error" };
 
+/** The router's own 500 (`router.ts`), which can answer on any path it serves itself. */
+const ROUTER_ERROR = {
+  description: "An error of the router's. Ask again",
+  content: { "application/json": { schema: ERROR, example: { error: "internal_error" } } },
+};
+
 /**
  * The router's 502 when the network's facilitator gives no answer, by the forwarded route. A
  * `/settle` may have reached the facilitator before its answer was lost, hence its longer advice.
@@ -181,6 +187,7 @@ export function register(registry: OpenAPIRegistry): void {
           "application/json": { schema: ERROR, example: { error: "facilitator_unavailable" } },
         },
       },
+      500: ROUTER_ERROR,
     },
   });
 
@@ -221,6 +228,7 @@ export function register(registry: OpenAPIRegistry): void {
           },
         },
       },
+      500: ROUTER_ERROR,
     },
   });
 }

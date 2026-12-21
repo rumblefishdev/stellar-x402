@@ -179,10 +179,19 @@ const VerifyResponse = z
       description: "The buyer's address, when the payment names one.",
       example: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
     }),
-    extra: z.record(z.string(), z.unknown()).optional().meta({
-      description:
-        "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
-    }),
+    extra: z
+      .looseObject({
+        reason: z.string().optional().meta({
+          description:
+            "Our own code next to upstream's standard `invalidReason`, when the payment uses one of the facilitator's accounts: `invalid_exact_stellar_payload_channel_account` (a channel account) or `invalid_exact_stellar_payload_facilitator_muxed` (the facilitator's address in muxed form).",
+          example: "invalid_exact_stellar_payload_channel_account",
+        }),
+      })
+      .optional()
+      .meta({
+        description:
+          "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
+      }),
   })
   .meta({ id: "VerifyResponse", description: "The verdict of `/verify`." });
 
@@ -205,6 +214,11 @@ const SettleResponse = z
     payer: z.string().optional().meta({
       description: "The buyer's address.",
       example: "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+    }),
+    amount: z.string().optional().meta({
+      description:
+        "With `upto` only: the amount charged, in the token's smallest unit; `\"0\"` when nothing was sent.",
+      example: "1500",
     }),
     errorReason: z.string().optional().meta({
       description:
