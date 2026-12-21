@@ -47,16 +47,42 @@ the check out.
 - A refusal signs and sends nothing, and the counted amount goes back to the budget.
 - The callers, the SDK's README and the threat model follow.
 
-## Open Questions
+## Design Decisions
 
-- How a caller names the network and its RPC URL, now that the SDK builds the scheme.
-- The error code a refusal carries.
+### From Plan
+
+1. **The SDK builds the scheme from the buyer's signer**, so the check always stands between the
+   RPC's answer and the key.
+
+### Emerged
+
+2. **A buyer names the one network it pays on** (`network`), and the RPC (`rpcUrl`) where there is
+   no default, as on mainnet. A seller's offer on another network is never paid: the buyer decides
+   where it pays, not the seller. A program that pays on both networks makes a buyer for each.
+3. **A refusal has its own code, `unexpected_authorization`.** It asks for another RPC, not another
+   try, which `payment_failed` would suggest.
+4. **The check rebuilds what should be signed and compares the bytes.** Only the nonce and the
+   expiry come from what the RPC answered. Any other kind of authorization is refused.
+5. **With two entries the first may be signed before the second is refused.** The library asks for
+   signatures one at a time. The signed entry stays in the process: nothing is sent to the RPC or
+   the seller. A second entry the library asks no signature for (the source account's, or one that
+   came already signed) is refused after the library has simulated the signed payment, as it
+   simulates every payment, and before anything is sent to the seller.
+6. **An answer that asks the payer for no signature, or another account for one, is
+   `payment_failed`.** The library refuses it before it asks the signer.
+7. **The 66-ledger limit is checked before signing.** It ran on the signed payment, after the RPC
+   had seen it. An RPC that names a false latest ledger from the start still passes.
+8. **The SDK compares the RPC's entry and does not make its own.** An entry made in the SDK was built
+   and taken back: the RPC would never see the signed payment, but the SDK would need its own copy of
+   what the upstream client does. A lying RPC that submits the signed payment can only pay the same
+   seller the same amount. The Rust crate's buyer compares too.
 
 ## Acceptance Criteria
 
-- [ ] A simulation that returns another recipient, amount, asset, function or payer, a call under
-      the transfer, or a second entry is refused, and the signer is never called
-- [ ] The refusal's `paid` is `none`, and the day's budget is as before the call
-- [ ] No option of `createPayingFetch` leaves the check out
-- [ ] A real payment on testnet through the MCP server still settles
-- [ ] The threat model names this check
+- [x] A simulation that returns another recipient, amount, asset, function or payer, a call under
+      the transfer, or a second entry is refused, and nothing is sent to the seller. Except for a
+      second entry, the signer is never called
+- [x] The refusal's `paid` is `none`, and the day's budget is as before the call
+- [x] No option of `createPayingFetch` leaves the check out
+- [x] A real payment on testnet through the MCP server still settles
+- [x] The threat model names this check

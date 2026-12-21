@@ -92,7 +92,16 @@ What each party must trust:
   (README, "Getting the entry from simulation"). The e2e client does this (`signSimulatedEntry`),
   and the "client refuses a simulated tree" scenario checks it; the `@x402/stellar` client classes
   (0034) must do the same.
-- **Residual risk:** None, for a client that checks.
+- **`exact`:** The same attack. Both our SDKs' buyers sign only the chosen offer's transfer:
+  `packages/sdk/src/buyer/guard.ts`, which the MCP server pays through, and the Rust crate's
+  `Buyer` (`BuyerError::UnexpectedAuthorization`).
+- **Residual risk:** None, for a client that checks, beyond the payment it chose. With `exact` the
+  RPC gets the signed transfer before the seller does, to simulate it, and can submit it until it
+  expires: the same amount to the same `payTo`. The expiry counts from the latest ledger that RPC
+  names, so one that lies from the start can get a signature valid for longer than the seller asked.
+  If it then answers with an error, the TypeScript SDK reports that nothing was paid and gives the
+  amount back to the day's budget. So an RPC that works with the seller can take more than the daily
+  budget, one payment for each call the buyer makes.
 
 #### Recipient substitution
 

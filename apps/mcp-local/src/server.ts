@@ -190,7 +190,6 @@ export function createServer(config: ServerConfig): McpServer {
         }
       },
     );
-    const networks = payment.schemes.map((scheme) => scheme.network);
     server.registerTool(
       "check_payment",
       {
@@ -209,7 +208,7 @@ export function createServer(config: ServerConfig): McpServer {
       async ({ payment: sent }) => {
         try {
           return toolResult({
-            ...(await checkSentPayment(sent, networks, payment.rpc, config.timeoutMs)),
+            ...(await checkSentPayment(sent, payment.network, config.timeoutMs)),
           });
         } catch (error) {
           const failure = asToolError(error);

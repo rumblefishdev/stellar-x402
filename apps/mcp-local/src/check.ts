@@ -1,7 +1,6 @@
 import {
   checkPayment,
   MAX_AUTHORIZATION_LEDGERS,
-  type CheckRpc,
   type PaymentCheck,
 } from "@stellar-x402/sdk/buyer";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -72,20 +71,19 @@ export const CHECK_PAYMENT_OUTPUT = {
 };
 
 /**
- * What the chain says about a payment this server sent, read through `rpc` within `timeoutMs`. A
- * network this server does not pay on is `invalid_input`; a read that fails or takes too long is
+ * What the chain says about a payment this server sent, read within `timeoutMs`. A network this
+ * server does not pay on is `invalid_input`; a read that fails or takes too long is
  * `upstream_error`, and the agent may ask again.
  */
 export async function checkSentPayment(
   payment: z.infer<typeof CHECK_PAYMENT_INPUT>["payment"],
-  networks: readonly string[],
-  rpc: ((network: string) => CheckRpc) | undefined,
+  network: string,
   timeoutMs: number,
 ): Promise<PaymentCheck> {
-  if (!networks.includes(payment.network)) {
+  if (payment.network !== network) {
     throw new ToolError(
       "invalid_input",
-      `This server pays on ${networks.join(", ")} only, not on ${payment.network}.`,
+      `This server pays on ${network} only, not on ${payment.network}.`,
     );
   }
   let timer: NodeJS.Timeout | undefined;
@@ -93,7 +91,7 @@ export async function checkSentPayment(
     timer = setTimeout(() => reject(new Error(`no answer in ${timeoutMs} ms`)), timeoutMs);
   });
   try {
-    return await Promise.race([checkPayment(payment, { rpc }), timeout]);
+    return await Promise.race([checkPayment(payment), timeout]);
   } catch (error) {
     throw new ToolError(
       "upstream_error",
