@@ -46,6 +46,9 @@ import { captureConsoleError, jsonLogger, rpcEndpointName, type Logger } from ".
 import { memoryMetrics, type NetworkMetrics, type ProcessMetrics } from "./metrics.js";
 import type { LeaseFence, SettlementStore } from "./ports/index.js";
 import { createPruner } from "./pruner.js";
+import { checkCProof, linkVerifierFor, type CProofDeps } from "./links/c-proof.js";
+import { createVerifierTtlWatch, instanceKey } from "./links/verifier-ttl.js";
+import type { LinkDeps } from "./http/links.js";
 import { createRpcStallTracker, type RpcStallTracker } from "./rpc-stall.js";
 import { createProxyTtl, type ProxyTtlReader } from "./settlement/proxy-ttl.js";
 import { checkChannels } from "./settlement/channel-check.js";
@@ -211,6 +214,32 @@ export function buildChecks(
     ...(config.upto.verify && {
       upto: buildUptoChecks(config, rpc, fees, assets, logger, payToOwners!),
     }),
+  };
+}
+
+/**
+ * A contract payTo's proof (task 0015 slice 5 PR 2): its entry's expiry from the latest ledger,
+ * and the check simulated through `verifier`, enforcing, from the fee account.
+ */
+export function linkContracts(
+  config: Config,
+  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
+  verifier: string,
+): NonNullable<LinkDeps["contracts"]> {
+  const account = accountReader(rpc);
+  const deps: CProofDeps = {
+    verifier,
+    passphrase: getNetworkPassphrase(config.network),
+    source: config.signer.address,
+    sequence: async (address) => (await account(address))?.seqNum().toString(),
+    contractExists: async (address) =>
+      (await rpc.getLedgerEntries(instanceKey(address))).entries.length > 0,
+    simulate: (tx) => rpc.simulateTransaction(tx, undefined, "enforce"),
+  };
+  return {
+    verifier,
+    latestLedger: async () => (await rpc.getLatestLedger()).sequence,
+    check: (proof) => checkCProof(proof, deps),
   };
 }
 
@@ -484,6 +513,8 @@ export function compose(
   proxyTtl?: ProxyTtlReader;
   /** Unstarted: `main()` starts the loop after the search card rewrite. */
   vectors: SearchVectors;
+  /** The link verifier's TTL watch, unstarted, on a network with a verifier (slice 5 PR 2). */
+  verifierTtl: ReturnType<typeof createVerifierTtlWatch> | undefined;
 } {
   const { logger } = opts;
   const { stores } = opts;
@@ -546,6 +577,22 @@ export function compose(
     metrics.registerGauge("upto_proxy_ttl_ledgers", () => {
       const left = proxyTtl.ledgersLeft();
       return left === undefined ? undefined : { value: left };
+    });
+  const linkVerifier = linkVerifierFor(config.network, config.links.verifierOverride);
+  // The link verifier is only simulated, so nothing renews its TTL by use: read daily, with a
+  // warning a month ahead and a gauge for the alarm (decisions 6 and 9). `main` starts it.
+  const verifierTtl =
+    linkVerifier === undefined
+      ? undefined
+      : createVerifierTtlWatch({
+          verifier: linkVerifier,
+          getLedgerEntries: (...keys) => rpc.getLedgerEntries(...keys),
+          logger,
+        });
+  if (verifierTtl)
+    metrics.registerGauge("link_verifier_ttl_ledgers", () => {
+      const value = verifierTtl.ledgersLeft();
+      return value === undefined ? undefined : { value };
     });
   const signer = openBaoSigner({
     ...config.signer,
@@ -658,8 +705,12 @@ export function compose(
       drain,
       signerState: signer.state,
       embedder,
-      // A seller's proof reads its payTo's master key weight (task 0015 slice 5).
-      links: { account: accountReader(rpc) },
+      // A seller's proof reads its payTo's master key weight (task 0015 slice 5), and a contract
+      // payTo's is simulated through the network's link verifier (slice 5 PR 2).
+      links: {
+        account: accountReader(rpc),
+        ...(linkVerifier && { contracts: linkContracts(config, rpc, linkVerifier) }),
+      },
     },
     cataloger,
     metrics: root,
@@ -668,6 +719,7 @@ export function compose(
     rpcStall,
     ...(proxyTtl && { proxyTtl }),
     vectors,
+    verifierTtl,
   };
 }
 
@@ -782,6 +834,9 @@ export async function main(
       metrics,
     });
     pruner.start();
+    // The link verifier's TTL, read at start and daily (task 0015 slice 5 PR 2, decision 6).
+    const { verifierTtl } = composed;
+    verifierTtl?.start();
     const searchCards = createSearchCardRewrite({ store: stores.searchCards, logger, metrics });
     const searchCardsRewritten = searchCards.start();
     // After the rewrite, so each vector is made from the card's text under this release's rules.
@@ -792,6 +847,7 @@ export async function main(
     // so a scrape meanwhile still reads them.
     const closeOnce = async () => {
       signer.close();
+      verifierTtl?.close();
       // The search card rewrite and the vectors' loop stop at once, so they hold no connection
       // through the drain. A pass that hasn't started yet then reads nothing.
       const rewriteClosed = searchCards.close();

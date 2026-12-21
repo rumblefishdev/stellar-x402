@@ -309,6 +309,14 @@ const envFields = z.object({
       "must be a hostname",
     )
     .default("x402-facilitator.sorobanscan.com"),
+  /**
+   * The link verifier a contract payTo proves through (slice 5 PR 2), in place of the network's
+   * constant (`LINK_VERIFIER`): for tests and a testnet redeploy before the constant changes.
+   */
+  LINK_VERIFIER_CONTRACT: z
+    .string()
+    .regex(/^C[A-Z2-7]{55}$/, "must be a contract address (C…)")
+    .optional(),
 
   /** Rolling window of every spend budget (AD-18); a store window, not a timer. */
   SPEND_WINDOW_MS: int(60_000).prefault("86400000"),
@@ -558,7 +566,7 @@ export interface Config {
     };
   };
   /** A seller's payTo links (task 0015 slice 5): the hostname its challenges name. */
-  links: { domain: string };
+  links: { domain: string; verifierOverride?: string };
   spend: {
     windowMs: number;
     globalStroops: bigint;
@@ -703,7 +711,10 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
         links: e.RATE_LIMIT_LINKS,
       },
     },
-    links: { domain: e.LINK_DOMAIN },
+    links: {
+      domain: e.LINK_DOMAIN,
+      ...(e.LINK_VERIFIER_CONTRACT && { verifierOverride: e.LINK_VERIFIER_CONTRACT }),
+    },
     spend: {
       windowMs: e.SPEND_WINDOW_MS,
       globalStroops: e.SPEND_GLOBAL_STROOPS,

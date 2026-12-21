@@ -2,6 +2,7 @@ import type { PayToChallengeStore, PayToOwnerStore } from "@stellar-x402/api-key
 import { RpcUnavailableError } from "@stellar-x402/signer-pool";
 import { StrKey, type xdr } from "@stellar/stellar-sdk";
 import type { RequestHandler, Response } from "express";
+import { cAuthEntry, type CProofOutcome, type CProofRefusal } from "../links/c-proof.js";
 import {
   CHALLENGE_TTL_MS,
   challengeText,
@@ -22,6 +23,16 @@ export interface LinkDeps {
   owners: Pick<PayToOwnerStore, "linkOf">;
   /** The account's ledger entry, or `undefined` when it doesn't exist. */
   account: (address: string) => Promise<xdr.AccountEntry | undefined>;
+  /**
+   * A contract payTo's proof (slice 5 PR 2), on a network with a link verifier; without it, a
+   * contract payTo is refused `link_payto_not_supported`, as before.
+   */
+  contracts?: {
+    verifier: string;
+    /** The latest ledger's sequence, for the issued entry's expiry (decision 8). */
+    latestLedger: () => Promise<number>;
+    check: (proof: { payTo: string; text: string; authEntry: string }) => Promise<CProofOutcome>;
+  };
   logger: Pick<Logger, "info" | "warn">;
   now?: () => number;
   nonce?: () => string;
@@ -40,7 +51,8 @@ export type LinkRefusal =
   | "link_owner_mismatch"
   | "link_payto_mismatch"
   | "link_owner_changed"
-  | Sep53Refusal;
+  | Sep53Refusal
+  | CProofRefusal;
 
 const NONCE = /^[0-9a-f]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -63,15 +75,25 @@ function refuse(res: Response, error: LinkRefusal, status = 400): void {
   res.status(status).json({ error });
 }
 
+/** The account or the ledger couldn't be read: the same request may come again. */
+function rpcUnavailable(res: Response): void {
+  res.setHeader("Retry-After", `${LINK_RPC_RETRY_AFTER_S}`);
+  res.status(503).json({ error: "rpc_unavailable" });
+}
+
 /**
- * The payTo a body names, checked: a valid `G…` address, or a refusal. A contract (`C…`) payTo
- * proves through the verifier contract, which comes in slice 5's second PR (decision 1).
+ * The payTo a body names, checked: a valid `G…` address, a `C…` one where a link verifier exists
+ * (slice 5 PR 2), or a refusal.
  */
-function payToOf(body: unknown): { payTo: string } | { refusal: LinkRefusal } {
+function payToOf(
+  body: unknown,
+  contracts: boolean,
+): { payTo: string; contract: boolean } | { refusal: LinkRefusal } {
   const payTo = text(body, "payTo");
-  if (payTo !== undefined && StrKey.isValidEd25519PublicKey(payTo)) return { payTo };
+  if (payTo !== undefined && StrKey.isValidEd25519PublicKey(payTo))
+    return { payTo, contract: false };
   if (payTo !== undefined && StrKey.isValidContract(payTo))
-    return { refusal: "link_payto_not_supported" };
+    return contracts ? { payTo, contract: true } : { refusal: "link_payto_not_supported" };
   return { refusal: "bad_request" };
 }
 
@@ -85,12 +107,15 @@ function payToOf(body: unknown): { payTo: string } | { refusal: LinkRefusal } {
  *
  * - `challenge` `{network, payTo}`: issues a challenge for that owner and payTo, valid
  *   {@link CHALLENGE_TTL_MS}, in place of any open one of theirs (decision 6), and answers
- *   `{nonce, challenge, expiresAt}`. The payTo signs `challenge` exactly as given.
+ *   `{nonce, challenge, expiresAt}`. A `G…` payTo signs `challenge` exactly as given; for a `C…`
+ *   payTo the answer adds `authEntry`, the unsigned authorization of the link verifier's
+ *   `prove(challenge)` in base64 XDR, which the payTo's wallet signs (slice 5 PR 2, decision 1).
  * - `proof` `{network, payTo, nonce, signature}`: `signature` is the payTo's SEP-53 signature of
  *   the challenge, in base64. When the challenge is open, was issued to this owner for this payTo,
  *   and the signature is the payTo's master key's with at least medium weight, the challenge is
  *   used up and the payTo linked to the owner, in place of any other (decision 8). Answers
- *   `{linked: true, payTo, owner, moved}`. When the payTo's owner changed since the challenge was
+ *   `{linked: true, payTo, owner, moved}`. A `C…` payTo sends `authEntry`, the signed entry, in
+ *   place of `signature`: it must be the call issued, and its enforcing simulation must pass. When the payTo's owner changed since the challenge was
  *   issued, its text no longer says the right thing, so nothing is linked: 409
  *   `link_owner_changed`, and the seller asks for a new challenge.
  *
@@ -108,9 +133,21 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     if (network !== deps.network) return refuse(res, "invalid_network");
     const owner = callerOf(res)?.owner;
     if (owner === undefined) throw new Error("a link route ran without admit's API key");
-    const parsed = payToOf(req.body);
+    const parsed = payToOf(req.body, deps.contracts !== undefined);
     if ("refusal" in parsed) return refuse(res, parsed.refusal);
-    const { payTo } = parsed;
+    const { payTo, contract } = parsed;
+    // A contract payTo's entry needs the latest ledger for its expiry (decision 8): read first, so
+    // an RPC that gives no answer issues nothing.
+    let latestLedger: number | undefined;
+    if (contract) {
+      try {
+        latestLedger = await deps.contracts!.latestLedger();
+      } catch (error) {
+        if (!(error instanceof RpcUnavailableError)) throw error;
+        deps.logger.warn("link_rpc_unavailable", { owner, payTo, error });
+        return rpcUnavailable(res);
+      }
+    }
     const current = (await deps.owners.linkOf(payTo))?.owner;
     const issuedAt = now();
     const expiresAt = issuedAt + CHALLENGE_TTL_MS;
@@ -131,32 +168,63 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       issuedAt,
     );
     deps.logger.info("link_challenge", { owner, payTo, nonce, replacesOwner });
-    res.json({ nonce, challenge: body, expiresAt: new Date(expiresAt).toISOString() });
+    res.json({
+      nonce,
+      challenge: body,
+      expiresAt: new Date(expiresAt).toISOString(),
+      ...(latestLedger !== undefined && {
+        authEntry: cAuthEntry({
+          verifier: deps.contracts!.verifier,
+          payTo,
+          text: body,
+          latestLedger,
+        }).toXDR("base64"),
+      }),
+    });
   };
 
   const proof: RequestHandler = async (req, res) => {
     const network = text(req.body, "network");
     const nonce = text(req.body, "nonce");
-    const signature = text(req.body, "signature");
-    if (network === undefined || nonce === undefined || signature === undefined)
-      return refuse(res, "bad_request");
+    if (network === undefined || nonce === undefined) return refuse(res, "bad_request");
     if (network !== deps.network) return refuse(res, "invalid_network");
     const owner = callerOf(res)?.owner;
     if (owner === undefined) throw new Error("a link route ran without admit's API key");
-    const parsed = payToOf(req.body);
+    const parsed = payToOf(req.body, deps.contracts !== undefined);
     if ("refusal" in parsed) return refuse(res, parsed.refusal);
-    const { payTo } = parsed;
+    const { payTo, contract } = parsed;
+    // A `G…` payTo's proof is a SEP-53 signature, a `C…` one's the signed entry.
+    const signature = text(req.body, contract ? "authEntry" : "signature");
+    if (signature === undefined) return refuse(res, "bad_request");
     // Only a nonce of the issued form reaches the logs: anything else is the caller's own text,
     // up to the body limit.
     const wellFormed = NONCE.test(nonce);
-    const refused = (error: LinkRefusal, status = 400) => {
+    const refused = (error: LinkRefusal, status = 400, detail?: string) => {
       deps.logger.info("link_proof", {
         owner,
         payTo,
         nonce: wellFormed ? nonce : undefined,
         error,
+        ...(detail !== undefined && { detail }),
       });
       refuse(res, error, status);
+    };
+    /** A `G…` payTo's SEP-53 signature of `text`, in base64. */
+    const checkAccount = async (signature: string, text: string) => {
+      if (!BASE64.test(signature)) return { refusal: "link_signature_invalid" as const };
+      const refusal = await checkSep53({
+        payTo,
+        text,
+        signature: Buffer.from(signature, "base64"),
+        account: deps.account,
+      });
+      return refusal && { refusal };
+    };
+    /** A `C…` payTo's signed entry for the verifier's `prove(text)` (slice 5 PR 2). */
+    const checkContract = async (authEntry: string, text: string) => {
+      const checked = await deps.contracts!.check({ payTo, text, authEntry });
+      if (checked === undefined) return undefined;
+      return "unavailable" in checked ? ("unavailable" as const) : checked;
     };
     if (!wellFormed) return refused("link_challenge_unknown");
     const held = await deps.challenges.challengeOf(nonce);
@@ -167,31 +235,36 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     // account read still links, rather than being called unknown.
     const at = now();
     if (held.expiresAt <= at) return refused("link_challenge_expired");
-    if (!BASE64.test(signature)) return refused("link_signature_invalid");
-    let refusal: Sep53Refusal | undefined;
+    let outcome: { refusal: LinkRefusal; detail?: string } | "unavailable" | undefined;
     try {
-      refusal = await checkSep53({
-        payTo,
-        text: held.text,
-        signature: Buffer.from(signature, "base64"),
-        account: deps.account,
-      });
+      outcome = contract
+        ? await checkContract(signature, held.text)
+        : await checkAccount(signature, held.text);
     } catch (error) {
       if (!(error instanceof RpcUnavailableError)) throw error;
       deps.logger.warn("link_rpc_unavailable", { owner, payTo, nonce, error });
+      return rpcUnavailable(res);
+    }
+    if (outcome === "unavailable") {
+      // The verifier is archived: ours to restore (decision 6), and the same proof links after.
+      deps.logger.warn("link_verifier_unavailable", { owner, payTo, nonce });
       res.setHeader("Retry-After", `${LINK_RPC_RETRY_AFTER_S}`);
-      res.status(503).json({ error: "rpc_unavailable" });
+      res.status(503).json({ error: "link_verifier_unavailable" });
       return;
     }
-    if (refusal) return refused(refusal);
+    if (outcome) return refused(outcome.refusal, 400, outcome.detail);
     // The challenge may have been used or replaced since it was read, and the payTo's owner may
     // have changed: only the store's transaction decides.
-    const outcome = await deps.challenges.prove({ nonce, proof: "sep53", now: at });
-    if (!outcome.proved)
-      return outcome.reason === "owner_changed"
+    const proved = await deps.challenges.prove({
+      nonce,
+      proof: contract ? "c_verifier" : "sep53",
+      now: at,
+    });
+    if (!proved.proved)
+      return proved.reason === "owner_changed"
         ? refused("link_owner_changed", 409)
         : refused("link_challenge_unknown");
-    const moved = outcome.previous !== undefined && outcome.previous !== owner;
+    const moved = proved.previous !== undefined && proved.previous !== owner;
     // Whose link a move took, for a dispute afterwards; owners are in the logs already.
     deps.logger.info("link_proof", {
       owner,
@@ -199,7 +272,7 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       nonce,
       linked: true,
       moved,
-      ...(moved && { previous: outcome.previous }),
+      ...(moved && { previous: proved.previous }),
     });
     res.json({ linked: true, payTo, owner, moved });
   };
