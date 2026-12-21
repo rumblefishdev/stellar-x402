@@ -3468,9 +3468,9 @@ no longer reads it, since the facilitator's metrics go to Prometheus (0139).
 Mainnet's facilitator (ADR 0016): a unit of its own beside testnet's, with nothing of testnet's
 but the backups' repository. `deploy/pubnet/compose.yaml` is Compose project `x402-pubnet` in
 `/srv/x402/pubnet`: the facilitator, the search model, `migrate-pubnet`, `postgres-pubnet` and
-`pgbackrest-pubnet`, on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and, as
-`facilitator-pubnet`, on its own two to the router and the metrics agent (`x402-router-pubnet`,
-`x402-metrics-pubnet`); it shares no network with testnet's facilitator. Its database is
+`pgbackrest-pubnet`, on its own networks (`x402-pubnet-edge`, `-db`, `-search`) and on its own
+two to the router, as `facilitator-pubnet`, and the metrics agent, as `facilitator-pubnet-metrics`
+(`x402-router-pubnet`, `x402-metrics-pubnet`); it shares no network with testnet's facilitator. Its database is
 `x402-pubnet-postgres-pubnet`, its OpenBao socket `/run/openbao/pubnet/bao.sock` in
 `x402-openbao-pubnet`, its credentials in `/srv/x402/pubnet/creds`. Its units are `x402@pubnet`,
 `x402-db-pubnet@pubnet`, `x402-deploy@pubnet`, `x402-watchdog@pubnet.timer`,

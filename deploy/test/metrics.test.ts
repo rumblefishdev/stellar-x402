@@ -40,7 +40,7 @@ describe("the facilitator's /metrics", () => {
     const port = PRODUCTION.match(/^ {6}METRICS_PORT: "(\d+)"$/m)![1];
     expect(CONFIG).toMatch(
       new RegExp(
-        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet:${port}\\]\\n\\s+labels: { network: "stellar:testnet" }`,
+        `- job_name: facilitator\\n\\s+static_configs:\\n\\s+- targets: \\[facilitator-testnet-metrics:${port}\\]\\n\\s+labels: { network: "stellar:testnet" }`,
       ),
     );
     // A series that brings its own `network` keeps the target's: two facilitators on one agent
@@ -50,18 +50,19 @@ describe("the facilitator's /metrics", () => {
     const facilitator = PRODUCTION.match(/^ {2}facilitator:\n((?: {4}.*\n)+)/m)![1]!;
     // By the name the agent scrapes, which is this facilitator's alone once mainnet's joins its own network.
     expect(facilitator).toMatch(
-      /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet, facilitator-testnet-metrics\]\n/m,
+      /^ {4}networks:\n(?: {6,}.*\n)* {6}metrics:\n {8}aliases: \[facilitator-testnet-metrics\]\n/m,
     );
     // /metrics listens on the name it has on the agent's network alone (ADR 0011, "The client IP").
     expect(PRODUCTION).toMatch(/^ {6}METRICS_HOST: facilitator-testnet-metrics$/m);
     const pubnet = read("pubnet/compose.yaml");
     expect(pubnet).toMatch(/^ {6}METRICS_HOST: facilitator-pubnet-metrics$/m);
-    expect(pubnet).toMatch(/^ {8}aliases: \[facilitator-pubnet, facilitator-pubnet-metrics\]$/m);
+    expect(pubnet).toMatch(/^ {8}aliases: \[facilitator-pubnet-metrics\]$/m);
     // Inside its container a facilitator answers only there: the healthcheck and the deploy ask it.
-    for (const file of [PRODUCTION, pubnet, read("libexec/x402-deploy")]) {
-      expect(file).toContain("fetch('http://'+process.env.LISTEN_HOST+':4021/health'");
-      expect(file).not.toContain("127.0.0.1:4021");
-    }
+    expect(PRODUCTION).toContain("fetch('http://facilitator-testnet:4021/health'");
+    expect(pubnet).toContain("fetch('http://facilitator-pubnet:4021/health'");
+    expect(read("libexec/x402-deploy")).toContain(
+      "fetch('http://'+process.env.LISTEN_HOST+':4021/health'",
+    );
     // A network per facilitator: the agent is on it, node_exporter is not.
     expect(PRODUCTION).toMatch(
       /^ {2}metrics:\n {4}external: true\n {4}name: x402-metrics-testnet\n/m,

@@ -222,9 +222,8 @@ describe("testnet's facilitator on the router network", () => {
     expect(names(joined("facilitator"), 6)).toContain(routerKey);
     expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(ALIAS);
     // The routes listen on its name on this network alone (0191).
-    expect(aliases(child(joined("facilitator"), routerKey ?? "", 6))).toContain(`${ALIAS}-router`);
     expect(child(services, "facilitator", 2)).toMatch(
-      new RegExp(`^ {6}LISTEN_HOST: ${ALIAS}-router$`, "m"),
+      new RegExp(`^ {6}LISTEN_HOST: ${ALIAS}$`, "m"),
     );
     // Its route out, to its RPC URLs.
     expect(names(joined("facilitator"), 6)).toContain("edge");
@@ -256,11 +255,11 @@ describe("testnet's facilitator on the router network", () => {
     const compose = readFileSync(join(DEPLOY, "pubnet/compose.yaml"), "utf8");
     const facilitator = child(block(compose, "services"), "facilitator", 2);
     expect(child(facilitator, "networks", 4)).toContain(
-      `      router:\n        aliases: [${url.hostname}, ${url.hostname}-router]\n`,
+      `      router:\n        aliases: [${url.hostname}]\n`,
     );
     expect(facilitator).toMatch(new RegExp(`^ {6}PORT: "${url.port}"$`, "m"));
     // The routes listen on the router's network alone (ADR 0011, "The client IP").
-    expect(facilitator).toMatch(new RegExp(`^ {6}LISTEN_HOST: ${url.hostname}-router$`, "m"));
+    expect(facilitator).toMatch(new RegExp(`^ {6}LISTEN_HOST: ${url.hostname}$`, "m"));
   });
 });
 

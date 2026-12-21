@@ -123,8 +123,9 @@ path only.
   shares a network with each facilitator and would otherwise answer it there. A facilitator listens on every network it joins and
   trusts the client address the router passes on (`CF-Connecting-IP`), so on a shared network a
   break-in on testnet's facilitator could call mainnet's past the router, as any client. The
-  router and the metrics agent dial `facilitator-testnet` and `facilitator-pubnet`, each
-  facilitator's name on its own two networks. A CI test checks all of it.
+  router dials `facilitator-testnet` and `facilitator-pubnet`, and the metrics agent
+  `facilitator-testnet-metrics` and `facilitator-pubnet-metrics`: each facilitator's name on one
+  of its own two networks, where its listener alone answers (task 0191). A CI test checks all of it.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 

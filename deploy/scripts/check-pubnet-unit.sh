@@ -270,10 +270,10 @@ cut_off() {
   done
   echo "$what: none of" $addresses "answers"
 }
-cut_off tc facilitator-testnet-router pc facilitator "testnet's facilitator to mainnet's"
-cut_off tc facilitator-testnet-router rc router "testnet's facilitator to the router"
-cut_off pc facilitator-pubnet-router tc facilitator "mainnet's facilitator to testnet's"
-cut_off pc facilitator-pubnet-router rc router "mainnet's facilitator to the router"
+cut_off tc facilitator-testnet pc facilitator "testnet's facilitator to mainnet's"
+cut_off tc facilitator-testnet rc router "testnet's facilitator to the router"
+cut_off pc facilitator-pubnet tc facilitator "mainnet's facilitator to testnet's"
+cut_off pc facilitator-pubnet rc router "mainnet's facilitator to the router"
 # A facilitator's routes listen on the router's network alone (0191): its search model, which
 # shares the `search` network with it, reaches none of its addresses.
 for c in tc pc; do
