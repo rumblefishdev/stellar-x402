@@ -361,7 +361,12 @@ describe("GET /discovery/search", () => {
   it.each([
     ["SQL", "' OR '1'='1"],
     ["an array literal", "{exact,upto}"],
+    ["a quoted array literal", '{"exact","upto"}'],
     ["LIKE wildcards", "%"],
+    ["a regex", "^.*$"],
+    ["a homoglyph", "ехасt"],
+    ["a trailing space", "exact "],
+    ["another case", "Exact"],
     ["256 characters", "e".repeat(256)],
   ])("matches a hostile scheme as one plain value: %s (0178)", async (_name, scheme) => {
     const { response, body } = await search(
@@ -369,6 +374,20 @@ describe("GET /discovery/search", () => {
     );
     expect(response.status).toBe(200);
     expect(body.resources).toEqual([]);
+  });
+
+  it.each([
+    ["257 characters", `scheme=${"e".repeat(257)}`, "scheme"],
+    ["a repeated scheme", "scheme=exact&scheme=upto", "scheme"],
+    ["a scheme in brackets", "scheme[]=exact", "scheme[]"],
+    ["a NUL", "scheme=exact%00", "scheme"],
+  ])("refuses %s naming the param, before the store (0178)", async (_name, query, param) => {
+    const spy = vi.spyOn(stores.catalog, "search");
+    const { response, body } = await search(`query=weather&${query}`);
+    expect(response.status).toBe(400);
+    expect(body).toEqual({ error: "bad_request", param });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it("answers a filter nothing can match without the store", async () => {

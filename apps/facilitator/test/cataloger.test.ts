@@ -137,7 +137,7 @@ describe("cataloger", () => {
     expect(counted("seller", "refreshed", "inserted")).toBe(1);
   });
 
-  it("keeps upto settlements out of the catalog, its listing and its header until 0178", async () => {
+  it("keeps upto settlements out of the catalog, its listing and its header until 0200", async () => {
     const { cataloger, list } = setup();
     const upto = record(valid, { paymentRequirements: { ...requirements, scheme: "upto" } });
     expect(cataloger.listingOf(upto.paymentPayload, upto.paymentRequirements)).toBeUndefined();
