@@ -5,7 +5,7 @@
  * Setup: a friendbot-funded account deploys a `test-wallet` (one ed25519 key, `__check_auth`) as
  * the contract payTo, and stands in for the fee account, the simulation's source. The verifier is
  * testnet's `LINK_VERIFIER` constant, the one that ships, with `--canonical`; otherwise the run
- * deploys a fresh `link-verifier` and passes it as `LINK_VERIFIER_CONTRACT`. The result records
+ * deploys a fresh `link-verifier` and passes it as `LINK_VERIFIER_CONTRACT_ID`. The result records
  * the verifier's wasm hash, read from its instance.
  *
  * 1. The wallet's own key signs the entry the challenge answers with: linked, as `c_verifier`.
@@ -13,6 +13,10 @@
  * 3. Another key signs the entry: the wallet's `__check_auth` refuses it, `link_signature_invalid`.
  * 4. A signed entry for another challenge, sent with this one's nonce: `link_auth_entry_invalid`.
  * 5. A contract payTo that doesn't exist: `link_payto_not_found`.
+ * 6. The entry as issued, signed by nobody: `link_signature_invalid` (the review of #416: only
+ *    the simulation checks the signature, so this is the case a broken RPC must not pass).
+ * 7. The wallet's key signs the entry upgraded to `AddressV2` credentials (CAP-71), as passkey-kit
+ *    signs it: linked again, to the same owner.
  *
  * The wasm files must be built first (no stellar-cli needed; `link-verifier` only without
  * `--canonical`):
@@ -100,10 +104,22 @@ async function deploy(source: Keypair, name: string, constructorArgs: xdr.ScVal[
   return scValToNative(created.returnValue!) as string;
 }
 
-/** `entry` (base64 XDR) signed by `key` the way the test wallet's `__check_auth` takes it. */
-async function signEntry(entry: string, key: Keypair): Promise<string> {
-  const unsigned = xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64");
-  const until = unsigned.credentials().address().signatureExpirationLedger();
+/**
+ * `entry` (base64 XDR) signed by `key` the way the test wallet's `__check_auth` takes it. With
+ * `v2`, its credentials are first upgraded to `AddressV2`, whose signature payload names the
+ * address too; the SDK builds either payload.
+ */
+async function signEntry(entry: string, key: Keypair, v2 = false): Promise<string> {
+  const issued = xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64");
+  const until = issued.credentials().address().signatureExpirationLedger();
+  const unsigned = v2
+    ? new xdr.SorobanAuthorizationEntry({
+        credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+          issued.credentials().address(),
+        ),
+        rootInvocation: issued.rootInvocation(),
+      })
+    : issued;
   const signed = await authorizeEntry(
     unsigned,
     async (_preimage, payload) => ({ signatureScVal: xdr.ScVal.scvBytes(key.sign(payload)) }),
@@ -154,7 +170,7 @@ async function main() {
       CHANNELS: Keypair.random().publicKey(),
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",
-      ...(!canonical && { LINK_VERIFIER_CONTRACT: verifier }),
+      ...(!canonical && { LINK_VERIFIER_CONTRACT_ID: verifier }),
     }),
     network: network as "stellar:testnet",
   };
@@ -252,6 +268,20 @@ async function main() {
       "5. a contract payTo that doesn't exist",
       await proof(missing, fifth.nonce, await signEntry(fifth.authEntry, owner)),
       "link_payto_not_found",
+    );
+
+    const sixth = await challenge();
+    record(
+      "6. the entry as issued, signed by nobody",
+      await proof(wallet, sixth.nonce, sixth.authEntry),
+      "link_signature_invalid",
+    );
+
+    const seventh = await challenge();
+    record(
+      "7. the wallet's key signs the entry upgraded to AddressV2",
+      await proof(wallet, seventh.nonce, await signEntry(seventh.authEntry, owner, true)),
+      "linked",
     );
   } finally {
     await app.close();
