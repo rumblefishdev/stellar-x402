@@ -61,8 +61,8 @@ one without the lease, answers with a 503. `/supported` has no limit.
 | Setting                | Default  | Meaning                                                                             |
 | ---------------------- | -------- | ----------------------------------------------------------------------------------- |
 | `RATE_LIMIT_WINDOW_MS` | 60 000   | the window, aligned to the clock: every count starts again at its end               |
-| `RATE_LIMIT_VERIFY`    | 600      | `/verify` requests per window and client                                            |
-| `RATE_LIMIT_SETTLE`    | 600      | `/settle` requests per window and client; at least `/verify`'s                      |
+| `RATE_LIMIT_VERIFY`    | 120      | `/verify` requests per window and client                                            |
+| `RATE_LIMIT_SETTLE`    | 120      | `/settle` requests per window and client; at least `/verify`'s                      |
 | `RATE_LIMIT_DISCOVERY` | 120      | `/discovery/*` requests per window and client                                       |
 | `BODY_LIMIT_BYTES`     | 65 536   | a larger request body is a 413                                                      |
 | `CLIENT_IP`            | required | `cloudflare`: the `CF-Connecting-IP` header; `socket`: the connection's own address |

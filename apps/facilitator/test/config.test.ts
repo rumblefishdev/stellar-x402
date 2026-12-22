@@ -75,7 +75,7 @@ describe("parseConfig", () => {
       http: {
         bodyLimitBytes: 65_536,
         clientIp: "socket",
-        rateLimit: { windowMs: 60_000, verify: 600, settle: 600, discovery: 120 },
+        rateLimit: { windowMs: 60_000, verify: 120, settle: 120, discovery: 120 },
       },
       spend: {
         windowMs: 86_400_000,

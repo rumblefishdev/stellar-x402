@@ -290,8 +290,8 @@ const envFields = z.object({
    * Requests per window and client. The seller's server calls `/verify` and `/settle` for all of
    * its buyers, so these are budgets per seller; fees are bounded by the spend budgets (AD-18).
    */
-  RATE_LIMIT_VERIFY: int(1).prefault("600"),
-  RATE_LIMIT_SETTLE: int(1).prefault("600"),
+  RATE_LIMIT_VERIFY: int(1).prefault("120"),
+  RATE_LIMIT_SETTLE: int(1).prefault("120"),
   RATE_LIMIT_DISCOVERY: int(1).prefault("120"),
 
   /** Rolling window of every spend budget (AD-18); a store window, not a timer. */
