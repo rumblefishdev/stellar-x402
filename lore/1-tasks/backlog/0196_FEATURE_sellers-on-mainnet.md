@@ -124,7 +124,7 @@ Moved from 0171:
   mainnet's sellers too, and testnet's list loses the Prices API
   (`uptime.sellers` in `infra/envs/production.json`).
 - Before either seller takes real USDC, the Rust seller crate needs one deadline for the whole paid
-  request. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
+  request, designed in 0167. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
   at 29 s after the payment landed: the buyer has paid and has no answer. Both sellers' synth refuses
   `stellar:pubnet` until then (the Prices API's 0356, decision 13; the explorer's 0682, Future Work).
   Each seller also needs a mainnet account that receives the payments, and the Prices API stops
