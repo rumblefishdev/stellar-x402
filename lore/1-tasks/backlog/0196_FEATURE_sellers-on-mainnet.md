@@ -39,6 +39,12 @@ history:
     note: >
       Decided the limits of the one key: one plan for both networks, payments counted on each, and
       120 requests a minute in place of 600.
+  - date: "2026-12-22"
+    status: backlog
+    who: karolkow
+    note: >
+      The team's Daily confirmed it: each network's data is sold on that network. The explorer's API
+      sells on both, the Prices API on mainnet only.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -117,6 +123,12 @@ Moved from 0171:
   skill holds the steps, so the next seller's move follows them. Then the sellers probe reads
   mainnet's sellers too, and testnet's list loses the Prices API
   (`uptime.sellers` in `infra/envs/production.json`).
+- Before either seller takes real USDC, the Rust seller crate needs one deadline for the whole paid
+  request. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
+  at 29 s after the payment landed: the buyer has paid and has no answer. Both sellers' synth refuses
+  `stellar:pubnet` until then (the Prices API's 0356, decision 13; the explorer's 0682, Future Work).
+  Each seller also needs a mainnet account that receives the payments, and the Prices API stops
+  limiting what it sells to a sandbox.
 
 ## Acceptance Criteria
 
