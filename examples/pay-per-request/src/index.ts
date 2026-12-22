@@ -1,16 +1,17 @@
 /**
- * Pays one paid route of Prices API or SorobanScan with testnet USDC and prints the answer.
+ * Pays one paid route and prints the answer: Prices API with mainnet USDC (real money),
+ * SorobanScan with testnet USDC.
  *
- *   BUYER_SECRET=S… pnpm buy prices.price native
- *   BUYER_SECRET=S… pnpm buy prices.ohlcv native 24h
- *   BUYER_SECRET=S… pnpm buy prices.batch native USDC:GA5Z…
+ *   BUYER_SECRET=S… MAINNET_RPC_URL=https://… pnpm buy prices.price native
+ *   BUYER_SECRET=S… MAINNET_RPC_URL=https://… pnpm buy prices.ohlcv native 24h
+ *   BUYER_SECRET=S… MAINNET_RPC_URL=https://… pnpm buy prices.batch native USDC:GA5Z…
  *   BUYER_SECRET=S… pnpm buy sorobanscan.transaction <hash>
  *   BUYER_SECRET=S… pnpm buy sorobanscan.events <contract id>
  *   BUYER_SECRET=S… pnpm buy sorobanscan.interface <contract id>
  *
  * PRICES_API_URL and SOROBANSCAN_API_URL point it at another deployment of a service.
  */
-import { buy, ROUTES, type RouteName } from "./routes.js";
+import { buy, PAYMENT, ROUTES, type RouteName } from "./routes.js";
 
 const [route, ...args] = process.argv.slice(2);
 if (route === undefined || !Object.hasOwn(ROUTES, route)) {
@@ -25,7 +26,12 @@ if (route.startsWith("sorobanscan.") && !args[0]) {
 }
 const secret = process.env.BUYER_SECRET;
 if (!secret) {
-  console.error("BUYER_SECRET is required: a testnet account holding USDC");
+  console.error("BUYER_SECRET is required: an account holding USDC on the route's network");
+  process.exit(2);
+}
+const { network } = PAYMENT[ROUTES[route as RouteName].service];
+if (network === "stellar:pubnet" && !process.env.MAINNET_RPC_URL) {
+  console.error("MAINNET_RPC_URL is required: the https URL of a mainnet Soroban RPC");
   process.exit(2);
 }
 
@@ -37,7 +43,7 @@ if (bought.payment) {
   // The SDK holds a transaction only when the seller's answer named a settlement's hash.
   console.log(
     bought.payment.transaction
-      ? `transaction  https://stellar.expert/explorer/testnet/tx/${bought.payment.transaction}`
+      ? `transaction  https://stellar.expert/explorer/${network === "stellar:pubnet" ? "public" : "testnet"}/tx/${bought.payment.transaction}`
       : "transaction  none named: the seller's answer carried no settlement hash",
   );
 } else if (bought.error) {

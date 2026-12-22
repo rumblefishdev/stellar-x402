@@ -1622,11 +1622,11 @@ fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), st
 same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
-**The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
-catalog, the Prices API and SorobanScan (task 0042). Their 402s and their listings survive a
-reset, their `payTo` accounts and USDC trustlines do not, so every payment fails
+**The catalog's seller.** The MCP CLI's README promises its reader a seller in the testnet
+catalog, SorobanScan (task 0042). Its 402 and its listings survive a
+reset, its `payTo` account and USDC trustline do not, so every payment fails
 (`payto_trustline_missing` in the CLI) and [sellers](monitoring.md#sellers) fires within 15
-minutes, its log saying `the payTo account does not exist`. Each account's key is in AWS Secrets
+minutes, its log saying `the payTo account does not exist`. The account's key is in AWS Secrets
 Manager; the account comes back under the same address, so nothing is redeployed or listed again.
 
 1. Wait until USDC's issuer is back on testnet (Circle recreates it; the script says so when it
@@ -1635,7 +1635,7 @@ Manager; the account comes back under the same address, so nothing is redeployed
    `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`uptime.sellers.asset.contract`):
    the reset removes it too, and the issuer's return doesn't bring it back. While it is missing,
    every payment fails, whatever the accounts hold; the probe stops at the first step that fails,
-   so it logs `contract: USDC's contract … does not exist` only once step 2 brought the accounts
+   so it logs `contract: USDC's contract … does not exist` only once step 2 brought the account
    back. If Circle hasn't deployed it again, anyone can: the address follows from the asset, not
    from who deploys it. It takes stellar-cli (25.2+, as for contract builds) and a funded testnet
    identity. Use one of its own, not `deploy-contract.sh`'s `x402-testnet-deployer`: our
@@ -1652,7 +1652,7 @@ Manager; the account comes back under the same address, so nothing is redeployed
 
    It prints the address above; a contract that already exists fails the call and changes nothing.
 
-2. For each seller, pipe its key from Secrets Manager into the script, naming the `payTo` it must
+2. Pipe the seller's key from Secrets Manager into the script, naming the `payTo` it must
    be. The key is never an argument and never lands on disk; another account's key is refused
    before any request. Run from the repo's root after `pnpm install`:
 
@@ -1662,20 +1662,19 @@ Manager; the account comes back under the same address, so nothing is redeployed
      aws secretsmanager get-secret-value --secret-id "$1" --query SecretString --output text \
        --profile stellar --region eu-central-1 | node deploy/scripts/restore-pay-to.mjs "$2"
    )
-   restore prices/production/x402/testnet-pay-to GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN
    restore soroban/testnet/x402/pay-to GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC
    ```
 
-   Each prints what it did and ends with `ready`: Friendbot when the account was gone,
+   It prints what it did and ends with `ready`: Friendbot when the account was gone,
    `changeTrust` when the trustline was. A rerun does nothing. `nothing came on stdin` means
    `aws` failed (an expired sign-in, another profile): its own error is the line above. A trustline the issuer deauthorized
-   is not a reset: the script says so and exits 1, and only the issuer can fix it. The addresses are
+   is not a reset: the script says so and exits 1, and only the issuer can fix it. The address is in
    `uptime.sellers.targets` in `infra/envs/production.json`.
 
-3. Check: the probe's next run logs `"ok":true` for both
+3. Check: the probe's next run logs `"ok":true`
    ([The sellers probe](monitoring.md#the-sellers-probe), with a run by hand), and the alarm
    returns to OK. Then pay one route for real, as a reader would: the MCP CLI's
-   `call_paid_http` on `https://prices-api.sorobanscan.com/x402/v1/assets/native/price`, with a
+   `call_paid_http` on `https://api-testnet.sorobanscan.com/x402/v1/contracts/<id>/interface`, with a
    buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
 
 The script was last run on 2026-12-01 against a fresh testnet account

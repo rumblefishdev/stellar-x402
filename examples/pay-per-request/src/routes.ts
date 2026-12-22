@@ -1,10 +1,16 @@
 import { createPayingFetch, PaymentError, type Paid } from "@stellar-x402/sdk/buyer";
-import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
+import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 
 /** The two services that sell data per request, by their public address. */
 export const SERVICES = {
   prices: process.env.PRICES_API_URL ?? "https://prices-api.sorobanscan.com",
   sorobanscan: process.env.SOROBANSCAN_API_URL ?? "https://api-testnet.sorobanscan.com",
+} as const;
+
+/** What each service takes: Prices API mainnet USDC, which is real money. */
+export const PAYMENT = {
+  prices: { network: "stellar:pubnet", asset: USDC_PUBNET_ADDRESS },
+  sorobanscan: { network: "stellar:testnet", asset: USDC_TESTNET_ADDRESS },
 } as const;
 
 interface Route {
@@ -89,11 +95,14 @@ export interface Bought {
  */
 export async function buy(route: RouteName, args: string[], secret: string): Promise<Bought> {
   const { service, price, request } = ROUTES[route] as Route;
-  const signer = createEd25519Signer(secret, "stellar:testnet");
+  const { network, asset } = PAYMENT[service];
+  const signer = createEd25519Signer(secret, network);
   const pay = createPayingFetch({
     signer,
-    network: "stellar:testnet",
-    assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: price } },
+    network,
+    // Mainnet has no default RPC.
+    rpcUrl: network === "stellar:pubnet" ? process.env.MAINNET_RPC_URL : undefined,
+    assets: { [asset]: { maxPerCall: price } },
   });
   const { path, init } = request(args);
   const url = new URL(path, SERVICES[service]).toString();

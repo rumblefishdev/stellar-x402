@@ -1,13 +1,12 @@
 /**
- * The evidence run of 0041 on Stellar testnet: pays each of the six routes once, checks the
- * answer, the transaction on chain and the route's listing in the catalog, and checks that a
+ * The evidence run of 0041 on Stellar testnet: pays each of SorobanScan's three routes once,
+ * checks the answer, the transaction on chain and the route's listing in the catalog, and checks that a
  * refused request costs nothing. Writes `results/<route>.json` with the transaction, never a
  * secret.
  *
  *   cd examples/pay-per-request && BUYER_SECRET=S… npx tsx test/live/pay-per-request.ts
  *
- * BUYER_SECRET             a testnet account holding at least 0.02 USDC
- * PRICES_API_URL           default https://prices-api.sorobanscan.com
+ * BUYER_SECRET             a testnet account holding at least 0.003 USDC
  * SOROBANSCAN_API_URL      default https://api-testnet.sorobanscan.com
  * FACILITATOR_URL          the catalog to read, default https://x402-facilitator.sorobanscan.com
  * SOROBANSCAN_TRANSACTION  the transaction to buy; default: this run's first settlement
@@ -22,13 +21,10 @@ import { buy, ROUTES, SERVICES, type Bought, type RouteName } from "../../src/ro
 
 const HORIZON = "https://horizon-testnet.stellar.org";
 const FACILITATOR = process.env.FACILITATOR_URL ?? "https://x402-facilitator.sorobanscan.com";
-/** Circle's pubnet USDC, the classic asset Prices API prices (it has mainnet data only). */
-const USDC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 /** The issuer of the testnet USDC the routes are paid in (`USDC_TESTNET_ADDRESS` is its contract). */
 const TESTNET_USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
 /** UptoProxy on testnet (docs/upto-proxy-testnet-report.md): a contract with an interface. */
 const UPTO_PROXY = "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X";
-const AQUA = "AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA";
 
 const secret = process.env.BUYER_SECRET;
 if (!secret) throw new Error("BUYER_SECRET is required: a testnet account holding USDC");
@@ -172,11 +168,8 @@ async function refused(
   );
 }
 
-const first = await paid("prices.price", ["native"], (body) => typeof body.price_usd === "string");
-await paid("prices.ohlcv", ["native", "24h"], (body) => list(body.data).length > 0);
-await paid("prices.batch", ["native", USDC], (body) => list(body.prices).length > 0);
 const contract = process.env.SOROBANSCAN_CONTRACT;
-await paid(
+const first = await paid(
   "sorobanscan.events",
   [contract ?? USDC_TESTNET_ADDRESS],
   (body) => list(body.data).length > 0,
@@ -197,7 +190,6 @@ else
     { route: "sorobanscan.transaction", ran_at: new Date().toISOString() },
   );
 
-await refused("refused-prices-outside-the-sandbox", "prices.price", [AQUA], 403);
 await refused(
   "refused-sorobanscan-unknown-transaction",
   "sorobanscan.transaction",
