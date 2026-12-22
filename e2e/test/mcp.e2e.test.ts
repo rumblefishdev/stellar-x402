@@ -16,12 +16,14 @@ import {
 } from "../src/testnet.js";
 
 /**
- * A deployed seller in the deployed catalog: SorobanScan's testnet API, which sells a contract's
- * interface for 0.001 testnet USDC. The contract is UptoProxy (docs/upto-proxy-testnet-report.md).
+ * A deployed seller: SorobanScan's testnet API, which sells any contract's interface for 0.001
+ * testnet USDC. The catalog holds that offer once, with `:` in place of the contract's id; a buyer
+ * calls the URL with a real id, here UptoProxy's (docs/upto-proxy-testnet-report.md).
  */
-const INTERFACE_URL =
-  "https://api-testnet.sorobanscan.com/x402/v1/contracts/CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X/interface";
-const INTERFACE_LISTING = "https://api-testnet.sorobanscan.com/x402/v1/contracts/:/interface";
+const CONTRACTS = "https://api-testnet.sorobanscan.com/x402/v1/contracts";
+const UPTO_PROXY = "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X";
+const OFFER_IN_CATALOG = `${CONTRACTS}/:/interface`;
+const URL_TO_BUY = `${CONTRACTS}/${UPTO_PROXY}/interface`;
 const PRICE = "10000";
 
 interface Listing {
@@ -86,8 +88,8 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       // (it adds the method the check needs), from `list_resources`, so it doesn't hang on search's
       // ranking. Read here, so each test stands alone and a missing route fails here, by name.
       const { value } = await reader.call<{ items: Listing[] }>("list_resources", { limit: 100 });
-      const found = value.items.find((i) => i.resource === INTERFACE_LISTING);
-      expect(found, `the deployed catalog doesn't list ${INTERFACE_LISTING}`).toBeDefined();
+      const found = value.items.find((i) => i.resource === OFFER_IN_CATALOG);
+      expect(found, `the deployed catalog doesn't list ${OFFER_IN_CATALOG}`).toBeDefined();
       listing = found!;
       expect(listing.accepts[0]).toMatchObject({ amount: PRICE, network: "stellar:testnet" });
     });
@@ -143,7 +145,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
         query: "functions of a Soroban contract",
       });
       expect(isError).toBe(false);
-      const found = value.items.find((i) => i.resource === INTERFACE_LISTING);
+      const found = value.items.find((i) => i.resource === OFFER_IN_CATALOG);
       expect(found, "search_resources didn't find the interface route").toBeDefined();
       // The tool may summarize the item: the terms it holds a seller to are what must match.
       const terms = (l: Listing) =>
@@ -156,7 +158,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
         const { isError, value } = await reader.call<{
           status: number;
           paymentRequired: { accepts: Listing["accepts"] };
-        }>("get_resource", { url: INTERFACE_URL, method: "GET" });
+        }>("get_resource", { url: URL_TO_BUY, method: "GET" });
         expect(isError).toBe(false);
         expect(value.status).toBe(402);
         expect(value.paymentRequired.accepts).toContainEqual(
@@ -169,7 +171,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const server = await start(paying({ STELLAR_X402_MAX_PER_CALL: String(Number(PRICE) - 1) }));
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: INTERFACE_URL,
+          url: URL_TO_BUY,
           method: "GET",
           listing,
         });
@@ -186,7 +188,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       };
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: INTERFACE_URL,
+          url: URL_TO_BUY,
           method: "GET",
           listing: cheaper,
         });
@@ -199,7 +201,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const server = await start(paying());
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: INTERFACE_URL.replace("https://", "http://"),
+          url: URL_TO_BUY.replace("https://", "http://"),
           method: "GET",
         });
         expect(isError).toBe(true);
@@ -215,7 +217,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const before = await usdcBalance(buyer.publicKey);
 
       const { isError, value } = await server.call<Paid>("call_paid_http", {
-        url: INTERFACE_URL,
+        url: URL_TO_BUY,
         method: "GET",
         listing,
       });
