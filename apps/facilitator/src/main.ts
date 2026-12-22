@@ -754,7 +754,7 @@ export async function main(
       spend: stores.spend,
       rateLimits: stores.rateLimits,
       catalogAttempts: stores.catalogAttempts,
-      spendWindowMs: longestSpendWindowMs(config.spend.windowMs, requiresApiKey(config.network)),
+      spendWindowMs: longestSpendWindowMs(config.spend.windowMs),
       rateLimitWindowMs: config.http.rateLimit.windowMs,
       logger,
       metrics,

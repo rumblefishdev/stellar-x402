@@ -49,7 +49,7 @@ document too.
 ## Callers and rate limits
 
 A `/verify` or `/settle` request requires an API key on testnet and pubnet alike (0105, "API keys"
-below), the same key on both; `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
+below); `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
@@ -230,7 +230,7 @@ account, `free` and `global` instead ("Accounts and plans" below).
 | `SPEND_PER_ASSET_STROOPS`       | 250 000 000 | 25  | one known asset                                                                                       |
 | `SPEND_PER_ASSET_OTHER_STROOPS` | 20 000 000  | 2   | one other asset                                                                                       |
 | `SPEND_TIER_OTHER_STROOPS`      | 100 000 000 | 10  | every other asset together, so junk tokens can't use up `global`                                      |
-| `SPEND_FREE_STROOPS`            | 250 000 000 | 25  | every account on the free plan together (0107); at most `global` where a key is required              |
+| `SPEND_FREE_STROOPS`            | 250 000 000 | 25  | every account on the free plan together (0107); at most `global`                                      |
 | `SPEND_FLOOR_STROOPS`           | 50 000 000  | 5   | not a budget: `/settle` refuses while the fee account can spend less (ADR 0013)                       |
 | `SPEND_BALANCE_INTERVAL_MS`     | 30 000      |     | how often the fee account's balance is read; a reading 10 intervals old (at least 5 min) fails closed |
 | `SPEND_WINDOW_MS`               | 86 400 000  |     | the window of every budget                                                                            |
@@ -284,8 +284,7 @@ amendment of 2026-11-23). Its limits, narrowest first:
 - **`global` holds `free` and every raised account's fee budget** (0107 decision 5): then no
   account, attacked or with a leaked key, takes more than its own budget for 24 h from the others,
   and `global` is a backstop that doesn't fill. The config checks only that `SPEND_FREE_STROOPS`
-  is at most `SPEND_GLOBAL_STROOPS`, and only on a network that requires a key, where
-  settlements count in `free`; the rest is the operator's check when granting a plan
+  is at most `SPEND_GLOBAL_STROOPS`; the rest is the operator's check when granting a plan
   ([runbook](../../docs/runbook.md), "Account plans"). At the defaults `global` keeps 25 XLM per
   24 h beside `free`: ten `basic` accounts, or two `pro` and two `basic`.
 - **Whoever's request sends the payment pays for it.** A reopened payment (a repeat after a

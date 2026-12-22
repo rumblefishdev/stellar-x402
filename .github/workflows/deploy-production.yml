@@ -8,6 +8,9 @@
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-production.pub)
 #   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+#
+# The `testnet-payment` environment, deploy/production only, holds for the payment after the deploy:
+#   secrets.E2E_API_KEY     the facilitator's API key it pays with
 # The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
 # public repo's logs mask it.
 name: Deploy production

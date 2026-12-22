@@ -451,8 +451,8 @@ One request or one stop must never outlast the layer in front of it:
     means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
     They carry signed payments, never a signing key; a `/verify` or `/settle` also
-    carries its seller's API key (0105), and the portal's backend, behind the same tunnel, answers the hub's `reveal`
-    with one (0106).
+    carries its seller's API key (0105), and the portal's backend, behind the same tunnel, answers
+    the hub's `reveal` with one (0106).
   - The tunnel, its routing and the DNS record are Terraform in the `soroban-infrastructure`
     repo's `cloudflare/`, beside the `sorobanscan.com` zone, so routing changes are reviewed
     there. Task 0062 sets up the zone and the tunnel, the facilitator's prerequisite.

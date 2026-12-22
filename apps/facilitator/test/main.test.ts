@@ -925,44 +925,13 @@ describe("main()", () => {
     }
   });
 
-  it("keeps a month of an account's reservations on testnet, which requires a key too", async () => {
-    const day = 86_400_000;
-    const app = await main({
-      ...env,
-      RPC_URLS: rpc.url,
-      PORT: "0",
-      LISTEN_HOST: "127.0.0.1",
-      LOG_LEVEL: "error",
-    });
-    try {
-      const scope = "account:operator:acme";
-      const reserve = (id: string, at: number) =>
-        app.stores.spend.reserve({
-          id,
-          amount: 1n,
-          limits: [{ scope, maxStroops: 10n, windowMs: 70 * day }],
-          now: at,
-        });
-      const now = Date.now();
-      // The default window is a day, but an account's payments count from its month's 1st.
-      await reserve("past the horizon", now - 63 * day);
-      await reserve("the month's first day", now - 31 * day);
-      await app.pruner.runOnce();
-      expect(await app.stores.spend.used(scope, 70 * day, Date.now())).toBe(1n);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("keeps an account's month of reservations where a key is required (0107)", () => {
+  it("keeps an account's month of reservations (0107)", () => {
     const day = 86_400_000;
     // An account's payments count from its month's 1st, up to 31 days back; the pruner keeps
     // twice its window, so about 62 days, as 0107 decision 24 has it.
-    expect(longestSpendWindowMs(day, true)).toBe(31 * day);
-    expect(spendHorizonMs(longestSpendWindowMs(day, true))).toBe(62 * day);
-    expect(longestSpendWindowMs(40 * day, true)).toBe(40 * day);
-    // Where none is, no month is counted: SPEND_WINDOW_MS alone, as in the test above.
-    expect(longestSpendWindowMs(5 * day, false)).toBe(5 * day);
+    expect(longestSpendWindowMs(day)).toBe(31 * day);
+    expect(spendHorizonMs(longestSpendWindowMs(day))).toBe(62 * day);
+    expect(longestSpendWindowMs(40 * day)).toBe(40 * day);
   });
 
   it("prunes on its timer until it closes", async () => {
@@ -1189,6 +1158,7 @@ describe("upstream's console.error in main()", () => {
       })().finally(() => child.kill("SIGTERM"));
     });
     await once(child, "exit");
+    await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
 
     expect(await statuses).toEqual([503, 200]);
     const events = stdout
@@ -1199,7 +1169,6 @@ describe("upstream's console.error in main()", () => {
       expect(events.map((e) => e.event)).toContain(event);
     }
     for (const key of ["S3CR3T", "0TH3R"]) expect(stdout + stderr).not.toContain(key);
-    await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
   }, 20_000);
 });
 

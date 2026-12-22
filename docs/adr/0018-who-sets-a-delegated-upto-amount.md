@@ -1,7 +1,8 @@
 # ADR 0018: Who may set the amount of a facilitator-delegated `upto` settlement
 
 - Status: proposed
-- Date: 2026-12-09 (task 0015)
+- Date: 2026-12-09 (task 0015), amended 2026-12-15 (task 0171: testnet requires an API key for
+  every payment, so it keeps the check of decision 6 after mainnet opens)
 
 ## Context
 
@@ -89,7 +90,7 @@
   the link stays until the seller gives the master key medium weight for a SEP-53 proof or an
   operator unlinks it by hand: the "first owner must release" case below, accepted for these
   sellers only.
-- **After 0171, testnet doesn't exercise the check;** it stays covered by unit tests and by mainnet.
+- **Testnet exercises the check too,** before mainnet opens and after (decision 6).
 
 ## Alternatives considered
 
@@ -106,14 +107,15 @@
   owner has left or lost its account.
 - **An operator links C accounts by hand.** Simple while C sellers are rare, but manual and based on
   trust.
-- **After 0171, the portal writes both registries,** so testnet keeps the check. A second
-  `DATABASE_URL` and claim flow in the portal, and a seller claims each payTo once per network.
+- **The portal writes a registry for each network.** A second `DATABASE_URL` and claim flow in the
+  portal, and a seller claims each payTo once per network. One registry for both comes instead
+  (task 0196).
 - **A `stellar.toml` proof moves a link too.** Simpler, but a domain's next controller takes the
   link without the account's key.
 - **Full SEP-45 for C accounts.** Standard wallets would work, but it needs a second server key and
   a server-signed entry on top of its contract.
 - **A SAC call of amount 0 for C accounts, with the challenge in the entry's nonce.** No contract
   to deploy, but the wallet shows a zero transfer instead of what is being signed.
-- **No check on testnet:** accepted after 0171 (decision 6). Before it, testnet would behave
-  differently from mainnet and leave the check to unit tests.
+- **No check on testnet.** Testnet would behave differently from mainnet and leave the check to unit
+  tests. Accepted at first for the time after 0171; dropped on 2026-12-15 (decision 6).
 - **Only self-managed `upto` on testnet.** Nobody could try delegated mode before mainnet.

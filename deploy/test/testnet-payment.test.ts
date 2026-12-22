@@ -62,6 +62,15 @@ describe.skipIf(STUBS)("the testnet payment after a deploy", () => {
     },
   );
 
+  test.each([
+    ["the facilitator's", TESTNETS],
+    ["the router's", ROUTERS],
+  ])("%s takes its API key from the environment only deploy/production can use", (_, workflow) => {
+    const job = workflow.split("\n  payment:\n")[1];
+    expect(job).toContain("    environment: testnet-payment\n");
+    expect(job).toContain("E2E_API_KEY: ${{ secrets.E2E_API_KEY }}\n");
+  });
+
   test("pays only through the commit this run built, as the image reports it", () => {
     expect(TESTNETS).toContain("build-args: GIT_COMMIT=${{ github.sha }}\n");
     expect(TESTNETS).toContain("E2E_COMMIT: ${{ github.sha }}\n");
