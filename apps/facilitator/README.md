@@ -7,8 +7,8 @@ discovery routes. Design: [the M1 spine](../../docs/architecture/m1-spine.md) (A
 
 ## `openapi.json`
 
-[`openapi.json`](openapi.json) describes the public routes as OpenAPI 3.1, as the one address
-answers them, the router's own answers included
+[`apps/router/openapi.json`](../router/openapi.json) describes the public routes as OpenAPI 3.1, as
+the one address answers them, the router's own answers included
 ([ADR 0016](../../docs/adr/0016-a-facilitator-per-network.md)). The router's image carries it, and
 the router answers it at `GET /openapi.json`, so it changes with each deploy of the router. It is for
 a seller, for a generator, and for the API hub's reference page at `sorobanscan.com/api/docs/x402`,
