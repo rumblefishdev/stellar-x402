@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0205", "0206"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -708,11 +708,12 @@ Decided by okarcz on 2026-12-21, before any code.
 6. **The verifier's TTL is watched, and renewed by hand.** It is only simulated, so no sent
    transaction renews it. The deploy extends it to the network's maximum (ADR 0010 D10). The
    facilitator reads its `liveUntilLedger` at start and every 24 hours, and logs
-   `link_verifier_ttl_low` (warn) under 30 days; an alarm counts that line over the last 24 hours,
-   so it stays raised between two readings. The runbook renews it by its ID with `stellar contract
-   extend`, which any account can pay, never by rerunning `deploy-contract.sh`, whose ID follows
-   the build (0109, 0203; corrected 2026-12-21). An archived verifier answers 503
-   `link_verifier_unavailable`, not `link_signature_invalid`. Daily, not hourly: the alarm fires 30
+   `link_verifier_ttl_low` (warn) under 30 days. The runbook renews it by its ID with `stellar
+   contract extend`, which any account can pay, never by rerunning `deploy-contract.sh`, whose ID
+   follows the build (0109, 0203; corrected 2026-12-21). (Two lines here were stale and are
+   corrected, 2026-12-22: the alarm reads a gauge, not the log line, decision 9; and an archived
+   verifier still proves, so only one missing from the ledger answers 503
+   `link_verifier_unavailable`, decision 1 of the code review.) Daily, not hourly: the alarm fires 30
    days ahead, so a day-old reading costs nothing. Rejected: the facilitator renewing it from the
    fee account (the OpenBao key would sign a non-settlement, a second exception to 0036 decision
    15), and a calendar step alone (a missed date shows up only as failing C proofs).
@@ -754,6 +755,62 @@ checked against the code first.
    `LINK_VERIFIER_CONTRACT` checked by its checksum and refused off testnet (decision 3); tests of
    `linkContracts` (enforcing mode, the fee account), of `compose()`'s wiring per network and of
    the gauge's registration; the route's remaining refusals; and the docs' rows.
+
+## Decisions (Adam's and Karol's reviews of slice 5 PR 2)
+
+Decided by okarcz on 2026-12-22, on Adam's review (sent before posting) and Karol's review of #416
+(at `f865dd38`). Each point was checked against the code first; three were run on testnet with a
+throwaway `test-wallet` and the canonical verifier.
+
+1. **A success must show the entry's nonce** (Adam's P1, and more than he asked). The SDK reads
+   every simulation answer whose `error` isn't a string as a success, so an endpoint's `{}` linked
+   an entry nobody signed: only the simulation checks the signature, and the challenge and its
+   unsigned entry go to any API key that names the payTo. A proof now counts only with a `result`
+   and with the entry's own nonce created under the payTo in `stateChanges`, as a real proof
+   answers (testnet: one temporary nonce entry, the entry's, and nothing else). Other writes are
+   ignored, so a wallet whose `__check_auth` writes its own storage still links: nothing is sent
+   and `prove` moves no funds, unlike `upto` (slice 2 decision 6). Anything else answers 503
+   `rpc_unavailable`, logged `link_simulation_unexpected` (error). Rejected: `result` alone
+   (Adam's fix), and the nonce as the only write.
+2. **The log takes the first line of the RPC's error, cut to 200 characters** (Adam's P2). The
+   whole error held the event log, with the challenge's text and the signature, against slice 5
+   decision 9, and a hostile wallet could size it. Rejected: the first line uncut
+   (`simulate-upto.ts`), and nothing from the RPC.
+3. **ADR 0018 says which wallets prove; co-signers' entries are 0205** (Adam's D1, Karol's 1).
+   Only the one entry is simulated, so a wallet whose `__check_auth` calls `require_auth` on
+   another address can't link. Rejected for this PR: taking extra entries (no such wallet to test
+   with, and mainnet has no verifier yet).
+4. **Two wallet facts are written down, not fixed** (Adam's D2): a session key the wallet doesn't
+   limit to named contracts can move a link, and a passkey signs a hash, so its device shows no
+   challenge text. ADR 0018's Consequences, the README's warnings and the threat model say so;
+   "the wallet shows that call" (decision 7 above) now reads "a wallet that decodes the entry".
+   The challenge stays a `String` (decision 4) for the wallets that do show it.
+5. **The log names the endpoint; which endpoint may prove is 0206** (Adam's D3, Karol's 2). A
+   contract payTo's link rests on one RPC's answer, a fallback's too. `link_proof` carries
+   `endpoint`, the one calls were on once the simulation answered, and the threat model has "A
+   link from the RPC's word". 0206 decides before mainnet gets a verifier (0038). Rejected for
+   this PR: simulating on `RPC_URLS[0]` only, and the threat-model entry alone.
+6. **The entry may carry `AddressV2` credentials** (Adam's D4, Karol's 1), as at `/verify` and
+   `/settle` (review of #393, decision 4): passkey-kit upgrades the entry before it signs. The
+   facilitator still issues `Address`. On testnet a V2 entry signed over its own payload passed
+   and wrote the same nonce entry; a V1 signature under V2 credentials was refused.
+7. **The entry lives 360 ledgers:** five minutes at a 1 s ledger, plus 60 (Adam's P6, Karol's 3).
+   The challenge's five minutes then always end first, so a late proof is
+   `link_challenge_expired` and never a bad signature, down to a 1 s ledger. Rejected: a separate
+   answer for an expired entry (a case this removes), and keeping 72.
+8. **`link_verifier_unavailable` carries no `Retry-After`** (Adam's P7): only the operator can
+   fix it. `rpc_unavailable` keeps its 5 s. Rejected: a long value (a guess), and keeping 5 s.
+9. **The draft's source stays the fee account** (Karol's 4; decision 2 above kept). `NULL_ACCOUNT`
+   passed both cases on testnet and would drop one RPC read and a 500 path, but it is a
+   simplification, not a fix, and `upto`'s simulations use the fee account. Not built.
+10. **The override is `LINK_VERIFIER_CONTRACT_ID`** (Adam's P5), the name `deploy-contract.sh`
+    prints, as `UPTO_PROXY_CONTRACT_ID`. The earlier sections above say `LINK_VERIFIER_CONTRACT`.
+11. **The rest of Adam's list:** the README's signing step with `authorizeEntry` (P3); tests that
+    `main()` starts and closes the TTL watch, of `c_verifier` in `countingOwner` and of a missing
+    payTo or verifier through `linkContracts` (P4); and the docs (P8): "the call issued", not
+    "the entry issued", `keys links`' `c_verifier`, the logged `link_rpc_unavailable` of a
+    challenge, decision 6's stale lines, `LinkProofRequest`'s `oneOf` in `openapi.json`, and the
+    PR body. The live script gets two cases: the entry as issued, unsigned, and a V2 entry.
 
 ## Acceptance Criteria
 
