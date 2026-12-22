@@ -600,11 +600,22 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
   const VERIFIER = StrKey.encodeContract(Buffer.alloc(32, 1));
   const contractPayTo = () => StrKey.encodeContract(Keypair.random().rawPublicKey());
 
-  /** A fake verifier check that answers `outcome`, and records what it was asked. */
+  const ENDPOINT = "RPC_URLS[1]#0a1b2c3d";
+
+  /**
+   * A fake verifier check that answers `outcome` from `ENDPOINT`, and records what it was asked.
+   */
   const contracts = (
     outcome: () => Promise<CProofOutcome> = async () => undefined,
     latestLedger: () => Promise<number> = async () => 5_000,
-  ) => ({ verifier: VERIFIER, latestLedger: vi.fn(latestLedger), check: vi.fn(outcome) });
+  ) => ({
+    verifier: VERIFIER,
+    latestLedger: vi.fn(latestLedger),
+    check: vi.fn<NonNullable<LinkDeps["contracts"]>["check"]>(async () => ({
+      outcome: await outcome(),
+      endpoint: ENDPOINT,
+    })),
+  });
 
   const challengeFor = async (t: Awaited<ReturnType<typeof serve>>, key: string, payTo: string) => {
     const challenge = await t.post("/links/challenge", { network, payTo }, key);
@@ -646,6 +657,10 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
     expect(c.check).toHaveBeenCalledWith({ payTo, text: body.challenge, authEntry: "c2lnbmVk" });
     expect(await t.stores.payToOwners.linkOf(payTo)).toEqual(
       expect.objectContaining({ owner: "discord:111", proof: "c_verifier" }),
+    );
+    // The link rests on that endpoint's word, so the log names it (review of #416).
+    expect(t.events("link_proof").at(-1)).toEqual(
+      expect.objectContaining({ linked: true, endpoint: ENDPOINT }),
     );
   });
 
@@ -694,13 +709,49 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
       expect.objectContaining({
         error: "link_signature_invalid",
         detail: "HostError: Error(Auth, InvalidAction)",
+        endpoint: ENDPOINT,
       }),
     );
     expect(t.lines.join("\n")).not.toContain("c2lnbmVk");
     expect(await t.stores.payToOwners.linkOf(payTo)).toBeUndefined();
   });
 
-  it("answers 503 link_verifier_unavailable, logging why, and keeps the challenge open", async () => {
+  it("answers 503 rpc_unavailable for a success no real simulation gives, logs it as an error, and links nothing", async () => {
+    let broken = true;
+    const c = contracts(async () =>
+      broken
+        ? { unavailable: "rpc_unavailable", detail: "a simulation success without a result" }
+        : undefined,
+    );
+    const t = await serve(network, {}, { contracts: c });
+    const key = await t.issue("discord:111");
+    const payTo = contractPayTo();
+    const body = await challengeFor(t, key, payTo);
+    const proof = { network, payTo, nonce: body.nonce, authEntry: "c2lnbmVk" };
+    const response = await fetch(`http://127.0.0.1:${app!.port}/links/proof`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify(proof),
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(await response.json()).toEqual({ error: "rpc_unavailable" });
+    expect(t.events("link_simulation_unexpected")).toEqual([
+      expect.objectContaining({
+        level: "error",
+        owner: "discord:111",
+        payTo,
+        detail: "a simulation success without a result",
+        endpoint: ENDPOINT,
+      }),
+    ]);
+    expect(await t.stores.payToOwners.linkOf(payTo)).toBeUndefined();
+    // The challenge stays open: the same proof links once an endpoint answers properly.
+    broken = false;
+    expect((await t.post("/links/proof", proof, key)).status).toBe(200);
+  });
+
+  it("answers 503 link_verifier_unavailable with no Retry-After, logging why, and keeps the challenge open", async () => {
     let missing = true;
     const c = contracts(async () =>
       missing
@@ -718,7 +769,8 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
       body: JSON.stringify(proof),
     });
     expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("5");
+    // Only the operator can fix it, so nothing tells the seller to come back in seconds.
+    expect(response.headers.get("retry-after")).toBeNull();
     expect(await response.json()).toEqual({ error: "link_verifier_unavailable" });
     expect(t.events("link_verifier_unavailable")).toEqual([
       expect.objectContaining({ payTo, detail: "the verifier isn't on the ledger" }),

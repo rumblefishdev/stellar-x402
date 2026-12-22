@@ -314,7 +314,7 @@ const envFields = z.object({
    * constant (`LINK_VERIFIER`): for tests and a testnet redeploy before the constant changes.
    * Testnet only: mainnet's verifier is the reviewed constant (decision 3).
    */
-  LINK_VERIFIER_CONTRACT: z
+  LINK_VERIFIER_CONTRACT_ID: z
     .string()
     .refine((value) => StrKey.isValidContract(value), "must be a contract address (C…)")
     .optional(),
@@ -435,9 +435,9 @@ const envSchema = envFields
     message: "is only allowed on testnet",
     path: ["CATALOG_LIST_LOCAL"],
   })
-  .refine((env) => !env.LINK_VERIFIER_CONTRACT || env.NETWORK === STELLAR_NETWORKS.testnet, {
+  .refine((env) => !env.LINK_VERIFIER_CONTRACT_ID || env.NETWORK === STELLAR_NETWORKS.testnet, {
     message: "is only allowed on testnet",
-    path: ["LINK_VERIFIER_CONTRACT"],
+    path: ["LINK_VERIFIER_CONTRACT_ID"],
   })
   .refine((env) => env.TRUSTED_PROXY_HOPS === undefined, {
     message: "is replaced by CLIENT_IP",
@@ -718,7 +718,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     },
     links: {
       domain: e.LINK_DOMAIN,
-      ...(e.LINK_VERIFIER_CONTRACT && { verifierOverride: e.LINK_VERIFIER_CONTRACT }),
+      ...(e.LINK_VERIFIER_CONTRACT_ID && { verifierOverride: e.LINK_VERIFIER_CONTRACT_ID }),
     },
     spend: {
       windowMs: e.SPEND_WINDOW_MS,

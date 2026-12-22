@@ -309,6 +309,19 @@ describe("checkUpto", () => {
       ["an operator's link on testnet", "operator", STELLAR_NETWORKS.testnet, "operator:seller"],
       ["an operator's link on pubnet", "operator", STELLAR_NETWORKS.pubnet, undefined],
       ["a proven link on pubnet", "sep53", STELLAR_NETWORKS.pubnet, "operator:seller"],
+      // A contract payTo's proof counts as an account's does, on both networks (slice 5 PR 2).
+      [
+        "a contract's proven link on pubnet",
+        "c_verifier",
+        STELLAR_NETWORKS.pubnet,
+        "operator:seller",
+      ],
+      [
+        "a contract's proven link on testnet",
+        "c_verifier",
+        STELLAR_NETWORKS.testnet,
+        "operator:seller",
+      ],
     ])("judges %s", (_name, proof, net, owner) => {
       expect(countingOwner({ owner: "operator:seller", proof }, net)).toBe(owner);
     });

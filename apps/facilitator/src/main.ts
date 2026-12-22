@@ -223,23 +223,35 @@ export function buildChecks(
  */
 export function linkContracts(
   config: Config,
-  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction">,
+  rpc: Pick<FallbackRpc, "getLatestLedger" | "getLedgerEntries" | "simulateTransaction" | "active">,
   verifier: string,
 ): NonNullable<LinkDeps["contracts"]> {
   const account = accountReader(rpc);
-  const deps: CProofDeps = {
+  const deps: Omit<CProofDeps, "simulate"> = {
     verifier,
     passphrase: getNetworkPassphrase(config.network),
     source: config.signer.address,
     sequence: async (address) => (await account(address))?.seqNum().toString(),
     contractExists: async (address) =>
       (await rpc.getLedgerEntries(instanceKey(address))).entries.length > 0,
-    simulate: (tx) => rpc.simulateTransaction(tx, undefined, "enforce"),
   };
   return {
     verifier,
     latestLedger: async () => (await rpc.getLatestLedger()).sequence,
-    check: (proof) => checkCProof(proof, deps),
+    check: async (proof) => {
+      // The endpoint calls are on once the simulation answered: the one that answered, unless
+      // another call moved them in that instant. The logger names it by its place in RPC_URLS.
+      let endpoint: string | undefined;
+      const outcome = await checkCProof(proof, {
+        ...deps,
+        simulate: async (tx) => {
+          const sim = await rpc.simulateTransaction(tx, undefined, "enforce");
+          endpoint = rpc.active;
+          return sim;
+        },
+      });
+      return { outcome, ...(endpoint !== undefined && { endpoint }) };
+    },
   };
 }
 

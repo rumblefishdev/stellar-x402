@@ -31,14 +31,25 @@ export interface LinkDeps {
     verifier: string;
     /** The latest ledger's sequence, for the issued entry's expiry (decision 8). */
     latestLedger: () => Promise<number>;
-    check: (proof: { payTo: string; text: string; authEntry: string }) => Promise<CProofOutcome>;
+    /**
+     * The proof's outcome, and the RPC endpoint calls were on once its simulation answered, for
+     * the log: a contract payTo's link rests on that endpoint's word (review of #416).
+     */
+    check: (proof: {
+      payTo: string;
+      text: string;
+      authEntry: string;
+    }) => Promise<{ outcome: CProofOutcome; endpoint?: string }>;
   };
-  logger: Pick<Logger, "info" | "warn">;
+  logger: Pick<Logger, "info" | "warn" | "error">;
   now?: () => number;
   nonce?: () => string;
 }
 
-/** Seconds a seller waits before it sends a proof again after the RPC gave no answer. */
+/**
+ * Seconds a seller waits before it sends a proof again after the RPC gave no answer. Not sent
+ * with `link_verifier_unavailable`, which only the operator can fix.
+ */
 export const LINK_RPC_RETRY_AFTER_S = 5;
 
 /** Every refusal of the link routes, as its body's `error`. */
@@ -121,7 +132,8 @@ function payToOf(
  *
  * A refusal is a 4xx with its own `error`; an RPC that gave no answer is a 503 `rpc_unavailable`,
  * and the same proof may come again while its challenge is open. The logs carry the owner, the
- * payTo and the nonce, never the text or the signature.
+ * payTo and the nonce, never the text or the signature; a contract payTo's proof adds the RPC
+ * endpoint that answered and, when its simulation failed, the first line of the host's error.
  */
 export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: RequestHandler } {
   const now = deps.now ?? Date.now;
@@ -199,6 +211,8 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     // Only a nonce of the issued form reaches the logs: anything else is the caller's own text,
     // up to the body limit.
     const wellFormed = NONCE.test(nonce);
+    /** The RPC endpoint a contract payTo's simulation answered from, once it did. */
+    let endpoint: string | undefined;
     const refused = (error: LinkRefusal, status = 400, detail?: string) => {
       deps.logger.info("link_proof", {
         owner,
@@ -206,6 +220,7 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
         nonce: wellFormed ? nonce : undefined,
         error,
         ...(detail !== undefined && { detail }),
+        ...(endpoint !== undefined && { endpoint }),
       });
       refuse(res, error, status);
     };
@@ -223,8 +238,8 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     /** A `C…` payTo's signed entry for the verifier's `prove(text)` (slice 5 PR 2). */
     const checkContract = async (authEntry: string, text: string) => {
       const checked = await deps.contracts!.check({ payTo, text, authEntry });
-      if (checked === undefined) return undefined;
-      return "unavailable" in checked ? { unavailable: checked.detail } : checked;
+      endpoint = checked.endpoint;
+      return checked.outcome;
     };
     if (!wellFormed) return refused("link_challenge_unknown");
     const held = await deps.challenges.challengeOf(nonce);
@@ -235,8 +250,7 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
     // account read still links, rather than being called unknown.
     const at = now();
     if (held.expiresAt <= at) return refused("link_challenge_expired");
-    let outcome:
-      { refusal: LinkRefusal; detail?: string } | { unavailable: string | undefined } | undefined;
+    let outcome: { refusal: LinkRefusal; detail?: string } | CProofOutcome;
     try {
       outcome = contract
         ? await checkContract(signature, held.text)
@@ -247,16 +261,23 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       return rpcUnavailable(res);
     }
     if (outcome && "unavailable" in outcome) {
-      // The verifier isn't there, or the RPC asks for a restore: ours to fix. The challenge stays
-      // open, but its entry and the challenge expire within minutes, so once it is fixed the seller
-      // usually asks for a new one.
-      deps.logger.warn("link_verifier_unavailable", {
+      const fields = {
         owner,
         payTo,
         nonce,
-        ...(outcome.unavailable !== undefined && { detail: outcome.unavailable }),
-      });
-      res.setHeader("Retry-After", `${LINK_RPC_RETRY_AFTER_S}`);
+        ...(outcome.detail !== undefined && { detail: outcome.detail }),
+        ...(endpoint !== undefined && { endpoint }),
+      };
+      if (outcome.unavailable === "rpc_unavailable") {
+        // A "success" no real simulation gives: an endpoint that is broken, or worse. Nothing is
+        // linked; the same proof may come again, and another endpoint may answer it.
+        deps.logger.error("link_simulation_unexpected", fields);
+        return rpcUnavailable(res);
+      }
+      // The verifier isn't there, or the RPC asks for a restore: ours to fix, so no Retry-After.
+      // The challenge stays open, but it expires within minutes: once it is fixed the seller asks
+      // for a new one.
+      deps.logger.warn("link_verifier_unavailable", fields);
       res.status(503).json({ error: "link_verifier_unavailable" });
       return;
     }
@@ -281,6 +302,7 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
       linked: true,
       moved,
       ...(moved && { previous: proved.previous }),
+      ...(endpoint !== undefined && { endpoint }),
     });
     res.json({ linked: true, payTo, owner, moved });
   };

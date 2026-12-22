@@ -10,11 +10,12 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "@stellar-x402/config";
+import { addressCredentials } from "../settlement/verify-upto.js";
 import { CHALLENGE_TTL_MS } from "./proof.js";
 
 /**
  * The link verifier per network (`contracts/link-verifier`, task 0015 slice 5 PR 2): immutable,
- * so a fix is a new deployment and a new constant here (decision 3). `LINK_VERIFIER_CONTRACT`
+ * so a fix is a new deployment and a new constant here (decision 3). `LINK_VERIFIER_CONTRACT_ID`
  * overrides it, for tests. A network without one refuses a contract payTo
  * `link_payto_not_supported`, as before PR 2.
  */
@@ -29,9 +30,16 @@ export const PROVE = "prove";
 
 /**
  * How many ledgers an entry the facilitator issues stays signable (decision 8): the challenge's
- * five minutes at 5 s a ledger, and a minute's margin for a ledger close-time that drifts.
+ * five minutes at 1 s a ledger, and a minute's margin. The close time is a network setting since
+ * Protocol 23 (CAP-70), 5 s today, so the entry outlives its challenge down to a 1 s ledger: a
+ * proof that comes late is refused `link_challenge_expired`, before any simulation, and never as
+ * a bad signature. A long expiry costs nothing: the entry authorizes `prove` only, and the
+ * used-up challenge row stops a replay (review of #416).
  */
-export const AUTH_ENTRY_LEDGERS = Math.ceil(CHALLENGE_TTL_MS / 5_000) + 12;
+export const AUTH_ENTRY_LEDGERS = Math.ceil(CHALLENGE_TTL_MS / 1_000) + 60;
+
+/** The most of an RPC's error text that reaches a log line (review of #416). */
+const DETAIL_MAX = 200;
 
 /** Why a contract payTo's proof links nothing; each is the error code `/links/proof` answers. */
 export type CProofRefusal =
@@ -39,8 +47,8 @@ export type CProofRefusal =
 
 /**
  * The outcome of {@link checkCProof}: linked (`undefined`), a refusal of the proof, or a proof that
- * can't be checked now (503): the verifier isn't on the ledger, or the RPC asks for a restore by
- * hand. Since Protocol 23 a simulation restores archived entries itself (they are listed in its
+ * can't be checked now (503): the verifier isn't on the ledger, the RPC asks for a restore by
+ * hand, or the RPC's "success" isn't one a real simulation gives (`rpc_unavailable`). Since Protocol 23 a simulation restores archived entries itself (they are listed in its
  * `archivedSorobanEntries`), so an archived verifier or payTo still proves; a `restorePreamble`
  * is only the RPC's rare fallback. The seller asks for a new challenge once it is fixed: the
  * entry and the challenge expire within minutes.
@@ -48,7 +56,8 @@ export type CProofRefusal =
 export type CProofOutcome =
   | undefined
   | { refusal: CProofRefusal; detail?: string }
-  | { unavailable: "link_verifier_unavailable"; detail?: string };
+  | { unavailable: "link_verifier_unavailable"; detail?: string }
+  | { unavailable: "rpc_unavailable"; detail: string };
 
 /** The call a contract payTo authorizes: `prove` with the challenge's text as its one argument (decision 7). */
 export function proveInvocation(verifier: string, text: string): xdr.SorobanAuthorizedInvocation {
@@ -116,19 +125,55 @@ function decodeEntry(base64: string): xdr.SorobanAuthorizationEntry | undefined 
 }
 
 /**
- * Whether `entry` is the payTo's address entry for exactly the call the facilitator issued for
- * `text`, with no sub-invocations. Its nonce, expiry and signature are the host's to check.
+ * The payTo's address credentials when `entry` is its entry for exactly the call the facilitator
+ * issued for `text`, with no sub-invocations; `undefined` otherwise. The credentials may be
+ * `Address` or `AddressV2` (CAP-71): the entry is issued as `Address`, and a wallet may upgrade
+ * it before it signs, as passkey-kit does (review of #416). Its nonce, expiry and signature are
+ * the host's to check.
  */
-function isIssuedCall(
+function issuedCredentials(
   entry: xdr.SorobanAuthorizationEntry,
   verifier: string,
   payTo: string,
   text: string,
+): xdr.SorobanAddressCredentials | undefined {
+  const credentials = addressCredentials(entry);
+  if (!credentials) return undefined;
+  if (Address.fromScAddress(credentials.address()).toString() !== payTo) return undefined;
+  return entry.rootInvocation().toXDR("base64") === proveInvocation(verifier, text).toXDR("base64")
+    ? credentials
+    : undefined;
+}
+
+/**
+ * Whether the simulation wrote the host's nonce entry for `nonce` under `payTo`: created, and
+ * temporary. The host writes it only after the payTo's `__check_auth` accepted this entry, so
+ * it ties a "success" to this payTo and this entry. Other writes are the wallet's own (a
+ * counter, a spend limit) and are not read: nothing is sent, and `prove` moves no funds.
+ */
+function nonceConsumed(
+  changes: rpc.Api.SimulateTransactionSuccessResponse["stateChanges"],
+  payTo: string,
+  nonce: xdr.Int64,
 ): boolean {
-  const credentials = entry.credentials();
-  if (credentials.switch() !== xdr.SorobanCredentialsType.sorobanCredentialsAddress()) return false;
-  if (Address.fromScAddress(credentials.address().address()).toString() !== payTo) return false;
-  return entry.rootInvocation().toXDR("base64") === proveInvocation(verifier, text).toXDR("base64");
+  return (changes ?? []).some((change) => {
+    if (change.before || !change.after) return false;
+    if (change.key.switch() !== xdr.LedgerEntryType.contractData()) return false;
+    const data = change.key.contractData();
+    const key = data.key();
+    return (
+      data.durability() === xdr.ContractDataDurability.temporary() &&
+      key.switch() === xdr.ScValType.scvLedgerKeyNonce() &&
+      Address.fromScAddress(data.contract()).toString() === payTo &&
+      key.nonceKey().nonce().toString() === nonce.toString()
+    );
+  });
+}
+
+/** The first line of an RPC's error, cut to {@link DETAIL_MAX}: the host's code, without the
+ * event log under it, which holds the call's arguments (the challenge, the signature). */
+function firstLine(error: string): string {
+  return (error.split("\n")[0] ?? "").slice(0, DETAIL_MAX);
 }
 
 /**
@@ -136,8 +181,12 @@ function isIssuedCall(
  * (ADR 0018 decision 4, task 0015 slice 5 PR 2). The entry must be the call the facilitator
  * issued; then `prove(payTo, text)` with that entry is simulated, enforcing, from the fee account,
  * never signed or sent. The host runs the payTo's own `__check_auth` on it, and checks the entry's
- * expiry and nonce: a simulation that fails is not the payTo's proof. An RPC that can't be reached
- * throws, as the account read of a `G…` proof does.
+ * expiry and nonce: a simulation that fails is not the payTo's proof. A success must be one a
+ * real simulation gives: a result, and the entry's nonce written under the payTo. Anything else
+ * (an empty or mangled answer, which the SDK reads as a success) links nothing and is the RPC's
+ * fault, `rpc_unavailable` (review of #416). This stops a broken endpoint, not one that lies: a
+ * contract payTo's link rests on the RPC's answer (threat model, "A link from the RPC's word").
+ * An RPC that can't be reached throws, as the account read of a `G…` proof does.
  */
 export async function checkCProof(
   proof: { payTo: string; text: string; authEntry: string },
@@ -145,8 +194,8 @@ export async function checkCProof(
 ): Promise<CProofOutcome> {
   const entry = decodeEntry(proof.authEntry);
   if (!entry || !StrKey.isValidContract(proof.payTo)) return { refusal: "link_auth_entry_invalid" };
-  if (!isIssuedCall(entry, deps.verifier, proof.payTo, proof.text))
-    return { refusal: "link_auth_entry_invalid" };
+  const credentials = issuedCredentials(entry, deps.verifier, proof.payTo, proof.text);
+  if (!credentials) return { refusal: "link_auth_entry_invalid" };
   if (!(await deps.contractExists(proof.payTo))) return { refusal: "link_payto_not_found" };
   // A verifier that isn't there (a testnet reset, a wrong override) would fail every simulation:
   // that is ours to fix, not the seller's signature.
@@ -171,16 +220,21 @@ export async function checkCProof(
     .build();
   const sim = await deps.simulate(draft);
   if (rpc.Api.isSimulationError(sim))
-    return { refusal: "link_signature_invalid", detail: sim.error };
+    return { refusal: "link_signature_invalid", detail: firstLine(sim.error) };
   // The RPC's fallback when an archived entry can't be restored within the simulation.
   if (rpc.Api.isSimulationRestore(sim))
     return { unavailable: "link_verifier_unavailable", detail: "the RPC asks for a restore" };
-  if (!rpc.Api.isSimulationSuccess(sim))
-    return { refusal: "link_signature_invalid", detail: "unexpected simulation response" };
+  if (!rpc.Api.isSimulationSuccess(sim) || sim.result === undefined)
+    return { unavailable: "rpc_unavailable", detail: "a simulation success without a result" };
+  if (!nonceConsumed(sim.stateChanges, proof.payTo, credentials.nonce()))
+    return {
+      unavailable: "rpc_unavailable",
+      detail: "a simulation success without the entry's nonce",
+    };
   return undefined;
 }
 
-/** The verifier for `network`: `LINK_VERIFIER_CONTRACT` first, then {@link LINK_VERIFIER}. */
+/** The verifier for `network`: `LINK_VERIFIER_CONTRACT_ID` first, then {@link LINK_VERIFIER}. */
 export function linkVerifierFor(network: string, override?: string): string | undefined {
   return override ?? LINK_VERIFIER[network as StellarNetwork];
 }

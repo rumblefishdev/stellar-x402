@@ -720,7 +720,7 @@ describe("main()'s composition (compose)", () => {
     );
     const override = StrKey.encodeContract(Buffer.alloc(32, 7));
     expect(
-      (await composed({ LINK_VERIFIER_CONTRACT: override })).deps.links?.contracts?.verifier,
+      (await composed({ LINK_VERIFIER_CONTRACT_ID: override })).deps.links?.contracts?.verifier,
     ).toBe(override);
   });
 
