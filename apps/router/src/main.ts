@@ -24,7 +24,7 @@ const PORT = 4021;
 const HOST = process.env.LISTEN_HOST;
 
 /**
- * The address's OpenAPI document, `apps/facilitator/openapi.json`, which the Dockerfile copies
+ * The address's OpenAPI document, `apps/router/openapi.json`, which the Dockerfile copies
  * beside `dist/`. Read once: it changes only with a new image.
  */
 const OPENAPI = readFileSync(new URL("../openapi.json", import.meta.url));
