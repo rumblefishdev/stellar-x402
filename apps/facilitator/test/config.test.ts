@@ -123,7 +123,7 @@ describe("parseConfig", () => {
       RATE_LIMIT_DISCOVERY: "123",
       RATE_LIMIT_LINKS: "124",
       LINK_DOMAIN: "pay.example.org",
-      LINK_VERIFIER_CONTRACT: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
+      LINK_VERIFIER_CONTRACT_ID: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
       SPEND_WINDOW_MS: "3600000",
       SPEND_GLOBAL_STROOPS: "300011",
       SPEND_PER_PAYER_STROOPS: "300012",
@@ -395,18 +395,18 @@ describe("parseConfig", () => {
     ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
   });
 
-  it("takes LINK_VERIFIER_CONTRACT on testnet only, as a contract address with its checksum", () => {
+  it("takes LINK_VERIFIER_CONTRACT_ID on testnet only, as a contract address with its checksum", () => {
     const verifier = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L";
     expect(
-      parseConfig({ ...minimal, LINK_VERIFIER_CONTRACT: verifier }).links.verifierOverride,
+      parseConfig({ ...minimal, LINK_VERIFIER_CONTRACT_ID: verifier }).links.verifierOverride,
     ).toBe(verifier);
     // The right shape with a wrong checksum: `new Address()` would throw at every challenge.
-    expect(problems({ ...minimal, LINK_VERIFIER_CONTRACT: `${verifier.slice(0, -1)}A` })).toEqual([
-      "LINK_VERIFIER_CONTRACT must be a contract address (C…)",
-    ]);
+    expect(
+      problems({ ...minimal, LINK_VERIFIER_CONTRACT_ID: `${verifier.slice(0, -1)}A` }),
+    ).toEqual(["LINK_VERIFIER_CONTRACT_ID must be a contract address (C…)"]);
     // Mainnet's verifier is the reviewed constant (slice 5 PR 2, decision 3).
-    expect(problems({ ...minimal, ...pubnet, LINK_VERIFIER_CONTRACT: verifier })).toEqual([
-      "LINK_VERIFIER_CONTRACT is only allowed on testnet",
+    expect(problems({ ...minimal, ...pubnet, LINK_VERIFIER_CONTRACT_ID: verifier })).toEqual([
+      "LINK_VERIFIER_CONTRACT_ID is only allowed on testnet",
     ]);
   });
 

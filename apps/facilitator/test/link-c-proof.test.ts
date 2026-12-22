@@ -28,7 +28,50 @@ const FEE_ACCOUNT = Keypair.random().publicKey();
 const TEXT =
   "x402-facilitator.sorobanscan.com asks you to link a payTo to an API key owner.\nNonce: 00";
 
-const success = (): rpc.Api.SimulateTransactionSuccessResponse => ({
+/** The nonce of the entries {@link signed} makes. */
+const NONCE = 5n;
+
+/** The host's nonce entry for `nonce` under `address`, as a simulation's state change. */
+const nonceChange = (
+  address = PAY_TO,
+  nonce = NONCE,
+  over: Partial<rpc.Api.LedgerEntryChange> & {
+    durability?: xdr.ContractDataDurability;
+  } = {},
+): rpc.Api.LedgerEntryChange => ({
+  type: 1,
+  key: xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(address).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyNonce(
+        new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(nonce.toString()) }),
+      ),
+      durability: over.durability ?? xdr.ContractDataDurability.temporary(),
+    }),
+  ),
+  before: over.before ?? null,
+  after: over.after === undefined ? ({} as xdr.LedgerEntry) : over.after,
+});
+
+/** A wallet's own write during `__check_auth`: a counter under a persistent key. */
+const walletWrite = (): rpc.Api.LedgerEntryChange => ({
+  type: 2,
+  key: xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(PAY_TO).toScAddress(),
+      key: xdr.ScVal.scvSymbol("uses"),
+      durability: xdr.ContractDataDurability.persistent(),
+    }),
+  ),
+  before: {} as xdr.LedgerEntry,
+  after: {} as xdr.LedgerEntry,
+});
+
+/** What a real simulation of a signed proof answers (testnet, 2026-12-22): a result, and the
+ * entry's nonce created under the payTo. */
+const success = (
+  stateChanges: rpc.Api.LedgerEntryChange[] = [nonceChange()],
+): rpc.Api.SimulateTransactionSuccessResponse => ({
   id: "1",
   latestLedger: 100,
   events: [],
@@ -36,6 +79,7 @@ const success = (): rpc.Api.SimulateTransactionSuccessResponse => ({
   transactionData: new SorobanDataBuilder(),
   minResourceFee: "100",
   result: { auth: [], retval: xdr.ScVal.scvVoid() },
+  stateChanges,
 });
 
 const restore = (key: xdr.LedgerKey): rpc.Api.SimulateTransactionRestoreResponse => ({
@@ -59,10 +103,18 @@ function deps(over: Partial<CProofDeps> = {}): CProofDeps & { simulate: ReturnTy
   } as CProofDeps & { simulate: ReturnType<typeof vi.fn> };
 }
 
+const issued = (over: Partial<Parameters<typeof cAuthEntry>[0]> = {}) =>
+  cAuthEntry({
+    verifier: VERIFIER,
+    payTo: PAY_TO,
+    text: TEXT,
+    latestLedger: 100,
+    nonce: NONCE,
+    ...over,
+  });
+
 /** The entry issued for `PAY_TO` and `TEXT`, signed as a wallet returns it (any bytes). */
-const signed = (
-  entry = cAuthEntry({ verifier: VERIFIER, payTo: PAY_TO, text: TEXT, latestLedger: 100 }),
-) => {
+const signed = (entry = issued()) => {
   entry
     .credentials()
     .address()
@@ -70,11 +122,21 @@ const signed = (
   return entry.toXDR("base64");
 };
 
+/** The same entry as a wallet that upgrades it to `AddressV2` credentials returns it (CAP-71). */
+const signedV2 = (entry = issued()) => {
+  const credentials = entry.credentials().address();
+  credentials.signature(xdr.ScVal.scvBytes(Buffer.alloc(64, 9)));
+  return new xdr.SorobanAuthorizationEntry({
+    credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials),
+    rootInvocation: entry.rootInvocation(),
+  }).toXDR("base64");
+};
+
 const check = (authEntry: string, d = deps()) =>
   checkCProof({ payTo: PAY_TO, text: TEXT, authEntry }, d);
 
 describe("the entry a contract payTo signs (slice 5 PR 2, decisions 1, 7 and 8)", () => {
-  it("is the payTo's address entry for prove(challenge), valid for the challenge's five minutes and a margin", () => {
+  it("is the payTo's address entry for prove(challenge), valid for the challenge's five minutes at a 1 s ledger and a margin", () => {
     const entry = cAuthEntry({
       verifier: VERIFIER,
       payTo: PAY_TO,
@@ -86,7 +148,9 @@ describe("the entry a contract payTo signs (slice 5 PR 2, decisions 1, 7 and 8)"
     expect(Address.fromScAddress(credentials.address()).toString()).toBe(PAY_TO);
     expect(credentials.nonce().toString()).toBe("5");
     expect(credentials.signatureExpirationLedger()).toBe(1000 + AUTH_ENTRY_LEDGERS);
-    expect(AUTH_ENTRY_LEDGERS).toBe(72);
+    // 300 ledgers for five minutes at 1 s each, and 60 more: at today's 5 s the entry outlives
+    // its challenge six times over, so a late proof is `link_challenge_expired`, not a bad signature.
+    expect(AUTH_ENTRY_LEDGERS).toBe(360);
     expect(credentials.signature().switch()).toBe(xdr.ScValType.scvVoid());
     const call = entry.rootInvocation().function().contractFn();
     expect(Address.fromScAddress(call.contractAddress()).toString()).toBe(VERIFIER);
@@ -174,6 +238,8 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
         return signed(entry);
       },
     ],
+    ["an AddressV2 entry of another payTo", () => signedV2(issued({ payTo: OTHER }))],
+    ["an AddressV2 entry for another text", () => signedV2(issued({ text: `${TEXT}!` }))],
     [
       "a source-account entry",
       () =>
@@ -201,19 +267,141 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
     );
   });
 
-  it("refuses a simulation that fails, the payTo's __check_auth included, as link_signature_invalid", async () => {
-    const d = deps({
+  const failing = (error: string) =>
+    deps({
       simulate: vi.fn(async () => ({
         id: "1",
         latestLedger: 100,
         events: [],
         _parsed: true,
-        error: "HostError: Error(Auth, InvalidAction)",
+        error,
       })),
     });
-    expect(await check(signed(), d)).toEqual({
+
+  it("refuses a simulation that fails, the payTo's __check_auth included, as link_signature_invalid", async () => {
+    expect(await check(signed(), failing("HostError: Error(Auth, InvalidAction)"))).toEqual({
       refusal: "link_signature_invalid",
       detail: "HostError: Error(Auth, InvalidAction)",
+    });
+  });
+
+  it("keeps only the first line of the RPC's error: the event log under it holds the challenge and the signature", async () => {
+    const error = [
+      "HostError: Error(Auth, InvalidAction)",
+      "",
+      "Event log (newest first):",
+      `   0: [Diagnostic Event] topics:[fn_call, prove], data:["${TEXT}"]`,
+      "   1: [Diagnostic Event] topics:[fn_call, __check_auth], data:[c2lnbmF0dXJl]",
+    ].join("\n");
+    const outcome = await check(signed(), failing(error));
+    expect(outcome).toEqual({
+      refusal: "link_signature_invalid",
+      detail: "HostError: Error(Auth, InvalidAction)",
+    });
+    expect(JSON.stringify(outcome)).not.toContain("asks you to link");
+  });
+
+  it("cuts a long first line, which a hostile wallet could otherwise size", async () => {
+    const outcome = await check(signed(), failing(`HostError: ${"x".repeat(5_000)}\nmore`));
+    expect(outcome).toEqual({
+      refusal: "link_signature_invalid",
+      detail: `HostError: ${"x".repeat(189)}`,
+    });
+  });
+
+  // The SDK reads every answer whose `error` isn't a string as a success (parsers.js,
+  // `parseRawSimulation`), so a broken endpoint's `{}` would link an unsigned entry (review of #416).
+  it.each<[string, () => rpc.Api.SimulateTransactionResponse, string]>([
+    [
+      "an empty answer, as the SDK parses it",
+      () => rpc.parseRawSimulation({} as never),
+      "a simulation success without a result",
+    ],
+    [
+      "an answer with only a ledger, as the SDK parses it",
+      () => rpc.parseRawSimulation({ latestLedger: 1 } as never),
+      "a simulation success without a result",
+    ],
+    [
+      "an error that isn't a string, as the SDK parses it",
+      () => rpc.parseRawSimulation({ error: { code: -1 } } as never),
+      "a simulation success without a result",
+    ],
+    [
+      "a success without a result",
+      () => ({ ...success(), result: undefined }) as never,
+      "a simulation success without a result",
+    ],
+    [
+      "a success that wrote nothing",
+      () => success([]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success with no state changes at all",
+      () => ({ ...success(), stateChanges: undefined }) as never,
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success that wrote another address's nonce",
+      () => success([nonceChange(OTHER)]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success that wrote another nonce of the payTo",
+      () => success([nonceChange(PAY_TO, NONCE + 1n)]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success whose nonce entry was there before",
+      () => success([nonceChange(PAY_TO, NONCE, { before: {} as xdr.LedgerEntry })]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success that deletes the nonce entry",
+      () => success([nonceChange(PAY_TO, NONCE, { after: null })]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success whose nonce entry is persistent",
+      () =>
+        success([
+          nonceChange(PAY_TO, NONCE, { durability: xdr.ContractDataDurability.persistent() }),
+        ]),
+      "a simulation success without the entry's nonce",
+    ],
+    [
+      "a success with only the wallet's own write",
+      () => success([walletWrite()]),
+      "a simulation success without the entry's nonce",
+    ],
+  ])("links nothing on %s: the RPC's fault, rpc_unavailable", async (_name, sim, detail) => {
+    expect(await check(signed(), deps({ simulate: vi.fn(async () => sim()) }))).toEqual({
+      unavailable: "rpc_unavailable",
+      detail,
+    });
+  });
+
+  it("links a wallet whose __check_auth writes its own storage: only the nonce is read", async () => {
+    const d = deps({ simulate: vi.fn(async () => success([walletWrite(), nonceChange()])) });
+    expect(await check(signed(), d)).toBeUndefined();
+  });
+
+  it("takes the entry with AddressV2 credentials, as a wallet that upgrades it signs it (CAP-71)", async () => {
+    const d = deps();
+    const authEntry = signedV2();
+    expect(await check(authEntry, d)).toBeUndefined();
+    const draft = d.simulate.mock.calls[0]![0] as Transaction;
+    const op = draft.operations[0] as { auth: xdr.SorobanAuthorizationEntry[] };
+    // The entry goes to the host as the wallet signed it, V2 credentials and all.
+    expect(op.auth.map((entry) => entry.toXDR("base64"))).toEqual([authEntry]);
+  });
+
+  it("reads the nonce of an AddressV2 entry too", async () => {
+    const d = deps({ simulate: vi.fn(async () => success([nonceChange(PAY_TO, NONCE + 1n)])) });
+    expect(await check(signedV2(), d)).toEqual({
+      unavailable: "rpc_unavailable",
+      detail: "a simulation success without the entry's nonce",
     });
   });
 
