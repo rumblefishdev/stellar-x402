@@ -4,8 +4,8 @@
   "verifier": "CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ",
   "verifierWasm": "ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894",
   "canonical": true,
-  "wallet": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
-  "ranAt": "2026-12-21T15:56:05.361Z",
+  "wallet": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
+  "ranAt": "2026-12-22T13:59:37.573Z",
   "passed": true,
   "steps": [
     {
@@ -13,7 +13,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
+        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
         "owner": "operator:links-c-live",
         "moved": false
       },
@@ -23,10 +23,10 @@
     {
       "step": "1a. the stored link",
       "link": {
-        "payTo": "CB5XZQJF45FSALW7OXXKFZ7MNKHQG7VYAUX22XP236DSALTNF7BGECLH",
+        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
         "owner": "operator:links-c-live",
         "proof": "c_verifier",
-        "linkedAt": 1797868563222
+        "linkedAt": 1797947974266
       },
       "ok": true
     },
@@ -64,6 +64,27 @@
         "error": "link_payto_not_found"
       },
       "expected": "link_payto_not_found",
+      "ok": true
+    },
+    {
+      "step": "6. the entry as issued, signed by nobody",
+      "status": 400,
+      "body": {
+        "error": "link_signature_invalid"
+      },
+      "expected": "link_signature_invalid",
+      "ok": true
+    },
+    {
+      "step": "7. the wallet's key signs the entry upgraded to AddressV2",
+      "status": 200,
+      "body": {
+        "linked": true,
+        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
+        "owner": "operator:links-c-live",
+        "moved": false
+      },
+      "expected": "linked",
       "ok": true
     }
   ]
