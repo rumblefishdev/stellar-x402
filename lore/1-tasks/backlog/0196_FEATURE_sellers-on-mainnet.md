@@ -33,6 +33,18 @@ history:
       Decided that one key works on both networks, that the registry gets a database of its own
       with a read-only copy in each network's, and that testnet keeps mainnet's per-minute limit.
       This replaces the second copy of the portal.
+  - date: "2026-12-21"
+    status: backlog
+    who: karolkow
+    note: >
+      Decided the limits of the one key: one plan for both networks, payments counted on each, and
+      120 requests a minute in place of 600.
+  - date: "2026-12-22"
+    status: backlog
+    who: karolkow
+    note: >
+      The team's Daily confirmed it: each network's data is sold on that network. The explorer's API
+      sells on both, the Prices API on mainnet only.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -91,9 +103,15 @@ Moved from 0171:
   No key is issued or revoked during the move. Decide how the rows are checked first: whoever broke
   into testnet's facilitator could have added a key or raised a plan there (threat model, "Router").
   Re-count the keys then.
-- Testnet keeps the per-minute limit mainnet has (600 `/verify` and 600 `/settle` a minute, counted
-  by the key's owner once testnet requires a key), beside the free plan's 1,000 payments a month. No
-  lower limit for testnet (the owner, 2026-12-21).
+- The limit a minute goes from 600 to 120 for `/verify` and for `/settle`, on both networks. The
+  monthly quota doesn't count `/verify`, so at 600 a free key could check without end. `pro`,
+  100,000 payments a month, is 2 to 3 a minute on average. 120 isn't measured on our own traffic. It
+  is a setting, `RATE_LIMIT_VERIFY` and `RATE_LIMIT_SETTLE` in each network's `.env`, on testnet only
+  after #370: until then testnet counts by IP, which several sellers can share.
+- An account has one plan for both networks, and each network counts its own payments: 1,000 on
+  testnet take nothing from mainnet's 1,000.
+- Testnet requires a key before the common registry exists: first the two sellers' changes, then
+  #370, then the registry.
 - Testnet keeps asking for a key and a payTo link on facilitator-delegated `upto`, since its copy of
   the registry holds the portal's keys. #370 corrects ADR 0018 decision 6, which said it would stop.
 - Done on 2026-12-17: the mainnet sellers are seeded into mainnet's catalog.
@@ -105,11 +123,18 @@ Moved from 0171:
   skill holds the steps, so the next seller's move follows them. Then the sellers probe reads
   mainnet's sellers too, and testnet's list loses the Prices API
   (`uptime.sellers` in `infra/envs/production.json`).
+- Before either seller takes real USDC, the Rust seller crate needs one deadline for the whole paid
+  request, designed in 0167. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
+  at 29 s after the payment landed: the buyer has paid and has no answer. Both sellers' synth refuses
+  `stellar:pubnet` until then (the Prices API's 0356, decision 13; the explorer's 0682, Future Work).
+  Each seller also needs a mainnet account that receives the payments, and the Prices API stops
+  limiting what it sells to a sandbox.
 
 ## Acceptance Criteria
 
 - [ ] A new seller takes one key from the hub, and it settles a payment on testnet and on mainnet
 - [ ] A key revoked in the hub is refused on both networks, and the time it took is measured
+- [ ] Both networks allow 120 `/verify` and 120 `/settle` a minute for each key's owner
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
 - [ ] Every active key the hub issued before launch works on both networks, and the hub still shows it
       to its owner

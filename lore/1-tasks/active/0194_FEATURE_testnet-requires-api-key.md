@@ -53,5 +53,7 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 
 ## Acceptance Criteria
 
-- [ ] Both APIs send a key on testnet, and a payment through each settles
+- [ ] Both APIs send a key on testnet, and a payment through each settles once testnet requires the
+      key: before that, a payment settles with a wrong key too. The explorer's is `mcp.e2e`; the
+      Prices API's is one paid call by hand
 - [ ] Testnet requires an API key, and ADR 0007 says so and that one key works on both networks (0196)

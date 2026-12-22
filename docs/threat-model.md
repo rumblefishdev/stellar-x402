@@ -2,8 +2,9 @@
 
 Written so far: the `upto` contract, `/verify` RPC failover, auth-entry expiry, settlement fees
 (what `/settle` can cost the facilitator: spend budgets, breakers, fee griefing with failed
-transactions), API keys, the facilitator key, the router, monitoring and Bazaar search. Planned: catalog
-integrity, auth-entry validation, SSRF in Bazaar metadata.
+transactions), API keys, the facilitator key, the router, monitoring, Bazaar search and the MCP
+server that pays. Planned: catalog integrity, auth-entry validation, SSRF in the facilitator's own
+requests to sellers.
 
 ## `upto` contract
 
@@ -991,3 +992,60 @@ search model can't be used.
   value in `model.ts` before it writes the file.
 - **Residual risk:** The values were taken from the pinned revision once; a revision that was bad
   from the start passes the check.
+
+## MCP server that pays
+
+Scope: the local MCP server ([`apps/mcp-local`](../apps/mcp-local/README.md)). It runs on the buyer's
+computer, holds the buyer's key and pays sellers in USDC when the buyer's agent asks. The buyer sets
+the network, the catalog, the RPC and the two limits when starting it, and no tool changes them.
+What a lying RPC can do is under "Blind signing by the client".
+
+### Threats
+
+#### An agent is talked into paying the wrong seller
+
+- **Attack:** The agent reads text that sellers wrote: listings, 402 answers and paid responses. One
+  tells it to call another URL, to pay again, or to leave the listing out. Or a seller lists itself
+  as something it isn't: a listing costs one settled payment (ADR 0008).
+- **Mitigation:** Each payment is held to the per-call limit and the day's payments to the daily
+  budget, both set by the buyer and out of the agent's reach. With a listing, the server refuses a
+  seller whose `payTo`, price or terms differ from it. The tool descriptions say that seller-written
+  text is data. Many MCP clients can ask the user before a tool call; the server doesn't ask.
+- **Residual risk:** The daily budget, each day, to any account. There is no allowlist of payees, and
+  a listing doesn't vouch for its seller. A budget spent just before midnight UTC and the next one
+  just after it can go within minutes.
+
+#### A listed URL points into the buyer's network
+
+- **Attack:** A catalog lists, or a prompt names, a URL on the buyer's machine or private network, or
+  a public name that resolves there. The server sends the request from inside that network and
+  hands the answer to the agent.
+- **Mitigation:** `get_resource` and `call_paid_http` call only `https` URLs at public addresses. The
+  address is checked when it is connected to, so DNS can't answer differently in between, and
+  redirects are not followed (`packages/seller-fetch`). Such a listing is still shown, and the call is
+  refused as `unsafe_url` before anything is signed.
+- **Residual risk:** On testnet, `STELLAR_X402_ALLOW_INSECURE_LOCAL=1` opens the buyer's own machine;
+  the README says to set it only with a catalog the buyer runs. On mainnet the server refuses to
+  start with it.
+
+#### The catalog lies
+
+- **Attack:** The catalog the buyer chose is dishonest, or someone changes its answers on the way,
+  which plain `http` allows. It swaps a listing's `payTo` and URL for its own, or redirects the
+  catalog request to an address in the buyer's network.
+- **Mitigation:** The catalog's address comes from the buyer alone. Its answer must have the catalog's
+  shape, is at most 4 MiB and has the call's time limit. The price paid comes from the seller's 402,
+  within the two limits.
+- **Residual risk:** The address is not checked: it may be `http` or private, and redirects are
+  followed. A lying catalog can send payments to its own sellers, up to the daily budget.
+
+#### The buyer's key is taken
+
+- **Attack:** Another program under the buyer's user reads the key from the MCP client's config, and
+  pays without this server.
+- **Mitigation:** The server never writes the key out: no log, error or tool answer carries it. The
+  README tells the buyer to use a key for this server alone and to keep only a small amount on it.
+- **Residual risk:** Everything on the key's account. Both limits are kept by the server, so they
+  don't hold for someone who has the key. A limit enforced on chain by a smart account would, but
+  our facilitator refuses such payments until upstream accepts the policy's events
+  (x402-foundation/x402#3352, #3764).

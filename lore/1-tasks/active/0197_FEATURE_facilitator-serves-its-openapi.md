@@ -29,7 +29,7 @@ history:
 
 ## Summary
 
-The API hub's reference page for x402 renders a hand copy of `apps/facilitator/openapi.json`. Every
+The API hub's reference page for x402 renders a hand copy of `apps/router/openapi.json`. Every
 change to the API needs a second pull request in another repository, and until it is deployed the
 page is wrong. The router answers the document at the public address, from its own image, and the
 hub reads it there.
@@ -59,9 +59,9 @@ hub reads it there.
 
 ## Acceptance Criteria
 
-- [ ] The document describes every public route, and a route added to the facilitator and left out of
+- [x] The document describes every public route, and a route added to the facilitator and left out of
       the document fails a test
-- [ ] The router answers `GET /openapi.json` from its image, readable from any origin there only
+- [x] The router answers `GET /openapi.json` from its image, readable from any origin there only
 - [ ] The hub's reference page for x402 renders the document the public address serves, and nobody
       copies it by hand
 

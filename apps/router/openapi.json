@@ -658,6 +658,19 @@
               }
             }
           },
+          "500": {
+            "description": "An error of the router's. Ask again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "internal_error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "One network's facilitator gave no answer, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
             "content": {
@@ -688,6 +701,19 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An error of the router's. Ask again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "internal_error"
                 }
               }
             }
@@ -900,7 +926,14 @@
           "extra": {
             "type": "object",
             "description": "Details that go with the reason. On a refusal, `expirationLedger`: the last ledger in which the buyer's signature is valid, after which a new payment may be signed. Absent for a network this address doesn't serve (`invalid_network`): nothing was checked or recorded.",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "Our own code next to upstream's standard `invalidReason`, when the payment uses one of the facilitator's accounts: `invalid_exact_stellar_payload_channel_account` (a channel account) or `invalid_exact_stellar_payload_facilitator_muxed` (the facilitator's address in muxed form).",
+                "example": "invalid_exact_stellar_payload_channel_account"
+              }
+            }
           }
         }
       },
@@ -928,6 +961,11 @@
             "type": "string",
             "description": "The buyer's address.",
             "example": "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI"
+          },
+          "amount": {
+            "type": "string",
+            "description": "With `upto` only: the amount charged, in the token's smallest unit; `\"0\"` when nothing was sent.",
+            "example": "1500"
           },
           "errorReason": {
             "type": "string",
