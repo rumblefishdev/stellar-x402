@@ -15,9 +15,13 @@ import {
   usdcBalance,
 } from "../src/testnet.js";
 
-/** A deployed seller in the deployed catalog: the price of XLM, 0.001 testnet USDC. */
-const PRICE_URL = "https://prices-api.sorobanscan.com/x402/v1/assets/native/price";
-const PRICE_LISTING = "https://prices-api.sorobanscan.com/x402/v1/assets/:/price";
+/**
+ * A deployed seller in the deployed catalog: SorobanScan's testnet API, which sells a contract's
+ * interface for 0.001 testnet USDC. The contract is UptoProxy (docs/upto-proxy-testnet-report.md).
+ */
+const INTERFACE_URL =
+  "https://api-testnet.sorobanscan.com/x402/v1/contracts/CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X/interface";
+const INTERFACE_LISTING = "https://api-testnet.sorobanscan.com/x402/v1/contracts/:/interface";
 const PRICE = "10000";
 
 interface Listing {
@@ -82,8 +86,8 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       // (it adds the method the check needs), from `list_resources`, so it doesn't hang on search's
       // ranking. Read here, so each test stands alone and a missing route fails here, by name.
       const { value } = await reader.call<{ items: Listing[] }>("list_resources", { limit: 100 });
-      const found = value.items.find((i) => i.resource === PRICE_LISTING);
-      expect(found, `the deployed catalog doesn't list ${PRICE_LISTING}`).toBeDefined();
+      const found = value.items.find((i) => i.resource === INTERFACE_LISTING);
+      expect(found, `the deployed catalog doesn't list ${INTERFACE_LISTING}`).toBeDefined();
       listing = found!;
       expect(listing.accepts[0]).toMatchObject({ amount: PRICE, network: "stellar:testnet" });
     });
@@ -134,13 +138,13 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       expect(lists[0]).toEqual(lists[1]);
     });
 
-    it("finds the deployed price route by what it does", async () => {
+    it("finds the deployed interface route by what it does", async () => {
       const { isError, value } = await reader.call<{ items: Listing[] }>("search_resources", {
-        query: "current price of a Stellar asset",
+        query: "functions of a Soroban contract",
       });
       expect(isError).toBe(false);
-      const found = value.items.find((i) => i.resource === PRICE_LISTING);
-      expect(found, "search_resources didn't find the price route").toBeDefined();
+      const found = value.items.find((i) => i.resource === INTERFACE_LISTING);
+      expect(found, "search_resources didn't find the interface route").toBeDefined();
       // The tool may summarize the item: the terms it holds a seller to are what must match.
       const terms = (l: Listing) =>
         l.accepts.map(({ amount, payTo, asset }) => ({ amount, payTo, asset }));
@@ -152,7 +156,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
         const { isError, value } = await reader.call<{
           status: number;
           paymentRequired: { accepts: Listing["accepts"] };
-        }>("get_resource", { url: PRICE_URL, method: "GET" });
+        }>("get_resource", { url: INTERFACE_URL, method: "GET" });
         expect(isError).toBe(false);
         expect(value.status).toBe(402);
         expect(value.paymentRequired.accepts).toContainEqual(
@@ -165,7 +169,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const server = await start(paying({ STELLAR_X402_MAX_PER_CALL: String(Number(PRICE) - 1) }));
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: PRICE_URL,
+          url: INTERFACE_URL,
           method: "GET",
           listing,
         });
@@ -182,7 +186,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       };
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: PRICE_URL,
+          url: INTERFACE_URL,
           method: "GET",
           listing: cheaper,
         });
@@ -195,7 +199,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const server = await start(paying());
       await costsNothing(async () => {
         const { isError, value } = await server.call("call_paid_http", {
-          url: PRICE_URL.replace("https://", "http://"),
+          url: INTERFACE_URL.replace("https://", "http://"),
           method: "GET",
         });
         expect(isError).toBe(true);
@@ -211,14 +215,14 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const before = await usdcBalance(buyer.publicKey);
 
       const { isError, value } = await server.call<Paid>("call_paid_http", {
-        url: PRICE_URL,
+        url: INTERFACE_URL,
         method: "GET",
         listing,
       });
       expect(isError, JSON.stringify(value)).toBe(false);
       expect(value.status).toBe(200);
       expect(value.listingCheck).toBe("passed");
-      expect(JSON.parse(value.body)).toEqual(expect.any(Object));
+      expect(JSON.parse(value.body).interface_metadata.functions).not.toHaveLength(0);
       expect(value.payment).toMatchObject({ network: "stellar:testnet", amount: PRICE });
 
       const hash = value.payment.transaction!;
