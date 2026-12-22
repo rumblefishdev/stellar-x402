@@ -648,7 +648,7 @@
       "post": {
         "tags": ["links"],
         "summary": "`POST /links/challenge` — ask for the text a payTo signs to link it to your key.",
-        "description": "Issues a challenge to link `payTo` to the owner of the API key the request carries (ADR 0018). The payTo signs `challenge`, exactly as given, as a SEP-53 message, and the signature goes to `POST /links/proof`. The link lets the owner's key settle facilitator-delegated `upto` payments to that payTo.\n\nThe challenge names the facilitator, the network, the payTo, the owner, a nonce and when it expires, five minutes after it is issued. When another owner holds the payTo, it says the link replaces that owner, without naming it. A new challenge for the same owner and payTo replaces the open one.\n\nOnly a `G…` payTo can link for now; a contract payTo gets `link_payto_not_supported`. Each network keeps its own links: name the network the payTo settles on.",
+        "description": "Issues a challenge to link `payTo` to the owner of the API key the request carries (ADR 0018). The payTo signs `challenge`, exactly as given, as a SEP-53 message, and the signature goes to `POST /links/proof`. The link lets the owner's key settle facilitator-delegated `upto` payments to that payTo.\n\nThe challenge names the facilitator, the network, the payTo, the owner, a nonce and when it expires, five minutes after it is issued. When another owner holds the payTo, it says the link replaces that owner, without naming it. A new challenge for the same owner and payTo replaces the open one.\n\nA contract (`C…`) payTo signs no message: its answer adds `authEntry`, the unsigned authorization entry for the link verifier's `prove(challenge)`, which the payTo's wallet signs and sends to `POST /links/proof` in place of a signature. On a network with no link verifier a contract payTo gets `link_payto_not_supported`. Each network keeps its own links: name the network the payTo settles on.",
         "operationId": "linkChallenge",
         "security": [
           {
@@ -761,7 +761,7 @@
       "post": {
         "tags": ["links"],
         "summary": "`POST /links/proof` — link a payTo to your key with its signature of the challenge.",
-        "description": "Links `payTo` to the owner of the API key the request carries, when `signature` is the payTo's SEP-53 signature of an open challenge issued to that owner for that payTo. The signature counts only from the payTo's master key, and only when its weight meets the account's medium threshold.\n\nThe challenge is used up, so the same proof links once. A proof may take a payTo from another owner: whoever controls the payTo decides who settles for it, and `moved` says it happened.",
+        "description": "Links `payTo` to the owner of the API key the request carries, when `signature` is the payTo's SEP-53 signature of an open challenge issued to that owner for that payTo. The signature counts only from the payTo's master key, and only when its weight meets the account's medium threshold.\n\nThe challenge is used up, so the same proof links once. A proof may take a payTo from another owner: whoever controls the payTo decides who settles for it, and `moved` says it happened.\n\nA contract (`C…`) payTo sends `authEntry` in place of `signature`: the entry from `/links/challenge`, signed by its wallet. Its payTo and its call must be the ones issued; its credentials may be `Address` or `AddressV2` (CAP-71). The facilitator simulates the verifier's `prove` with it, enforcing, and never sends it: the payTo's own `__check_auth` checks the signature. Only that one entry is simulated, so a wallet that needs another address's entry too can't prove yet. A simulation's answer counts only when it wrote the entry's nonce under the payTo.",
         "operationId": "linkProof",
         "security": [
           {
@@ -790,7 +790,7 @@
             }
           },
           "400": {
-            "description": "The proof links nothing. `bad_request` as on `/links/challenge`, or `signature` missing for a `G…` payTo, `authEntry` for a `C…` one; `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge, or, for a `C…` payTo, an entry whose simulation fails; `link_payto_not_found`: the payTo has no account, or no contract, on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold; for a `C…` payTo, `link_auth_entry_invalid`: `authEntry` isn't the entry issued for the challenge",
+            "description": "The proof links nothing. `bad_request` as on `/links/challenge`, or `signature` missing for a `G…` payTo, `authEntry` for a `C…` one; `invalid_network` or `link_payto_not_supported` as on `/links/challenge`; `link_challenge_unknown`: no open challenge has this nonce (never issued, used, replaced or deleted); `link_challenge_expired`: ask for a new one; `link_payto_mismatch`: the challenge is for another payTo; `link_signature_invalid`: not the payTo's SEP-53 signature of the challenge, or, for a `C…` payTo, an entry whose simulation fails; `link_payto_not_found`: the payTo has no account, or no contract, on this network; `link_master_key_too_weak`: the master key is retired or below the medium threshold; for a `C…` payTo, `link_auth_entry_invalid`: `authEntry` isn't an entry of this payTo for the call issued with the challenge",
             "content": {
               "application/json": {
                 "schema": {
@@ -881,7 +881,7 @@
             }
           },
           "503": {
-            "description": "`rpc_unavailable`: the payTo's account or contract couldn't be read, or the simulation couldn't run: send the same proof again after `Retry-After` (5 seconds). `link_verifier_unavailable`: the proof can't be checked now, since the link verifier isn't on the ledger or the RPC asks for a restore by hand; once the operator fixes it, ask for a new challenge, since the entry and the challenge expire within minutes. Nothing was linked.",
+            "description": "`rpc_unavailable`: the payTo's account or contract couldn't be read, the simulation couldn't run, or the RPC's answer to it isn't one a real simulation gives: send the same proof again after `Retry-After` (5 seconds). `link_verifier_unavailable`, with no `Retry-After`: the link verifier isn't on the ledger, or the RPC asks for a restore by hand; only the operator can fix it, so ask for a new challenge later, since this one expires within minutes. Nothing was linked.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1643,7 +1643,7 @@
           "authEntry": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "For a `C…` payTo only: the unsigned Soroban authorization entry (XDR, base64) of the payTo for the link verifier's `prove(challenge)`, with its nonce and an expiry ledger about six minutes ahead. The payTo's wallet signs it as it is."
+            "description": "For a `C…` payTo only: the unsigned Soroban authorization entry (XDR, base64) of the payTo for the link verifier's `prove(challenge)`, with its nonce and an expiry 360 ledgers ahead, well past the challenge's five minutes. The payTo's wallet signs it: the call, the nonce and the expiry stay as issued."
           }
         }
       },
@@ -1676,10 +1676,30 @@
           "authEntry": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "For a `C…` payTo, in place of `signature`: the entry `authEntry` from `/links/challenge`, signed by the payTo's wallet, in base64 XDR."
+            "description": "For a `C…` payTo, in place of `signature`: the entry `authEntry` from `/links/challenge`, signed by the payTo's wallet, in base64 XDR, with `Address` or `AddressV2` credentials."
           }
         },
-        "description": "`signature` for a `G…` payTo, `authEntry` for a `C…` one; the other is ignored."
+        "description": "`signature` for a `G…` payTo, `authEntry` for a `C…` one; the other is ignored.",
+        "oneOf": [
+          {
+            "title": "An account payTo",
+            "properties": {
+              "payTo": {
+                "pattern": "^G"
+              }
+            },
+            "required": ["signature"]
+          },
+          {
+            "title": "A contract payTo",
+            "properties": {
+              "payTo": {
+                "pattern": "^C"
+              }
+            },
+            "required": ["authEntry"]
+          }
+        ]
       },
       "LinkResult": {
         "type": "object",

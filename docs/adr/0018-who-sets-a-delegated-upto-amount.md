@@ -60,11 +60,14 @@
      and would accept anything. The host runs `__check_auth` only when a contract calls
      `payTo.require_auth`, so the challenge goes through a small verifier contract of ours, one on
      each network, whose one function `prove(payTo, challenge)` calls `payTo.require_auth_for_args`
-     with the challenge as its one argument. The wallet shows that call with the challenge's text.
-     The facilitator only simulates it and never sends it, so the contract keeps no state. The
-     check is the wallet's own: a passkey, a multisig or a policy wallet proves the same way, and
-     the facilitator needs to know no wallet's signature rules. It is our own simpler flow, not
-     full SEP-45.
+     with the challenge as its one argument. A wallet that decodes the entry shows that call
+     with the challenge's text; one that signs only its hash, as a passkey does, shows nothing
+     by itself (Consequences). The facilitator only simulates it and never sends it, so the
+     contract keeps no state. The check is the wallet's own, and the facilitator needs to know no
+     wallet's signature rules: a wallet whose `__check_auth` needs only its own entry (a passkey,
+     several keys in one signature, a policy on that entry) proves the same way. One that asks
+     another address to authorize too can't prove yet (Consequences). It is our own simpler flow,
+     not full SEP-45.
 5. **A new valid SEP-53 or SEP-45-like proof moves the link.** It replaces the payTo's current
    owner without that owner's consent: whoever controls the payTo decides who settles for it. A
    `stellar.toml` proof can create a link for a payTo that has none, but never move one, since
@@ -106,6 +109,26 @@
   Protocol 23 a simulation restores archived entries itself, so an archived verifier still proves;
   one missing from the ledger, or an RPC that asks for a restore by hand, stops every C seller's
   proof (503) until the operator fixes it. G sellers aren't affected.
+- **A C seller's link rests on the RPC's answer** (reviews of task 0015 slice 5 PR 2, 2026-12-22).
+  A G seller's signature is checked in the facilitator's process; a C seller's by an RPC's
+  simulation, and nothing lands on chain afterwards. A success counts only with a result and the
+  entry's nonce written under the payTo, which stops a broken endpoint, not one that lies; the
+  log names the endpoint that answered. Which endpoint may prove a link is decided before mainnet
+  gets a verifier (task 0206; threat model, "A link from the RPC's word").
+- **Whatever a C seller's wallet accepts, links.** Since the facilitator knows no wallet's rules,
+  a session key or a delegated signer that the wallet doesn't limit to named contracts can sign
+  the entry and move the link to another owner, who then sets the amounts of that payTo's
+  delegated payments. The funds still go to the payTo. The README warns sellers to limit such keys
+  first (threat model, "A wallet's own rules move a link").
+- **A passkey wallet doesn't show the challenge by itself.** A passkey signs the entry's hash and
+  its device shows nothing; the seller sees the text only when the wallet's app decodes the entry.
+  The challenge stays a `String` argument for the wallets that do show it.
+- **A C seller whose wallet needs another address's entry can't link.** Only the one entry is
+  simulated, so a `__check_auth` that calls `require_auth` on a co-signer's address (an
+  OpenZeppelin smart account with a delegated signer) fails every proof. Task 0205 takes the
+  co-signers' entries too.
+- **The entry may come back with `AddressV2` credentials** (CAP-71), which some wallets upgrade to
+  before they sign; the facilitator issues `Address` and takes both.
 - **A C seller can't link on mainnet yet:** no verifier is deployed there (task 0038), so a `C…`
   payTo gets `link_payto_not_supported` and can't take facilitator-delegated `upto` payments.
 - **A multisig G seller whose master key is below medium** can't use SEP-53; it would prove

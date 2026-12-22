@@ -1666,7 +1666,7 @@ comes from the deployer key and a fresh build, so another key, or a stellar-cli 
 different wasm (task 0203), deploys and extends a second verifier and leaves this one to expire
 (Stan, #337; task 0109). The ID in use, and its code's hash, are
 `LINK_VERIFIER` and its comment in `apps/facilitator/src/links/c-proof.ts`, or the deployment's
-`LINK_VERIFIER_CONTRACT`. Any funded
+`LINK_VERIFIER_CONTRACT_ID`. Any funded
 account can pay; on testnet, `x402-testnet-deployer` on the admin's machine:
 
 ```sh
@@ -1700,7 +1700,7 @@ fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), st
 same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs, as
 long as the deployer key and the stellar-cli build are the same (task 0203). Check that the link
 verifier it prints is `LINK_VERIFIER` in `apps/facilitator/src/links/c-proof.ts`: until a release
-names a new one, contract payTos get 503 `link_verifier_unavailable`, and `LINK_VERIFIER_CONTRACT`
+names a new one, contract payTos get 503 `link_verifier_unavailable`, and `LINK_VERIFIER_CONTRACT_ID`
 bridges the gap. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
