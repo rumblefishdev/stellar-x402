@@ -3,7 +3,6 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { DEFAULT_ACCOUNT_PLANS, parseAccountPlans, type AccountPlan } from "@stellar-x402/api-keys";
 import { STELLAR_NETWORKS, type StellarNetwork } from "@stellar-x402/config";
 import { z } from "zod";
-import { requiresApiKey } from "./http/api-key.js";
 
 /**
  * Facilitator configuration, read and validated once at startup from the environment (AD-12,
@@ -465,10 +464,9 @@ const envSchema = envFields
   // A free account's settlement counts in `global` too, so a larger `free` would let the free
   // accounts fill `global` and refuse the accounts the operator raised (0107 decision 5). Whether
   // `global` holds those accounts' budgets beside `free` is the operator's check when raising one
-  // (runbook, "Account plans"). Only where a key is required: elsewhere no settlement has an
-  // account, so nothing is reserved against `free`, and a lower `global` must still start.
+  // (runbook, "Account plans").
   .superRefine((env, ctx) => {
-    if (!requiresApiKey(env.NETWORK) || env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS) return;
+    if (env.SPEND_FREE_STROOPS <= env.SPEND_GLOBAL_STROOPS) return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: `must be at most SPEND_GLOBAL_STROOPS (${env.SPEND_GLOBAL_STROOPS}): the free plan's settlements count in global too`,

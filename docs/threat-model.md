@@ -506,8 +506,8 @@ key (0105, "API keys" below), on testnet too since 2026-12-15 (task 0171).
   lever there. A Discord account plays the part of an address, up to its plan: a free account
   stops at 1,000 payments a month or 2 XLM of fees in 24 hours, whichever comes first.
 - **Residual risk:** Accepted on testnet while it took no key (decided by akot, 2026-10-30): the
-  shared budgets bound the loss, not availability. With a key, on pubnet and since 2026-12-15 on
-  testnet, the residual moves to the free tier (akot, 2026-11-23):
+  shared budgets bound the loss, not availability. With a key, which both
+  networks require, the residual moves to the free tier (akot, 2026-11-23):
   13 free accounts whose payments cost the ceiling fill `free` (25 XLM per 24 hours) and refuse
   every free account for a day, and about 30 keep it full for a month, since an account's month
   is at most 1,000 ceilings, 25 XLM. Accounts on a raised plan keep settling: they count in

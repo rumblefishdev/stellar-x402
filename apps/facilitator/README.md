@@ -69,8 +69,8 @@ one without the lease, answers with a 503. `/supported` has no limit.
 
 - **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle`, where
   it is the API key's owner. The seller's server calls `/verify` and `/settle`
-  for all of its buyers, so a budget is a budget per seller: a seller above about 10 paid requests
-  a second needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
+  for all of its buyers, so a budget is a budget per seller: a seller above 120 paid requests
+  a minute needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
   settles after serving: a payment refused there was work given away. The spend budgets (AD-18),
   not these, bound the fees the facilitator pays.
 - **Callers on Cloudflare Workers share one `/discovery/*` budget.** A Worker's request to another Cloudflare
