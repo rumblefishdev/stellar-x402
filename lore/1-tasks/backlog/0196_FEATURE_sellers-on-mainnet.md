@@ -124,13 +124,12 @@ Moved from 0171:
   the Prices API (the team lead, 2026-12-08). The explorer's API sells on both networks, each with
   its own data, so testnet keeps a seller to try for free (the owner, 2026-12-16). The Prices API has
   mainnet's data only, so it moves and leaves testnet. Their docs are updated with it, and a repo
-  skill holds the steps, so the next seller's move follows them. Then the sellers probe reads
-  mainnet's sellers too, and testnet's list loses the Prices API
-  (`uptime.sellers` in `infra/envs/production.json`).
-- Before either seller takes real USDC, the Rust seller crate needs one deadline for the whole paid
-  request, designed in 0167. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
-  at 29 s after the payment landed: the buyer has paid and has no answer. Both sellers' synth refuses
-  `stellar:pubnet` until then (the Prices API's 0356, decision 13; the explorer's 0682, Future Work).
+  skill holds the steps, so the next seller's move follows them. Testnet's list in the sellers
+  probe loses the Prices API in the same step (`uptime.sellers` in `infra/envs/production.json`).
+  Then the probe reads mainnet's sellers too.
+- The sellers start on mainnet without one deadline for the whole paid request (the owner,
+  2026-12-22); it comes later, from 0167. Until then API Gateway can cut a request at 29 s after the
+  payment landed: the buyer has paid and has no answer.
   Each seller also needs a mainnet account that receives the payments, and the Prices API stops
   limiting what it sells to a sandbox.
 
