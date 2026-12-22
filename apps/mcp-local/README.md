@@ -93,16 +93,16 @@ Connectors. A desktop app does not see the `PATH` of your shell or nvm, so give 
 `node`'s absolute path (`command -v node`).
 
 `https://x402-facilitator.sorobanscan.com` is this project's public catalog; any server with the
-two discovery routes works in its place. Among others, it lists two services that sell real data
-per request:
+two discovery routes works in its place. Two services we run sell real data per request:
 
 - On testnet, SorobanScan (`api-testnet.sorobanscan.com`): a transaction, a contract's events and
   its interface, 0.001 USDC each. With the limits above, ask the agent for something like "search
-  the catalog for a contract's interface and buy the one of `CDPH…`": it finds
+  the catalog for a contract's interface and buy the one of `CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X`": it finds
   `…/x402/v1/contracts/:/interface`, calls it with that contract and pays 0.001 USDC.
 - On mainnet, for real money, the Prices API (`prices-api.sorobanscan.com`): an asset's price for
   0.001 USDC, its OHLCV candles and a batch of prices for 0.005. The 0.005 routes need
-  `STELLAR_X402_MAX_PER_CALL` of at least `50000`.
+  `STELLAR_X402_MAX_PER_CALL` of at least `50000`. The catalog lists each route after its first
+  payment on mainnet; until then, give the agent the address.
 
 Without `STELLAR_X402_SECRET_KEY` the server only lists and previews, and its log says so at the
 start; the payment settings are then not used.

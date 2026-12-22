@@ -7,10 +7,13 @@ export const SERVICES = {
   sorobanscan: process.env.SOROBANSCAN_API_URL ?? "https://api-testnet.sorobanscan.com",
 } as const;
 
-/** What each service takes: Prices API mainnet USDC, which is real money. */
+/**
+ * What each service takes, and its network's name on stellar.expert. Prices API takes mainnet
+ * USDC, which is real money.
+ */
 export const PAYMENT = {
-  prices: { network: "stellar:pubnet", asset: USDC_PUBNET_ADDRESS },
-  sorobanscan: { network: "stellar:testnet", asset: USDC_TESTNET_ADDRESS },
+  prices: { network: "stellar:pubnet", asset: USDC_PUBNET_ADDRESS, explorer: "public" },
+  sorobanscan: { network: "stellar:testnet", asset: USDC_TESTNET_ADDRESS, explorer: "testnet" },
 } as const;
 
 interface Route {

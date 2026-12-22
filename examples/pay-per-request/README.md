@@ -36,7 +36,8 @@ Each is the keyed route's own handler behind the crate's payment layer
 
 You need Node 22 with pnpm. For a Prices API route, a mainnet account that holds USDC and the `https`
 URL of a [mainnet Soroban RPC](https://developers.stellar.org/docs/data/apis/rpc/providers). For a
-SorobanScan route, a testnet account that holds testnet USDC. To make one:
+SorobanScan route, a testnet account that holds testnet USDC. Use a key of its own for each network,
+and keep on the mainnet one only what you are willing to spend. To make a testnet account:
 
 1. Create a keypair ([Stellar Lab](https://lab.stellar.org) or any wallet set to testnet) and have
    Friendbot create the account: `curl -sf "https://friendbot.stellar.org?addr=G..."`.
@@ -70,7 +71,9 @@ Each prints the answer, the amount and the settlement's transaction. The buyer n
 than the route's price ([`src/routes.ts`](src/routes.ts)): a seller that asks for more gets no
 payment. The SorobanScan routes need their argument: an empty one still answers `402`, and the
 payment would be refused after it was sent. `PRICES_API_URL` and `SOROBANSCAN_API_URL` point the
-buyer at another deployment of a service.
+buyer at another deployment of a service. It must take USDC on the same network: mainnet for the
+Prices API, testnet for SorobanScan. `MAINNET_RPC_URL` must be an RPC of mainnet: with a testnet one
+the payment fails before it is sent, with `Error(Storage, MissingValue)`.
 
 ## What you can buy
 
@@ -81,8 +84,8 @@ Each network's data is sold on that network:
 
 ## A request that is refused costs nothing
 
-A seller settles a payment only when its route answers below `400`. One with nothing to sell (`404`: `no_data`, `unpriced`, an unknown transaction)
-and a failure of the service (`5xx`) are answered without a settlement.
+A seller settles a payment only when its route answers below `400`. An answer with
+nothing to sell (`404`: `no_data`, `unpriced`, an unknown transaction) and a failure of the service (`5xx`) are answered without a settlement.
 
 The buyer's SDK cannot tell such an answer from a gateway's `504` while the settlement still goes
 on (see Limits), so it reports any answer of `400` or above to a sent payment as

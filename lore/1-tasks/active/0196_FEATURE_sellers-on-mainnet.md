@@ -2,7 +2,7 @@
 id: "0196"
 title: "Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub"
 type: FEATURE
-status: backlog
+status: active
 milestone: 3
 related_adr: ["0012", "0016", "0018"]
 related_tasks: ["0191", "0194", "0195", "0171", "0126", "0172"]
@@ -45,6 +45,12 @@ history:
     note: >
       The team's Daily confirmed it: each network's data is sold on that network. The explorer's API
       sells on both, the Prices API on mainnet only.
+  - date: "2026-12-23"
+    status: active
+    who: karolkow
+    note: >
+      Active: the Prices API's move to mainnet is in review here and in its own repository. Nothing
+      is released before 0191, 0194 and 0195 are done.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -126,7 +132,15 @@ Moved from 0171:
   mainnet's data only, so it moves and leaves testnet. Their docs are updated with it, and a repo
   skill holds the steps, so the next seller's move follows them. Testnet's list in the sellers
   probe loses the Prices API in the same step (`uptime.sellers` in `infra/envs/production.json`).
-  Then the probe reads mainnet's sellers too.
+  Then the probe reads mainnet's sellers too: until it does, no alarm tells that a seller stopped
+  selling there. It never pays, so a wrong API key shows only in a real payment.
+- Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
+  one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
+  the facilitator can still send the payment. And the sellers' account has a plan: on `free` its
+  sales stop after 1,000 payments a month, which a buyer can use up for 1 USDC (ADR 0007).
+- Pay each route once after its release, since the catalog lists a route only after a payment.
+- Still open: the repo skill for the next seller's move, and the Prices API's three listings in
+  testnet's catalog, which outlive its move because nothing deletes a listing.
 - The sellers start on mainnet without one deadline for the whole paid request (the owner,
   2026-12-22); it comes later, from 0167. Until then API Gateway can cut a request at 29 s after the
   payment landed: the buyer has paid and has no answer.

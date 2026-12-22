@@ -29,9 +29,16 @@ if (!secret) {
   console.error("BUYER_SECRET is required: an account holding USDC on the route's network");
   process.exit(2);
 }
-const { network } = PAYMENT[ROUTES[route as RouteName].service];
-if (network === "stellar:pubnet" && !process.env.MAINNET_RPC_URL) {
-  console.error("MAINNET_RPC_URL is required: the https URL of a mainnet Soroban RPC");
+const { network, explorer } = PAYMENT[ROUTES[route as RouteName].service];
+// The payment library refuses http, and a user name or password in the URL, with an error that
+// quotes the URL.
+if (
+  network === "stellar:pubnet" &&
+  !/^https:\/\/[^/?#@]+([/?#]|$)/.test(process.env.MAINNET_RPC_URL ?? "")
+) {
+  console.error(
+    "MAINNET_RPC_URL is required: the https URL of a mainnet Soroban RPC, with no user name or password",
+  );
   process.exit(2);
 }
 
@@ -43,7 +50,7 @@ if (bought.payment) {
   // The SDK holds a transaction only when the seller's answer named a settlement's hash.
   console.log(
     bought.payment.transaction
-      ? `transaction  https://stellar.expert/explorer/${network === "stellar:pubnet" ? "public" : "testnet"}/tx/${bought.payment.transaction}`
+      ? `transaction  https://stellar.expert/explorer/${explorer}/tx/${bought.payment.transaction}`
       : "transaction  none named: the seller's answer carried no settlement hash",
   );
 } else if (bought.error) {

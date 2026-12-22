@@ -152,8 +152,8 @@ The time limits are in the wrong order, so the answer with the hash never reache
   about 184 s. The order matters more than the length: the facilitator has to answer before the
   seller stops listening, and the seller before its gateway does. derived
 
-This is the "one deadline for the whole paid request" that 0196 asks for before a seller takes real
-USDC. The design sets the facilitator's budget, the repeat's wait and the seller's deadline together.
+This is the "one deadline for the whole paid request". The sellers start on mainnet without it (0196,
+the owner, 2026-12-22). The design sets the facilitator's budget, the repeat's wait and the seller's deadline together.
 
 ## A paid answer that never reaches the buyer (2026-12-22)
 

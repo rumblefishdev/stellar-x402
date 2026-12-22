@@ -1674,7 +1674,7 @@ Manager; the account comes back under the same address, so nothing is redeployed
 3. Check: the probe's next run logs `"ok":true`
    ([The sellers probe](monitoring.md#the-sellers-probe), with a run by hand), and the alarm
    returns to OK. Then pay one route for real, as a reader would: the MCP CLI's
-   `call_paid_http` on `https://api-testnet.sorobanscan.com/x402/v1/contracts/<id>/interface`, with a
+   `call_paid_http` on `https://api-testnet.sorobanscan.com/x402/v1/contracts/CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X/interface`, with a
    buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
 
 The script was last run on 2026-12-01 against a fresh testnet account

@@ -41,10 +41,12 @@ it("pays Prices API with mainnet USDC and SorobanScan with testnet USDC", () => 
     prices: {
       network: "stellar:pubnet",
       asset: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      explorer: "public",
     },
     sorobanscan: {
       network: "stellar:testnet",
       asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      explorer: "testnet",
     },
   });
 });

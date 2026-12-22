@@ -6,7 +6,8 @@
  *
  *   cd examples/pay-per-request && BUYER_SECRET=S… npx tsx test/live/pay-per-request.ts
  *
- * BUYER_SECRET             a testnet account holding at least 0.003 USDC
+ * BUYER_SECRET             a testnet account holding at least 0.004 USDC: the refused payment needs its
+ *                          price too, and spends nothing
  * SOROBANSCAN_API_URL      default https://api-testnet.sorobanscan.com
  * FACILITATOR_URL          the catalog to read, default https://x402-facilitator.sorobanscan.com
  * SOROBANSCAN_TRANSACTION  the transaction to buy; default: this run's first settlement
@@ -59,8 +60,8 @@ async function listed(resource: string): Promise<Json[]> {
 }
 
 /** The `payTo` of the seller's own terms: its unpaid 402's first offer. */
-async function payToOf(url: string, init?: RequestInit): Promise<unknown> {
-  const header = (await fetch(url, init)).headers.get("PAYMENT-REQUIRED");
+async function payToOf(url: string): Promise<unknown> {
+  const header = (await fetch(url)).headers.get("PAYMENT-REQUIRED");
   const terms = header ? (JSON.parse(Buffer.from(header, "base64").toString()) as Json) : {};
   return (list(terms.accepts)[0] as Json | undefined)?.payTo;
 }
@@ -99,12 +100,11 @@ async function paid(
   const onChain = transaction
     ? ((await (await fetch(`${HORIZON}/transactions/${transaction}`)).json()) as Json)
     : {};
-  const { service, price, listing, request } = ROUTES[route];
+  const { service, price, listing } = ROUTES[route];
   const resource = `${SERVICES[service]}${listing}`;
   const entries = transaction ? await listed(resource) : [];
   const accepts = list(entries[0]?.accepts)[0] as Json | undefined;
-  const { init } = request(args) as { init?: RequestInit };
-  const payTo = await payToOf(bought.url, init);
+  const payTo = await payToOf(bought.url);
   let body: Json = {};
   try {
     body = JSON.parse(bought.body ?? "{}") as Json;
