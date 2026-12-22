@@ -53,8 +53,12 @@ is final, success or failure, so a seller never refuses a resource for a payment
 - The loss case: the budget ends, the seller hears "pending, X", its one retry hears pending
   again, it serves nothing; X lands later and the payer has paid. #175 added one more way to reach
   "pending, X" (a hash stored just as the budget ended is now sent). derived
-- How often: mainnet x402 settlements, 725 of them, 2026-11: 99.7% landed within 4 ledgers
-  (about 20–24 s from signing), 2 took about 184 s. Ledgers average 5.6 s (explorer database).
+- How often: mainnet x402 settlements, 725 of them, 2026-11: 99.7% landed within 4 ledgers of the
+  facilitator building the transaction, not of the payer signing. Measured again on 2026-12-22,
+  1,111 `exact` payments since 2026-07: from the build, 99.4% within 10 s and 99.8% within 30 s, 2
+  took about 184 s; from the signing, inferred from the expiry (1,103 of them), 76% within 15 s,
+  95% within 20 s, 98.5% within 30 s, the longest 110 s. Payments that never landed can't be seen
+  this way. Ledgers average 5.0 s over the last 30 days (explorer database).
   Our own count of budget answers (`settlement_budget_exhausted_total`) is not measured yet.
   measured
 
