@@ -33,7 +33,6 @@ import { createSearchCardRewrite } from "./catalog/search-cards.js";
 import { createSearchVectors, type SearchVectors } from "./catalog/search-vectors.js";
 import { reportLines, parseHosts, seedHosts } from "./catalog/seed.js";
 import {
-  accountsSpend,
   parseAccountPlansConfig,
   parseConfig,
   parseMigrateConfig,
@@ -643,7 +642,6 @@ export function compose(
       drain,
       signerState: signer.state,
       embedder,
-      ...(checks.upto && { uptoReceiverAuthorizers: checks.upto.receiverAuthorizers }),
     },
     cataloger,
     metrics: root,
@@ -756,11 +754,7 @@ export async function main(
       spend: stores.spend,
       rateLimits: stores.rateLimits,
       catalogAttempts: stores.catalogAttempts,
-      // A month where an account's quota can count (review of #393, decision 10).
-      spendWindowMs: longestSpendWindowMs(
-        config.spend.windowMs,
-        accountsSpend(config.network, config.upto.verify),
-      ),
+      spendWindowMs: longestSpendWindowMs(config.spend.windowMs),
       rateLimitWindowMs: config.http.rateLimit.windowMs,
       logger,
       metrics,

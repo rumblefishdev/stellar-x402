@@ -14,7 +14,7 @@ export interface SellerConfig {
   payTo: string;
   /** Facilitator that verifies and settles them; this project's by default. */
   facilitatorUrl?: string;
-  /** The facilitator's API key, sent on /verify and /settle; pubnet requires one, testnet none. */
+  /** The facilitator's API key, sent on /verify and /settle; both Stellar networks require one. */
   apiKey?: string;
   /**
    * Where the catalog's answer after each settlement, and the reason for each refused payment, are

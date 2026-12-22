@@ -48,37 +48,36 @@ document too.
 
 ## Callers and rate limits
 
-Every route is open on testnet: no caller authenticates, and an API key is ignored. A `/verify`
-or `/settle` request for `stellar:pubnet` requires one (0105, "API keys on pubnet" below);
-`/supported` and `/discovery/*` are open on every network. `/verify` and `/settle` send no CORS
+A `/verify` or `/settle` request requires an API key on testnet and pubnet alike (0105, "API keys"
+below); `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
 `{"error":"too_many_requests"}` with `Retry-After` in seconds; the other routes still answer.
 Every request that reaches the facilitator counts, a malformed or oversized one too. Two refusals
-count nowhere: a pubnet request without a valid API key, and a `/settle` that a stopping process, or
+count nowhere: a request without a valid API key, and a `/settle` that a stopping process, or
 one without the lease, answers with a 503. `/supported` has no limit.
 
 | Setting                | Default  | Meaning                                                                             |
 | ---------------------- | -------- | ----------------------------------------------------------------------------------- |
 | `RATE_LIMIT_WINDOW_MS` | 60 000   | the window, aligned to the clock: every count starts again at its end               |
-| `RATE_LIMIT_VERIFY`    | 600      | `/verify` requests per window and client                                            |
-| `RATE_LIMIT_SETTLE`    | 600      | `/settle` requests per window and client; at least `/verify`'s                      |
+| `RATE_LIMIT_VERIFY`    | 120      | `/verify` requests per window and client                                            |
+| `RATE_LIMIT_SETTLE`    | 120      | `/settle` requests per window and client; at least `/verify`'s                      |
 | `RATE_LIMIT_DISCOVERY` | 120      | `/discovery/*` requests per window and client                                       |
 | `BODY_LIMIT_BYTES`     | 65 536   | a larger request body is a 413                                                      |
 | `CLIENT_IP`            | required | `cloudflare`: the `CF-Connecting-IP` header; `socket`: the connection's own address |
 
-- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle` for pubnet, where
+- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle`, where
   it is the API key's owner. The seller's server calls `/verify` and `/settle`
-  for all of its buyers, so a budget is a budget per seller: a seller above about 10 paid requests
-  a second needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
+  for all of its buyers, so a budget is a budget per seller: a seller above 120 paid requests
+  a minute needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
   settles after serving: a payment refused there was work given away. The spend budgets (AD-18),
   not these, bound the fees the facilitator pays.
-- **Sellers on Cloudflare Workers share one budget.** A Worker's request to another Cloudflare
-  zone arrives with `CF-Connecting-IP: 2a06:98c0:3600::103` for every Worker, and sellers behind
+- **Callers on Cloudflare Workers share one `/discovery/*` budget.** A Worker's request to another Cloudflare
+  zone arrives with `CF-Connecting-IP: 2a06:98c0:3600::103` for every Worker, and callers behind
   one cloud NAT share its address the same way. One of them over the budget gets the others a 429
-  until the window ends. On testnet this is accepted (0060), since a key is ignored there; on
-  pubnet a caller is counted by its API key's owner, wherever its requests come from (0105).
+  until the window ends (0060). On `/verify` and `/settle` a caller is counted by its API key's
+  owner, wherever its requests come from (0105).
 - **`/verify` and `/settle` read the body before they count the request**, since the body names
   the network and the network decides what the request is counted under. A client over its budget
   is answered after its body was read and parsed, at most `BODY_LIMIT_BYTES` of it. A body that
@@ -97,19 +96,16 @@ one without the lease, answers with a 503. `/supported` has no limit.
   window's end, and every blocked client is released at the same moment.
 - **The counters live in the store** (`rate_limits`). A store error is a 500,
   logged. A client over its budget is answered from the process until its window ends, without a
-  store write. On pubnet its key is looked up first, so each such request still costs one read of
+  store write. On `/verify` and `/settle` its key is looked up first, so each such request still costs one read of
   the key registry.
 
-### API keys on pubnet
+### API keys
 
-A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:pubnet` must
-carry an API key (ADR 0007's amendment of 2026-11-03, task 0105). A request for any other network
-needs none, and its `Authorization` header is not read at all, so testnet answers a caller with a
-key, without one and with a made-up one alike. One exception: with `UPTO_VERIFY` on, a `/settle`
-of a facilitator-delegated `upto` payment needs a key on testnet too, and gets 401
-`missing_api_key` without one, since only the payTo's owner may set its amount (ADR 0018 decision
-6, "Facilitator-delegated mode" below). Its `/verify` stays keyless. The rule follows the network the request names,
-not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
+A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
+`stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
+0105). One key is for both networks; until they share a registry (task 0196), each reads its own,
+and the portal writes testnet's alone, so its keys work on testnet only. The rule follows the network
+the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:
@@ -145,14 +141,14 @@ not `NETWORK`, so it holds in whichever network's process gets the request (ADR 
   facilitator never reads that table.
 - **A key has an owner**, `<kind>:<id>`: `operator:<name>` for a key the operator issues by hand,
   `discord:<id>` for one the portal issues (0106). An owner has one active key at a time. The rate
-  limiter counts a pubnet request under its owner (`settle:key:operator:acme`), with the same
+  limiter counts such a request under its owner (`settle:key:operator:acme`), with the same
   budgets as an IP's, and `/settle` hands the owner to the spend policy, which counts the
   settlement in the owner's account ("Accounts and plans" below). Both counts are the owner's,
   not the key's: a replaced key continues them.
   The `verified`, `settled` and `rate_limited` log lines name the owner (`caller`, `owner`); no
   line carries a key or its hash.
 - **A revocation holds from the next request**, on every instance: the registry is read on each
-  pubnet request, one primary-key lookup on a pool of its own, and nothing caches it. If the
+  `/verify` and `/settle`, one primary-key lookup on a pool of its own, and nothing caches it. If the
   registry can't be read the answer is a 500 and nothing is let in.
 - **The operator's script** issues, revokes and lists keys by hand, over the same registry the
   portal will write, and sets an account's plan ("Accounts and plans" below). It needs only
@@ -223,11 +219,8 @@ Every budget sums the fees of one rolling window, `SPEND_WINDOW_MS` (24 h). A kn
 configured SAC: USDC on its network. Every other token, a self-issued SAC as much as a wasm token,
 is an other asset: anyone can mint one, so it gets the low tier. This limits spend, not acceptance:
 any SEP-41 token still settles. The payer, `payTo`, asset and tier budgets are for a settlement
-without an API key, every testnet one but a facilitator-delegated `upto` one; a settlement with a
-key counts in its account, `free` and `global` instead ("Accounts and plans" below). With
-`UPTO_VERIFY` on, testnet has such settlements too, so there as on pubnet the spend rows are kept
-for a month, for the account's quota, and `SPEND_FREE_STROOPS` must be at most
-`SPEND_GLOBAL_STROOPS`.
+without an API key, which neither network takes any more; a settlement with a key counts in its
+account, `free` and `global` instead ("Accounts and plans" below).
 
 | Setting                         | Default     | XLM | Budget                                                                                                |
 | ------------------------------- | ----------- | --- | ----------------------------------------------------------------------------------------------------- |
@@ -237,7 +230,7 @@ for a month, for the account's quota, and `SPEND_FREE_STROOPS` must be at most
 | `SPEND_PER_ASSET_STROOPS`       | 250 000 000 | 25  | one known asset                                                                                       |
 | `SPEND_PER_ASSET_OTHER_STROOPS` | 20 000 000  | 2   | one other asset                                                                                       |
 | `SPEND_TIER_OTHER_STROOPS`      | 100 000 000 | 10  | every other asset together, so junk tokens can't use up `global`                                      |
-| `SPEND_FREE_STROOPS`            | 250 000 000 | 25  | every account on the free plan together (0107); at most `global` where a key is required              |
+| `SPEND_FREE_STROOPS`            | 250 000 000 | 25  | every account on the free plan together (0107); at most `global`                                      |
 | `SPEND_FLOOR_STROOPS`           | 50 000 000  | 5   | not a budget: `/settle` refuses while the fee account can spend less (ADR 0013)                       |
 | `SPEND_BALANCE_INTERVAL_MS`     | 30 000      |     | how often the fee account's balance is read; a reading 10 intervals old (at least 5 min) fails closed |
 | `SPEND_WINDOW_MS`               | 86 400 000  |     | the window of every budget                                                                            |
@@ -251,7 +244,7 @@ longer read; a leftover one refuses to start, like `STORE`.
 
 ### Accounts and plans
 
-On a network that requires an API key (pubnet), a settlement counts in its caller's account, the
+On testnet and pubnet, which require an API key, a settlement counts in its caller's account, the
 key's owner, and not in the payer, `payTo`, asset or tier budgets: another caller's payments could
 fill those for this one (task 0107, [ADR 0007](../../docs/adr/0007-fee-abuse-containment.md)'s
 amendment of 2026-11-23). Its limits, narrowest first:
@@ -291,8 +284,7 @@ amendment of 2026-11-23). Its limits, narrowest first:
 - **`global` holds `free` and every raised account's fee budget** (0107 decision 5): then no
   account, attacked or with a leaked key, takes more than its own budget for 24 h from the others,
   and `global` is a backstop that doesn't fill. The config checks only that `SPEND_FREE_STROOPS`
-  is at most `SPEND_GLOBAL_STROOPS`, and only on a network that requires a key, the one network
-  where anything counts in `free`; the rest is the operator's check when granting a plan
+  is at most `SPEND_GLOBAL_STROOPS`; the rest is the operator's check when granting a plan
   ([runbook](../../docs/runbook.md), "Account plans"). At the defaults `global` keeps 25 XLM per
   24 h beside `free`: ten `basic` accounts, or two `pro` and two `basic`.
 - **Whoever's request sends the payment pays for it.** A reopened payment (a repeat after a
@@ -302,7 +294,7 @@ amendment of 2026-11-23). Its limits, narrowest first:
   was reopened. A spend refusal, quota included, doesn't reopen.
 - **The plan is read with each settlement**, from the registry's pool. A read that fails refuses
   as the store does, `settle_exact_stellar_spend_store_unavailable`, and is counted under `op`
-  `plan`. A pubnet settlement with no caller is refused with `settle_exact_stellar_refused`,
+  `plan`. A settlement with no caller is refused with `settle_exact_stellar_refused`,
   logged as `spend_caller_missing` (error): only `/settle` settles, and it always passes the
   caller, so only a bug can send one.
 - **The count runs under `global`'s lock**, so it is every reserve's wait. Measured with 100,000
@@ -346,13 +338,13 @@ The policy is fixed in code (`src/spend/policy.ts`), not config.
 payment is ended and nothing was sent. A spend reason names the narrowest budget that is full,
 never an address or an amount, and only the monthly quota a reset time. What to do:
 
-- `…_quota_exhausted` (pubnet): your account has used its plan's payments this month.
+- `…_quota_exhausted`: your account has used its plan's payments this month.
   `errorMessage` says how many and until when, and `extra.resetsAt` is that instant, the next
   month's start (`2026-12-01T00:00:00Z`). Your account settles again from then, or once the
   operator raises its plan: write to us. A buyer then signs a new payment, as below.
-- `…_spend_limit_account` (pubnet): your account's fee budget for the last 24 h is used up: its
+- `…_spend_limit_account`: your account's fee budget for the last 24 h is used up: its
   payments cost more than usual, which a buyer's wallet can cause. It frees up as the 24 h roll.
-- `…_spend_limit_free` (pubnet): every account on the free plan together has used the free
+- `…_spend_limit_free`: every account on the free plan together has used the free
   plan's budget for the last 24 h. An account on a raised plan still settles.
 - `…_spend_limit_payer`: that buyer has used its budget for the window. Ask it to pay again later.
 - `…_spend_limit_pay_to`: your `payTo`'s budget in this asset is full. It counts the fees of
@@ -386,8 +378,8 @@ so 13 payers take about two hours; about 50 payers and 50 channels take half an 
 succeeds, so no breaker opens, and USDC is then refused for every seller until the window rolls.
 The loss stops at 25 XLM for USDC and 10 XLM for other tokens per window. That bounds the rate,
 not the sum: an attack kept up for under three days takes the float from 100 XLM to its 5 XLM floor,
-and `facilitator_underfunded` then refuses every payment until a top-up. This is accepted on
-testnet. On pubnet a settlement counts in its caller's account, `free` and `global`, never in
+and `facilitator_underfunded` then refuses every payment until a top-up. That was testnet
+while it took no API key. A settlement with a key counts in its caller's account, `free` and `global`, never in
 `asset:` or `tier:other` ("Accounts and plans"), so the same attack needs many Discord accounts
 and fills only `free`: see the threat model, "Shared budget exhaustion by Sybil self-payments".
 
@@ -395,13 +387,13 @@ The signal is `spend_budget_nearing` (warn, counted in `spend_budget_nearing_tot
 80 %. It fires for every budget but an account's; for this attack, watch `asset`, `other`, `free`
 and `global`. Then:
 
-1. Look at the settlements of the last hours: the `settled` log lines name each payer, and on
-   pubnet the caller's `owner`, and the `settlements` table holds each payment's `payTo` and
+1. Look at the settlements of the last hours: the `settled` log lines name each payer and the
+   caller's `owner`, and the `settlements` table holds each payment's `payTo` and
    amount (`payment_requirements`). An attack looks like many new payers paying few `payTo`s in
-   1-unit amounts, on pubnet under many owners. Real traffic looks like many `payTo`s and the
+   1-unit amounts, under many owners. Real traffic looks like many `payTo`s and the
    prices their resources ask.
-2. If it is real traffic, raise the budget (`SPEND_PER_ASSET_STROOPS`, on pubnet
-   `SPEND_FREE_STROOPS`, or `SPEND_GLOBAL_STROOPS`) and restart. A higher budget is a higher
+2. If it is real traffic, raise the budget (`SPEND_FREE_STROOPS` or
+   `SPEND_GLOBAL_STROOPS`) and restart. A higher budget is a higher
    worst-case loss per window: keep `global` below the float less its alarm, and top up the float
    to match.
 3. If it is an attack, raising the budget only raises what it costs us. Leave it: the window rolls
@@ -774,12 +766,11 @@ A **facilitator-delegated** payment (`extra.receiverAuthorizer` is the fee accou
 slice 4) settles the same way, with three differences:
 
 - **Only the payTo's owner sets the amount** (ADR 0018). Here the facilitator signs the receiver
-  authorization itself, so the chain proves nothing about who chose the amount. `/settle` needs an
-  API key on testnet too, for these payments only (`admit`: 401 `missing_api_key` without one),
-  and the key's owner must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
+  authorization itself, so the chain proves nothing about who chose the amount. The owner of
+  `/settle`'s API key must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
   client with its own key included, is refused `settle_upto_stellar_caller_not_payto_owner` before
   the record lookup, and nothing is recorded, so the seller's own call settles after it. `/verify`
-  needs no key, but refuses an offer whose `payTo` has no link that counts here (none, or an
+  refuses an offer whose `payTo` has no link that counts here (none, or an
   operator's link off testnet) with `invalid_upto_stellar_payto_not_linked`, so a seller can't
   serve a payment it could never settle: link first, then serve. A link store that doesn't answer
   is a 503.
@@ -851,7 +842,7 @@ unlocks one response.
 | `settle_exact_stellar_fee_exceeds_maximum`           | an earlier hash, if any | the network fee rose above the facilitator's ceiling                                                                                                                                             | after `extra.expirationLedger` (see below), sign a new payment                                            |
 | `settle_exact_stellar_signature_expiration_too_soon` | an earlier hash, if any | the auth expires before the pool could land it                                                                                                                                                   | sign a new payment with a longer `maxTimeoutSeconds`, as below                                            |
 | `settle_upto_stellar_signature_expiration_too_soon`  | an earlier hash, if any | `upto`: the transaction's bound came within 2 ledgers while the call waited; nothing new was sent                                                                                                | repeat while `extra.retryable`; self-managed, the seller first signs its entry again, later expiry        |
-| `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: no key, or the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                              | the payTo's owner settles with its own key                                                                |
+| `settle_upto_stellar_caller_not_payto_owner`         | —                       | `upto`, facilitator-delegated: the key's owner isn't linked to the offer's `payTo` (on pubnet, a link nobody proved doesn't count); nothing was recorded                                         | the payTo's owner settles with its own key                                                                |
 | `settle_upto_stellar_receiver_entry_refused`         | —                       | `upto`, facilitator-delegated: the fee account's signer refused its entry's shape, a bug of ours or an attack; nothing was sent, and it never reopens                                            | sign a new payment; report it, as `upto_receiver_entry_refused_total` counts it                           |
 | `settle_exact_stellar_simulation_failed`             | an earlier hash, if any | the settlement's simulation failed, e.g. the payer's balance                                                                                                                                     | check the payer, then sign a new payment as below                                                         |
 | `settle_exact_stellar_unexpected_balance_changes`    | an earlier hash, if any | the transaction moves something other than the one payment                                                                                                                                       | refuse: the payment is malformed; any corrected one as below                                              |
@@ -862,9 +853,9 @@ unlocks one response.
 | `settle_exact_stellar_spend_limit_asset`             | —                       | this asset used its fee budget for the window                                                                                                                                                    | sign a new payment in another asset, as below                                                             |
 | `settle_exact_stellar_spend_limit_other`             | —                       | all tokens but the known ones used their shared fee budget                                                                                                                                       | sign a new payment in a known asset (USDC), as below                                                      |
 | `settle_exact_stellar_spend_limit_global`            | —                       | the facilitator used its fee budget for the window                                                                                                                                               | wait, or use another facilitator; a new payment as below                                                  |
-| `settle_exact_stellar_quota_exhausted`               | —                       | your account used its plan's payments this month (pubnet); `extra.resetsAt` is when it resets                                                                                                    | from `extra.resetsAt`, or once the operator raises your plan, a new payment as below                      |
-| `settle_exact_stellar_spend_limit_account`           | —                       | your account's fees used its plan's fee budget for the last 24 h (pubnet)                                                                                                                        | wait for the 24 h to roll; a new payment as below                                                         |
-| `settle_exact_stellar_spend_limit_free`              | —                       | the free plan's accounts together used their shared fee budget for the last 24 h (pubnet)                                                                                                        | wait, or ask the operator for a higher plan; a new payment as below                                       |
+| `settle_exact_stellar_quota_exhausted`               | —                       | your account used its plan's payments this month; `extra.resetsAt` is when it resets                                                                                                             | from `extra.resetsAt`, or once the operator raises your plan, a new payment as below                      |
+| `settle_exact_stellar_spend_limit_account`           | —                       | your account's fees used its plan's fee budget for the last 24 h                                                                                                                                 | wait for the 24 h to roll; a new payment as below                                                         |
+| `settle_exact_stellar_spend_limit_free`              | —                       | the free plan's accounts together used their shared fee budget for the last 24 h                                                                                                                 | wait, or ask the operator for a higher plan; a new payment as below                                       |
 | `settle_exact_stellar_breaker_open_payer`            | —                       | this payer's settlements failed on chain too often                                                                                                                                               | the buyer waits, then signs a new payment as below                                                        |
 | `settle_exact_stellar_breaker_open_pay_to`           | —                       | settlements to this `payTo` failed on chain too often                                                                                                                                            | wait, and check what fails with the operator                                                              |
 | `settle_exact_stellar_breaker_open_asset`            | —                       | this token's settlements failed on chain too often                                                                                                                                               | sign a new payment in another asset, as below                                                             |

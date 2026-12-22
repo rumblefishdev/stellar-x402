@@ -229,7 +229,7 @@ describe("createSpendPolicy beforeSubmit", () => {
     const ctx = context();
 
     expect(await policy.beforeSubmit(ctx)).toEqual({ allow: true });
-    // Testnet takes no API key: 0024's scopes, and no account is read.
+    // Without a caller: 0024's scopes, and no account is read.
     expect(reservations.map((reservation) => reservation.limits)).toEqual([
       [
         { scope: `payer:${ctx.payer}`, maxStroops: 20_000_000n, windowMs: WINDOW_MS },

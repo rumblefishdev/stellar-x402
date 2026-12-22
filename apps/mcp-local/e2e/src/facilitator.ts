@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks, rpc } from "@stellar/stellar-sdk";
@@ -8,6 +8,7 @@ import { startSearchModel } from "../../../facilitator/test/search-model.js";
 import { friendbot } from "./horizon.js";
 
 const SERVER = fileURLToPath(new URL("../../../facilitator/dist/server.js", import.meta.url));
+const KEYS = fileURLToPath(new URL("../../../facilitator/dist/keys.js", import.meta.url));
 const RPC_URL = "https://soroban-testnet.stellar.org";
 
 /**
@@ -63,8 +64,16 @@ export async function startFacilitator(databaseUrl: string) {
     child.stderr.on("data", read);
     child.on("exit", (code) => reject(new Error(`facilitator exited ${code}: ${output}`)));
   });
+  // The example seller's API key, issued by the operator's script: `/verify` and `/settle` need one.
+  const issued = execFileSync(process.execPath, [KEYS, "issue", "e2e"], {
+    env: { DATABASE_URL: databaseUrl },
+    encoding: "utf8",
+  });
+  const apiKey = /^key: (.+)$/m.exec(issued)?.[1];
+  if (!apiKey) throw new Error("the key script printed no key");
   return {
     url,
+    apiKey,
     async stop() {
       if (child.exitCode === null) {
         child.kill();

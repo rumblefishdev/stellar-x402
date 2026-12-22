@@ -11,7 +11,7 @@
  * The route must not be listed yet: serve the example behind a new tunnel, whose URL no payment
  * has listed.
  *
- *   cd examples/http-api && SELLER_ADDRESS=G… pnpm dev          # one terminal
+ *   cd examples/http-api && SELLER_ADDRESS=G… X402_API_KEY=x402_… pnpm dev   # one terminal
  *   cloudflared tunnel --url http://localhost:4021               # another
  *   SELLER_URL='https://….trycloudflare.com/weather?city=Warsaw' \
  *     SELLER_SECRET=S… BUYER_SECRET=S… npx tsx test/live/self-payment.ts

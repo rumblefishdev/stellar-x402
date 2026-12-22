@@ -26,6 +26,9 @@
  *    which assumed 0021's 152,649-stroop first fee; a first test-token payment now costs ~26,000,
  *    and three fit in 300,000.
  *
+ * It sends no API key, so since testnet requires one (2026-12-15) every payment here is a 401. Its
+ * budget case can't be rerun with a key: a settlement with one counts in no payer budget (0107).
+ *
  * Env:
  *   DATABASE_URL     the PostgreSQL to use (default, also when blank: compose's,
  *                    `test/compose-database.ts`); each facilitator gets a new schema of its

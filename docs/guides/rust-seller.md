@@ -1,8 +1,8 @@
 # Sell an API call for a payment, in Rust
 
 A seller's first paid request on Stellar testnet: a Rust service that answers `402 Payment
-Required`, a buyer that pays it, and the payment settled on chain. It takes two testnet accounts
-and about fifteen minutes; nothing is installed but Rust.
+Required`, a buyer that pays it, and the payment settled on chain. It takes two testnet accounts,
+an API key and about fifteen minutes; nothing is installed but Rust.
 
 The service charges with [x402](https://www.x402.org). It signs nothing and holds no account's key:
 the buyer signs the payment, and a facilitator checks it, settles it and pays the network fee. This
@@ -98,11 +98,10 @@ SELLER_ADDRESS=G... cargo run
 The seller reads what the facilitator supports when it starts, and does not start with a mistyped
 address or a facilitator it cannot reach.
 
-**The facilitator's API key.** Testnet takes payments without one today, and mainnet needs one. Where
-the facilitator asks for a key, a payment without it is not settled: the buyer gets 402 again, with
-`(401)` and `missing_api_key` in the 402's `error`. Get a key at
-[sorobanscan.com/api](https://sorobanscan.com/api/) and start the seller with it; each network has
-its own keys:
+**The facilitator's API key.** Testnet and mainnet both need one. A payment without it is not
+settled: the buyer gets 402 again, with `(401)` and `missing_api_key` in the 402's `error`. Get a
+key at [sorobanscan.com/api](https://sorobanscan.com/api/) and start the seller with it. One key is for
+both networks; for now it works on testnet only:
 
 ```bash
 SELLER_ADDRESS=G... X402_API_KEY=x402_... cargo run

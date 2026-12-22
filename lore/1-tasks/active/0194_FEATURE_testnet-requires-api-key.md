@@ -34,6 +34,10 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 ## Context
 
 - A key sent early is harmless: testnet doesn't read it.
+- Decided 2026-12-15: the free plan is the same on both networks, and there is no transition period.
+  Decided 2026-12-21: one key is for both networks, once they share a registry (0196).
+- Facilitator-delegated `upto` already needed a key on testnet. With this rule that is no case of its
+  own, so #370 removes it from `admit`; only the payTo's owner still sets the amount.
 - The explorer's API: rumblefishdev/soroban-block-explorer#812 lets it send a key, off until its
   config names the key's secret (that repository's task 0698).
 - The Prices API: rumblefishdev/stellar-prices-api#461 does the same, off until the key's secret
@@ -42,7 +46,8 @@ sell on testnet and send no key, so they come first: otherwise their payments st
 ## Implementation
 
 1. Both APIs' changes merged, a testnet key issued for each, its secret created and the API deployed.
-2. `E2E_API_KEY` set as a secret of this repository before testnet requires a key; #370 makes the e2e
+2. `E2E_API_KEY` set as a secret of the GitHub environment `testnet-payment`, which only
+   `deploy/production` reaches, before testnet requires a key; #370 makes the e2e
    suite send it. Without it the `payment` jobs of the facilitator's and the router's deploys end in
    a 401, and no image gets the `paid on testnet` mark mainnet's deploy needs.
 3. #370: its conflict with `develop`, review, merge and a promotion.

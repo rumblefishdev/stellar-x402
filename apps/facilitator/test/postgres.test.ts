@@ -35,6 +35,7 @@ import { memoryMetrics } from "../src/metrics.js";
 import { SETTLE_REASONS } from "../src/settlement/reasons.js";
 import { createSettler, fingerprintOf, keyOf, type Submitter } from "../src/settlement/settle.js";
 import type { Check } from "../src/settlement/verify.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { transferPayload } from "./payment.js";
 import {
@@ -925,7 +926,8 @@ describe("PostgreSQL stores", () => {
   it("answers main()'s /settle from the PostgreSQL record", async () => {
     // A repeat is answered from its record before any check or RPC call, so only a `/settle` wired
     // to these stores gives this answer; on other stores it would start a new settlement.
-    const { settlements } = await stores();
+    const all = await stores();
+    const { settlements } = all;
     const requirements = {
       scheme: "exact",
       network: "stellar:testnet",
@@ -970,7 +972,7 @@ describe("PostgreSQL stores", () => {
       await app.reconciled;
       const response = await fetch(`http://127.0.0.1:${app.port}/settle`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await registeredKey(all)) },
         body: JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: requirements }),
       });
       expect(await response.json()).toEqual({

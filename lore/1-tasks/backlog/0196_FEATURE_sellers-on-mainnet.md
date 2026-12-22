@@ -103,11 +103,15 @@ Moved from 0171:
   No key is issued or revoked during the move. Decide how the rows are checked first: whoever broke
   into testnet's facilitator could have added a key or raised a plan there (threat model, "Router").
   Re-count the keys then.
+- The key `e2e`, which the deploys pay with on testnet, is revoked before that move and issued again
+  for testnet alone, or its row stays out of mainnet's copy: on mainnet it would spend real fees, up
+  to the free plan's 2 XLM a day, from a job that runs third-party packages.
 - The limit a minute goes from 600 to 120 for `/verify` and for `/settle`, on both networks. The
   monthly quota doesn't count `/verify`, so at 600 a free key could check without end. `pro`,
   100,000 payments a month, is 2 to 3 a minute on average. 120 isn't measured on our own traffic. It
-  is a setting, `RATE_LIMIT_VERIFY` and `RATE_LIMIT_SETTLE` in each network's `.env`, on testnet only
-  after #370: until then testnet counts by IP, which several sellers can share.
+  is the default of `RATE_LIMIT_VERIFY` and `RATE_LIMIT_SETTLE`, changed in #370: no compose file
+  passes either variable, so a value in `.env` would change nothing. It comes with the key because
+  without one testnet counts by IP, which several sellers can share.
 - An account has one plan for both networks, and each network counts its own payments: 1,000 on
   testnet take nothing from mainnet's 1,000.
 - Testnet requires a key before the common registry exists: first the two sellers' changes, then

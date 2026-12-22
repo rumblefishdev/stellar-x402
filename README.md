@@ -11,7 +11,7 @@ Status: live on Stellar testnet at `https://x402-facilitator.sorobanscan.com`: `
 ## Pay per request
 
 Two services we run sell data through this facilitator, one request at a time, to a caller with
-no API key and no account. It is a testnet preview: they take testnet USDC.
+no API key and no account: the key this facilitator asks for is the seller's. It is a testnet preview: they take testnet USDC.
 
 - **Prices API** (`prices-api.sorobanscan.com/x402/v1/…`): an asset's price for 0.001 USDC, its
   candles or a batch of prices for 0.005; XLM and USDC only.
@@ -31,7 +31,7 @@ and
 | ----------------------- | --------------------------------------------------------------------------- |
 | `apps/facilitator`      | HTTP service: `/verify`, `/settle`, `/supported`, `/health`, `/discovery/*` |
 | `apps/mcp-local`        | stdio MCP server: its tools (search, paid call), error codes and CLI        |
-| `apps/portal`           | the backend the API hub calls: a seller's pubnet API key                    |
+| `apps/portal`           | the backend the API hub calls: a seller's API key                           |
 | `apps/portal-web`       | the page at `sorobanscan.com/api/x402-facilitator/` (in progress)           |
 | `packages/api-keys`     | the API key registry: a key's form and hash, owners, PostgreSQL store       |
 | `packages/bazaar`       | catalog validation, storage, ranking and search                             |

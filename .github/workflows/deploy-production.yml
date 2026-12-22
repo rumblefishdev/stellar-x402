@@ -8,6 +8,9 @@
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-production.pub)
 #   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+#
+# The `testnet-payment` environment, deploy/production only, holds for the payment after the deploy:
+#   secrets.E2E_API_KEY     the facilitator's API key it pays with
 # The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
 # public repo's logs mask it.
 name: Deploy production
@@ -92,12 +95,14 @@ jobs:
 
   # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
   # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
-  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was
-  # down, re-run this job. A rollback skips it, as it skips the image job: an older digest keeps the
-  # mark it earned.
+  # accounts. If testnet or friendbot was down, re-run this job. A rollback skips it, as it skips the
+  # image job: an older digest keeps the mark it earned.
   payment:
     needs: [image, deploy]
     runs-on: ubuntu-24.04
+    # Holds E2E_API_KEY, the facilitator's API key for this payment, for deploy/production only. No
+    # reviewers: the deploy before it was approved.
+    environment: testnet-payment
     timeout-minutes: 15
     permissions:
       contents: read

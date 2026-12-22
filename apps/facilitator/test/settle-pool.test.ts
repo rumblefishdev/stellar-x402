@@ -26,6 +26,7 @@ import type { UpstreamSeams } from "../src/settlement/upstream.js";
 import { start } from "../src/start.js";
 import { payerScope } from "../src/spend/limits.js";
 import { BREAKERS } from "../src/spend/policy.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { transferPayload, usedNonces } from "./payment.js";
 
@@ -59,6 +60,9 @@ const FEE_CHARGED = 41_000n;
 /** The fee account's float (ADR 0013): 100 XLM. */
 const FLOAT = 1_000_000_000n;
 const BID = 1_000;
+
+/** The API key's owner, which `/settle` hands the settler. */
+const caller = { owner: "operator:acme" };
 
 const requirements: PaymentRequirements = {
   scheme: "exact",
@@ -636,7 +640,7 @@ describe("main()'s composition (compose)", () => {
       ...payload(fake.ledger + 30, { bazaar }),
       resource: { url: `${seller.url}/users/42` },
     } as PaymentPayload;
-    const settled = await deps.settle(local, requirements);
+    const settled = await deps.settle(local, requirements, undefined, caller);
     expect(settled.response).toMatchObject({ success: true });
     settled.afterResponse!();
     await cataloger.drain();
@@ -679,7 +683,7 @@ describe("main()'s composition (compose)", () => {
       ...payload(fake.ledger + 30, { bazaar }),
       resource: { url: `${seller.url}/users/42` },
     } as PaymentPayload;
-    const settled = await deps.settle(local, requirements);
+    const settled = await deps.settle(local, requirements, undefined, caller);
     expect(settled.response).toMatchObject({ success: true });
     settled.afterResponse!();
     await cataloger.drain();
@@ -701,7 +705,7 @@ describe("main()'s composition (compose)", () => {
 
   it("counts in memory without opts.metrics", async () => {
     const { deps, metrics, fake } = await composed();
-    const settled = await deps.settle(payload(fake.ledger + 30), requirements);
+    const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);
     expect(settled.response).toMatchObject({ success: true });
     expect(
       metrics.value("settlement_outcomes_total", {
@@ -712,11 +716,16 @@ describe("main()'s composition (compose)", () => {
       }),
     ).toBe(1);
   });
-  /** Posts `body` to the app's `route`; the JSON answer. */
-  const post = async (app: { port: number }, route: string, body: unknown) => {
+  /** Posts `body` to the app's `route` with the `authorization` header; the JSON answer. */
+  const post = async (
+    app: { port: number },
+    route: string,
+    body: unknown,
+    authorization: { authorization: string },
+  ) => {
     const response = await fetch(`http://127.0.0.1:${app.port}${route}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authorization },
       body: JSON.stringify(body),
     });
     return response.json();
@@ -730,7 +739,7 @@ describe("main()'s composition (compose)", () => {
 
   it("sends nothing from a process without the lease (0025 decision 22, 0071)", async () => {
     const { deps, fake } = await composed({}, { lease: false });
-    const settled = await deps.settle(payload(fake.ledger + 30), requirements);
+    const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);
     expect(settled.response).toMatchObject({ errorReason: SETTLE_REASONS.leaseLost });
     expect(fake.sent).toHaveLength(0);
   });
@@ -753,7 +762,7 @@ describe("main()'s composition (compose)", () => {
           ...payload(fake.ledger + 30, { bazaar }),
           resource: { url: `${seller.url}/users/42` },
         } as PaymentPayload;
-        const settled = await deps.settle(local, requirements);
+        const settled = await deps.settle(local, requirements, undefined, caller);
         expect(settled.response).toMatchObject({ success: true });
         expect(deps.extensionResponses(settled.record!)).toEqual({ bazaar: header });
         // The header came before any request to the seller.
@@ -803,7 +812,7 @@ describe("main()'s composition (compose)", () => {
       stateAtRelease = (await deps.stores.settlements.get(key))?.state;
       await releaseLease();
     });
-    expect((await deps.settle(pay, requirements)).response).toMatchObject({
+    expect((await deps.settle(pay, requirements, undefined, caller)).response).toMatchObject({
       success: false,
       errorReason: SETTLE_REASONS.pending,
     });
@@ -817,31 +826,30 @@ describe("main()'s composition (compose)", () => {
     expect(stateAtRelease).toBe("success");
   });
 
-  it("refuses a /settle over the payer's budget and sends nothing (0024)", async () => {
-    // The smallest budget the config takes holds one ceiling; an earlier settlement filled it.
+  it("refuses a /settle over the free plan's shared budget and sends nothing (0107)", async () => {
+    // The smallest budget the config takes holds one ceiling; another account's settlement filled it.
     const { deps, fake, metrics } = await composed({
-      SPEND_PER_PAYER_STROOPS: String(MAX_FEE),
+      SPEND_FREE_STROOPS: String(MAX_FEE),
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",
     });
-    const window = { maxStroops: BigInt(MAX_FEE), windowMs: 86_400_000 };
     await deps.stores.spend.reserve({
       id: "earlier",
       amount: BigInt(MAX_FEE),
-      // The test's asset is no known one, so the payer's scope is keyed by it.
-      limits: [{ scope: `payer:${payer}/${asset}`, ...window }],
+      limits: [{ scope: "free", maxStroops: BigInt(MAX_FEE), windowMs: 86_400_000 }],
       now: Date.now(),
     });
     const app = await start(deps);
     try {
-      expect(await post(app, "/settle", request(payload(fake.ledger + 30)))).toMatchObject({
+      const key = await registeredKey(deps.stores);
+      expect(await post(app, "/settle", request(payload(fake.ledger + 30)), key)).toMatchObject({
         success: false,
-        errorReason: SETTLE_REASONS.spendLimitPayer,
+        errorReason: SETTLE_REASONS.spendLimitFree,
       });
       expect(fake.sent).toHaveLength(0);
       expect(
         metrics.value("spend_refused_total", {
-          reason: SETTLE_REASONS.spendLimitPayer,
+          reason: SETTLE_REASONS.spendLimitFree,
           network: "stellar:testnet",
         }),
       ).toBe(1);
@@ -856,54 +864,25 @@ describe("main()'s composition (compose)", () => {
       scopes.map((scope) => deps.stores.spend.used(scope as SpendScope, 86_400_000, Date.now())),
     );
 
-  it("commits the fee a settlement paid to the budgets (0024)", async () => {
-    const { deps, fake } = await composed();
-    const settled = await deps.settle(payload(fake.ledger + 30), requirements);
-    expect(settled.response).toMatchObject({ success: true });
-    // Reserved at the ceiling, then lowered to the fee charged once the record is final, in
-    // every budget of an other-tier token.
-    const scopes = [
-      `payer:${payer}/${asset}`,
-      `payTo:${payTo}/${asset}`,
-      `asset:${asset}`,
-      "tier:other",
-      "global",
-    ];
-    await vi.waitFor(async () => {
-      expect(await usedIn(deps, scopes)).toEqual(scopes.map(() => FEE_CHARGED));
-    });
-  });
-
-  it("counts a USDC settlement in the known tier's budgets, not tier:other (0024)", async () => {
+  it("settles a keyed USDC payment past full payer, payTo and asset budgets, and counts nothing in them (0107)", async () => {
     const usdc = getUsdcAddress("stellar:testnet");
     const known = { ...requirements, asset: usdc };
-    const { deps, fake } = await composed();
-    fake.token = usdc;
-    const pay = transferPayload(
-      { payer, payTo, requirements: known },
-      fake.ledger + 30,
-      undefined,
-      String(++nonces),
-    );
-    expect((await deps.settle(pay, known)).response).toMatchObject({ success: true });
-    const knownScopes = [`payer:${payer}`, `payTo:${payTo}`, `asset:${usdc}`, "global"];
-    const otherScopes = ["tier:other", `payer:${payer}/${usdc}`, `payTo:${payTo}/${usdc}`];
-    await vi.waitFor(async () => {
-      expect(await usedIn(deps, knownScopes)).toEqual(knownScopes.map(() => FEE_CHARGED));
+    // One ceiling in each budget of keyless traffic, and each already full.
+    const { deps, fake } = await composed({
+      SPEND_PER_PAYER_STROOPS: String(MAX_FEE),
+      SPEND_PER_PAY_TO_STROOPS: String(MAX_FEE),
+      SPEND_PER_ASSET_STROOPS: String(MAX_FEE),
     });
-    expect(await usedIn(deps, otherScopes)).toEqual(otherScopes.map(() => 0n));
-  });
-
-  it("holds USDC to SPEND_PER_ASSET_STROOPS, the known tier's asset budget (0024)", async () => {
-    const usdc = getUsdcAddress("stellar:testnet");
-    const known = { ...requirements, asset: usdc };
-    // One ceiling for the known asset, the other tier's default above it.
-    const { deps, fake } = await composed({ SPEND_PER_ASSET_STROOPS: String(MAX_FEE) });
     fake.token = usdc;
+    const keyless: SpendScope[] = [`payer:${payer}`, `payTo:${payTo}`, `asset:${usdc}`];
     await deps.stores.spend.reserve({
       id: "earlier",
       amount: BigInt(MAX_FEE),
-      limits: [{ scope: `asset:${usdc}`, maxStroops: BigInt(MAX_FEE), windowMs: 86_400_000 }],
+      limits: keyless.map((scope) => ({
+        scope,
+        maxStroops: BigInt(MAX_FEE),
+        windowMs: 86_400_000,
+      })),
       now: Date.now(),
     });
     const pay = transferPayload(
@@ -912,22 +891,24 @@ describe("main()'s composition (compose)", () => {
       undefined,
       String(++nonces),
     );
-    expect((await deps.settle(pay, known)).response).toMatchObject({
-      success: false,
-      errorReason: SETTLE_REASONS.spendLimitAsset,
+    expect((await deps.settle(pay, known, undefined, caller)).response).toMatchObject({
+      success: true,
     });
-    expect(fake.sent).toHaveLength(0);
+    const counted = [`account:${caller.owner}`, "free", "global"];
+    await vi.waitFor(async () => {
+      expect(await usedIn(deps, counted)).toEqual(counted.map(() => FEE_CHARGED));
+    });
+    expect(await usedIn(deps, keyless)).toEqual(keyless.map(() => BigInt(MAX_FEE)));
   });
 
-  // 0157, from Oskar's review of #236: every other `compose()` test builds a testnet config, and
-  // reverting any of `plans`, `accountPlans` or `keyed` in `main.ts` passed the whole suite.
-  describe("on a network that requires an API key (0107)", () => {
-    const pubnet = "stellar:pubnet" as const;
+  // 0157, from Oskar's review of #236: reverting any of `plans`, `accountPlans` or `keyed` in
+  // `main.ts` passed the whole suite. Both networks require a key.
+  describe.each(["stellar:testnet", "stellar:pubnet"] as const)("on %s (0107)", (network) => {
     const OWNER = "discord:412345678901234567";
-    const keyedRequirements = { ...requirements, network: pubnet };
+    const keyedRequirements = { ...requirements, network };
     /** `ACCOUNT_PLANS` unlike the defaults: one free payment a month, where the default is 1,000. */
     const PLANS = "free:1:20000000,basic:10:25000000";
-    const keyed = () => composed({ ACCOUNT_PLANS: PLANS }, { network: pubnet });
+    const keyed = () => composed({ ACCOUNT_PLANS: PLANS }, { network });
     /** A payment sent to `/settle` with a key of `owner`'s, or with no caller at all. */
     const pay = (
       { deps, fake }: Awaited<ReturnType<typeof composed>>,
@@ -947,7 +928,8 @@ describe("main()'s composition (compose)", () => {
 
     it("counts a keyed settlement in its account, free and global alone (criterion 1)", async () => {
       const graph = await keyed();
-      expect((await pay(graph)).response).toMatchObject({ success: true, network: pubnet });
+      expect((await pay(graph)).response).toMatchObject({ success: true, network });
+      // Reserved at the ceiling, then lowered to the fee charged once the record is final (0024).
       const counted = [`account:${OWNER}`, "free", "global"];
       // The budgets of keyless traffic, which another key's payments could fill.
       const keyless = [
@@ -1003,7 +985,7 @@ describe("main()'s composition (compose)", () => {
     const { deps, fake } = await composed();
     fake.balances.set(facilitator.publicKey(), 1n);
     await deps.floor!.runOnce();
-    const settled = await deps.settle(payload(fake.ledger + 30), requirements);
+    const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);
     expect(settled.response).toMatchObject({
       success: false,
       errorReason: SETTLE_REASONS.facilitatorUnderfunded,
@@ -1015,20 +997,21 @@ describe("main()'s composition (compose)", () => {
     const { deps, fake, metrics } = await composed({ PORT: "0", LISTEN_HOST: "127.0.0.1" });
     const app = await start(deps);
     try {
+      const key = await registeredKey(deps.stores);
       const body = request(payload(fake.ledger + 30));
       await deps.stores.spend.openBreaker(
         payerScope(payer, asset, "other"),
         Date.now(),
         BREAKERS.payer.backoff,
       );
-      expect(await post(app, "/verify", body)).toMatchObject({
+      expect(await post(app, "/verify", body, key)).toMatchObject({
         isValid: false,
         invalidReason: SETTLE_REASONS.breakerOpenPayer,
         payer,
       });
       // `/verify` spends nothing, and `/settle` checks the breakers again, failing closed.
       vi.spyOn(deps.stores.spend, "breakersOpen").mockRejectedValue(new Error("store down"));
-      expect(await post(app, "/verify", body)).toMatchObject({ isValid: true });
+      expect(await post(app, "/verify", body, key)).toMatchObject({ isValid: true });
       expect(
         metrics.value("spend_store_failures_total", { op: "breaker", network: "stellar:testnet" }),
       ).toBe(1);
@@ -1051,7 +1034,7 @@ describe("main()'s composition (compose)", () => {
     });
     // The repeat gets the stored refusal without the checks, and so does `/settle`.
     expect(await deps.verify(p, requirements)).toMatchObject({ isValid: false, invalidReason });
-    expect((await deps.settle(p, requirements)).response).toMatchObject({
+    expect((await deps.settle(p, requirements, undefined, caller)).response).toMatchObject({
       success: false,
       errorReason: invalidReason,
     });
@@ -1063,7 +1046,9 @@ describe("main()'s composition (compose)", () => {
     const { deps, fake } = await composed();
     const p = payload(fake.ledger + 30);
     expect(await deps.verify(p, requirements)).toMatchObject({ isValid: true });
-    expect((await deps.settle(p, requirements)).response).toMatchObject({ success: true });
+    expect((await deps.settle(p, requirements, undefined, caller)).response).toMatchObject({
+      success: true,
+    });
     // The fee bump pays the bid once more than the inner transaction (CAP-15).
     const bump = fake.sent[0] as FeeBumpTransaction;
     expect(Number(bump.fee) - Number(bump.innerTransaction.fee)).toBe(1_000);

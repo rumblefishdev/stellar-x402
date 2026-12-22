@@ -46,7 +46,7 @@ from the crate to the chain through our facilitator.
 - Settle an `upto` payment on testnet from the crate through our facilitator (0140's first
   criterion) before anything is published.
 - Bring the crate up to date: the README's three notes that name 0015, the spec as it is then, the
-  `@x402/express` version its answers follow, and the API key on testnet if 0171 asks for one.
+  `@x402/express` version its answers follow, and the API key testnet requires (0171).
 - The owner's part (akot): the crates.io account that owns the crate, an API token in the
   repository's `crates-io` environment as `CARGO_REGISTRY_TOKEN`, and the environment's rules (who
   may release, tags `rust-v*` only).

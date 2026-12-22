@@ -16,6 +16,13 @@ export const FACILITATOR_URL = (
   process.env.E2E_FACILITATOR_URL || DEPLOYED_FACILITATOR_URL
 ).replace(/\/$/, "");
 
+/**
+ * The API key `/verify` and `/settle` need. Read from the shell only, so a key for the deployed
+ * facilitator doesn't follow `E2E_FACILITATOR_URL` to another one by itself.
+ */
+const apiKey = process.env.E2E_API_KEY;
+const keyHeader: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
+
 /** An HTTP answer: its status and its body, parsed when it is JSON. */
 export interface Answer<T = unknown> {
   status: number;
@@ -55,14 +62,14 @@ function paymentRequest(paymentPayload: PaymentPayload, paymentRequirements: Pay
   return { x402Version: 2, paymentPayload, paymentRequirements };
 }
 
-export const verify = (
-  payload: PaymentPayload,
-  requirements: PaymentRequirements,
-  headers?: Record<string, string>,
-) => call<VerifyResponse>("/verify", { body: paymentRequest(payload, requirements), headers });
+export const verify = (payload: PaymentPayload, requirements: PaymentRequirements) =>
+  call<VerifyResponse>("/verify", {
+    body: paymentRequest(payload, requirements),
+    headers: keyHeader,
+  });
 
-export const settle = (
-  payload: PaymentPayload,
-  requirements: PaymentRequirements,
-  headers?: Record<string, string>,
-) => call<SettleResponse>("/settle", { body: paymentRequest(payload, requirements), headers });
+export const settle = (payload: PaymentPayload, requirements: PaymentRequirements) =>
+  call<SettleResponse>("/settle", {
+    body: paymentRequest(payload, requirements),
+    headers: keyHeader,
+  });

@@ -242,9 +242,9 @@ resourceServer.onAfterVerify(async ({ result }) => {
 - **`createFacilitatorConfig({ apiKey?, url?, timeoutMs? })`** returns upstream's
   `FacilitatorConfig` for this project's facilitator (`FACILITATOR_URL`,
   `https://x402-facilitator.sorobanscan.com`, both networks). The key, from the portal, goes as
-  `Authorization: Bearer` on `/verify` and `/settle` only; pubnet requires one, testnet none. The
-  library reads no environment variable, and doesn't know the network, so a missing key on pubnet
-  shows at the first payment, as a 401.
+  `Authorization: Bearer` on `/verify` and `/settle` only; testnet and pubnet both require one. A key
+  from the portal is for both networks, and for now works on testnet only. The library reads no environment variable, so a missing key shows at the
+  first payment, as a 401.
 - **`readCatalogAnswer(result)`** reads the facilitator's answer about the route's Bazaar listing
   from a settlement: `processing` (taken for cataloging), `rejected` with its `reason`, or `none`.
   Whether the route was then cataloged isn't sent back: cataloging runs after the settlement's

@@ -37,6 +37,9 @@ const asset = StrKey.encodeContract(Buffer.alloc(32, 7));
 let payer = Keypair.random().publicKey();
 const payTo = Keypair.random().publicKey();
 
+/** The API key's owner, which `/settle` hands the settler. */
+const caller = { owner: "operator:acme" };
+
 const requirements: PaymentRequirements = {
   scheme: "exact",
   network: "stellar:testnet",
@@ -149,7 +152,7 @@ describe("a deploy that leaves a transaction open on a channel (0090)", () => {
     const app = await start(old, { shutdownDeadlineMs: 300 });
     const p1 = pay(fake, "11");
     const k1 = keyOf(p1, "stellar:testnet")!;
-    expect((await old.settle(p1, requirements)).response).toMatchObject({
+    expect((await old.settle(p1, requirements, undefined, caller)).response).toMatchObject({
       errorReason: SETTLE_REASONS.pending,
     });
     await app.close();
@@ -178,7 +181,7 @@ describe("a deploy that leaves a transaction open on a channel (0090)", () => {
 
       const p2 = pay(fake, "12");
       const k2 = keyOf(p2, "stellar:testnet")!;
-      await next.settle(p2, requirements);
+      await next.settle(p2, requirements, undefined, caller);
       const [sent] = await next.stores.settlements.attempts(k2);
       // Without the hold, `first` is the pool's first free channel.
       expect(sent).toMatchObject({ channel: second });

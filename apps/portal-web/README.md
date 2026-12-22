@@ -1,7 +1,7 @@
 # portal-web
 
 The facilitator's page, served at `https://sorobanscan.com/api/x402-facilitator/`: what the
-facilitator does and where a seller gets a pubnet API key (task 0106).
+facilitator does and where a seller gets an API key (task 0106).
 
 The landing page is the design, its text as designed. The search box only holds what is typed
 (the page does not call `/discovery/search` yet), and the key card on it shows the design's

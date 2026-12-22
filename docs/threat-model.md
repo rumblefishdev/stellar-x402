@@ -213,7 +213,7 @@ What each party must trust:
   from its own account (0107). On pubnet such a USDC payment has a fee of about 443,000 stroops
   and is charged about 382,000 (measured 2026-11-05 and 2026-11-23), where a typical settlement
   is charged 12,203, so rotating C-address `payTo`s can't make us pay a new USDC balance's rent.
-  Rent under the ceiling is still ours to pay. On pubnet each account's settlements also count in
+  Rent under the ceiling is still ours to pay. Each account's settlements also count in
   its plan's fee budget per 24 hours, and the free accounts' together in `free`, whatever the rent.
 - **Residual risk:** Rent depends on the entry's size and the length of the extension, so there
   is no fixed bound. When the token extends its own instance in the same settlement as the
@@ -391,8 +391,8 @@ Scope: the `exact` payer's auth entry and how long it stays landable (spine AD-6
 
 Scope: what `/settle` for `exact` can cost the facilitator, which pays every fee (AD-10), and the
 spend budgets and breakers that bound it (AD-18, [ADR 0007](adr/0007-fee-abuse-containment.md),
-task 0024). `/settle` accepts any SEP-41 token. On testnet it takes no API key; on pubnet it
-requires one (0105, "API keys" below).
+task 0024). `/settle` accepts any SEP-41 token. It requires an API
+key (0105, "API keys" below), on testnet too since 2026-12-15 (task 0171).
 
 ### Threats
 
@@ -500,13 +500,14 @@ requires one (0105, "API keys" below).
   rate, not the sum: kept up for under three days, the attack takes the float to its 5 XLM floor,
   and `/settle` then refuses everyone until a top-up.
   `spend_budget_nearing` fires at 80 % of a shared budget, and the facilitator README has a
-  runbook to tell an attack from real traffic. On pubnet `/verify` and `/settle` require an API
+  runbook to tell an attack from real traffic. `/verify` and `/settle` require an API
   key (0105), issued after Discord sign-in (0106), and a settlement counts in its caller's
   account, `free` and `global`, never in `asset:` or `tier:other` (0107), so USDC is no longer a
   lever there. A Discord account plays the part of an address, up to its plan: a free account
   stops at 1,000 payments a month or 2 XLM of fees in 24 hours, whichever comes first.
-- **Residual risk:** Accepted on testnet (decided by akot, 2026-10-30): the shared budgets bound
-  the loss, not availability. On pubnet the residual moves to the free tier (akot, 2026-11-23):
+- **Residual risk:** Accepted on testnet while it took no key (decided by akot, 2026-10-30): the
+  shared budgets bound the loss, not availability. With a key, which both
+  networks require, the residual moves to the free tier (akot, 2026-11-23):
   13 free accounts whose payments cost the ceiling fill `free` (25 XLM per 24 hours) and refuse
   every free account for a day, and about 30 keep it full for a month, since an account's month
   is at most 1,000 ceilings, 25 XLM. Accounts on a raised plan keep settling: they count in
@@ -527,16 +528,16 @@ requires one (0105, "API keys" below).
   count in `payTo:<address>/<token>`, so a junk token fills only that, never the seller's USDC
   budget. The USDC route stays bounded by `asset:USDC` and `global`, and `spend_budget_nearing`
   reports the `payTo` budget at 80 %.
-- **Residual risk:** The USDC route is accepted on testnet, as Sybil self-payments are: per-party
-  budgets bound one address, not one attacker. On pubnet it moves rather than closes (0107): a
+- **Residual risk:** Without a key the USDC route stays open, as Sybil self-payments do: per-party
+  budgets bound one address, not one attacker. With a key it moves rather than closes (0107): a
   settlement counts in its caller's account and no `payTo` budget, so another caller's key can't
   fill a seller's budget any more, but the seller's own key carries its buyers' payments, so a
   buyer can use up the seller's month ("A buyer uses up a seller's quota", under "API keys").
 
 ## API keys
 
-Scope: the API key a `/verify` or `/settle` request for `stellar:pubnet` must carry (AD-11,
-[ADR 0007](adr/0007-fee-abuse-containment.md)'s amendments of 2026-11-03 and 2026-11-13, task
+Scope: the API key a `/verify` or `/settle` request must carry, on either network (AD-11,
+[ADR 0007](adr/0007-fee-abuse-containment.md)'s amendments of 2026-11-03, 2026-11-13 and 2026-12-15, task
 0105), and its registry. A key says who calls, so the rate limiter and the account's quota and
 fee budget (0107) count a caller; it gives no right over anyone's funds, and a payment is still
 authorized only by its payer's signature. Who may get a key is the portal's rule (0106), not
@@ -603,15 +604,14 @@ covered here.
 
 #### Requests without a valid key, in bulk
 
-- **Attack:** Someone floods `/verify` and `/settle` with pubnet requests that carry no key, or a
+- **Attack:** Someone floods `/verify` and `/settle` with requests that carry no key, or a
   made-up one. A request refused for its key counts in no budget, so no 429 ever stops them: each
   costs a body read and parse of at most `BODY_LIMIT_BYTES` (64 KiB), and each made-up key of the
   right form one read of the registry.
 - **Mitigation:** A key of the wrong form is refused without a read. The read is one primary-key
   lookup on the registry's own pool of 3 connections, so the flood queues there and takes no
   connection from settlement, which runs on the main pool, or from the rate limiter's counters,
-  which have their own: a request on a network without keys, as every testnet payment is, doesn't
-  wait behind it. Nothing is verified or simulated for
+  which have their own. Nothing is verified or simulated for
   such a request, so it costs no RPC call and no fee. The facilitator is reachable only through
   Cloudflare (ADR 0011), whose rate rules are the place to stop a flood. The Free plan has one
   rate-limit rule for the whole `sorobanscan.com` zone, shared with sorobanscan and the Prices
@@ -619,10 +619,8 @@ covered here.
   Cloudflare gives no thresholds for it.
 - **Residual risk:** Accepted (akot, 2026-11-13). A real key is read from the registry like a
   made-up one, so while the flood keeps the registry's pool busy, every request with a key waits
-  behind it and may get a 500. The flood needs no pubnet: testnet's process reads the registry for a
-  body that names `stellar:pubnet`. The router answers such a body itself, but passes a compressed
-  one on unread. On testnet it holds up nobody, since no testnet payment waits for that read.
-  Counting these requests by IP would stop it, but one caller without a key could then lock out
+  behind it and may get a 500. Each network has a process and a database of its own, so a flood on
+  testnet holds up no mainnet payment. Counting these requests by IP would stop it, but one caller without a key could then lock out
   every seller behind its address, as sellers on Cloudflare Workers are (0060). A budget of their
   own for refused requests has the same fault if it is checked before the read, and spares no read
   if it is checked after; remembering unknown hashes stops only a repeated key, and a flood makes up
@@ -642,12 +640,12 @@ covered here.
 
 #### Naming another network to skip the key
 
-- **Attack:** A caller without a key names a network that needs none, or misspells
-  `stellar:pubnet`, in the hope of a pubnet settlement.
+- **Attack:** A caller without a key misspells the network, in the hope of a settlement that asks
+  for none.
 - **Mitigation:** The rule reads `paymentRequirements.network`, the field the checks and the
-  settlement run on: a request settles on pubnet only if that field is exactly `stellar:pubnet`,
-  and then it needs the key. Any other value is another network: `invalid_network` if the process
-  doesn't serve it, a testnet settlement if it does. A payload that names a network other than
+  settlement run on: a request settles only if that field is exactly the network its process serves,
+  `stellar:testnet` or `stellar:pubnet`, and then it needs that network's key. Any other value is
+  `invalid_network`. A payload that names a network other than
   its requirements' is refused by the checks (`network_mismatch`).
 - **Residual risk:** The rule holds as long as the network a settlement runs on comes from this
   field. The router (ADR 0016) also picks the network's facilitator by it, and a facilitator
@@ -692,7 +690,7 @@ covered here.
 
 - **Attack:** A client past its rate budget keeps sending. Before 0105 it got its 429 without the
   body being read; now `/verify` and `/settle` read the body first, since it names the network,
-  so each request costs a read and a JSON parse of at most 64 KiB. On pubnet a caller past its
+  so each request costs a read and a JSON parse of at most 64 KiB. A caller past its
   owner's budget costs a read of the key registry too: only the read names the owner, so it comes
   before the count.
 - **Mitigation:** The body limit bounds each request's cost, and a client over budget is still
@@ -825,20 +823,18 @@ plaintext.
 #### A break-in on testnet's facilitator reads sellers' API keys
 
 - **Attack:** A seller's client sends its key on every `/verify` and `/settle`, whatever the network
-  (`createAuthHeaders` in `@x402/core` isn't told the network). Testnet reads no key, but whoever
-  runs code in its container could collect the keys and use them on mainnet.
+  (`createAuthHeaders` in `@x402/core` isn't told the network). Whoever runs code in testnet's
+  container could collect the keys and use them on mainnet.
 - **Mitigation:** With `exact`, a key moves no funds: it spends its owner's budgets, and is revoked
-  as in "A key leaks". Testnet's container is read-only, has no capabilities and doesn't run as
+  as in "A key leaks". Until the networks share a registry (task 0196), the portal's keys aren't
+  valid on mainnet. Testnet's container is read-only, has no capabilities and doesn't run as
   root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
   network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be
   checked on the server itself, task 0171).
-- **Residual risk:** Accepted (2026-12-15): the router passes the key on to testnet too. Dropping it
-  there would stop only this one break-in, since root on the one server reads both networks, and
-  would break testnet's payments if testnet takes a key one day. Task 0171 decides that, and whether
-  each network gets keys of its own. That ends this risk only for a seller whose client sends
-  testnet no mainnet key: today's SDK client sends its one key whatever the network. A break-in can
-  also write to testnet's registry ("The registry or its backup is read"): a key added there would
-  reach mainnet with 0171's copy, unless the rows are checked first.
+- **Residual risk:** Accepted (2026-12-15): one key works on both networks (decided
+  2026-12-21), so once they share a registry, a key read on testnet works on mainnet too. A break-in
+  can also write to testnet's registry ("The registry or its backup is read"): a key added there would reach mainnet when those
+  rows move to the common registry, unless they are checked first (task 0196).
 
 #### Code runs in the router's container
 
