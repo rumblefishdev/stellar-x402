@@ -947,10 +947,10 @@ describe("main()'s composition (compose)", () => {
         owner === null ? undefined : { owner },
       );
 
-    it("links no contract payTo, since mainnet has no link verifier yet", async () => {
+    it("links a contract payTo only where a link verifier exists: not on mainnet yet", async () => {
       const { deps } = await keyed();
       expect(deps.links?.account).toBeTypeOf("function");
-      expect(deps.links?.contracts).toBeUndefined();
+      expect(deps.links?.contracts === undefined).toBe(network === "stellar:pubnet");
     });
 
     it("counts a keyed settlement in its account, free and global alone (criterion 1)", async () => {
