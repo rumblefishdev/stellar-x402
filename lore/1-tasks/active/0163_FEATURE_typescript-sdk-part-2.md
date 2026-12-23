@@ -51,8 +51,7 @@ proposal describes is complete.
 4. **`upto` helpers are our own, after the first npm release**, marked experimental, once 0015 lists
    `upto` in `/supported`. If 0015 is late, they move to a task of their own.
 5. **0192 comes before the npm release**, so that the peer dependencies match npm's latest.
-6. **Rumble Fish's npm scope**, not `@stellar-x402`. The package's name, `@rumblefishdev/stellar-x402`
-   as proposed, waits for the scope's owners.
+6. **Rumble Fish's npm scope**, not `@stellar-x402`: the package is `@rumblefishdev/stellar-x402`.
 
 ## Implementation Plan
 
