@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0205", "0206"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0201", "0202", "0205", "0206", "0211"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -148,6 +148,19 @@ history:
       in #393 (95396f6c); the testnet env needs checking for `free <= global` before the next
       deploy. Left: slice 5 (ADR 0018's owner proofs) and /supported, which waits on 0178 and
       0109. #391's review follow-ups are 0193.
+  - date: "2026-12-23"
+    status: active
+    who: okarcz
+    note: >
+      Slice 5 merged: #407 (a G payTo's SEP-53 link) and #416 (a contract payTo's link through the
+      verifier), both approved by Adam. Two fixes from his approval of #416 went in with it: an
+      entry with a muxed contract address answers 400 instead of 500, and testnet's compose passes
+      LINK_VERIFIER_CONTRACT_ID. #416 was merged by mistake with CI red: the compose line broke
+      deploy's parity test. #429 fixed it, and develop's CI is green again. Follow-ups: 0201 (three
+      points added), 0202, 0205, 0206 and 0211 (tests for muxed contract addresses in the payment
+      checks). Left: `upto` in /supported on testnet with its request in openapi.json. 0178 and 0109
+      are done, so what comes first is the testnet /verify with a C seller.
+      related_tasks += 0201, 0202, 0211.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
