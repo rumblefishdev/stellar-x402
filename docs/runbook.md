@@ -1391,11 +1391,11 @@ payment's deadline.
 2. **Decide whether this server stays.** A new key in an OpenBao that someone else can read is
    stolen the same way.
 
-   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-   | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, step B1's `revoke-prefix`, `destroy` and new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, step B1's `destroy` loop on `x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@testnet` again: step 1 stopped it, and it reads a new secret ID only at a start. |
-   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy", and every secret the server held rotated ([Credentials](#credentials)). Its OpenBao starts from the newest snapshot, which still holds the old key, and path A runs there ("From a clean server", at path A's end). If no snapshot holds the key, OpenBao's steps 1–6 with the two changes below, then path B from step B4.                                                                                                                              |
-   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step B1. Path B: no old key is left to move with.                                                                                                                                             |
+   | What happened                                                                                                                                     | Then                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+   | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | A secret ID or token seen outside the server, and OpenBao's audit log shows every signature came from the facilitator's token at its settle times | Not this section: the key wasn't used. OpenBao has no network (`network_mode: none`), so a credential can't sign from outside the server. Keep the accounts and cut off the one that leaked: testnet's secret ID or an AppRole token, [Cutting off one AppRole](#cutting-off-one-approle) with `cut=x402-testnet`, then step B1's new secret ID lines; a root token, by its accessor ([A lost shell](#openbao)); the snapshots' secret ID, the same with `cut=x402-snapshot`, then a new one with step 4 of "OpenBao snapshots → Setting it up". Then start `x402@testnet` again: step 1 stopped it, and it reads a new secret ID only at a start. |
+   | A signature the facilitator didn't make, root on the server, code in the facilitator's container, or you don't know                               | The server doesn't stay: whoever signed was on the server or in the container. Stop here: a clean server, set up with "Before the first deploy", and every secret the server held rotated ([Credentials](#credentials)). Its OpenBao starts from the newest snapshot, which still holds the old key, and path A runs there ("From a clean server", at path A's end). If no snapshot holds the key, OpenBao's steps 1–6 with the two changes below, then path B from step B4.                                                                                                                                                                       |
+   | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step B1. Path B: no old key is left to move with.                                                                                                                                                                                      |
 
    The backup secret lives in AWS, so it outlives any server: in the last two rows it already
    exists, and two of OpenBao's steps change:
@@ -1422,6 +1422,65 @@ payment's deadline.
    - **Then the snapshots' AppRole again:** "OpenBao snapshots → Setting it up", step 4. The old
      one went with the old storage, so every nightly snapshot fails until it runs.
 
+### Cutting off one AppRole
+
+Paths A and B use this, and so does step 2's first row. One OpenBao holds every network's AppRole,
+so only the named role is cut off: `sys/leases/revoke-prefix/auth/approle/login` would revoke
+mainnet's token too, and a facilitator keeps a refused token until 5 minutes before it expires, so
+mainnet's settlements would fail for up to 55 minutes (0099 decision 52).
+
+In a root shell with a root token and its `bao()` ([A new root token](#openbao)), one block per
+paste. `cut` is the role, which is also the name of its policy:
+
+```sh
+cut=x402-testnet
+```
+
+`tokens_of ROLE` prints the accessors of the tokens that hold the role's policy. It fails when it
+couldn't read one, so an empty answer can be trusted:
+
+```sh
+tokens_of() {
+  local all a bad=0
+  all=$(bao list -format=json auth/token/accessors </dev/null |
+    python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') || return 1
+  [ -n "$all" ] || return 1   # the root token's own is always there
+  for a in $all; do
+    bao write -format=json auth/token/lookup-accessor accessor=$a </dev/null |
+      policy=$1 python3 -c 'import json, os, sys; d = json.load(sys.stdin)["data"]; os.environ["policy"] in d["policies"] and print(d["accessor"])' ||
+      { echo "not read: $a" >&2; bad=1; }
+  done
+  return $bad
+}
+```
+
+The secret IDs first, so nobody logs in again between the two loops:
+
+```sh
+ids=$(bao list -format=json auth/approle/role/$cut/secret-id </dev/null |
+  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
+for a in $ids; do
+  bao write auth/approle/role/$cut/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
+done
+```
+
+Then the tokens it issued:
+
+```sh
+for a in $(tokens_of $cut); do
+  bao write auth/token/revoke-accessor accessor=$a </dev/null >/dev/null && echo "revoked $a"
+done
+```
+
+The check. The first line must list no secret ID, and the second must print `no token left`:
+
+```sh
+bao list auth/approle/role/$cut/secret-id </dev/null
+left=$(tokens_of $cut) && [ -z "$left" ] && echo "no token left" || echo "not done: $left"
+```
+
+`not read` is most likely a token that expired between the list and its lookup: run the block again.
+
 ### A: the move
 
 The old key moves what is still ours to a new key in one transaction, or two when the fee account
@@ -1444,22 +1503,25 @@ to A9. The facilitator's AppRole secret may be what leaked, so the move never us
 n=testnet
 NEW=stellar-$n-2
 role=x402-${NEW#stellar-}
+cut=x402-$n   # the old key's AppRole; on the second move x402-$n-2
 ```
 
-A2. **Cut off the old key's AppRole:** every token it issued revoked and every secret ID destroyed,
-so a leaked secret ID signs nothing more. It gets no new secret ID: the facilitator moves to
-the new key's AppRole in A6.
+A2. **Cut off the old key's AppRole:** [Cutting off one AppRole](#cutting-off-one-approle), with
+A1's `cut`, so a leaked secret ID or token signs nothing more. It gets no new secret ID: the
+facilitator moves to the new key's AppRole in A6. Mainnet's token must survive it. Before:
 
 ```sh
-bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
-ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
-  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
-for a in $ids; do
-  bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
-done
+before=$(tokens_of x402-pubnet) && echo "mainnet: ${before:-no token now}"
 ```
 
-The snapshots' AppRole logs in again at its next run: the prefix revokes its token too.
+(`tokens_of` comes from that section: paste its block first.) And after:
+
+```sh
+after=$(tokens_of x402-pubnet) && [ "$after" = "$before" ] && echo "mainnet untouched" || echo "changed: $after"
+```
+
+A mainnet token lives an hour, so `changed` can also be one that expired or a new login: the audit
+log shows which. `/health` can't tell, since its `signer` is only the latest signature's outcome.
 
 A3. **The new key,** under its own name (decision 3 of 0099), so the old AppRole's policy can't
 sign with it:
@@ -1545,14 +1607,37 @@ be in one OpenBao, and the new one must never be in an OpenBao the thief can rea
 server's OpenBao starts from the newest snapshot, which holds the old key: its seal key and
 recovery key from the backup secret, the snapshot restored with `-force`, as in
 [The restore drill](#the-restore-drill)'s steps 4–6, on the clean server instead of the admin's
-machine. Then path A from A1, unchanged: A2 also cuts off every AppRole secret ID the snapshot
-brought back. Once A9's first settlement works, and before its `revoke -self`, the old key goes
-from this OpenBao, so the next snapshot no longer holds it:
+machine. Then path A from A1, with one step in A2's place, before anything but OpenBao starts:
+every AppRole is cut off, not only the old key's, since mainnet's and the snapshots' credentials
+were on the server that was broken into (0099 decision 53).
+
+```sh
+roles=$(bao list -format=json auth/approle/role </dev/null |
+  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "roles: $roles"
+for r in $roles; do
+  for a in $(bao list -format=json auth/approle/role/$r/secret-id </dev/null |
+    python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))'); do
+    bao write auth/approle/role/$r/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "$r: destroyed $a"
+  done
+done
+unset r
+bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
+for r in $roles; do echo "$r:"; bao list auth/approle/role/$r/secret-id </dev/null; done   # no secret ID under any
+```
+
+Leave `x402@pubnet` stopped until its new credentials below. Once A9's first settlement works, and
+before its `revoke -self`, the old key goes from this OpenBao, so the next snapshot no longer holds
+it:
 
 ```sh
 bao write transit/keys/stellar-$n/config deletion_allowed=true </dev/null
 bao delete transit/keys/stellar-$n </dev/null
 ```
+
+Then, in the same shell and only now, since it changes `n`, new credentials for mainnet's AppRole:
+`n=pubnet` and the two `v=` lines of OpenBao's step 4, each `bao` with `</dev/null`. Its key, policy
+and role came back with the snapshot. The snapshots' AppRole gets its own with step 4 of
+"OpenBao snapshots → Setting it up". Then A9's `revoke -self`, and `x402@pubnet` can start.
 
 The move waits for the clean server, so the thief has longer: fallback mode and A7 bound the loss.
 _Not rehearsed:_ the testnet rehearsal runs path A on the server that stays (0099 decision 36).
@@ -1565,9 +1650,8 @@ B1. **A new version of the key, and new credentials.** In a root shell with a ro
 root token](#openbao)), one command per paste, each with its indented continuation lines, as
 in OpenBao's step 4. The key keeps its name, so
 the AppRole's policy (`transit/sign/stellar-testnet`) still fits and nothing in the repo
-changes. `min_encryption_version` stops anyone signing with an older version; then every token
-the AppRole issued is revoked and every secret ID destroyed, and a new secret ID goes into the
-facilitator's credential.
+changes. `min_encryption_version` stops anyone signing with an older version; then the
+AppRole is cut off, and a new secret ID goes into the facilitator's credential.
 
 ```sh
 sudo -i
@@ -1578,12 +1662,11 @@ n=testnet
 bao write -f transit/keys/stellar-$n/rotate </dev/null >/dev/null
 v=$(bao read -field=latest_version transit/keys/stellar-$n </dev/null) && echo "version $v"
 bao write transit/keys/stellar-$n/config min_encryption_version=$v </dev/null >/dev/null
-bao write -f sys/leases/revoke-prefix/auth/approle/login </dev/null
-ids=$(bao list -format=json auth/approle/role/x402-$n/secret-id </dev/null |
-  python3 -c 'import json, sys; print(" ".join(json.load(sys.stdin)))') && echo "ids: $ids"
-for a in $ids; do
-  bao write auth/approle/role/x402-$n/secret-id-accessor/destroy secret_id_accessor=$a </dev/null && echo "destroyed $a"
-done
+```
+
+[Cutting off one AppRole](#cutting-off-one-approle), in this shell, with `cut=x402-$n`. Then:
+
+```sh
 s=$(bao write -f -field=secret_id auth/approle/role/x402-$n/secret-id </dev/null) && [ -n "$s" ] &&
   printf %s "$s" | systemd-creds encrypt --with-key=host --name=approle-secret-id.$n - \
     /srv/x402/$n/creds/approle-secret-id.$n.cred
@@ -1600,7 +1683,7 @@ compares the credential with `$s`, so it must print `credential ok`; a byte coun
 pass on the old file, whose destroyed secret ID is 36 bytes too. Run each line once: in the
 2026-11-26 drill an encrypt line most likely ran a second time after `unset s`, the
 credential held nothing, and `x402@` failed at its start (step B4). A line that wraps in the
-terminal can also reach the shell cut, which is why the loop above is on several lines.
+terminal can also reach the shell cut, which is why the loops are on several lines.
 
 The address comes from that public key with OpenBao's step 4 `node -e` line. Note `v`: it goes
 into `.env` in step B3.
@@ -1655,8 +1738,8 @@ restarts until systemd gives up (5 starts in 5 minutes). The journal has only sy
 facilitator's own log, as in [The watchdog](#the-watchdog):
 `sudo tail -n 20 /var/log/x402/testnet/facilitator.log`. Fix `.env`, then
 `sudo systemctl reset-failed x402@testnet` and start it again. An empty credential needs
-no change to `.env`: a new root token, step B1's `ids=` and `for` lines (they destroy the
-secret ID that step made), its `s=` line and the check after it, then `reset-failed` and the
+no change to `.env`: a new root token, the `cut`, `ids=` and `for` lines of
+"Cutting off one AppRole" (they destroy the secret ID step B1 made), step B1's `s=` line and the check after it, then `reset-failed` and the
 start. In the drill that took 4 minutes.
 
 B5. **The alarms on the new fee account:** a pull request that changes `feeAccounts` in
