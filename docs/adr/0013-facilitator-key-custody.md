@@ -238,11 +238,16 @@
     restart the facilitator, which reads it at start;
   - a restore of OpenBao from a snapshot: restart the facilitator, since a token newer than the
     snapshot answers 403 until its hour ends and a 403 doesn't make the signer log in again;
-  - a suspected key theft: create a new Transit key and move to it with the old key. In one
-    transaction the old key creates the new key's own account, signs a `set_options` on each
-    channel that adds the new key and removes itself, and merges the old fee account into the new
-    one (`accountMerge`). The service stops for it, as in ADR 0011's rotation steps. Then check the
-    theft alarm's history. While facilitator-delegated `upto` runs, a planned rotation instead
+  - a suspected key theft: create a new Transit key, under a new name with its own AppRole, and
+    move to it with the old key (`move-key`, task 0099). In one transaction the old key creates the
+    new key's own account, swaps each channel's signer (a `set_options` that removes the old key,
+    then one that adds the new key and sets the thresholds back to 0), and merges the old fee
+    account into the new one (`accountMerge`), unless the chain would refuse the merge. If the
+    thief drained or merged the fee account, it takes two: the outside wallet that tops up the
+    float creates the new key's account first, and the move, sourced from it and signed by both
+    keys, swaps the signers and merges what is left. A channel the thief already took is left out
+    and replaced. The service stops for it, as in ADR 0011's rotation steps. Then check the theft
+    alarm's history. While facilitator-delegated `upto` runs, a planned rotation instead
     takes two steps (ADR 0017 decision 6): first the new key and its account, published as the
     receiver authorizer while the old one is still accepted; one window later (at most a day), the
     merge. A theft rotation stays one step, and loses the open delegated payments.
