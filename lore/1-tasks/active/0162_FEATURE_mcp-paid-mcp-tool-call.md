@@ -2,7 +2,8 @@
 id: "0162"
 title: "Pay for a seller's MCP tool from the MCP server: call_paid_mcp_tool"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 related_adr: []
 related_tasks: ["0037", "0137", "0041", "0044", "0102", "0163"]
 tags: [mcp, dev-tools, priority-low, effort-medium]
@@ -34,6 +35,12 @@ history:
       catalog lists no MCP tools. Context brought up to date: 0102 and 0041 are closed, 0041 with
       no MCP example, 0015 is still active, and the facilitator's tests already have an MCP seller
       that asks for payment, though it never takes one.
+  - date: "2026-12-23"
+    status: active
+    who: akot
+    note: >
+      Started. The catalog still lists no paid MCP tool that we know of; the tool goes into the
+      SDK's 0.1.0 (0163), and our own test seller is what it pays.
 ---
 
 # Pay for a seller's MCP tool from the MCP server: `call_paid_mcp_tool`
