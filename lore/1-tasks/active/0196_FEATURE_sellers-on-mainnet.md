@@ -134,8 +134,9 @@ Moved from 0171:
   probe loses the Prices API in the same step (`uptime.sellers` in `infra/envs/production.json`).
   Then the probe reads mainnet's sellers too. The sellers start before that (the owner, 2026-12-23):
   until then no alarm tells that a seller stopped selling on mainnet. The probe never pays, so it
-  misses a refused API key or a failing facilitator, which the seller answers with a `402`: an alarm
-  on the errors the sellers log for these covers them.
+  misses a refused API key, a failing facilitator and a used-up account limit, which the seller
+  answers with a `402`: an alarm on the errors the sellers log for these covers them. The facilitator
+  raises none for an account at its own limit, by design (`budget-nearing` in `docs/monitoring.md`).
 - Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
   one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
   the facilitator can still send the payment. And the sellers' account has a plan: on `free` its
@@ -156,7 +157,8 @@ Moved from 0171:
 - [ ] Both networks allow 120 `/verify` and 120 `/settle` a minute for each key's owner
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
 - [ ] An alarm fires when the Prices API or the explorer's API stops selling on mainnet, also when the
-      facilitator refuses its key or doesn't answer; each case is fired once on purpose
+      facilitator refuses its key, doesn't answer, or refuses because the account's limit is used up;
+      each case is fired once on purpose
 - [ ] Every active key the hub issued before launch works on both networks, and the hub still shows it
       to its owner
 - [x] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
