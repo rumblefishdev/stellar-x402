@@ -74,8 +74,8 @@ export interface VerifierDeps {
   /**
    * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries;
    * 10,000 by default. Upstream's RPC and Horizon clients have no timeout
-   * of their own. The AD-22 ledger read comes after it, with `FallbackRpc`'s own timeout, and so
-   * does the trustline lookup, with a limit of its own.
+   * of their own. The AD-22 ledger read comes before it, with `FallbackRpc`'s own timeout, and the
+   * trustline lookup after it, with a limit of its own.
    */
   upstreamTimeoutMs?: number;
   /**
