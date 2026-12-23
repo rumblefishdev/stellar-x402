@@ -654,6 +654,26 @@ against the code first.
 2. **The rest are follow-ups** (Adam's C items): `keys unlink` on pubnet goes to 0198, as the
    operator's incident tool (unlinking only takes authority away); the other points go to 0201.
 
+## Decisions (rebase of slice 5 onto 0171's key on both networks)
+
+Decided by okarcz on 2026-12-23, while rebasing #407 onto develop after #370 (0171, 0194).
+
+1. **The link routes ask for their key by the network their body names.** #370 made both Stellar
+   networks require a key and dropped `admit`'s `keyWanted`, which the link routes used to always
+   ask for one (`keyWanted: () => true`). `admit` now takes `networkOf`, where the body names its
+   network: `paymentRequirements.network` by default, the top-level `network` for `/links/*`. One
+   rule everywhere: a Stellar network means a key. Rejected: an option on `admit` that always asks
+   for a key (a second rule, a day after #370 removed one), and a key check of the link routes' own
+   (the 401s, the registry read and the owner's budget written twice).
+2. **A link body that names no Stellar network is refused without a key.** It gets in as a
+   malformed payment does, counted under the caller's IP against `RATE_LIMIT_LINKS`, and its
+   `Authorization` header isn't read; the routes check the network before the owner and answer 400
+   `bad_request` or `invalid_network`, where they answered 401 before. No challenge or link is ever
+   given without a key, so decision 7 of slice 5 holds for both networks.
+3. **`/settle`'s special case for facilitator-delegated `upto` on testnet is gone** with #370:
+   every testnet payment needs a key, so slice 4 decision 4's rule in `admit` (`delegatedUpto`) has
+   nothing left to do. The owner check in `/settle` doesn't change.
+
 ## Decisions (slice 5 PR 2, the C account's proof)
 
 Decided by okarcz on 2026-12-21, before any code.

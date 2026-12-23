@@ -384,7 +384,8 @@ export function createApp({
   if (links) {
     // A seller links its payTo to its key's owner (task 0015 slice 5). A link request names its
     // network at the top of its body, and both Stellar networks require the key, whose owner is
-    // what gets linked (decision 7); both routes share a budget.
+    // what gets linked (decision 7). A body that names neither gets in without one, and the
+    // routes refuse it. Both routes share a budget.
     const linked = admit({
       json,
       limiter: rateLimiter(budget("links", config.http.rateLimit.links)),
