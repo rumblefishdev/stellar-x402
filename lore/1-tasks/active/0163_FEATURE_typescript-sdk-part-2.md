@@ -82,7 +82,7 @@ proposal describes is complete.
 - [ ] `@stellar-x402/sdk` installs from npm, and the guide names it
 - [x] Given a listing the catalog would refuse, when a seller runs `validateListing`, then it gets
       the catalog's reason before any payment, and a test covers it
-- [ ] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
+- [x] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
       gets those terms, and a test covers it
 
 ## Implementation Notes
@@ -96,6 +96,11 @@ proposal describes is complete.
   imports that private one. `/buyer` loads none of the catalog's code.
 - Compared with the live catalog on 2026-12-23, unpaid: 13 of the 14 listed routes that answered gave
   the stored entry. The other one's seller changed its `output` after it was listed.
+
+### One reader of the 402 terms
+
+- `readPaymentTerms` in `packages/sdk/src/buyer/terms.ts`, exported from `/buyer`: `createPayingFetch`
+  pays from it and `get_resource` shows it. A test sends each odd 402 through both tools.
 
 ## Design Decisions
 
@@ -111,3 +116,8 @@ proposal describes is complete.
 5. **`not_https` for a public `http://` URL** (review of #428), the facilitator's word for it. It
    applies that rule only when it asks the seller, after the payment, so `listingFromSeller` doesn't
    know it. `listLocal` doesn't lift it: that option opens local hosts only.
+6. **The reader leaves out what it can't read, and the payment sends back only the rest.** Upstream
+   copied a wrong-typed `resource` or `extensions` into the payment, which a facilitator refuses whole.
+7. **A broken offer is skipped, not fatal,** for both tools. Before, one on another network hid the
+   whole 402 from `get_resource`.
+8. **The facilitator's own check of a seller stays strict**: a listing needs the whole shape.
