@@ -2,7 +2,7 @@
 id: "0192"
 title: "Raise @stellar/stellar-sdk to 17, so the @x402/* 2.34 update in #329 can land"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 related_adr: []
 related_tasks: ["0145", "0147"]
@@ -22,6 +22,13 @@ history:
     note: >
       Started, on #329's branch. The target is 2.35, npm's latest, not 2.34. 0163's npm release
       waits for this, so that its peer dependencies are the versions npm installs by default.
+  - date: "2026-12-23"
+    status: completed
+    who: akot
+    note: >
+      PR #329 merged (9086a8f7): `@x402/*` 2.35 and stellar-sdk 17.5.0, one copy. The code of #407
+      and #416 was ported on the same branch, and its link proofs run again on testnet. All CI
+      checks passed; the conformance gate wasn't run.
 ---
 
 # Raise @stellar/stellar-sdk to 17, so the @x402/* 2.34 update in #329 can land
