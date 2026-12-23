@@ -835,6 +835,14 @@ Decided by okarcz on 2026-12-23, before any code.
    could disagree).
 2. **The `upto` kind's `extra` follows the spec** ("Receiver Authorizer Modes"):
    `areFeesSponsored: true`, as for `exact`, and `receiverAuthorizer`, the fee account.
+3. **`openapi.json` describes `upto` in the same PR,** as accepted only on a network whose
+   `/supported` lists it, so switching it on needs no second change. Rejected: a second PR on that
+   day.
+4. **The deployed testnet facilitator takes `UPTO_VERIFY` from the server's `.env`,** `false` when
+   unset, as it takes `LINK_VERIFIER_CONTRACT_ID`: it goes off in an incident with an edit and a
+   restart, and the public `/supported` shows its state. Rejected: a fixed value in `compose.yaml`.
+5. **It goes on only after a promotion and 0099's rehearsal,** which changes testnet's fee account
+   twice (slice 4 decision 9). The `/supported` criterion is ticked then.
 
 ## Decisions (the `C…` seller check at `/verify`)
 
