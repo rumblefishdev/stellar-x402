@@ -53,7 +53,7 @@ export async function contractTtls(
     new xdr.LedgerKeyContractData({
       contract: Address.fromString(contractId).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
   const codeKey = xdr.LedgerKey.contractCode(
@@ -87,7 +87,7 @@ export async function fundIfMissing(address: string): Promise<void> {
 }
 
 export async function xlmBalance(address: string): Promise<bigint> {
-  return BigInt((await server.getAccountEntry(address)).balance().toString());
+  return BigInt((await server.getAccountEntry(address)).balance.toString());
 }
 
 /** Builds, signs, sends and waits for a classic or prepared Soroban transaction. */
@@ -107,9 +107,7 @@ export async function sendAndWait(
   tx.sign(source, ...signers);
   const sent = await server.sendTransaction(tx);
   if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") {
-    throw new Error(
-      `send failed: ${sent.status} ${sent.errorResult?.result().switch().name ?? ""}`,
-    );
+    throw new Error(`send failed: ${sent.status} ${sent.errorResult?.result.type ?? ""}`);
   }
   const done = await server.pollTransaction(sent.hash, { attempts: 30 });
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -140,9 +138,7 @@ export interface TxReport {
 /** The G… address behind a (possibly muxed) account. */
 function accountOf(account: xdr.MuxedAccount): string {
   return StrKey.encodeEd25519PublicKey(
-    account.switch().name === "keyTypeMuxedEd25519"
-      ? account.med25519().ed25519()
-      : account.ed25519(),
+    (account.type === "keyTypeMuxedEd25519" ? account.med25519.ed25519 : account.ed25519).toBytes(),
   );
 }
 
@@ -152,40 +148,42 @@ export async function txReport(hash: string, proxy: string): Promise<TxReport> {
     throw new Error(`transaction ${hash} is ${tx.status}`);
   }
   const envelope = tx.envelopeXdr;
-  if (envelope.switch().name !== "envelopeTypeTxFeeBump") {
+  if (envelope.type !== "envelopeTypeTxFeeBump") {
     throw new Error(`transaction ${hash} is not a fee bump`);
   }
-  const bump = envelope.feeBump().tx();
-  const inner = bump.innerTx().v1().tx();
-  const op = inner.operations()[0];
-  const resources = inner.ext().sorobanData().resources();
+  const bump = envelope.feeBump.tx;
+  const inner = bump.innerTx.v1.tx;
+  const op = inner.operations[0];
+  const resources = xdr.expectUnionVariant(inner.ext, "sorobanData").sorobanData.resources;
   const events = (tx.events.contractEventsXdr[0] ?? [])
     .filter((e) => {
-      const id = e.contractId();
+      const id = e.contractId;
       return (
         id && Address.fromScAddress(xdr.ScAddress.scAddressTypeContract(id)).toString() === proxy
       );
     })
     .map((e) => {
-      const body = e.body().v0();
+      const body = e.body.v0;
       return {
-        topics: body.topics().map((t) => scValToNative(t)),
-        data: scValToNative(body.data()),
+        topics: body.topics.map((t) => scValToNative(t)),
+        data: scValToNative(body.data),
       };
     });
   return {
     hash,
     link: explorerLink(hash),
     ledger: tx.ledger,
-    feeChargedStroops: tx.resultXdr.feeCharged().toString(),
-    resourceFeeStroops: inner.ext().sorobanData().resourceFee().toString(),
-    instructions: resources.instructions(),
-    diskReadBytes: resources.diskReadBytes(),
-    writeBytes: resources.writeBytes(),
+    feeChargedStroops: tx.resultXdr.feeCharged.toString(),
+    resourceFeeStroops: xdr
+      .expectUnionVariant(inner.ext, "sorobanData")
+      .sorobanData.resourceFee.toString(),
+    instructions: resources.instructions,
+    diskReadBytes: resources.diskReadBytes,
+    writeBytes: resources.writeBytes,
     envelopeBytes: envelope.toXDR().length,
-    feeSource: accountOf(bump.feeSource()),
-    txSource: accountOf(inner.sourceAccount()),
-    opSource: op?.sourceAccount() ? accountOf(op.sourceAccount()!) : undefined,
+    feeSource: accountOf(bump.feeSource),
+    txSource: accountOf(inner.sourceAccount),
+    opSource: op?.sourceAccount ? accountOf(op.sourceAccount!) : undefined,
     events,
   };
 }

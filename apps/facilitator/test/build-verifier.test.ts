@@ -48,11 +48,11 @@ import {
   type VerifyTrace,
 } from "../src/settlement/verify.js";
 import { signerEnv } from "./fake-openbao.js";
+import { withMuxedSource } from "./payment.js";
 
 /** A read of a payer's nonce entry (0141). */
 const isNonceKey = (key: xdr.LedgerKey) =>
-  key.switch().name === "contractData" &&
-  key.contractData().key().switch().name === "scvLedgerKeyNonce";
+  key.type === "contractData" && key.contractData.key.type === "scvLedgerKeyNonce";
 
 const secret = Keypair.random().secret();
 const channel = Keypair.random().publicKey();
@@ -89,7 +89,7 @@ const requirements: PaymentRequirements = {
  * plus an entry for each of `others`.
  */
 function payload(
-  source: Account | MuxedAccount = new Account(payer, "1"),
+  source: Account = new Account(payer, "1"),
   expiration = CURRENT + 12,
   others: string[] = [],
 ): PaymentPayload {
@@ -286,7 +286,9 @@ describe("buildVerifier (the /verify wiring in main)", () => {
   it("rejects the facilitator's muxed address, which upstream's plain-string check misses", async () => {
     const { verify } = setup();
     const muxed = new MuxedAccount(new Account(Keypair.fromSecret(secret).publicKey(), "1"), "7");
-    await expect(verify(payload(muxed), requirements)).resolves.toMatchObject({
+    const p = payload();
+    const transaction = withMuxedSource(p.payload.transaction as string, { tx: muxed.accountId() });
+    await expect(verify({ ...p, payload: { transaction } }, requirements)).resolves.toMatchObject({
       isValid: false,
       invalidReason: "invalid_exact_stellar_payload_unsafe_tx_or_op_source",
       extra: { reason: MUXED_FACILITATOR_REASON },
@@ -551,11 +553,10 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     const trustlineMissing = new xdr.DiagnosticEvent({
       inSuccessfulContractCall: false,
       event: new xdr.ContractEvent({
-        ext: new xdr.ExtensionPoint(0),
-        contractId: StrKey.decodeContract(asset) as never,
-        type: xdr.ContractEventType.diagnostic(),
-        body: new xdr.ContractEventBody(
-          0,
+        ext: xdr.ExtensionPoint.v0(),
+        contractId: new xdr.ContractId(StrKey.decodeContract(asset)),
+        type: xdr.ContractEventType.diagnostic,
+        body: xdr.ContractEventBody.v0(
           new xdr.ContractEventV0({
             topics: [xdr.ScVal.scvSymbol("error"), xdr.ScVal.scvError(xdr.ScError.sceContract(13))],
             data: xdr.ScVal.scvVec([nativeToScVal("text"), new Address(payTo).toScVal()]),
@@ -575,10 +576,10 @@ describe("buildVerifier (the /verify wiring in main)", () => {
       }),
     );
     const contractData = new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(asset).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: instance,
     });
     const { verify, check, logger } = setup(

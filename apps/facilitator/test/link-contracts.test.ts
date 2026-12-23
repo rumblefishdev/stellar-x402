@@ -13,6 +13,7 @@ import { cAuthEntry } from "../src/links/c-proof.js";
 import { instanceKey } from "../src/links/verifier-ttl.js";
 import { linkContracts } from "../src/main.js";
 import { signerEnv } from "./fake-openbao.js";
+import { accountEntry } from "./link-fixtures.js";
 
 const FEE_ACCOUNT = Keypair.random().publicKey();
 const VERIFIER = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -39,7 +40,7 @@ const nonceWritten: rpc.Api.LedgerEntryChange = {
       key: xdr.ScVal.scvLedgerKeyNonce(
         new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(NONCE.toString()) }),
       ),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   ),
   before: null,
@@ -59,9 +60,11 @@ function fakeRpc(missing: string[] = []) {
     getLatestLedger: vi.fn(async () => ({ id: "x", sequence: 500, protocolVersion: 23 })),
     getLedgerEntries: vi.fn(async (key: xdr.LedgerKey) => {
       read.push(key.toXDR("base64"));
-      if (key.switch() === xdr.LedgerEntryType.account()) {
-        const account = { seqNum: () => ({ toString: () => "41" }) };
-        return { latestLedger: 500, entries: [{ val: { account: () => account } }] };
+      if (key.type === "account") {
+        const account = accountEntry(config.signer.address, 1, 0);
+        Object.assign(account, { seqNum: 41n });
+        const val = xdr.LedgerEntryData.account(account);
+        return { latestLedger: 500, entries: [{ val }] };
       }
       if (gone.includes(key.toXDR("base64"))) return { latestLedger: 500, entries: [] };
       return { latestLedger: 500, entries: [{ val: {} }] };
@@ -87,10 +90,11 @@ const signedEntry = () => {
     latestLedger: 500,
     nonce: NONCE,
   });
-  entry
-    .credentials()
-    .address()
-    .signature(xdr.ScVal.scvBytes(Buffer.alloc(64, 9)));
+  const credentials = xdr.expectUnionVariant(
+    entry.credentials,
+    "sorobanCredentialsAddress",
+  ).address;
+  Object.assign(credentials, { signature: xdr.ScVal.scvBytes(Buffer.alloc(64, 9)) });
   return entry.toXDR("base64");
 };
 

@@ -103,7 +103,7 @@ describe("uncertain sends", () => {
     fake.sequences.set(channels[0]!, 12_000n);
     Object.assign(fake, {
       getLedgerEntries: async (key: xdr.LedgerKey) => ({
-        entries: [accountEntry(key.account().accountId(), 1n)],
+        entries: [accountEntry(xdr.expectUnionVariant(key, "account").account.accountId, 1n)],
         latestLedger: fake.ledger,
       }),
     });
@@ -507,7 +507,7 @@ describe("FallbackRpc", () => {
     const found = accountEntry(Keypair.fromPublicKey(channels[0]!).xdrAccountId(), 1n).val;
     const rpc = new FallbackRpc([
       { name: "a", rpc: answering("a") },
-      { name: "b", rpc: answering("b", found.account()) },
+      { name: "b", rpc: answering("b", xdr.expectUnionVariant(found, "account").account) },
     ]);
     expect(await readAccountEntry(rpc, channels[0]!)).toBeUndefined();
     expect(asked).toEqual(["a"]);
@@ -992,29 +992,26 @@ describe("checkFacilitatorBalance", () => {
     ext?: { selling: bigint; sponsoring?: number; sponsored?: number },
   ) {
     return {
-      balance: () => xdr.Int64.fromString(balance.toString()),
-      numSubEntries: () => subEntries,
-      ext: () =>
-        ext
-          ? {
-              switch: () => 1,
-              v1: () => ({
-                liabilities: () => ({
-                  selling: () => xdr.Int64.fromString(ext.selling.toString()),
-                }),
-                ext: () =>
-                  ext.sponsoring !== undefined
-                    ? {
-                        switch: () => 2,
-                        v2: () => ({
-                          numSponsoring: () => ext.sponsoring,
-                          numSponsored: () => ext.sponsored ?? 0,
-                        }),
-                      }
-                    : { switch: () => 0 },
-              }),
-            }
-          : { switch: () => 0 },
+      balance,
+      numSubEntries: subEntries,
+      ext: ext
+        ? {
+            type: "v1",
+            v1: {
+              liabilities: { selling: ext.selling },
+              ext:
+                ext.sponsoring !== undefined
+                  ? {
+                      type: "v2",
+                      v2: {
+                        numSponsoring: ext.sponsoring,
+                        numSponsored: ext.sponsored ?? 0,
+                      },
+                    }
+                  : { type: "v0" },
+            },
+          }
+        : { type: "v0" },
     } as unknown as xdr.AccountEntry;
   }
   const addr = Keypair.random().publicKey();

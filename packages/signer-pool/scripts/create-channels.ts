@@ -49,7 +49,7 @@ try {
     const entry = await readAccountEntry(server, funder.publicKey());
     if (!entry) throw new Error("the funding account does not exist");
     const tx = buildCreateChannelsTx({
-      funder: new Account(funder.publicKey(), entry.seqNum().toString()),
+      funder: new Account(funder.publicKey(), entry.seqNum.toString()),
       signer,
       channels: batch,
       networkPassphrase: passphrase,
@@ -58,12 +58,12 @@ try {
     tx.sign(funder, ...batch);
     const sent = await server.sendTransaction(tx);
     if (sent.status !== "PENDING") {
-      const code = sent.errorResult?.result().switch().name;
+      const code = sent.errorResult?.result.type;
       throw new Error(`channel setup ${sent.hash}: ${sent.status} ${code ?? ""}`);
     }
     const done = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
     if (done.status !== "SUCCESS") {
-      const code = done.status === "FAILED" ? done.resultXdr.result().switch().name : "";
+      const code = done.status === "FAILED" ? done.resultXdr.result.type : "";
       throw new Error(`channel setup ${sent.hash} ended ${done.status} ${code}`);
     }
     // Printed per batch: if a later one fails, these channels already exist and hold their reserve.

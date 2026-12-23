@@ -89,7 +89,7 @@ export async function frontRun(payload: PaymentPayload, runner: Keypair): Promis
   tx.sign(runner);
   const sent = await soroban.sendTransaction(tx);
   if (sent.status !== "PENDING") {
-    const reason = sent.errorResult?.result().switch().name ?? "";
+    const reason = sent.errorResult?.result.type ?? "";
     throw new Error(`the RPC refused the front-run ${sent.hash}: ${sent.status} ${reason}`);
   }
   const landed = await soroban.pollTransaction(sent.hash, { attempts: 40 });

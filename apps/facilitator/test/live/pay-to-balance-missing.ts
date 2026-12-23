@@ -84,17 +84,13 @@ async function submit(source: Keypair, operation: xdr.Operation) {
   if (landed.status !== "SUCCESS") throw new Error(`${sent.hash} ${landed.status}`);
   return {
     hash: sent.hash,
-    feeCharged: landed.resultXdr.feeCharged().toString(),
-    footprint: prepared
-      .toEnvelope()
-      .v1()
-      .tx()
-      .ext()
-      .sorobanData()
-      .resources()
-      .footprint()
-      .readWrite()
-      .map((key) => key.toXDR("base64")),
+    feeCharged: landed.resultXdr.feeCharged.toString(),
+    footprint: xdr
+      .expectUnionVariant(
+        xdr.expectUnionVariant(prepared.toEnvelope(), "envelopeTypeTx").v1.tx.ext,
+        "sorobanData",
+      )
+      .sorobanData.resources.footprint.readWrite.map((key) => key.toXDR("base64")),
   };
 }
 
@@ -112,7 +108,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,
@@ -178,16 +174,18 @@ const hasBalance = async () => (await server.getLedgerEntries(balanceKey)).entri
  */
 async function feesOf(payment: Awaited<ReturnType<typeof pay>>) {
   const transaction = (payment.payload as { transaction: string }).transaction;
-  const data = xdr.TransactionEnvelope.fromXDR(transaction, "base64").v1().tx().ext().sorobanData();
+  const data = xdr.expectUnionVariant(
+    xdr.expectUnionVariant(xdr.TransactionEnvelope.fromXDR(transaction, "base64"), "envelopeTypeTx")
+      .v1.tx.ext,
+    "sorobanData",
+  ).sorobanData;
   const simulated = await server.simulateTransaction(
     new Transaction(transaction, Networks.TESTNET),
   );
   return {
-    clientResourceFee: data.resourceFee().toString(),
+    clientResourceFee: data.resourceFee.toString(),
     archivedEntries:
-      data.ext().switch() === 1
-        ? (data.ext().value() as xdr.SorobanResourcesExtV0).archivedSorobanEntries().length
-        : 0,
+      data.ext.type === "resourceExt" ? data.ext.resourceExt.archivedSorobanEntries.length : 0,
     minResourceFee: rpc.Api.isSimulationSuccess(simulated) ? simulated.minResourceFee : undefined,
   };
 }
@@ -258,8 +256,7 @@ try {
       verified: verifiedNext,
       settled: settledNext,
       onChain: landed?.status,
-      feeCharged:
-        landed?.status === "SUCCESS" ? landed.resultXdr.feeCharged().toString() : undefined,
+      feeCharged: landed?.status === "SUCCESS" ? landed.resultXdr.feeCharged.toString() : undefined,
     },
     checks,
   };

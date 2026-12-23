@@ -17,8 +17,8 @@ const accounts: Record<string, StubAccount> = {
 /** Answers a channel's read with its entry, an empty answer, or a failed call. */
 const rpc = {
   getLedgerEntries: async (key: xdr.LedgerKey) => {
-    const accountId = key.account().accountId();
-    const address = StrKey.encodeEd25519PublicKey(accountId.ed25519());
+    const accountId = xdr.expectUnionVariant(key, "account").account.accountId;
+    const address = StrKey.encodeEd25519PublicKey(accountId.ed25519.toBytes());
     if (address === unreadable) throw new Error("fetch failed");
     const account = accounts[address];
     const val = account && xdr.LedgerEntryData.account(accountEntry(accountId, account));

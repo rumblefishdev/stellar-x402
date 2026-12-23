@@ -100,7 +100,7 @@ async function serve(
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: signer.signMessage(text).toString("base64"),
+        signature: Buffer.from(signer.signMessage(text)).toString("base64"),
       },
       key,
     );
@@ -150,7 +150,7 @@ describe.each<Network>(["stellar:pubnet", "stellar:testnet"])(
           network,
           payTo: seller.publicKey(),
           nonce: challenge.body.nonce,
-          signature: seller.signMessage(text).toString("base64"),
+          signature: Buffer.from(seller.signMessage(text)).toString("base64"),
         },
         key,
       );
@@ -190,7 +190,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
       network,
       payTo: seller.publicKey(),
       nonce: challenge.body.nonce,
-      signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+      signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+        "base64",
+      ),
     };
     expect((await t.post("/links/proof", proof, key)).status).toBe(200);
     expect(await t.post("/links/proof", proof, key)).toEqual({
@@ -211,7 +213,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: first.body.nonce,
-        signature: seller.signMessage(first.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(first.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -230,7 +234,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -254,7 +260,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       thief,
     );
@@ -274,7 +282,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: other.publicKey(),
         nonce: challenge.body.nonce,
-        signature: other.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(other.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -347,7 +357,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
       network,
       payTo: seller.publicKey(),
       nonce: challenge.body.nonce,
-      signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+      signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+        "base64",
+      ),
     };
     t.account.mockRejectedValueOnce(new RpcUnavailableError("every RPC failed"));
     expect(await t.post("/links/proof", proof, key)).toEqual({
@@ -377,7 +389,7 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(text).toString("base64"),
+        signature: Buffer.from(seller.signMessage(text)).toString("base64"),
       },
       key,
     );
@@ -412,7 +424,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -440,7 +454,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -468,7 +484,9 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
         network,
         payTo: seller.publicKey(),
         nonce: challenge.body.nonce,
-        signature: seller.signMessage(challenge.body.challenge as string).toString("base64"),
+        signature: Buffer.from(seller.signMessage(challenge.body.challenge as string)).toString(
+          "base64",
+        ),
       },
       key,
     );
@@ -630,10 +648,13 @@ describe("linking a contract payTo through the link verifier (slice 5 PR 2)", ()
     const payTo = contractPayTo();
     const body = await challengeFor(t, key, payTo);
     const entry = xdr.SorobanAuthorizationEntry.fromXDR(body.authEntry as string, "base64");
-    const credentials = entry.credentials().address();
-    expect(Address.fromScAddress(credentials.address()).toString()).toBe(payTo);
-    expect(credentials.signatureExpirationLedger()).toBe(5_000 + AUTH_ENTRY_LEDGERS);
-    expect(entry.rootInvocation().toXDR("base64")).toBe(
+    const credentials = xdr.expectUnionVariant(
+      entry.credentials,
+      "sorobanCredentialsAddress",
+    ).address;
+    expect(Address.fromScAddress(credentials.address).toString()).toBe(payTo);
+    expect(credentials.signatureExpirationLedger).toBe(5_000 + AUTH_ENTRY_LEDGERS);
+    expect(entry.rootInvocation.toXDR("base64")).toBe(
       proveInvocation(VERIFIER, body.challenge as string).toXDR("base64"),
     );
     expect(body.challenge).toContain(`payTo: ${payTo}`);

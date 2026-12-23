@@ -40,6 +40,7 @@ import {
   Operation,
   TransactionBuilder,
   rpc,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { buildCreateChannelsTx, readAccountEntry } from "@stellar-x402/signer-pool";
 import type { PaymentRequirements, SettleResponse, VerifyResponse } from "@x402/core/types";
@@ -92,7 +93,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,
@@ -203,7 +204,9 @@ try {
     paymentOut.sign(facilitator);
     paymentOutAnswer = await server.sendTransaction(paymentOut);
   }
-  const paymentOutResult = paymentOutAnswer?.errorResult?.result().results()[0]?.switch().name;
+  const paymentOutResult = paymentOutAnswer?.errorResult
+    ? xdr.expectUnionVariant(paymentOutAnswer.errorResult.result, "txFailed").results[0]?.type
+    : undefined;
 
   const checks = {
     settled: settled.success && settled.payer === client.publicKey() && onChain === "SUCCESS",

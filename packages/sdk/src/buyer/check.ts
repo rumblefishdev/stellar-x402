@@ -1,6 +1,6 @@
 import { Address, rpc, xdr } from "@stellar/stellar-sdk";
 import type { Network } from "@x402/core/types";
-import { getRpcClient } from "@x402/stellar";
+import { getAddressCredentials, getRpcClient } from "@x402/stellar";
 import type { SentPayment } from "./sent.js";
 
 /** What `checkPayment` reads from a network's RPC: an `rpc.Server` has it. */
@@ -48,7 +48,7 @@ function nonceKey(payment: SentPayment): xdr.LedgerKey {
       key: xdr.ScVal.scvLedgerKeyNonce(
         new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(payment.nonce) }),
       ),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   );
 }
@@ -56,40 +56,33 @@ function nonceKey(payment: SentPayment): xdr.LedgerKey {
 /** The network's state-archival settings, which hold the minimum life of a temporary entry. */
 const ARCHIVAL_KEY = xdr.LedgerKey.configSetting(
   new xdr.LedgerKeyConfigSetting({
-    configSettingId: xdr.ConfigSettingId.configSettingStateArchival(),
+    configSettingId: xdr.ConfigSettingId.configSettingStateArchival,
   }),
 );
 
 /** Whether a transaction envelope carries an auth entry signed by `payer` with `nonce`. */
 function carries(envelope: xdr.TransactionEnvelope, payer: string, nonce: string): boolean {
   let tx: xdr.Transaction | undefined;
-  switch (envelope.switch()) {
-    case xdr.EnvelopeType.envelopeTypeTx():
-      tx = envelope.v1().tx();
+  switch (envelope.type) {
+    case "envelopeTypeTx":
+      tx = envelope.v1.tx;
       break;
-    case xdr.EnvelopeType.envelopeTypeTxFeeBump():
-      tx = envelope.feeBump().tx().innerTx().v1().tx();
+    case "envelopeTypeTxFeeBump":
+      tx = envelope.feeBump.tx.innerTx.v1.tx;
       break;
     default:
       return false;
   }
-  return tx.operations().some((op) => {
-    if (op.body().switch() !== xdr.OperationType.invokeHostFunction()) return false;
-    return op
-      .body()
-      .invokeHostFunctionOp()
-      .auth()
-      .some((entry) => {
-        const credentials = entry.credentials();
-        if (credentials.switch() !== xdr.SorobanCredentialsType.sorobanCredentialsAddress()) {
-          return false;
-        }
-        const address = credentials.address();
-        return (
-          address.nonce().toString() === nonce &&
-          Address.fromScAddress(address.address()).toString() === payer
-        );
-      });
+  return tx.operations.some(({ body }) => {
+    if (body.type !== "invokeHostFunction") return false;
+    return body.invokeHostFunctionOp.auth.some((entry) => {
+      const credentials = getAddressCredentials(entry.credentials);
+      return (
+        credentials !== undefined &&
+        credentials.nonce.toString() === nonce &&
+        Address.fromScAddress(credentials.address).toString() === payer
+      );
+    });
   });
 }
 
@@ -135,10 +128,8 @@ export async function checkPayment(
 ): Promise<PaymentCheck> {
   const server = (options.rpc ?? ((network) => getRpcClient(network as Network)))(payment.network);
   const { entries, latestLedger } = await server.getLedgerEntries(nonceKey(payment), ARCHIVAL_KEY);
-  const used = entries.find((entry) => entry.key.switch() === xdr.LedgerEntryType.contractData());
-  const archival = entries.find(
-    (entry) => entry.key.switch() === xdr.LedgerEntryType.configSetting(),
-  );
+  const used = entries.find((entry) => entry.key.type === "contractData");
+  const archival = entries.find((entry) => entry.key.type === "configSetting");
 
   if (used) {
     // An entry from an RPC that leaves out the ledger that wrote it can't lead to the transaction.
@@ -165,7 +156,10 @@ export async function checkPayment(
     };
   }
   if (!archival) throw new Error("The network's state-archival settings could not be read.");
-  const minTtl = archival.val.configSetting().stateArchivalSettings().minTemporaryTtl();
+  const minTtl = xdr.expectUnionVariant(
+    xdr.expectUnionVariant(archival.val, "configSetting").configSetting,
+    "configSettingStateArchival",
+  ).stateArchivalSettings.minTemporaryTtl;
   // The payment could only land after `signedLedger`, and its entry would live `minTtl` ledgers
   // from there: until then, no entry means it never landed. A known gap: an entry keeps the TTL it
   // was written with, so after a vote that raises the minimum, an entry written under the old one

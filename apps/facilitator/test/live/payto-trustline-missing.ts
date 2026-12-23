@@ -207,7 +207,7 @@ const channel = Keypair.random();
 const entry = await readAccountEntry(server, facilitatorKey.publicKey());
 if (!entry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitatorKey.publicKey(), entry.seqNum().toString()),
+  funder: new Account(facilitatorKey.publicKey(), entry.seqNum.toString()),
   signer: facilitatorKey.publicKey(),
   channels: [channel],
   networkPassphrase: Networks.TESTNET,

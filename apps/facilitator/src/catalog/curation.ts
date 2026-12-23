@@ -98,8 +98,8 @@ export function createCuration({
     }
   }
 
-  // Not the SDK's `StellarToml.Resolver`: it fetches with no deadline and no public-address guard
-  // (@stellar/stellar-sdk 16.4.1 `lib/esm/stellartoml/index.js`), and the host here is a seller's.
+  // Not the SDK's `StellarToml.Resolver`: it has no deadline by default and no public-address guard
+  // (@stellar/stellar-sdk 17.5.0 `lib/esm/stellartoml/index.js`), and the host here is a seller's.
   /** The host's file, or `undefined` when it answers with a status other than 200. */
   async function readToml(tomlUrl: string): Promise<string | undefined> {
     const fetch = guardedFetch(
@@ -116,7 +116,8 @@ export function createCuration({
       new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(payTo).xdrPublicKey() }),
     );
     const { entries } = await rpc.getLedgerEntries(accountKey);
-    return entries[0]?.val.account().homeDomain().toString();
+    if (!entries[0]) return undefined;
+    return xdr.expectUnionVariant(entries[0].val, "account").account.homeDomain.toString();
   }
 
   return { refresh };

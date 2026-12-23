@@ -107,13 +107,10 @@ class PaymentRpc extends FakeRpc {
     const event = new xdr.DiagnosticEvent({
       inSuccessfulContractCall: true,
       event: new xdr.ContractEvent({
-        ext: new xdr.ExtensionPoint(0),
-        contractId: StrKey.decodeContract(
-          this.token,
-        ) as unknown as xdr.ContractEvent["contractId"] extends () => infer T ? T : never,
-        type: xdr.ContractEventType.contract(),
-        body: new xdr.ContractEventBody(
-          0,
+        ext: xdr.ExtensionPoint.v0(),
+        contractId: new xdr.ContractId(StrKey.decodeContract(this.token)),
+        type: xdr.ContractEventType.contract,
+        body: xdr.ContractEventBody.v0(
           new xdr.ContractEventV0({ topics, data: nativeToScVal(1000n, { type: "i128" }) }),
         ),
       }),
@@ -330,7 +327,7 @@ describe("main()'s /settle wiring, under a stale lease token (0071)", () => {
     const pay = payload(fake.ledger + 30, undefined, "8");
     const { response } = await settle(pay, requirements);
     expect(fake.sent).toHaveLength(2);
-    const refused = fake.sent[1]!.hash().toString("hex");
+    const refused = Buffer.from(fake.sent[1]!.hash()).toString("hex");
     expect(response).toMatchObject({
       success: false,
       errorReason: SETTLE_REASONS.leaseLost,
@@ -396,7 +393,9 @@ describe("main()'s /settle wiring, with the real pool", () => {
     const { settle, fake } = setup();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
-    expect(fake.sent.map((tx) => tx.hash().toString("hex"))).toContain(response.transaction);
+    expect(fake.sent.map((tx) => Buffer.from(tx.hash()).toString("hex"))).toContain(
+      response.transaction,
+    );
   });
 
   it("stores why an included settlement failed, from the pool's result", async () => {
@@ -475,7 +474,7 @@ describe("main()'s /settle wiring, with the real pool", () => {
     try {
       const { response } = await settle(pay, requirements);
       expect(fake.sent).toHaveLength(2);
-      const refused = fake.sent[1]!.hash().toString("hex");
+      const refused = Buffer.from(fake.sent[1]!.hash()).toString("hex");
       expect(response).toMatchObject({
         success: false,
         errorReason: SETTLE_REASONS.transactionSigning,

@@ -85,21 +85,21 @@ function accountWithoutTrustline(
   asset: string,
 ): string | undefined {
   for (const diagnostic of events) {
-    const event = diagnostic.event();
-    const contractId = event.contractId();
+    const event = diagnostic.event;
+    const contractId = event.contractId;
     if (!contractId) continue;
     const contract = Address.fromScAddress(xdr.ScAddress.scAddressTypeContract(contractId));
     if (contract.toString() !== asset) continue;
-    const body = event.body().v0();
-    const code = body.topics()[1];
-    if (code?.switch().name !== "scvError") continue;
-    const error = code.error();
-    if (error.switch().name !== "sceContract" || error.contractCode() !== TRUSTLINE_MISSING_CODE) {
+    const body = event.body.v0;
+    const code = body.topics[1];
+    if (code?.type !== "scvError") continue;
+    const error = code.error;
+    if (error.type !== "sceContract" || error.contractCode !== TRUSTLINE_MISSING_CODE) {
       continue;
     }
-    const data = body.data();
-    const account = data.switch().name === "scvVec" ? data.vec()?.[1] : undefined;
-    if (account?.switch().name === "scvAddress") return Address.fromScVal(account).toString();
+    const data = body.data;
+    const account = data.type === "scvVec" ? data.vec?.[1] : undefined;
+    if (account?.type === "scvAddress") return Address.fromScVal(account).toString();
   }
   return undefined;
 }
@@ -114,16 +114,18 @@ async function stellarAssetName(
       new xdr.LedgerKeyContractData({
         contract: new Address(asset).toScAddress(),
         key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent(),
+        durability: xdr.ContractDataDurability.persistent,
       }),
     ),
   );
-  const instance = entries[0]?.val.contractData().val().instance();
-  if (instance?.executable().switch().name !== "contractExecutableStellarAsset") return undefined;
-  const metadata = (instance.storage() ?? []).find(
-    (entry) =>
-      entry.key().switch().name === "scvSymbol" && entry.key().sym().toString() === "METADATA",
+  const data =
+    entries[0] && xdr.expectUnionVariant(entries[0].val, "contractData").contractData.val;
+  if (data?.type !== "scvContractInstance") return undefined;
+  const { executable, storage } = data.instance;
+  if (executable.type !== "contractExecutableStellarAsset") return undefined;
+  const metadata = (storage ?? []).find(
+    ({ key }) => key.type === "scvSymbol" && key.sym.toString() === "METADATA",
   );
-  const name = metadata ? (scValToNative(metadata.val()) as { name?: unknown }).name : undefined;
+  const name = metadata ? (scValToNative(metadata.val) as { name?: unknown }).name : undefined;
   return typeof name === "string" ? name : asset;
 }

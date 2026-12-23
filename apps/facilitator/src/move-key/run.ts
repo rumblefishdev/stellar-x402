@@ -58,7 +58,7 @@ export interface MoveKeyPorts {
     /** The address of a Transit key's version 1, read with the root token. */
     publicKey(key: string, token: string): Promise<string>;
     /** A signature checked against `signer.address`. */
-    sign(signer: TransitKey, hash: Buffer): Promise<Buffer>;
+    sign(signer: TransitKey, hash: Uint8Array): Promise<Buffer>;
   };
   /** The root token, from stdin. */
   readToken(): Promise<string>;
@@ -188,7 +188,9 @@ export async function runMoveKey(
     fee: Number(args.feePerOp),
     timeoutSeconds: TX_TIMEOUT_SECONDS,
   });
-  write(`transaction ${tx.hash().toString("hex")}: ${tx.operations.length} operations`);
+  write(
+    `transaction ${Buffer.from(tx.hash()).toString("hex")}: ${tx.operations.length} operations`,
+  );
   if (!args.send) {
     write("dry run: nothing signed or sent; run again with --send to move");
     return;
@@ -262,7 +264,7 @@ function print(plan: MovePlan, write: (line: string) => void): void {
  * moved (Stan's review of #395).
  */
 async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<number> {
-  const hash = tx.hash().toString("hex");
+  const hash = Buffer.from(tx.hash()).toString("hex");
   const maybeSent = (why: string) =>
     new MoveKeyError(
       `${why}; the transaction may have reached the network: look up ${hash} ` +
@@ -278,7 +280,7 @@ async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<number> {
   if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER")
     throw new MoveKeyError(
       `the RPC refused the transaction (${sent.status}` +
-        `${sent.errorResult ? `: ${sent.errorResult.result().switch().name}` : ""}); nothing moved`,
+        `${sent.errorResult ? `: ${sent.errorResult.result.type}` : ""}); nothing moved`,
     );
   ports.write(`sent ${hash}`);
   const maxTime = tx.timeBounds?.maxTime ? Number(tx.timeBounds.maxTime) : undefined;
@@ -315,14 +317,14 @@ async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<number> {
  * code, e.g. `txFailed: operation 7 accountMergeHasSubEntries` (Stan's review of #395).
  */
 export function failedOperation(result: xdr.TransactionResult): string {
-  const outer = result.result();
-  const code = outer.switch().name;
+  const outer = result.result;
+  const code = outer.type;
   if (code !== "txFailed") return code;
-  const results = outer.results();
+  const results = outer.results;
   for (let i = 0; i < results.length; i++) {
     const op = results[i]!;
-    if (op.switch().name !== "opInner") return `${code}: operation ${i} ${op.switch().name}`;
-    const inner = (op.tr().value() as { switch(): { name: string } }).switch().name;
+    if (op.type !== "opInner") return `${code}: operation ${i} ${op.type}`;
+    const inner = (op.tr.value as { type: string }).type;
     if (!inner.endsWith("Success")) return `${code}: operation ${i} ${inner}`;
   }
   return code;

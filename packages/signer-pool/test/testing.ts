@@ -90,9 +90,9 @@ export class FakeRpc implements SorobanRpc {
   async getLedgerEntries(...keys: xdr.LedgerKey[]): Promise<rpc.Api.GetLedgerEntriesResponse> {
     this.count("getLedgerEntries");
     const key = keys[0]!;
-    if (key.switch().name !== "account") return { entries: [], latestLedger: this.ledger };
-    const accountId = key.account().accountId();
-    const address = StrKey.encodeEd25519PublicKey(accountId.ed25519());
+    if (key.type !== "account") return { entries: [], latestLedger: this.ledger };
+    const accountId = key.account.accountId;
+    const address = StrKey.encodeEd25519PublicKey(accountId.ed25519.toBytes());
     const seq = this.sequences.get(address);
     const entries =
       seq === undefined ? [] : [accountEntry(accountId, seq, [], this.balances.get(address))];
@@ -130,7 +130,7 @@ export class FakeRpc implements SorobanRpc {
   ): Promise<rpc.Api.SendTransactionResponse> {
     this.count("sendTransaction");
     this.sent.push(tx);
-    const hash = tx.hash().toString("hex");
+    const hash = Buffer.from(tx.hash()).toString("hex");
     const base = { hash, latestLedger: this.ledger, latestLedgerCloseTime: this.closeTime };
     const script = this.sendScript.shift();
     if (script === "THROW") throw new Error("network down");
@@ -237,7 +237,7 @@ function result(code: string, inner = false): xdr.TransactionResult {
     return new xdr.TransactionResult({
       feeCharged: fee,
       result: make(code),
-      ext: new xdr.TransactionResultExt(0),
+      ext: xdr.TransactionResultExt.v0(),
     });
   const innerCode = (
     xdr.InnerTransactionResultResult as unknown as Record<
@@ -250,13 +250,13 @@ function result(code: string, inner = false): xdr.TransactionResult {
     result: new xdr.InnerTransactionResult({
       feeCharged: fee,
       result: innerCode,
-      ext: new xdr.InnerTransactionResultExt(0),
+      ext: xdr.InnerTransactionResultExt.v0(),
     }),
   });
   return new xdr.TransactionResult({
     feeCharged: fee,
     result: xdr.TransactionResultResult.txFeeBumpInnerFailed(pair),
-    ext: new xdr.TransactionResultExt(0),
+    ext: xdr.TransactionResultExt.v0(),
   });
 }
 
@@ -282,20 +282,20 @@ export function failedResult(
     return new xdr.TransactionResult({
       feeCharged: fee,
       result: xdr.TransactionResultResult.txFailed([op]),
-      ext: new xdr.TransactionResultExt(0),
+      ext: xdr.TransactionResultExt.v0(),
     });
   const pair = new xdr.InnerTransactionResultPair({
     transactionHash: Buffer.alloc(32),
     result: new xdr.InnerTransactionResult({
       feeCharged: fee,
       result: xdr.InnerTransactionResultResult.txFailed([op]),
-      ext: new xdr.InnerTransactionResultExt(0),
+      ext: xdr.InnerTransactionResultExt.v0(),
     }),
   });
   return new xdr.TransactionResult({
     feeCharged: fee,
     result: xdr.TransactionResultResult.txFeeBumpInnerFailed(pair),
-    ext: new xdr.TransactionResultExt(0),
+    ext: xdr.TransactionResultExt.v0(),
   });
 }
 
@@ -322,7 +322,7 @@ export function accountEntry(
       (key) =>
         new xdr.Signer({ key: xdr.SignerKey.signerKeyTypeEd25519(key.rawPublicKey()), weight: 1 }),
     ),
-    ext: new xdr.AccountEntryExt(0),
+    ext: xdr.AccountEntryExt.v0(),
   });
   return {
     key: xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId })),

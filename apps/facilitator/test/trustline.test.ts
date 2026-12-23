@@ -40,7 +40,7 @@ const instanceKey = xdr.LedgerKey.contractData(
   new xdr.LedgerKeyContractData({
     contract: new Address(asset).toScAddress(),
     key: xdr.ScVal.scvLedgerKeyContractInstance(),
-    durability: xdr.ContractDataDurability.persistent(),
+    durability: xdr.ContractDataDurability.persistent,
   }),
 ).toXDR("base64");
 
@@ -52,10 +52,10 @@ function diagnosticEvent(
   return new xdr.DiagnosticEvent({
     inSuccessfulContractCall: false,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
-      contractId: contract as never,
-      type: xdr.ContractEventType.diagnostic(),
-      body: new xdr.ContractEventBody(0, new xdr.ContractEventV0({ topics, data })),
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: contract && new xdr.ContractId(contract),
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })),
     }),
   });
 }
@@ -99,15 +99,15 @@ function instance(sac: boolean, metadata = true) {
     new xdr.ScContractInstance({
       executable: sac
         ? xdr.ContractExecutable.contractExecutableStellarAsset()
-        : xdr.ContractExecutable.contractExecutableWasm(Buffer.alloc(32) as never),
+        : xdr.ContractExecutable.contractExecutableWasm(new xdr.Hash(Buffer.alloc(32))),
       storage,
     }),
   );
   const contractData = new xdr.ContractDataEntry({
-    ext: new xdr.ExtensionPoint(0),
+    ext: xdr.ExtensionPoint.v0(),
     contract: new Address(asset).toScAddress(),
     key: xdr.ScVal.scvLedgerKeyContractInstance(),
-    durability: xdr.ContractDataDurability.persistent(),
+    durability: xdr.ContractDataDurability.persistent,
     val,
   });
   return {
@@ -190,7 +190,7 @@ describe("createTrustlineLookup", () => {
       diagnosticEvent([xdr.ScVal.scvSymbol("fn_call")], text),
       diagnosticEvent([xdr.ScVal.scvSymbol("fn_call"), xdr.ScVal.scvSymbol("transfer")], text),
       diagnosticEvent(
-        errorTopics(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidInput())),
+        errorTopics(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidInput)),
         xdr.ScVal.scvVec([text, new Address(payTo).toScVal()]),
       ),
       diagnosticEvent(trustlineMissing, text),

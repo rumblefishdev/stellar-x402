@@ -15,15 +15,15 @@ function instanceEntry(asset: string, executable: xdr.ContractExecutable) {
     new xdr.LedgerKeyContractData({
       contract: new Address(asset).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
   const val = xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(asset).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(new xdr.ScContractInstance({ executable, storage: null })),
     }),
   );
@@ -38,7 +38,9 @@ function fakeRpc(respond: (asset: string) => Promise<ReturnType<typeof instanceE
   return {
     calls,
     getLedgerEntries: async (key: xdr.LedgerKey) => {
-      const asset = Address.fromScAddress(key.contractData().contract()).toString();
+      const asset = Address.fromScAddress(
+        xdr.expectUnionVariant(key, "contractData").contractData.contract,
+      ).toString();
       calls.push(asset);
       return { latestLedger: 1, entries: await respond(asset) };
     },

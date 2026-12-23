@@ -79,8 +79,8 @@ describe("buildMoveKeyTx, intact mode", () => {
   // 0099 decision 32: a thief's higher thresholds would leave the new key below them.
   it("sets each channel's thresholds back to 0 in the operation that adds the new key", () => {
     const [, remove, add] = intact().tx.operations;
-    // The SDK reads an unset threshold back as null.
-    expect((remove as { highThreshold?: number | null }).highThreshold).toBeNull();
+    // The SDK leaves an unset threshold out.
+    expect((remove as { highThreshold?: number }).highThreshold).toBeUndefined();
     expect(add).toMatchObject({ lowThreshold: 0, medThreshold: 0, highThreshold: 0 });
   });
 

@@ -115,7 +115,7 @@ async function friendbot(): Promise<Keypair> {
 async function sendAndPoll(tx: Parameters<typeof server.sendTransaction>[0], what: string) {
   const sent = await server.sendTransaction(tx);
   if (sent.status !== "PENDING") {
-    const reason = sent.errorResult?.result().switch().name ?? "no error result";
+    const reason = sent.errorResult?.result.type ?? "no error result";
     throw new Error(`${what}: send ${sent.status} (${reason})`);
   }
   const done = await server.pollTransaction(sent.hash, { attempts: 40 });
@@ -204,7 +204,7 @@ async function onChain(hash: string) {
     hash,
     status: tx.status,
     ledger: tx.ledger,
-    feeCharged: tx.resultXdr.feeCharged().toString(),
+    feeCharged: tx.resultXdr.feeCharged.toString(),
   };
 }
 
@@ -513,7 +513,7 @@ const channelKeys = Array.from({ length: CHANNELS }, () => Keypair.random());
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,

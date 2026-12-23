@@ -116,7 +116,7 @@ describe("SettlementSubmitter", () => {
     const res = await submitter.submit(call());
     expect(res.status).toBe("success");
     expect(fake.calls.sendTransaction).toBe(3);
-    expect(new Set(fake.sent.map((t) => t.hash().toString("hex"))).size).toBe(1);
+    expect(new Set(fake.sent.map((t) => Buffer.from(t.hash()).toString("hex"))).size).toBe(1);
   });
 
   it("does not re-read the sequence when status checks fail while pending", async () => {

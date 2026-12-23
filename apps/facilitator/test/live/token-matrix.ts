@@ -127,7 +127,7 @@ async function submit(source: Keypair, operations: xdr.Operation[], soroban = fa
 async function sendAndPoll(tx: Parameters<typeof server.sendTransaction>[0], what: string) {
   const sent = await server.sendTransaction(tx);
   if (sent.status !== "PENDING") {
-    const reason = sent.errorResult?.result().switch().name ?? "no error result";
+    const reason = sent.errorResult?.result.type ?? "no error result";
     throw new Error(`${what}: send ${sent.status} (${reason})`);
   }
   const done = await server.pollTransaction(sent.hash, { attempts: 30 });
@@ -151,7 +151,7 @@ async function tokenBalance(token: string, holder: string, source: string): Prom
 async function xlmAndSequence(address: string): Promise<{ xlm: string; sequence: string }> {
   const entry = await readAccountEntry(server, address);
   if (!entry) throw new Error(`${address} does not exist`);
-  return { xlm: entry.balance().toString(), sequence: entry.seqNum().toString() };
+  return { xlm: entry.balance.toString(), sequence: entry.seqNum.toString() };
 }
 
 /** Where a settlement landed and who paid for it, read back from the chain. */
@@ -169,7 +169,7 @@ async function onChain(hash: string) {
     ledger: tx.ledger,
     channel,
     feePayer,
-    feeCharged: tx.resultXdr.feeCharged().toString(),
+    feeCharged: tx.resultXdr.feeCharged.toString(),
   };
 }
 
@@ -242,11 +242,11 @@ async function restoreArchived(token: string): Promise<number> {
   const sim = await server.simulateTransaction(transfer);
   if (!rpc.Api.isSimulationSuccess(sim)) throw new Error(`transfer on ${token}: ${sim.error}`);
   const data = sim.transactionData.build();
-  const ext = data.ext();
+  const ext = data.ext;
   const archived: number[] =
-    ext.switch() === 1 ? (ext.value() as xdr.SorobanResourcesExtV0).archivedSorobanEntries() : [];
+    ext.type === "resourceExt" ? ext.resourceExt.archivedSorobanEntries : [];
   if (archived.length === 0) return 0;
-  const readWrite = data.resources().footprint().readWrite();
+  const readWrite = data.resources.footprint.readWrite;
   const restore = new TransactionBuilder(await server.getAccount(source), {
     fee: "10000",
     networkPassphrase: Networks.TESTNET,
@@ -271,7 +271,7 @@ const channelKeys = Array.from({ length: CHANNELS }, () => Keypair.random());
 const facilitatorEntry = await readAccountEntry(server, source);
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(source, facilitatorEntry.seqNum().toString()),
+  funder: new Account(source, facilitatorEntry.seqNum.toString()),
   signer: source,
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,

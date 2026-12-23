@@ -215,12 +215,10 @@ const event = (
   new xdr.DiagnosticEvent({
     inSuccessfulContractCall: true,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
-      contractId: StrKey.decodeContract(
-        contract,
-      ) as unknown as xdr.ContractEvent["contractId"] extends () => infer T ? T : never,
-      type: xdr.ContractEventType.contract(),
-      body: new xdr.ContractEventBody(0, new xdr.ContractEventV0({ topics, data })),
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: new xdr.ContractId(StrKey.decodeContract(contract)),
+      type: xdr.ContractEventType.contract,
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })),
     }),
   });
 const transferEvent = (from = payer, to = payTo, data?: xdr.ScVal, contract?: string) =>
@@ -241,7 +239,7 @@ const payerNonceKey = (ofNonce: string) =>
       key: xdr.ScVal.scvLedgerKeyNonce(
         new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(ofNonce) }),
       ),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   );
 /** A simulation of the payment with `ofNonce` that emits `events`. */
@@ -459,7 +457,9 @@ const uptoPassingUntil =
       entry,
       terms: uptoTerms(),
       payer: uptoClient,
-      nonce: entry.credentials().address().nonce().toString(),
+      nonce: xdr
+        .expectUnionVariant(entry.credentials, "sorobanCredentialsAddress")
+        .address.nonce.toString(),
       delegated: false,
       currentLedger: CURRENT,
       maxLedger,
@@ -528,7 +528,7 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
       entry,
       terms: delegatedTerms(),
       payer: uptoClient,
-      nonce: addressCredentials(entry)!.nonce().toString(),
+      nonce: addressCredentials(entry)!.nonce.toString(),
       delegated: true,
       currentLedger: CURRENT,
       maxLedger: EXPIRATION,
@@ -540,8 +540,14 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
   const signing = () =>
     vi.fn<AuthEntrySigner["signAuthEntry"]>(async (entry, { expirationLedger }) => {
       const signed = xdr.SorobanAuthorizationEntry.fromXDR(entry.toXDR());
-      signed.credentials().address().signatureExpirationLedger(expirationLedger);
-      signed.credentials().address().signature(xdr.ScVal.scvVec([]));
+      Object.assign(
+        xdr.expectUnionVariant(signed.credentials, "sorobanCredentialsAddress").address,
+        { signatureExpirationLedger: expirationLedger },
+      );
+      Object.assign(
+        xdr.expectUnionVariant(signed.credentials, "sorobanCredentialsAddress").address,
+        { signature: xdr.ScVal.scvVec([]) },
+      );
       return signed;
     });
   const delegatedDeps = (
@@ -730,11 +736,13 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     );
     // The fee account's unsigned entry for exactly this call, bounded by the client's expiry.
     const [unsigned, opts] = signAuthEntry.mock.calls[0]!;
-    expect(Address.fromScAddress(unsigned.credentials().address().address()).toString()).toBe(
-      feeAccount,
-    );
-    expect(unsigned.rootInvocation().toXDR("base64")).toBe(
-      receiverEntry(uptoProxy, delegatedTerms(), 300n, 1n).rootInvocation().toXDR("base64"),
+    expect(
+      Address.fromScAddress(
+        xdr.expectUnionVariant(unsigned.credentials, "sorobanCredentialsAddress").address.address,
+      ).toString(),
+    ).toBe(feeAccount);
+    expect(unsigned.rootInvocation.toXDR("base64")).toBe(
+      receiverEntry(uptoProxy, delegatedTerms(), 300n, 1n).rootInvocation.toXDR("base64"),
     );
     expect(opts).toMatchObject({
       expirationLedger: EXPIRATION,
@@ -747,13 +755,18 @@ describe("createSettler, facilitator-delegated upto (0015 slice 4)", () => {
     const [call, submitted] = submit.mock.calls[0]!;
     expect(call.auth).toHaveLength(2);
     expect(call.auth[0]!.toXDR("base64")).toBe(uptoEntry(nonce, delegatedTerms()).toXDR("base64"));
-    expect(call.auth[1]!.credentials().address().signatureExpirationLedger()).toBe(EXPIRATION);
+    expect(
+      xdr.expectUnionVariant(call.auth[1]!.credentials, "sorobanCredentialsAddress").address
+        .signatureExpirationLedger,
+    ).toBe(EXPIRATION);
     expect(submitted).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
     // `settle_upto` at the actual amount, not the maximum, and the pool's own simulation judged by
     // its writes at 300 (review of #393, decision 11).
-    expect(call.func.invokeContract().args()[5]!.toXDR("base64")).toBe(
-      nativeToScVal(300n, { type: "i128" }).toXDR("base64"),
-    );
+    expect(
+      xdr
+        .expectUnionVariant(call.func, "hostFunctionTypeInvokeContract")
+        .invokeContract.args[5]!.toXDR("base64"),
+    ).toBe(nativeToScVal(300n, { type: "i128" }).toXDR("base64"));
     const delegatedSim = (amount: bigint) =>
       ({
         stateChanges: settlementChanges(delegatedTerms(), uptoProxy, amount),
@@ -1157,10 +1170,13 @@ describe("createSettler, upto (0015 slice 3)", () => {
       uptoEntry(nonce).toXDR("base64"),
       sellerEntry(300n).toXDR("base64"),
     ]);
-    const invoked = call.func.invokeContract();
-    expect(Address.fromScAddress(invoked.contractAddress()).toString()).toBe(uptoProxy);
-    expect(invoked.functionName().toString()).toBe("settle_upto");
-    expect(invoked.args().map((a) => a.toXDR("base64"))).toEqual(
+    const invoked = xdr.expectUnionVariant(
+      call.func,
+      "hostFunctionTypeInvokeContract",
+    ).invokeContract;
+    expect(Address.fromScAddress(invoked.contractAddress).toString()).toBe(uptoProxy);
+    expect(invoked.functionName.toString()).toBe("settle_upto");
+    expect(invoked.args.map((a) => a.toXDR("base64"))).toEqual(
       settleArgs(uptoTerms(), 300n).map((a) => a.toXDR("base64")),
     );
     expect(opts).toMatchObject({ maxFeeStroops: 500_000, maxLedger: EXPIRATION });
@@ -5464,7 +5480,7 @@ describe("with reconciliation (0019)", () => {
     const landed = {
       status: rpc.Api.GetTransactionStatus.SUCCESS,
       ledger: 1001,
-      resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+      resultXdr: { feeCharged: 41_000n },
     } as unknown as rpc.Api.GetTransactionResponse;
     const { store, settle, reconcilerOn, metrics } = shared(landing(), landed);
     // The success write fails, and the call's read-back waits until the store is back.
@@ -5540,7 +5556,7 @@ describe("with reconciliation (0019)", () => {
     const landed = {
       status: rpc.Api.GetTransactionStatus.SUCCESS,
       ledger: 1001,
-      resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+      resultXdr: { feeCharged: 41_000n },
     } as unknown as rpc.Api.GetTransactionResponse;
     let confirm!: () => void;
     const confirmed = new Promise<void>((resolve) => (confirm = resolve));
@@ -5580,7 +5596,7 @@ describe("with reconciliation (0019)", () => {
     const landed = {
       status: rpc.Api.GetTransactionStatus.SUCCESS,
       ledger: 1001,
-      resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+      resultXdr: { feeCharged: 41_000n },
     } as unknown as rpc.Api.GetTransactionResponse;
     const { store, hooks, settle, reconcilerOn } = shared(landing("pending"), landed, {
       settleTimeoutMs: 30,

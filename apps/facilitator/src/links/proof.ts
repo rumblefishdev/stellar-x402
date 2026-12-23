@@ -62,7 +62,7 @@ export type Sep53Refusal =
 export async function checkSep53(proof: {
   payTo: string;
   text: string;
-  signature: Buffer;
+  signature: Uint8Array;
   account: (address: string) => Promise<xdr.AccountEntry | undefined>;
 }): Promise<Sep53Refusal | undefined> {
   if (!StrKey.isValidEd25519PublicKey(proof.payTo)) return "link_signature_invalid";
@@ -76,6 +76,6 @@ export async function checkSep53(proof: {
   if (!valid) return "link_signature_invalid";
   const account = await proof.account(proof.payTo);
   if (!account) return "link_payto_not_found";
-  const [master = 0, , medium = 0] = account.thresholds();
+  const [master = 0, , medium = 0] = account.thresholds.toBytes();
   return master > 0 && master >= medium ? undefined : "link_master_key_too_weak";
 }

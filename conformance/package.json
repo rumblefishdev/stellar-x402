@@ -12,6 +12,6 @@
     "clean": "rm -rf .turbo"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^16.4.1"
+    "@stellar/stellar-sdk": "^17.4.0"
   }
 }

@@ -73,7 +73,8 @@ async function stub(answer: Answer): Promise<string> {
 /** The RPC's `getLedgerEntries` result: no entries for an unknown account (measured on testnet). */
 function wireResult(answer: "no-entry" | "entry", key: string) {
   if (answer === "no-entry") return { entries: [], latestLedger: 100 };
-  const accountId = xdr.LedgerKey.fromXDR(key, "base64").account().accountId();
+  const accountId = xdr.expectUnionVariant(xdr.LedgerKey.fromXDR(key, "base64"), "account").account
+    .accountId;
   const xdrEntry = accountEntry(accountId, 4000n, [facilitator]).val.toXDR("base64");
   return { entries: [{ key, xdr: xdrEntry, lastModifiedLedgerSeq: 90 }], latestLedger: 100 };
 }
@@ -126,7 +127,7 @@ describe("account reads through FallbackRpc", () => {
 
   it("reads the sequence number from the entry", async () => {
     const rpc = FallbackRpc.fromUrls([await stub("entry")]);
-    expect((await readAccountEntry(rpc, channel))?.seqNum().toString()).toBe("4000");
+    expect((await readAccountEntry(rpc, channel))?.seqNum.toString()).toBe("4000");
   });
 });
 

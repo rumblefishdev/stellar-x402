@@ -111,13 +111,15 @@ async function deploy(source: Keypair, name: string, constructorArgs: xdr.ScVal[
  */
 async function signEntry(entry: string, key: Keypair, v2 = false): Promise<string> {
   const issued = xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64");
-  const until = issued.credentials().address().signatureExpirationLedger();
+  const credentials = xdr.expectUnionVariant(
+    issued.credentials,
+    "sorobanCredentialsAddress",
+  ).address;
+  const until = credentials.signatureExpirationLedger;
   const unsigned = v2
     ? new xdr.SorobanAuthorizationEntry({
-        credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(
-          issued.credentials().address(),
-        ),
-        rootInvocation: issued.rootInvocation(),
+        credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials),
+        rootInvocation: issued.rootInvocation,
       })
     : issued;
   const signed = await authorizeEntry(
@@ -141,13 +143,11 @@ async function main() {
     ? LINK_VERIFIER["stellar:testnet"]!
     : await deploy(funder, "link_verifier");
   const instance = await server.getLedgerEntries(instanceKey(verifier));
-  const verifierWasm = instance.entries[0]?.val
-    .contractData()
-    .val()
-    .instance()
-    .executable()
-    .wasmHash()
-    .toString("hex");
+  const { val } = xdr.expectUnionVariant(instance.entries[0]!.val, "contractData").contractData;
+  const { executable } = xdr.expectUnionVariant(val, "scvContractInstance").instance;
+  const verifierWasm = xdr
+    .expectUnionVariant(executable, "contractExecutableWasm")
+    .wasmHash.toString();
   const wallet = await deploy(funder, "test_wallet", [xdr.ScVal.scvBytes(owner.rawPublicKey())]);
 
   const base = new URL(process.env.DATABASE_URL || COMPOSE_DATABASE_URL);

@@ -23,5 +23,6 @@ export async function readAccountEntry(
     // `rpc.Server` throws a JSON-RPC error answer as the plain `{ code, message }` object.
     throw new Error(`RPC error: ${JSON.stringify(error)}`, { cause: error });
   }
-  return entries[0]?.val.account();
+  const entry = entries[0];
+  return entry && xdr.expectUnionVariant(entry.val, "account").account;
 }

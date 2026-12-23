@@ -24,8 +24,8 @@ function fakeRpc() {
     getLedgerEntries: async (key: xdr.LedgerKey) => {
       rpc.reads++;
       if (rpc.fail) throw new Error("fetch failed");
-      const accountId = key.account().accountId();
-      expect(StrKey.encodeEd25519PublicKey(accountId.ed25519())).toBe(account);
+      const accountId = xdr.expectUnionVariant(key, "account").account.accountId;
+      expect(StrKey.encodeEd25519PublicKey(accountId.ed25519.toBytes())).toBe(account);
       const entries =
         rpc.balance === undefined ? [] : [accountEntry(accountId, 1n, rpc.signers, rpc.balance)];
       return { entries, latestLedger: 1 };

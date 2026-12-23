@@ -1614,7 +1614,10 @@ export const REFUSAL_HORIZON_LEDGERS = 720;
 function transferFrom(transaction: Transaction): string | undefined {
   const operation = transaction.operations[0];
   if (operation?.type !== "invokeHostFunction") return undefined;
-  const from: unknown = scValToNative(operation.func.invokeContract().args()[0]!);
+  const from: unknown = scValToNative(
+    xdr.expectUnionVariant(operation.func, "hostFunctionTypeInvokeContract").invokeContract
+      .args[0]!,
+  );
   return typeof from === "string" ? from : undefined;
 }
 
@@ -1848,15 +1851,15 @@ export function hasPayerNonce(
   payer: string,
   nonce: string,
 ): boolean {
-  const readWrite = sim.transactionData.build().resources().footprint().readWrite();
+  const readWrite = sim.transactionData.build().resources.footprint.readWrite;
   return readWrite.some((key) => {
-    if (key.switch().name !== "contractData") return false;
-    const data = key.contractData();
+    if (key.type !== "contractData") return false;
+    const data = key.contractData;
     return (
-      data.key().switch().name === "scvLedgerKeyNonce" &&
-      data.durability().name === "temporary" &&
-      Address.fromScAddress(data.contract()).toString() === payer &&
-      data.key().nonceKey().nonce().toString() === nonce
+      data.key.type === "scvLedgerKeyNonce" &&
+      data.durability.name === "temporary" &&
+      Address.fromScAddress(data.contract).toString() === payer &&
+      data.key.nonceKey.nonce.toString() === nonce
     );
   });
 }
@@ -1878,14 +1881,14 @@ export function expectTransfer(expected: {
   return (sim) => {
     const transfers: { asset: string; from: unknown; to: unknown; amount: unknown }[] = [];
     for (const diagnostic of sim.events ?? []) {
-      const event = diagnostic.event();
-      if (event.type().name !== "contract") continue;
-      const topics = event.body().v0().topics();
-      const contractId = event.contractId();
+      const event = diagnostic.event;
+      if (event.type.name !== "contract") continue;
+      const topics = event.body.v0.topics;
+      const contractId = event.contractId;
       if (
         topics.length < 3 ||
-        topics[0]!.switch().name !== "scvSymbol" ||
-        topics[0]!.sym().toString() !== "transfer" ||
+        topics[0]!.type !== "scvSymbol" ||
+        topics[0]!.sym.toString() !== "transfer" ||
         !contractId
       ) {
         throw new Error("the simulation emits a contract event other than a transfer");
@@ -1894,7 +1897,7 @@ export function expectTransfer(expected: {
         asset: Address.fromScAddress(xdr.ScAddress.scAddressTypeContract(contractId)).toString(),
         from: scValToNative(topics[1]!),
         to: scValToNative(topics[2]!),
-        amount: scValToNative(event.body().v0().data()),
+        amount: scValToNative(event.body.v0.data),
       });
     }
     if (transfers.length !== 1) {

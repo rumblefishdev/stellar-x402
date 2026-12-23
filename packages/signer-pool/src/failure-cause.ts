@@ -41,21 +41,23 @@ export function failureCause(res: rpc.Api.GetFailedTransactionResponse): Failure
 
 /** The first operation's `InvokeHostFunctionResult` name, through a fee bump's inner result. */
 function operationCode(result: xdr.TransactionResult): string | undefined {
-  const outer = result.result();
+  const outer = result.result;
   let results: xdr.OperationResult[] | undefined;
-  switch (outer.switch().name) {
-    case "txFeeBumpInnerFailed":
-      results = outer.innerResultPair().result().result().results();
+  switch (outer.type) {
+    case "txFeeBumpInnerFailed": {
+      const inner = outer.innerResultPair.result.result;
+      if (inner.type === "txFailed") results = inner.results;
       break;
+    }
     case "txFailed":
-      results = outer.results();
+      results = outer.results;
       break;
   }
   const op = results?.[0];
-  if (op?.switch().name !== "opInner") return undefined;
-  const tr = op.tr();
-  if (tr.switch().name !== "invokeHostFunction") return undefined;
-  return tr.invokeHostFunctionResult().switch().name;
+  if (op?.type !== "opInner") return undefined;
+  const tr = op.tr;
+  if (tr.type !== "invokeHostFunction") return undefined;
+  return tr.invokeHostFunctionResult.type;
 }
 
 /** The response's diagnostic events, or the ones in its soroban meta when it has none. */
@@ -63,11 +65,11 @@ function diagnosticEvents(res: rpc.Api.GetFailedTransactionResponse): xdr.Diagno
   if (res.diagnosticEventsXdr?.length) return res.diagnosticEventsXdr;
   try {
     const meta = res.resultMetaXdr;
-    switch (meta.switch()) {
-      case 3:
-        return meta.v3().sorobanMeta()?.diagnosticEvents() ?? [];
-      case 4:
-        return meta.v4().diagnosticEvents();
+    switch (meta.type) {
+      case "v3":
+        return meta.v3.sorobanMeta?.diagnosticEvents ?? [];
+      case "v4":
+        return meta.v4.diagnosticEvents;
     }
   } catch {
     // No usable meta.
@@ -85,24 +87,24 @@ const MAX_DATA_ADDRESSES = 8;
  */
 function errorEvent(events: xdr.DiagnosticEvent[]): FailureCause {
   for (const diagnostic of events) {
-    const event = diagnostic.event();
-    if (event.type().name !== "diagnostic") continue;
-    const topics = event.body().v0().topics();
+    const event = diagnostic.event;
+    if (event.type.name !== "diagnostic") continue;
+    const topics = event.body.v0.topics;
     const [name, value] = topics;
-    if (name?.switch().name !== "scvSymbol" || name.sym().toString() !== "error") continue;
+    if (name?.type !== "scvSymbol" || name.sym.toString() !== "error") continue;
     const cause: FailureCause = {};
-    if (value?.switch().name === "scvError") {
-      const error = value.error();
-      const type = error.switch().name;
+    if (value?.type === "scvError") {
+      const error = value.error;
+      const type = error.type;
       cause.error = {
         type,
-        code: type === "sceContract" ? String(error.contractCode()) : error.code().name,
+        code: type === "sceContract" ? String(error.contractCode) : error.code.name,
       };
     }
-    const id = event.contractId();
+    const id = event.contractId;
     if (id)
       cause.contract = Address.fromScAddress(xdr.ScAddress.scAddressTypeContract(id)).toString();
-    const data = addresses(event.body().v0().data());
+    const data = addresses(event.body.v0.data);
     if (data.length > 0) cause.data = data;
     return cause;
   }
@@ -112,19 +114,19 @@ function errorEvent(events: xdr.DiagnosticEvent[]): FailureCause {
 /** The distinct addresses in a value, looking through vectors and maps, up to the first 8. */
 function addresses(value: xdr.ScVal, found: string[] = []): string[] {
   if (found.length >= MAX_DATA_ADDRESSES) return found;
-  switch (value.switch().name) {
+  switch (value.type) {
     case "scvAddress": {
-      const address = Address.fromScAddress(value.address()).toString();
+      const address = Address.fromScAddress(value.address).toString();
       if (!found.includes(address)) found.push(address);
       break;
     }
     case "scvVec":
-      for (const item of value.vec() ?? []) addresses(item, found);
+      for (const item of value.vec ?? []) addresses(item, found);
       break;
     case "scvMap":
-      for (const entry of value.map() ?? []) {
-        addresses(entry.key(), found);
-        addresses(entry.val(), found);
+      for (const entry of value.map ?? []) {
+        addresses(entry.key, found);
+        addresses(entry.val, found);
       }
       break;
   }

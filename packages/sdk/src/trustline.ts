@@ -75,14 +75,12 @@ export async function checkTrustline(options: TrustlineCheckOptions): Promise<Tr
   if (!url) return { status: "unknown", reason: `no RPC URL given for ${network}` };
   let server: rpc.Server;
   try {
-    server = new rpc.Server(url, { allowHttp: url.startsWith("http:") });
+    // The limit aborts each request when it passes: a race alone would answer in time but leave the
+    // request, and the process, hanging.
+    server = new rpc.Server(url, { allowHttp: url.startsWith("http:"), timeout: timeoutMs });
   } catch (error) {
     return { status: "unknown", reason: `the RPC URL can't be used: ${String(error)}` };
   }
-  // stellar-sdk 16.4.1's constructor ignores a `timeout` option (17.3.0 reads it). The limit goes on
-  // the client the server sends through, so each request is aborted when it passes: a race alone
-  // would answer in time but leave the request, and the process, hanging.
-  server.httpClient.defaults.timeout = timeoutMs;
   return lookUpTrustline((...keys) => server.getLedgerEntries(...keys), options);
 }
 
@@ -123,7 +121,7 @@ export async function lookUpTrustline(
     const accountKey = xdr.LedgerKey.account(
       new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(holder).xdrAccountId() }),
     );
-    const keys = [accountKey];
+    const keys: xdr.LedgerKey[] = [accountKey];
     if (!classic.isNative()) {
       keys.push(
         xdr.LedgerKey.trustline(
@@ -139,13 +137,13 @@ export async function lookUpTrustline(
     return { status: "unknown", classicAsset, reason: `the RPC didn't answer: ${String(error)}` };
   }
 
-  const found = (type: string) => entries.find((entry) => entry.val.switch().name === type);
+  const found = (type: string) => entries.find((entry) => entry.val.type === type);
   if (!found("account"))
     return { status: "missing", classicAsset, reason: "the account does not exist" };
   if (classicAsset === "native") return { status: "ok", classicAsset };
   const trustline = found("trustline");
   if (!trustline) return { status: "missing", classicAsset, reason: "no trustline" };
-  if ((trustline.val.trustLine().flags() & AUTHORIZED) === 0) {
+  if ((xdr.expectUnionVariant(trustline.val, "trustline").trustLine.flags & AUTHORIZED) === 0) {
     return {
       status: "missing",
       classicAsset,
@@ -191,19 +189,21 @@ async function readAssetContract(
       new xdr.LedgerKeyContractData({
         contract: new Address(asset).toScAddress(),
         key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent(),
+        durability: xdr.ContractDataDurability.persistent,
       }),
     ),
   );
   if (entries[0] === undefined) return { found: false };
-  const instance = entries[0].val.contractData().val().instance();
-  if (instance.executable().switch().name !== "contractExecutableStellarAsset") {
+  const instance = xdr.expectUnionVariant(
+    xdr.expectUnionVariant(entries[0].val, "contractData").contractData.val,
+    "scvContractInstance",
+  ).instance;
+  if (instance.executable.type !== "contractExecutableStellarAsset") {
     return { found: true, name: undefined };
   }
-  const metadata = (instance.storage() ?? []).find(
-    (entry) =>
-      entry.key().switch().name === "scvSymbol" && entry.key().sym().toString() === "METADATA",
+  const metadata = (instance.storage ?? []).find(
+    (entry) => entry.key.type === "scvSymbol" && entry.key.sym.toString() === "METADATA",
   );
-  const name = metadata ? (scValToNative(metadata.val()) as { name?: unknown }).name : undefined;
+  const name = metadata ? (scValToNative(metadata.val) as { name?: unknown }).name : undefined;
   return { found: true, name: typeof name === "string" ? name : undefined };
 }

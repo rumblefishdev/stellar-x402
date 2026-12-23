@@ -17,7 +17,7 @@ export function instanceKey(contract: string): xdr.LedgerKey {
     new xdr.LedgerKeyContractData({
       contract: new Address(contract).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
 }
@@ -36,11 +36,12 @@ export async function verifierLiveUntil(
   const entry = instance.entries[0];
   if (!entry || entry.liveUntilLedgerSeq === undefined)
     return { liveUntil: undefined, latestLedger: instance.latestLedger };
-  const executable = entry.val.contractData().val().instance().executable();
-  if (executable.switch() !== xdr.ContractExecutableType.contractExecutableWasm())
+  const { val } = xdr.expectUnionVariant(entry.val, "contractData").contractData;
+  const { executable } = xdr.expectUnionVariant(val, "scvContractInstance").instance;
+  if (executable.type !== "contractExecutableWasm")
     return { liveUntil: entry.liveUntilLedgerSeq, latestLedger: instance.latestLedger };
   const code = await getLedgerEntries(
-    xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: executable.wasmHash() })),
+    xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: executable.wasmHash })),
   );
   const codeUntil = code.entries[0]?.liveUntilLedgerSeq;
   return {

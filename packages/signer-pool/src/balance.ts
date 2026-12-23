@@ -37,9 +37,9 @@ export async function checkFacilitatorBalance(
   const perSettlement = opts.feePerSettlementStroops ?? 45_000n;
   const entry = await readAccountEntry(rpc, address);
   if (!entry) throw new Error(`Account not found: ${address}`);
-  const balance = entry.balance().toBigInt();
+  const balance = entry.balance;
   const { sponsoring, sponsored, selling } = extensions(entry);
-  const reserve = (2n + BigInt(entry.numSubEntries()) + sponsoring - sponsored) * BASE_RESERVE;
+  const reserve = (2n + BigInt(entry.numSubEntries) + sponsoring - sponsored) * BASE_RESERVE;
   const spendable = balance - reserve - selling;
   const clamped = spendable > 0n ? spendable : 0n;
   return {
@@ -55,13 +55,13 @@ export async function checkFacilitatorBalance(
 /** Selling liabilities (ext v1) and sponsorship counts (ext v1 → v2), when present. */
 function extensions(entry: xdr.AccountEntry) {
   const out = { sponsoring: 0n, sponsored: 0n, selling: 0n };
-  const ext = entry.ext();
-  if (ext.switch() !== 1) return out;
-  const v1 = ext.v1();
-  out.selling = v1.liabilities().selling().toBigInt();
-  const ext2 = v1.ext();
-  if (ext2.switch() !== 2) return out;
-  out.sponsoring = BigInt(ext2.v2().numSponsoring());
-  out.sponsored = BigInt(ext2.v2().numSponsored());
+  const ext = entry.ext;
+  if (ext.type !== "v1") return out;
+  const v1 = ext.v1;
+  out.selling = v1.liabilities.selling;
+  const ext2 = v1.ext;
+  if (ext2.type !== "v2") return out;
+  out.sponsoring = BigInt(ext2.v2.numSponsoring);
+  out.sponsored = BigInt(ext2.v2.numSponsored);
   return out;
 }

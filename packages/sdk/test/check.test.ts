@@ -9,6 +9,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { checkPayment, type CheckRpc, type SentPayment } from "../src/buyer/index.js";
+import { invocationOf, unsignedEntry, type CredentialKind } from "./fake-network.js";
 
 // What `checkPayment` answers from the reads `R-nonce-after-expiry` measured on testnet: a used
 // nonce's entry, the network's minimum life of a temporary entry, and the transactions of the
@@ -32,27 +33,18 @@ const payment: SentPayment = {
 };
 
 /** A transfer whose auth entry `payer` signed with `nonce`, sent by a third party. */
-function envelope(payer: string, nonce: string, feeBump = false): xdr.TransactionEnvelope {
-  const entry = new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(payer).toScAddress(),
-        nonce: xdr.Int64.fromString(nonce),
-        signatureExpirationLedger: payment.expirationLedger,
-        signature: xdr.ScVal.scvVoid(),
-      }),
-    ),
-    rootInvocation: new xdr.SorobanAuthorizedInvocation({
-      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
-        new xdr.InvokeContractArgs({
-          contractAddress: new Address(USDC).toScAddress(),
-          functionName: "transfer",
-          args: [],
-        }),
-      ),
-      subInvocations: [],
-    }),
+function envelope(
+  payer: string,
+  nonce: string,
+  feeBump = false,
+  kind: CredentialKind = "addressV2",
+): xdr.TransactionEnvelope {
+  const call = new xdr.InvokeContractArgs({
+    contractAddress: new Address(USDC).toScAddress(),
+    functionName: "transfer",
+    args: [],
   });
+  const entry = unsignedEntry(payer, BigInt(nonce), invocationOf(call), kind);
   const tx = new TransactionBuilder(new Account(SUBMITTER.publicKey(), "0"), {
     fee: "100",
     networkPassphrase: Networks.TESTNET,
@@ -100,7 +92,11 @@ function chain(options: {
   const { latest, landed, minTtl = 720, listed = [] } = options;
   const reads: xdr.LedgerKey[][] = [];
   const archival = {
-    configSetting: () => ({ stateArchivalSettings: () => ({ minTemporaryTtl: () => minTtl }) }),
+    type: "configSetting",
+    configSetting: {
+      type: "configSettingStateArchival",
+      stateArchivalSettings: { minTemporaryTtl: minTtl },
+    },
   } as unknown as xdr.LedgerEntryData;
   const page = (from: number) => {
     if (listed instanceof Error) throw listed;
@@ -115,7 +111,7 @@ function chain(options: {
     async getLedgerEntries(...keys: xdr.LedgerKey[]) {
       reads.push(keys);
       const entries = keys.flatMap((key) => {
-        if (key.switch() === xdr.LedgerEntryType.configSetting()) return [{ key, val: archival }];
+        if (key.type === "configSetting") return [{ key: key as xdr.LedgerKey, val: archival }];
         if (landed === undefined) return [];
         return [
           {
@@ -158,10 +154,7 @@ describe("checkPayment", () => {
     const rpc = chain({ latest: 1005 });
     await check(rpc);
     expect(rpc.reads).toHaveLength(1);
-    expect(rpc.reads[0]!.map((key) => key.switch().name)).toEqual([
-      "contractData",
-      "configSetting",
-    ]);
+    expect(rpc.reads[0]!.map((key) => key.type)).toEqual(["contractData", "configSetting"]);
   });
 
   it("says settled with the transaction that used the nonce, among others in its ledger", async () => {
@@ -172,6 +165,12 @@ describe("checkPayment", () => {
       ledger: LANDED,
       transaction: "a".repeat(64),
     });
+  });
+
+  it("finds it under the older address credentials", async () => {
+    const older = { ...ours(), envelopeXdr: envelope(PAYER, payment.nonce, false, "address") };
+    const rpc = chain({ latest: 1020, landed: LANDED, listed: [...others(1), older] });
+    expect(await check(rpc)).toMatchObject({ status: "settled", transaction: "a".repeat(64) });
   });
 
   it("finds it in a fee-bumped transaction a third party sent", async () => {

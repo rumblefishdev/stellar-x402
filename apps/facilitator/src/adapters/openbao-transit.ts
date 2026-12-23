@@ -109,12 +109,12 @@ export interface TransitKey {
 export async function transitSignature(
   client: OpenBaoClient,
   signer: TransitKey,
-  hash: Buffer,
+  hash: Uint8Array,
 ): Promise<Buffer> {
   const { key, keyVersion, address, token } = signer;
   const answer = await client.post(
     `/v1/transit/sign/${key}`,
-    { input: hash.toString("base64"), key_version: keyVersion },
+    { input: Buffer.from(hash).toString("base64"), key_version: keyVersion },
     { "X-Vault-Token": token },
   );
   const prefix = `vault:v${keyVersion}:`;

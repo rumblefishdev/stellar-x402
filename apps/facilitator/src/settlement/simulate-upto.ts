@@ -12,6 +12,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { RpcUnavailableError } from "@stellar-x402/signer-pool";
+import { getAddressCredentials } from "@x402/stellar";
 import type { AssetKinds } from "../spend/asset-kinds.js";
 import { settlementInclusionFee } from "./fees.js";
 import type { UptoTerms } from "./verify-upto.js";
@@ -197,19 +198,23 @@ export async function simulateUpto(
 
   if (!enforcing) {
     const recorded = (sim.result?.auth ?? []).map((a) => ({
-      credentials: a.credentials(),
-      tree: a.rootInvocation().toXDR("base64"),
+      credentials: a.credentials,
+      tree: a.rootInvocation.toXDR("base64"),
     }));
-    const isAddressOf = (c: xdr.SorobanCredentials, who: string) =>
-      c.switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddress() &&
-      Address.fromScAddress(c.address().address()).toString() === who;
+    // stellar-sdk 17 asks the RPC to record `AddressV2` credentials; one that can't records `Address`.
+    const isAddressOf = (c: xdr.SorobanCredentials, who: string) => {
+      const credentials = getAddressCredentials(c);
+      return (
+        credentials !== undefined && Address.fromScAddress(credentials.address).toString() === who
+      );
+    };
     const client = recorded.filter((r) => isAddressOf(r.credentials, terms.from));
     const receiver = recorded.filter((r) => isAddressOf(r.credentials, terms.receiverAuthorizer));
     if (
       recorded.length !== 2 ||
       client.length !== 1 ||
       receiver.length !== 1 ||
-      client[0]!.tree !== payment.entry.rootInvocation().toXDR("base64") ||
+      client[0]!.tree !== payment.entry.rootInvocation.toXDR("base64") ||
       receiver[0]!.tree !== receiverTree.toXDR("base64")
     ) {
       return refuse(
@@ -259,7 +264,10 @@ export function settleCall(
   auth: xdr.SorobanAuthorizationEntry[],
 ): { func: xdr.HostFunction; auth: xdr.SorobanAuthorizationEntry[] } {
   const call = new Contract(proxy).call("settle_upto", ...settleArgs(terms, amount));
-  return { func: call.body().invokeHostFunctionOp().hostFunction(), auth };
+  return {
+    func: xdr.expectUnionVariant(call.body, "invokeHostFunction").invokeHostFunctionOp.hostFunction,
+    auth,
+  };
 }
 
 function expectedWrites(
@@ -327,44 +335,44 @@ export function balanceProblem(
 
   for (const change of changes) {
     const key = change.key;
-    switch (key.switch()) {
-      case xdr.LedgerEntryType.ttl():
+    switch (key.type) {
+      case "ttl":
         continue;
-      case xdr.LedgerEntryType.account(): {
-        const holder = StrKey.encodeEd25519PublicKey(key.account().accountId().ed25519());
+      case "account": {
+        const holder = StrKey.encodeEd25519PublicKey(key.account.accountId.ed25519.toBytes());
         if (!native) return `account ${holder} changes, though the token isn't XLM`;
         const delta = entryDelta(
           change,
-          (e) => e.data().account(),
-          (a) => a.balance(),
-          (a, b) => a.balance(b),
+          (e) => xdr.expectUnionVariant(e.data, "account").account,
+          (a) => a.balance,
+          (a, balance) => new xdr.AccountEntry({ ...a, balance }),
         );
         if (typeof delta === "string") return `account ${holder}: ${delta}`;
         add(holder, delta);
         continue;
       }
-      case xdr.LedgerEntryType.trustline(): {
-        const holder = StrKey.encodeEd25519PublicKey(key.trustLine().accountId().ed25519());
-        if (trustlineContract(key.trustLine().asset(), expected.passphrase) !== expected.token) {
+      case "trustline": {
+        const holder = StrKey.encodeEd25519PublicKey(key.trustLine.accountId.ed25519.toBytes());
+        if (trustlineContract(key.trustLine.asset, expected.passphrase) !== expected.token) {
           return `a trustline of ${holder} for another asset changes`;
         }
         const delta = entryDelta(
           change,
-          (e) => e.data().trustLine(),
-          (t) => t.balance(),
-          (t, b) => t.balance(b),
+          (e) => xdr.expectUnionVariant(e.data, "trustline").trustLine,
+          (t) => t.balance,
+          (t, balance) => new xdr.TrustLineEntry({ ...t, balance }),
         );
         if (typeof delta === "string") return `trustline of ${holder}: ${delta}`;
         add(holder, delta);
         continue;
       }
-      case xdr.LedgerEntryType.contractData(): {
-        const problem = contractDataProblem(change, key.contractData(), expected, add);
+      case "contractData": {
+        const problem = contractDataProblem(change, key.contractData, expected, add);
         if (problem) return problem;
         continue;
       }
       default:
-        return `a ${key.switch().name} entry changes`;
+        return `a ${key.type} entry changes`;
     }
   }
 
@@ -390,36 +398,45 @@ function contractDataProblem(
   expected: Expected,
   add: (holder: string, delta: bigint) => void,
 ): string | undefined {
-  const contract = Address.fromScAddress(key.contract()).toString();
-  const k = key.key();
+  const contract = Address.fromScAddress(key.contract).toString();
+  const k = key.key;
   // The host's nonce entries, under the address that authorized (temporary, created): only the
   // payment's own parties authorize.
-  if (k.switch() === xdr.ScValType.scvLedgerKeyNonce()) {
+  if (k.type === "scvLedgerKeyNonce") {
     if (contract !== expected.from && contract !== expected.receiverAuthorizer) {
       return `a nonce entry of ${contract}, neither from nor the receiver authorizer, is written`;
     }
-    return key.durability() === xdr.ContractDataDurability.temporary() && !change.before
+    return key.durability === xdr.ContractDataDurability.temporary && !change.before
       ? undefined
       : `a nonce entry of ${contract} is written other than created`;
   }
   if (contract !== expected.token) return `contract ${contract} writes its own storage`;
   const name = dataKeyName(k);
-  if (name === "Allowance" && key.durability() === xdr.ContractDataDurability.temporary()) {
-    const fields = scValToNative(k.vec()![1]!) as { from?: string; spender?: string };
+  if (name === "Allowance" && key.durability === xdr.ContractDataDurability.temporary) {
+    const fields = scValToNative(xdr.expectUnionVariant(k, "scvVec").vec![1]!) as {
+      from?: string;
+      spender?: string;
+    };
     if (fields.from !== expected.from || fields.spender !== expected.proxy) {
       return "an allowance other than (from, proxy) changes";
     }
     // Approved at the maximum and spent by the transfer of the amount.
-    const after = change.after?.data().contractData().val();
+    const after =
+      change.after && xdr.expectUnionVariant(change.after.data, "contractData").contractData.val;
     const amount = after ? (scValToNative(after) as { amount?: bigint }).amount : 0n;
     return amount === expected.allowanceLeft
       ? undefined
       : `the (from, proxy) allowance keeps ${amount} after the call, not ${expected.allowanceLeft}`;
   }
-  if (name === "Balance" && key.durability() === xdr.ContractDataDurability.persistent()) {
-    const holder = scValToNative(k.vec()![1]!) as string;
+  if (name === "Balance" && key.durability === xdr.ContractDataDurability.persistent) {
+    const holder = scValToNative(xdr.expectUnionVariant(k, "scvVec").vec![1]!) as string;
     const read = (e: xdr.LedgerEntry | null) =>
-      e ? (scValToNative(e.data().contractData().val()) as Record<string, unknown>) : undefined;
+      e
+        ? (scValToNative(xdr.expectUnionVariant(e.data, "contractData").contractData.val) as Record<
+            string,
+            unknown
+          >)
+        : undefined;
     const before = read(change.before);
     const after = read(change.after);
     if (!after) return `the balance entry of ${holder} is deleted`;
@@ -429,15 +446,15 @@ function contractDataProblem(
     add(holder, (after.amount as bigint) - ((before?.amount as bigint | undefined) ?? 0n));
     return undefined;
   }
-  return `token storage other than a balance or the allowance changes (${name ?? k.switch().name})`;
+  return `token storage other than a balance or the allowance changes (${name ?? k.type})`;
 }
 
 /** The symbol naming a SAC data key: `Balance` in `[Balance, addr]`, `Allowance` in `[Allowance, {..}]`. */
 function dataKeyName(k: xdr.ScVal): string | undefined {
-  if (k.switch() !== xdr.ScValType.scvVec()) return undefined;
-  const items = k.vec() ?? [];
-  if (items.length !== 2 || items[0]!.switch() !== xdr.ScValType.scvSymbol()) return undefined;
-  return items[0]!.sym().toString();
+  if (k.type !== "scvVec") return undefined;
+  const items = k.vec ?? [];
+  if (items.length !== 2 || items[0]!.type !== "scvSymbol") return undefined;
+  return items[0]!.sym.toString();
 }
 
 /**
@@ -447,29 +464,25 @@ function dataKeyName(k: xdr.ScVal): string | undefined {
 function entryDelta<T extends { toXDR(format: "base64"): string }>(
   change: rpc.Api.LedgerEntryChange,
   body: (e: xdr.LedgerEntry) => T,
-  balance: (t: T) => xdr.Int64,
-  setBalance: (t: T, b: xdr.Int64) => void,
+  balance: (t: T) => bigint,
+  withBalance: (t: T, balance: bigint) => T,
 ): bigint | string {
   if (!change.before || !change.after) return "created or deleted";
   const before = body(change.before);
-  const after = body(xdr.LedgerEntry.fromXDR(change.after.toXDR()));
-  const delta = BigInt(balance(after).toString()) - BigInt(balance(before).toString());
-  setBalance(after, balance(before));
-  return after.toXDR("base64") === before.toXDR("base64")
+  const after = body(change.after);
+  const delta = balance(after) - balance(before);
+  return withBalance(after, balance(before)).toXDR("base64") === before.toXDR("base64")
     ? delta
     : "changes other than its balance";
 }
 
 function trustlineContract(asset: xdr.TrustLineAsset, passphrase: string): string | undefined {
-  switch (asset.switch()) {
-    case xdr.AssetType.assetTypeCreditAlphanum4():
-    case xdr.AssetType.assetTypeCreditAlphanum12(): {
-      const a =
-        asset.switch() === xdr.AssetType.assetTypeCreditAlphanum4()
-          ? asset.alphaNum4()
-          : asset.alphaNum12();
-      const code = a.assetCode().toString().replace(/\0+$/, "");
-      const issuer = StrKey.encodeEd25519PublicKey(a.issuer().ed25519());
+  switch (asset.type) {
+    case "assetTypeCreditAlphanum4":
+    case "assetTypeCreditAlphanum12": {
+      const a = asset.type === "assetTypeCreditAlphanum4" ? asset.alphaNum4 : asset.alphaNum12;
+      const code = a.assetCode.toString().replace(/\0+$/, "");
+      const issuer = StrKey.encodeEd25519PublicKey(a.issuer.ed25519.toBytes());
       return new Asset(code, issuer).contractId(passphrase);
     }
     default:
