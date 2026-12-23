@@ -22,9 +22,14 @@ is fixed (decision 47).
 
 ## Before it
 
-- **The CLI is in the server's image** (decision 38): the rehearsal's own deploy of develop at
-  `b1714506` to `deploy/production`. Check: `sudo /usr/local/libexec/x402/x402-compose testnet run
-  --rm --no-deps -T facilitator ls dist/move-key.js`.
+- **The SDK 17 `move-key` is in the server's image** (decision 54): a promotion of develop that
+  holds #329, deployed to testnet. Check that `/health`'s commit has it:
+  `git show COMMIT:apps/facilitator/src/move-key/plan.ts | grep thresholds.toBytes` prints a line.
+- **`UPTO_VERIFY` is off on testnet,** and stays off until run 2 ends: a new fee account leaves
+  facilitator-delegated `upto` payments in flight unpaid (0015 slice 4 decision 9).
+- **A testnet API key,** for A9's paid request: testnet's `/verify` and `/settle` refuse one without
+  a key.
+- **No deploy during a run:** the team holds promotions, since a deploy restarts `x402@testnet`.
 - **The outside wallet** has about 250 XLM on testnet (Friendbot): 100 for the fallback create,
   the rest for replacing a lost channel account if one shows.
 - **The time is announced** to the team: testnet's facilitator is down for each move.
@@ -33,7 +38,9 @@ is fixed (decision 47).
 
 ## Run 1: intact mode, `stellar-testnet` → `stellar-testnet-2`
 
-1. Runbook steps 1-2, then path A, A1-A10, with `NEW=stellar-testnet-2`. A lap per step (below).
+1. Runbook steps 1-2, then path A, A1-A10, with `NEW=stellar-testnet-2` and `cut=x402-testnet`. A
+   lap per step (below). A2 must say `mainnet untouched` (decision 52); if not, find out why in the audit log
+   before A3.
 2. The dry run (A4) must say `intact`.
 3. After A5, before A9 revokes the root token: the old key's signature is refused (decisions 30,
    51). `drain-fee-account.ts --from <a moved channel account> --to <outside wallet> --signer <old
@@ -61,8 +68,9 @@ The drain stands in for the thief, so its time isn't a lap (decision 41).
 
 ## Run 2: fallback mode, `stellar-testnet-2` → `stellar-testnet-3`
 
-1. Runbook steps 1-2 and path A again, with `NEW=stellar-testnet-3`; in A5 the outside wallet
-   sends 100 XLM to the new address from its own app, and the CLI goes on once the account exists.
+1. Runbook steps 1-2 and path A again, with `NEW=stellar-testnet-3` and `cut=x402-testnet-2`; in A5
+   the outside wallet sends 100 XLM to the new address from its own app, and the CLI goes on once
+   the account exists.
 2. The old fee account holds only its reserve, so the merge either brings it in or, if the chain
    would refuse it, stays out (decision 31): either is a pass; write down which.
 3. The old key's refusal again, as in run 1, with `stellar-testnet-2` as the old key.

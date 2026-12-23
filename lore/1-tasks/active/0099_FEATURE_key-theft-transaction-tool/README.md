@@ -226,7 +226,8 @@ Decided by okarcz on 2026-12-21, before the rehearsal.
     (2026-12-21, which holds #395) promoted to `deploy/production` through the usual pipeline, not
     a one-off image. The rehearsal waits for it, and this PR merges only after it, so what the
     rehearsal ran is what develop held. (Changed by okarcz on 2026-12-21 from "the team's next
-    release": `deploy/production` was 182 commits behind.)
+    release": `deploy/production` was 182 commits behind. The commit to wait for is decision 54's
+    since 2026-12-23.)
 39. **The rehearsal times the whole outage, with laps:** from stopping the facilitator to `/settle`
     working on the new key, split into the root token, the new key, the dry run, `--send`, the new
     key's policy and AppRole, and the restart. One timing per mode.
@@ -274,8 +275,8 @@ Decided by okarcz on 2026-12-21, before the draft.
 50. **A server that doesn't stay moves on the clean server, from the snapshot** (found while
     drafting: step 2's table sends every real theft there, and `move-key` needs the old key and
     the new one in one OpenBao). The clean server's OpenBao starts from the newest snapshot, which
-    holds the old key; path A runs there unchanged, so the new key is born in an OpenBao only we
-    read; the old key is deleted from it after. No CLI change. The move waits for the clean
+    holds the old key; path A runs there (A2 widened by decision 53), so the new key is born in an
+    OpenBao only we read; the old key is deleted from it after. No CLI change. The move waits for the clean
     server, so the thief has longer: fallback mode and replacing lost channel accounts bound the
     loss. This replaces decision 20's restore on the admin's machine for the move (the drain
     still runs there, decision 41). Rejected: a quick move on this server and a second one from
@@ -287,6 +288,27 @@ Decided by okarcz on 2026-12-21, before the draft.
     a moved channel account, signed by the old key through `bao`, can be sent and seen refused
     (`tx_bad_auth`). Rejected: the stellar CLI and `bao` by hand (error-prone), and the chain read
     alone (nothing refused on chain; acceptance criterion 3 would need rewording).
+
+## Decisions (before the rehearsal)
+
+Decided by okarcz on 2026-12-23, while rebasing #414 onto develop after #329.
+
+52. **Cutting off the old key touches only its own AppRole.** The runbook's A2 and B1 used
+    `revoke-prefix auth/approle/login`, which revokes every AppRole's tokens. Mainnet has shared
+    this OpenBao since 0171, and its facilitator keeps a refused token until 5 minutes before it
+    expires (0036 decision 19), so its settlements would have failed for up to 55 minutes. Now the
+    role's secret IDs are destroyed, then the tokens that hold its policy are found by accessor and
+    revoked, and A2 checks that mainnet's token survived. The second move cuts off
+    `x402-testnet-2`; A2 named `x402-testnet` for both. Rejected: `revoke-prefix` and a restart of
+    `x402@pubnet` (each run stops mainnet's payments).
+53. **On a clean server after a theft, every AppRole is cut off,** before anything but OpenBao
+    starts, and mainnet's and the snapshots' get new credentials: they were on the server that was
+    broken into. Not rehearsed. Rejected: decision 52's step there too (mainnet's credentials would
+    rest on step 2's general "every secret rotated").
+54. **The rehearsal waits for a promotion with the SDK 17 `move-key`.** Decision 38's gate was met
+    on 2026-12-23 (`d8486f38`), but #329 then moved `move-key` to stellar-sdk 17, so the server's
+    copy is no longer what develop holds. Rejected: rehearsing the SDK 16 version, with or without
+    a dry run of the new one after the promotion (a dry run doesn't sign or send).
 
 The rehearsal's plan and record: [notes/G-rehearsal-plan.md](notes/G-rehearsal-plan.md).
 
