@@ -2,7 +2,7 @@
 id: "0196"
 title: "Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub"
 type: FEATURE
-status: backlog
+status: active
 milestone: 3
 related_adr: ["0012", "0016", "0018"]
 related_tasks: ["0191", "0194", "0195", "0171", "0126", "0172"]
@@ -45,6 +45,12 @@ history:
     note: >
       The team's Daily confirmed it: each network's data is sold on that network. The explorer's API
       sells on both, the Prices API on mainnet only.
+  - date: "2026-12-23"
+    status: active
+    who: karolkow
+    note: >
+      Active: the Prices API's move to mainnet is in review here and in its own repository. Nothing
+      is released before 0191, 0194 and 0195 are done.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -124,13 +130,30 @@ Moved from 0171:
   the Prices API (the team lead, 2026-12-08). The explorer's API sells on both networks, each with
   its own data, so testnet keeps a seller to try for free (the owner, 2026-12-16). The Prices API has
   mainnet's data only, so it moves and leaves testnet. Their docs are updated with it, and a repo
-  skill holds the steps, so the next seller's move follows them. Then the sellers probe reads
-  mainnet's sellers too, and testnet's list loses the Prices API
-  (`uptime.sellers` in `infra/envs/production.json`).
-- Before either seller takes real USDC, the Rust seller crate needs one deadline for the whole paid
-  request, designed in 0167. Today it bounds each facilitator call, not their sum, so API Gateway can cut the request
-  at 29 s after the payment landed: the buyer has paid and has no answer. Both sellers' synth refuses
-  `stellar:pubnet` until then (the Prices API's 0356, decision 13; the explorer's 0682, Future Work).
+  skill holds the steps, so the next seller's move follows them. Testnet's list in the sellers
+  probe loses the Prices API in the same step (`uptime.sellers` in `infra/envs/production.json`).
+  Then the probe reads mainnet's sellers too. The sellers start before that (the owner, 2026-12-23):
+  until then no alarm tells that a seller stopped selling on mainnet. The probe never pays, so it
+  misses a refused API key, a failing facilitator and a used-up account limit, which the seller
+  answers with a `402`: an alarm on the errors the sellers log for these covers them. The facilitator
+  raises none for an account at its own limit, by design (`budget-nearing` in `docs/monitoring.md`).
+- Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
+  one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
+  the facilitator can still send the payment. And each of our two sellers is on `basic` there, 10,000
+  payments a month (the owner, 2026-12-23): on `free` its
+  sales stop after 1,000 payments a month, which a buyer can use up for 1 USDC (ADR 0007).
+- Before that payment too, mainnet's registry gets the rows of our two sellers' keys,
+  `operator:prices-api` and `operator:sorobanscan-explorer`, copied from testnet's: one key works on
+  both networks, and until the common registry exists mainnet doesn't know them. `keys.js issue` would
+  make other keys. Compare each row's hash with the key in its seller's secret first.
+- The sellers' alarm also warns when an account passes 80% of its month's payments, before its sales
+  stop. The facilitator skips single accounts there today.
+- Pay each route once after its release, since the catalog lists a route only after a payment.
+- Still open: the repo skill for the next seller's move, and the Prices API's three listings in
+  testnet's catalog, which outlive its move because nothing deletes a listing.
+- The sellers start on mainnet without one deadline for the whole paid request (the owner,
+  2026-12-22); it comes later, from 0167. Until then API Gateway can cut a request at 29 s after the
+  payment landed: the buyer has paid and has no answer.
   Each seller also needs a mainnet account that receives the payments, and the Prices API stops
   limiting what it sells to a sandbox.
 
@@ -140,6 +163,9 @@ Moved from 0171:
 - [ ] A key revoked in the hub is refused on both networks, and the time it took is measured
 - [ ] Both networks allow 120 `/verify` and 120 `/settle` a minute for each key's owner
 - [ ] An unfiltered `/discovery/resources` answers mainnet's listings
+- [ ] An alarm fires when the Prices API or the explorer's API stops selling on mainnet, also when the
+      facilitator refuses its key, doesn't answer, or refuses because the account's limit is used up;
+      each case is fired once on purpose
 - [ ] Every active key the hub issued before launch works on both networks, and the hub still shows it
       to its owner
 - [x] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:

@@ -187,7 +187,7 @@ topic, so they reach the same channel.
 A further function of the Uptime stack, `x402-production-sellers-probe`, has its own code
 (`infra/lambdas/sellers-probe`) and runs every 5 minutes (task 0042). The MCP CLI's README
 ([apps/mcp-local](../apps/mcp-local/README.md)) tells its reader that our testnet catalog lists
-two sellers an agent can pay, the Prices API and SorobanScan. The probe reads what such a payment
+a seller an agent can pay, SorobanScan. The probe reads what such a payment
 depends on, for each seller in `uptime.sellers` of `infra/envs/production.json`, in this order:
 
 1. **seller:** an unpaid `GET` of one of its routes answers 402 with a `PAYMENT-REQUIRED` header
@@ -291,13 +291,12 @@ down.
 ### sellers
 
 The sellers probe read 0, or published nothing, for 15 minutes (3 runs): an agent set up from the
-MCP CLI's README could not have paid one of the testnet catalog's sellers. Neither seller runs on
-our server: the Prices API is `stellar-prices-api`'s, SorobanScan's API is
+MCP CLI's README could not have paid the testnet catalog's seller. It doesn't run on
+our server: SorobanScan's API is
 `soroban-block-explorer`'s. Read the probe's log
 ([The sellers probe](#the-sellers-probe)) for the seller and the `reason`:
 
-1. `horizon: the payTo account does not exist` or `has no USDC trustline`, usually for both
-   sellers at once, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
+1. `horizon: the payTo account does not exist` or `has no USDC trustline`, or `contract: USDC's contract … does not exist`: testnet was reset. Bring the
    accounts and the contract back: [After a testnet reset](runbook.md#after-a-testnet-reset).
    `horizon: … trustline is not authorized` is not a reset: USDC's issuer revoked it, and only
    the issuer can authorize it again; tell the service's owners.

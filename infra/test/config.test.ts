@@ -13,7 +13,7 @@ const invalid = (change: (c: EnvironmentConfig) => unknown) => {
 };
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 const m = (c: EnvironmentConfig) => c as Mutable<EnvironmentConfig>;
-const PRICES_PAY_TO = "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN";
+const SELLER_PAY_TO = "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC";
 
 describe("envs/production.json", () => {
   test("validates", () => {
@@ -46,19 +46,14 @@ describe("envs/production.json", () => {
     ]);
   });
 
-  test("probes the two sellers 0041 listed, on a route whose 402 needs no on-chain data (0042)", () => {
+  test("probes the testnet seller 0041 listed, on a route whose 402 needs no on-chain data (0042)", () => {
     const { sellers } = production().uptime;
     expect(sellers.targets).toEqual([
-      {
-        name: "prices",
-        url: "https://prices-api.sorobanscan.com/x402/v1/assets/native/price",
-        payTo: PRICES_PAY_TO,
-      },
       {
         name: "sorobanscan",
         // A hash no reset can remove: the 402 comes before the lookup.
         url: `https://api-testnet.sorobanscan.com/x402/v1/transactions/${"0".repeat(64)}`,
-        payTo: "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC",
+        payTo: SELLER_PAY_TO,
       },
     ]);
     expect(sellers).toMatchObject({
@@ -180,7 +175,7 @@ describe("validateConfig", () => {
     ],
     [
       "a seller's payTo with a typo",
-      (c) => (m(c).uptime.sellers.targets[0]!.payTo = `${PRICES_PAY_TO.slice(0, -1)}A`),
+      (c) => (m(c).uptime.sellers.targets[0]!.payTo = `${SELLER_PAY_TO.slice(0, -1)}A`),
       /uptime\.sellers\.targets\.0\.payTo/,
     ],
     [
@@ -190,12 +185,12 @@ describe("validateConfig", () => {
     ],
     [
       "two sellers of one name",
-      (c) => (m(c).uptime.sellers.targets[1]!.name = "prices"),
+      (c) => m(c).uptime.sellers.targets.push(m(c).uptime.sellers.targets[0]!),
       /uptime\.sellers\.targets\.1\.name is used twice/,
     ],
     [
       "an asset issuer with a typo, reported as the others are",
-      (c) => (m(c).uptime.sellers.asset.issuer = `${PRICES_PAY_TO.slice(0, -1)}A`),
+      (c) => (m(c).uptime.sellers.asset.issuer = `${SELLER_PAY_TO.slice(0, -1)}A`),
       /Invalid infra config[\s\S]*uptime\.sellers\.asset\.issuer must be a G/,
     ],
     [

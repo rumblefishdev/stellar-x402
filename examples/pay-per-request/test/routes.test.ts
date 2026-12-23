@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // The table is tested at the public addresses, whatever this shell points the buyer at.
 delete process.env.PRICES_API_URL;
 delete process.env.SOROBANSCAN_API_URL;
-const { ROUTES, SERVICES } = await import("../src/routes.js");
+const { PAYMENT, ROUTES, SERVICES } = await import("../src/routes.js");
 type RouteName = keyof typeof ROUTES;
 
 const USDC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
@@ -33,6 +33,21 @@ describe("the route table", () => {
       prices: "https://prices-api.sorobanscan.com",
       sorobanscan: "https://api-testnet.sorobanscan.com",
     });
+  });
+});
+
+it("pays Prices API with mainnet USDC and SorobanScan with testnet USDC", () => {
+  expect(PAYMENT).toEqual({
+    prices: {
+      network: "stellar:pubnet",
+      asset: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+      explorer: "public",
+    },
+    sorobanscan: {
+      network: "stellar:testnet",
+      asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      explorer: "testnet",
+    },
   });
 });
 

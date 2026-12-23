@@ -1,8 +1,9 @@
 # Pay per request: Prices API and SorobanScan
 
-Two end-to-end integrations on Stellar testnet. Two data products we run sell three routes each
+Two end-to-end integrations on Stellar. Two data products we run sell three routes each
 for USDC, one request at a time, to a caller with no API key and no account with us. This example
-is the buyer: it pays a route and prints the answer.
+is the buyer: it pays a route and prints the answer. **The Prices API routes take mainnet USDC, real
+money**; the SorobanScan routes take testnet USDC.
 
 | Part        | What                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------- |
@@ -33,7 +34,10 @@ Each is the keyed route's own handler behind the crate's payment layer
 
 ## Pay a route
 
-You need Node 22 with pnpm and a testnet account that holds testnet USDC. To make one:
+You need Node 22 with pnpm. For a Prices API route, a mainnet account that holds USDC and the `https`
+URL of a [mainnet Soroban RPC](https://developers.stellar.org/docs/data/apis/rpc/providers). For a
+SorobanScan route, a testnet account that holds testnet USDC. Use a key of its own for each network,
+and keep on the mainnet one only what you are willing to spend. To make a testnet account:
 
 1. Create a keypair ([Stellar Lab](https://lab.stellar.org) or any wallet set to testnet) and have
    Friendbot create the account: `curl -sf "https://friendbot.stellar.org?addr=G..."`.
@@ -49,41 +53,45 @@ cd examples/pay-per-request
 
 curl -i https://prices-api.sorobanscan.com/x402/v1/assets/native/price   # 402 with the terms
 
+# SorobanScan, with testnet USDC
 export BUYER_SECRET=S...
-pnpm buy prices.price native
-pnpm buy prices.ohlcv native 24h
-pnpm buy prices.batch native USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN
 pnpm buy sorobanscan.transaction <transaction hash>
 pnpm buy sorobanscan.events CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 pnpm buy sorobanscan.interface CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X
+
+# Prices API, with mainnet USDC: real money
+export BUYER_SECRET=S...
+export MAINNET_RPC_URL=https://...
+pnpm buy prices.price native
+pnpm buy prices.ohlcv native 24h
+pnpm buy prices.batch native USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN
 ```
 
 Each prints the answer, the amount and the settlement's transaction. The buyer never pays more
 than the route's price ([`src/routes.ts`](src/routes.ts)): a seller that asks for more gets no
 payment. The SorobanScan routes need their argument: an empty one still answers `402`, and the
 payment would be refused after it was sent. `PRICES_API_URL` and `SOROBANSCAN_API_URL` point the
-buyer at another deployment of a service.
+buyer at another deployment of a service. It must take USDC on the same network: mainnet for the
+Prices API, testnet for SorobanScan. `MAINNET_RPC_URL` must be an RPC of mainnet: with a testnet one
+the payment fails before it is sent, with `Error(Storage, MissingValue)`.
 
-## What you can buy on testnet
+## What you can buy
 
-Testnet USDC is free, so on testnet each service sells a sandbox, not the product:
+Each network's data is sold on that network:
 
-- **SorobanScan** sells testnet data: the testnet explorer's own index.
-- **Prices API** has mainnet data only, so it sells a narrow part of it: the assets `native` and
-  `USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`, `ohlcv` for the timeframes
-  `1h` and `24h`, a batch of at most 5 assets. Anything else answers `403 sandbox_scope`.
+- **SorobanScan** sells testnet data for testnet USDC: the testnet explorer's own index.
+- **Prices API** has mainnet data only, so it sells for mainnet USDC: every asset and period it has.
 
 ## A request that is refused costs nothing
 
-A seller settles a payment only when its route answers below `400`. A request outside the
-sandbox (`403`), one with nothing to sell (`404`: `no_data`, `unpriced`, an unknown transaction)
-and a failure of the service (`5xx`) are answered without a settlement.
+A seller settles a payment only when its route answers below `400`. An answer with
+nothing to sell (`404`: `no_data`, `unpriced`, an unknown transaction) and a failure of the service (`5xx`) are answered without a settlement.
 
 The buyer's SDK cannot tell such an answer from a gateway's `504` while the settlement still goes
 on (see Limits), so it reports any answer of `400` or above to a sent payment as
 `payment_unknown`: it counts the price against its budget and does not return the seller's
 answer. `pnpm buy` prints `outcome unknown, the payment may have settled` with the status. The
-seller's reason (`sandbox_scope`, `no_data`) cannot be read through the SDK today; whether money
+seller's reason (`no_data`, for example) cannot be read through the SDK today; whether money
 moved is on the ledger, where a refused request leaves no payment from the account.
 
 ## Limits
@@ -100,19 +108,18 @@ moved is on the ledger, where a refused request leaves no payment from the accou
   callers: one caller can use up a gateway's bucket for everyone.
 - **A payment can settle after the seller gave up.** The seller answers after the settlement,
   and its gateway waits 29 seconds. If a settlement takes longer, the caller gets `504` and the
-  payment may still go through. On testnet the money is free; this is to be closed before the
-  routes take mainnet USDC.
+  payment may still go through: the buyer then paid for an answer it did not get.
 
 ## The evidence run
 
-[`test/live/pay-per-request.ts`](test/live/pay-per-request.ts) pays each route once and checks,
+[`test/live/pay-per-request.ts`](test/live/pay-per-request.ts) pays each SorobanScan route once and checks,
 for each: the answer is `200` with data, the amount is the route's price, the transaction
 succeeded on Horizon, and within 60 seconds the catalog lists the route once, by its template
-(`…/x402/v1/assets/:/price`, whatever asset was asked for), at its price and to the `payTo` of the
-seller's 402. It then sends two requests that must be refused and checks that the buyer's balance
+(`…/x402/v1/transactions/:`, whatever transaction was asked for), at its price and to the `payTo` of the
+seller's 402. It then sends a request that must be refused and checks that the buyer's balance
 fell by exactly the settled prices. Results are in [`test/live/results/`](test/live/results), one
 file a route, with the transaction and no secret: the run of 2026-12-01 against the public
-addresses, every check passed.
+addresses, every check passed. That run covers the Prices API too, which then sold on testnet.
 
 ```bash
 BUYER_SECRET=S... npx tsx test/live/pay-per-request.ts
