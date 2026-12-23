@@ -4,8 +4,8 @@
   "verifier": "CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ",
   "verifierWasm": "ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894",
   "canonical": true,
-  "wallet": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
-  "ranAt": "2026-12-22T13:59:37.573Z",
+  "wallet": "CDKE6A5AH7CJWZSUII5KPL5DZ2KRT4DGRZRFJWPGUXURWX542M27UUB5",
+  "ranAt": "2026-12-23T10:20:07.622Z",
   "passed": true,
   "steps": [
     {
@@ -13,7 +13,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
+        "payTo": "CDKE6A5AH7CJWZSUII5KPL5DZ2KRT4DGRZRFJWPGUXURWX542M27UUB5",
         "owner": "operator:links-c-live",
         "moved": false
       },
@@ -23,10 +23,10 @@
     {
       "step": "1a. the stored link",
       "link": {
-        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
+        "payTo": "CDKE6A5AH7CJWZSUII5KPL5DZ2KRT4DGRZRFJWPGUXURWX542M27UUB5",
         "owner": "operator:links-c-live",
         "proof": "c_verifier",
-        "linkedAt": 1797947974266
+        "linkedAt": 1798021201138
       },
       "ok": true
     },
@@ -80,7 +80,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "CA3JBBTXGLPVA35PL6T4LAFFK46XL7MTYOLU2IXXRQRB4ORK66LG2QVJ",
+        "payTo": "CDKE6A5AH7CJWZSUII5KPL5DZ2KRT4DGRZRFJWPGUXURWX542M27UUB5",
         "owner": "operator:links-c-live",
         "moved": false
       },
