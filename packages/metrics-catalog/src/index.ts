@@ -650,7 +650,7 @@ export const CATALOG = [
     namespace: FAC,
     name: "link_verifier_ttl_ledgers",
     kind: "gauge",
-    unit: "Count",
+    unit: "None",
     scope: "network",
     sets: PLAIN,
   },
