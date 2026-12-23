@@ -7,7 +7,7 @@ side and the second example are still to be built.
 `GET /weather?city=Warsaw` costs 0.001 testnet USDC. The route is described for the Bazaar
 (`declareDiscoveryExtension`), so a facilitator that catalogs on settle lists it after the first
 payment. Payments are verified and settled by this project's facilitator, configured with
-`createFacilitatorConfig` from `@stellar-x402/sdk/seller`.
+`createFacilitatorConfig` from `@rumblefishdev/stellar-x402/seller`.
 
 Before it listens, the seller checks that `SELLER_ADDRESS` can receive testnet USDC
 (`checkTrustline`, which signs nothing). Without the trustline nobody can pay it, and nothing would

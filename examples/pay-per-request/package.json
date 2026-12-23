@@ -13,7 +13,7 @@
     "buy": "tsx src/index.ts"
   },
   "dependencies": {
-    "@stellar-x402/sdk": "workspace:*",
+    "@rumblefishdev/stellar-x402": "workspace:*",
     "@x402/stellar": "~2.35.0"
   }
 }

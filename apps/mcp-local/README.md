@@ -21,7 +21,7 @@ limits: descriptions to 500 characters, MIME types to 127. Every failure comes b
 a fixed list ([Error codes](#error-codes)); causes go to stderr only.
 
 `call_paid_http` pays through the TypeScript SDK's buyer helper
-([`@stellar-x402/sdk/buyer`](../../packages/sdk/README.md)): the limits and the payment are the
+([`@rumblefishdev/stellar-x402/buyer`](../../packages/sdk/README.md)): the limits and the payment are the
 SDK's, and this server adds its address guard, its time limit and the daily budget in SQLite.
 
 The price a paying tool pays comes from the seller's live 402, never from the catalog. To hold

@@ -4,7 +4,11 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
-import { createPayingToolCall, PaymentError, type StellarNetwork } from "@stellar-x402/sdk/buyer";
+import {
+  createPayingToolCall,
+  PaymentError,
+  type StellarNetwork,
+} from "@rumblefishdev/stellar-x402/buyer";
 import {
   checkUrl,
   guardedFetch,

@@ -42,8 +42,8 @@ a payment it needs an API key, on testnet too, which your server sends (step 2).
   (`brew install stellar-cli` on macOS), or [Stellar Lab](https://lab.stellar.org) in a browser
   instead.
 
-`@stellar-x402/sdk` is not on npm yet (task 0163 publishes it). Until then its helpers are used from
-this repository's workspace, as `examples/http-api` does (step 2 shows how to run it); a seller
+`@rumblefishdev/stellar-x402` is not on npm yet: 0.1.0 will be its
+first release (task 0163). Until then its helpers are used from this repository's workspace, as `examples/http-api` does (step 2 shows how to run it); a seller
 outside the repository uses the upstream `@x402/*` packages alone and does what each helper does by
 hand, as each step says.
 
@@ -96,11 +96,11 @@ USDC that is `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`.
    your `G…`. Step 4 pays for your route with it, and a contract `payTo` gets its first amount from
    it.
 
-Then check it. In TypeScript, `checkTrustline` from `@stellar-x402/sdk/seller` reads the ledger
+Then check it. In TypeScript, `checkTrustline` from `@rumblefishdev/stellar-x402/seller` reads the ledger
 and signs nothing. Run it when your server starts, as `examples/http-api/src/index.ts` does:
 
 ```ts
-import { checkTrustline } from "@stellar-x402/sdk/seller";
+import { checkTrustline } from "@rumblefishdev/stellar-x402/seller";
 import { USDC_TESTNET_ADDRESS } from "@x402/stellar";
 
 const check = await checkTrustline({
@@ -199,7 +199,7 @@ import {
   createFacilitatorConfig,
   readCatalogAnswer,
   readVerifyRefusal,
-} from "@stellar-x402/sdk/seller";
+} from "@rumblefishdev/stellar-x402/seller";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
@@ -320,7 +320,7 @@ Then check the terms with the catalog's own rules, before you pay. Save this as 
 `examples/http-api`, with your public address in it:
 
 ```ts
-import { validateListing } from "@stellar-x402/sdk/seller";
+import { validateListing } from "@rumblefishdev/stellar-x402/seller";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 
 const response = await fetch("https://your-host.example/weather?city=Warsaw");
@@ -360,7 +360,7 @@ The script runs on your machine, so it doesn't show that the facilitator can rea
 ## 4. Pay once for your own route
 
 Pay the route once with an x402 version 2 client that sends back the `402`'s `resource` and
-`extensions` with the payment, as `@stellar-x402/sdk` and upstream's `@x402/*` clients do: the
+`extensions` with the payment, as `@rumblefishdev/stellar-x402` and upstream's `@x402/*` clients do: the
 listing comes from what the payment carries. Pay the price in testnet USDC (step 1).
 
 With a `G…` `payTo` and an `exact` route, pay from `payTo` itself: the amount goes from `payTo`
@@ -368,11 +368,11 @@ back to `payTo`, and the facilitator pays the network fee, so the listing costs 
 `upto` route refuses a payment from its own `payTo`, and a contract `payTo` can't sign one: pay
 those from a second `G…` account, set up as in step 1, with its secret in place of `payTo`'s below.
 
-With `createPayingFetch` from `@stellar-x402/sdk/buyer`: save this as `pay.ts` in
+With `createPayingFetch` from `@rumblefishdev/stellar-x402/buyer`: save this as `pay.ts` in
 `examples/http-api`, with your public address in it.
 
 ```ts
-import { createPayingFetch, memoryBudget } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, memoryBudget } from "@rumblefishdev/stellar-x402/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 
 // payTo's secret: the seller pays itself.

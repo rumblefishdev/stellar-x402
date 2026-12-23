@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
-    "@stellar-x402/sdk": "workspace:*",
+    "@rumblefishdev/stellar-x402": "workspace:*",
     "@stellar-x402/signer-pool": "workspace:*",
     "@stellar/stellar-sdk": "^17.4.0",
     "@x402/core": "~2.35.0",

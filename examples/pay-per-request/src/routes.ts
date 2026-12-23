@@ -1,4 +1,4 @@
-import { createPayingFetch, PaymentError, type Paid } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, PaymentError, type Paid } from "@rumblefishdev/stellar-x402/buyer";
 import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 
 /** The two services that sell data per request, by their public address. */

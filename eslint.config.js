@@ -71,6 +71,10 @@ export default defineConfig([
     },
   },
   {
+    files: ["packages/sdk/scripts/*.mjs"],
+    languageOptions: { globals: { console: "readonly", process: "readonly" } },
+  },
+  {
     // The search model's build script, run by the image's build on Node.js.
     files: ["apps/search-model/scripts/*.mjs"],
     languageOptions: { globals: { process: "readonly", fetch: "readonly", Buffer: "readonly" } },

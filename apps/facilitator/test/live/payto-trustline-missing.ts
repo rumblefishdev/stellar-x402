@@ -30,7 +30,7 @@
  *                  so its own simulation passes (the secret is never printed)
  *   DATABASE_URL   a migrated PostgreSQL (`pnpm migrate`), for `main()`
  *
- *   pnpm --filter @stellar-x402/sdk build   # the example seller imports the SDK's dist
+ *   pnpm --filter @rumblefishdev/stellar-x402 build   # the example seller imports the SDK's dist
  *   cd apps/facilitator && set -a && . ../../.env.e2e-testnet && set +a && \
  *     DATABASE_URL=postgres://... npx tsx test/live/payto-trustline-missing.ts
  *
@@ -56,14 +56,14 @@ import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { wrapFetchWithPayment } from "@x402/fetch";
 import { USDC_TESTNET_ADDRESS, createEd25519Signer } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
-import { createPayingFetch, PaymentError } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, PaymentError } from "@rumblefishdev/stellar-x402/buyer";
 import {
   checkTrustline,
   createFacilitatorConfig,
   readCatalogAnswer,
   readVerifyRefusal,
   type VerifyRefusal,
-} from "@stellar-x402/sdk/seller";
+} from "@rumblefishdev/stellar-x402/seller";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { ExactStellarScheme as ExactStellarServer } from "@x402/stellar/exact/server";
 import express from "express";

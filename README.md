@@ -38,7 +38,7 @@ and
 | `packages/signer-pool`  | channel accounts: funding, sequence tracking, retry, fee bump                           |
 | `packages/seller-fetch` | requests to seller URLs: public addresses only, no redirects, limits                    |
 | `packages/config`       | shared network config and types                                                         |
-| `packages/sdk`          | TypeScript helpers `@stellar-x402/sdk`: a buyer pays a 402 within limits                |
+| `packages/sdk`          | TypeScript helpers `@rumblefishdev/stellar-x402`: paying, selling and the catalog       |
 | `packages/sdk/rust`     | Rust crate `stellar-x402`: a seller charges for a route (axum layer)                    |
 | `contracts/upto-proxy`  | Soroban contract for the `upto` scheme                                                  |
 | `examples/`             | buyer `pay-per-request`, test seller `http-api`, stub `mcp-metered`                     |

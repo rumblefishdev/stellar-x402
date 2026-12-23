@@ -4,7 +4,7 @@ import {
   PaymentError,
   type BudgetStore,
   type StellarNetwork,
-} from "@stellar-x402/sdk/buyer";
+} from "@rumblefishdev/stellar-x402/buyer";
 import { x402Client, x402HTTPClient } from "@x402/core/client";
 import type { ClientStellarSigner } from "@x402/stellar";
 import { z } from "zod";
@@ -202,7 +202,7 @@ export async function callPaidHttp(
   // One deadline for the call's requests, the unpaid one and the paid retry. Signing is not cut off:
   // a signature that comes after the deadline is never sent, and the amount goes back.
   const deadline = AbortSignal.timeout(limits.timeoutMs);
-  // The limits, the daily budget and the payment itself are the SDK's (`@stellar-x402/sdk/buyer`),
+  // The limits, the daily budget and the payment itself are the SDK's (`@rumblefishdev/stellar-x402/buyer`),
   // over this server's guarded fetch and its daily database.
   const pay = createPayingFetch({
     signer: config.signer,

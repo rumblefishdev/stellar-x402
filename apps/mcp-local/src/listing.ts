@@ -1,5 +1,5 @@
 import { canonicalizeUrl } from "@stellar-x402/bazaar";
-import type { QuotedOffer, StellarNetwork } from "@stellar-x402/sdk/buyer";
+import type { QuotedOffer, StellarNetwork } from "@rumblefishdev/stellar-x402/buyer";
 import { z } from "zod";
 import { ToolError } from "./results.js";
 

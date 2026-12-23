@@ -1,23 +1,30 @@
-# @stellar-x402/sdk
+# @rumblefishdev/stellar-x402
 
 TypeScript helpers for paying and charging with [x402](https://www.x402.org) on Stellar, over the
 published `@x402/*` packages and this repository's facilitator. The Rust crate is in
 [`rust/`](rust/README.md).
 
-Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull request:
+It has three entry points:
 
-| Entry point | For      | What it holds                                                                                                                                                                          | State |
-| ----------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `createPayingToolCall`: the same for a seller's MCP tool; `checkPayment`: asks the chain what became of a payment sent | done  |
-| `/seller`   | a seller | the facilitator's config, a listing check, the catalog's answer, a refusal reader, a trustline check                                                                                   | done  |
-| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                                                                                 | done  |
+| Entry point | For      | What it holds                                                                                                                                                                          |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `createPayingToolCall`: the same for a seller's MCP tool; `checkPayment`: asks the chain what became of a payment sent |
+| `/seller`   | a seller | the facilitator's config, a listing check, the catalog's answer, a refusal reader, a trustline check                                                                                   |
+| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                                                                                 |
 
-Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
-workspace, as the MCP server (`apps/mcp-local`) uses it.
+## Install
 
-`@x402/core` and `@x402/stellar` are peer dependencies (`~2.35.0`): install them beside it. They
-bring `@stellar/stellar-sdk` 17, and an `rpc` you pass to `checkPayment` must come from that version
-too: its objects differ from 16's.
+```bash
+npm install @rumblefishdev/stellar-x402 @x402/core@~2.35.0 @x402/stellar@~2.35.0
+```
+
+Its first release is 0.1.0; [`CHANGELOG.md`](CHANGELOG.md) has what each version changed. It needs
+Node 22.13 or newer and is ESM only. In TypeScript, add `@types/node`: the types of `@x402/core` name
+`Buffer`.
+
+`@x402/core` and `@x402/stellar` are peer dependencies, so that your code and the SDK share one copy.
+They bring `@stellar/stellar-sdk` 17, and an `rpc` you pass to `checkPayment` must come from that
+version too: its objects differ from 16's.
 
 The buyer signs the credentials the RPC records for the payment, the older address ones or
 `AddressV2` (CAP-71), which stellar-sdk 17 asks for by default.
@@ -25,7 +32,7 @@ The buyer signs the credentials the RPC records for the payment, the older addre
 ## Pay for a resource
 
 ```ts
-import { createPayingFetch, memoryBudget, PaymentError } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, memoryBudget, PaymentError } from "@rumblefishdev/stellar-x402/buyer";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 
 const signer = createEd25519Signer(process.env.SECRET_KEY!, "stellar:testnet");
@@ -174,7 +181,7 @@ depends on no MCP library.
 
 ```ts
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { createPayingToolCall } from "@stellar-x402/sdk/buyer";
+import { createPayingToolCall } from "@rumblefishdev/stellar-x402/buyer";
 
 const callTool = createPayingToolCall({
   signer,
@@ -204,7 +211,7 @@ When a payment left and its outcome is unknown (`payment_unknown`), or the selle
 (`payment_rejected`), the error's `payment` is what to ask the chain about:
 
 ```ts
-import { checkPayment, PaymentError } from "@stellar-x402/sdk/buyer";
+import { checkPayment, PaymentError } from "@rumblefishdev/stellar-x402/buyer";
 
 if (error instanceof PaymentError && error.payment) {
   const check = await checkPayment(error.payment);
@@ -254,7 +261,7 @@ import {
   createFacilitatorConfig,
   readCatalogAnswer,
   readVerifyRefusal,
-} from "@stellar-x402/sdk/seller";
+} from "@rumblefishdev/stellar-x402/seller";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { x402ResourceServer } from "@x402/express";
 import { USDC_TESTNET_ADDRESS } from "@x402/stellar";
@@ -325,7 +332,7 @@ resourceServer.onAfterVerify(async ({ result }) => {
 server's `list_resources` and `search_resources` tools use it.
 
 ```ts
-import { CatalogError, createBazaarClient } from "@stellar-x402/sdk/bazaar";
+import { CatalogError, createBazaarClient } from "@rumblefishdev/stellar-x402/bazaar";
 
 const bazaar = createBazaarClient(); // this project's facilitator; { url, timeoutMs } to change
 const { items, pagination } = await bazaar.search({ query: "weather in Warsaw", limit: 5 });
@@ -345,3 +352,18 @@ first, `partialResults`, and a `pagination.cursor` to pass back for the next pag
 `CatalogError`: `unavailable` (no answer, an error status, an answer in another shape, or none in
 time), `invalid_request` (the catalog refused the query, naming the parameter in `param` when it is
 one of the query's), or `invalid_cursor` (search again without the cursor).
+
+## Versions
+
+- Before 1.0 a minor version (0.1 to 0.2) may change the API, and a patch version (0.1.0 to 0.1.1)
+  does not: it fixes and adds. From 1.0 on, semantic versioning.
+- `PaymentErrorCode` and the other lists of codes may gain a value in a patch version, so keep a
+  default branch.
+- A new minor version of `@x402/*` or a newer oldest Node comes in a minor version, and the changelog
+  says so.
+
+## Develop
+
+`pnpm check:package`, after a build, packs the package, lints it with `publint` and `attw`, installs
+it from the tarball in an empty project and imports and type-checks each entry point there. CI runs it
+on Node 22 and 24. `@stellar-x402/bazaar` stays private: the build puts its code in `/seller`.

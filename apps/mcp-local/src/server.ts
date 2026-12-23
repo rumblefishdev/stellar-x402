@@ -5,7 +5,7 @@ import {
   createBazaarClient,
   type CatalogPage,
   type CatalogSearchPage,
-} from "@stellar-x402/sdk/bazaar";
+} from "@rumblefishdev/stellar-x402/bazaar";
 import {
   LIST_RESOURCES_INPUT,
   LIST_RESOURCES_OUTPUT,

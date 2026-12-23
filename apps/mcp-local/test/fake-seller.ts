@@ -7,7 +7,7 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentRequired } from "@x402/core/types";
-import type { CheckRpc } from "@stellar-x402/sdk/buyer";
+import type { CheckRpc } from "@rumblefishdev/stellar-x402/buyer";
 import {
   Account,
   Address,

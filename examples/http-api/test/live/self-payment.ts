@@ -26,7 +26,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPayingFetch, PaymentError } from "@stellar-x402/sdk/buyer";
+import { createPayingFetch, PaymentError } from "@rumblefishdev/stellar-x402/buyer";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { createEd25519Signer, USDC_TESTNET_ADDRESS } from "@x402/stellar";
 

@@ -42,7 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@stellar-x402/sdk": "workspace:*",
+    "@rumblefishdev/stellar-x402": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/pg": "^8.23.1",
     "@x402/express": "~2.35.0",

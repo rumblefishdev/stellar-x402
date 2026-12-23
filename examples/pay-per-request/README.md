@@ -8,7 +8,7 @@ money**; the SorobanScan routes take testnet USDC.
 | Part        | What                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------- |
 | Sellers     | Prices API and SorobanScan, Rust services behind this repository's crate, `stellar-x402`      |
-| Buyer       | this example, with `createPayingFetch` from `@stellar-x402/sdk/buyer`                         |
+| Buyer       | this example, with `createPayingFetch` from `@rumblefishdev/stellar-x402/buyer`               |
 | Facilitator | `https://x402-facilitator.sorobanscan.com` verifies each payment and settles it on the ledger |
 | Catalog     | the facilitator's Bazaar lists each route after its first settled payment                     |
 

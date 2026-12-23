@@ -3,7 +3,7 @@ import {
   createFacilitatorConfig,
   readCatalogAnswer,
   readVerifyRefusal,
-} from "@stellar-x402/sdk/seller";
+} from "@rumblefishdev/stellar-x402/seller";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
