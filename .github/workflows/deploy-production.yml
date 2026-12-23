@@ -8,6 +8,9 @@
 #   secrets.DEPLOY_SSH_KEY  the deploy key's private half (its public half is
 #                           deploy/ansible/files/deploy-production.pub)
 #   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+#
+# The `testnet-payment` environment, deploy/production only, holds for the payment after the deploy:
+#   secrets.E2E_API_KEY     the facilitator's API key it pays with
 # The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
 # public repo's logs mask it.
 name: Deploy production
@@ -45,9 +48,6 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
-env:
-  IMAGE: ghcr.io/rumblefishdev/x402-facilitator
-
 jobs:
   # Built on every deploy of deploy/production, and the digest is this build's own: a tag can be
   # overwritten by any workflow that may write packages, so the deploy never reads one back.
@@ -62,36 +62,18 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: apps/facilitator/Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ env.IMAGE }}:${{ github.sha }}
-          build-args: GIT_COMMIT=${{ github.sha }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-
       # The server deploys only an image signed by this workflow file on deploy/production
-      # (deploy/libexec/x402-verify-image). A failed signing fails the job, so nothing is deployed.
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Sign the image
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+      # (deploy/libexec/x402-verify-image).
+      - id: build
+        name: Build and sign the image
+        uses: ./.github/actions/build-image
+        with:
+          app: facilitator
+          build-args: GIT_COMMIT=${{ github.sha }}
 
   deploy:
     needs: image
@@ -113,12 +95,14 @@ jobs:
 
   # One real payment on testnet through the deployed facilitator: the deploy shows that it is ready,
   # not that a payment settles. Deploy pubnet takes only a digest marked here. Friendbot funds the
-  # accounts; its one secret is a testnet API key, which spends no money. If testnet or friendbot was
-  # down, re-run this job. A rollback skips it, as it skips the image job: an older digest keeps the
-  # mark it earned.
+  # accounts. If testnet or friendbot was down, re-run this job. A rollback skips it, as it skips the
+  # image job: an older digest keeps the mark it earned.
   payment:
     needs: [image, deploy]
     runs-on: ubuntu-24.04
+    # Holds E2E_API_KEY, the facilitator's API key for this payment, for deploy/production only. No
+    # reviewers: the deploy before it was approved.
+    environment: testnet-payment
     timeout-minutes: 15
     permissions:
       contents: read

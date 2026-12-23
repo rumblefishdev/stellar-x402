@@ -69,14 +69,17 @@ path only.
   - A `/verify` or `/settle` body it can't read a network from (not JSON, compressed, naming
     none) goes unchanged to the default network's facilitator, which answers it as it answers
     any malformed request: the router has no answer of its own for it and decompresses nothing.
-    It reads at most the facilitator's body limit, 64 KiB, and answers a longer body with its
-    own 413. A network it doesn't serve gets its own `invalid_network`, shaped as a
-    facilitator's; a network whose facilitator is down gets a 502 at once, never a retry or
-    another network.
+    It keeps at most the facilitator's body limit, 64 KiB, reads a longer body to its end and
+    then answers its own 413. Only Cloudflare's upload cap and Node's `requestTimeout` (300 s)
+    bound that read (task 0038). A network it doesn't serve gets its own `invalid_network`,
+    shaped as a facilitator's. The router has no rate limit, so neither answer counts in one. A
+    network whose facilitator is down gets a 502 at once, never a retry or another network.
   - It stops as a facilitator stops (ADR 0011): from the signal a new `/settle` gets a 503
     `shutting_down`, the settles in flight get their answers, and then it closes.
   - It refuses to start when the default network isn't in its table.
   - It holds no key and no state.
+  - It answers `GET /openapi.json` itself, with `apps/router/openapi.json` from its image, to
+    any origin, so the API hub's page can read it (task 0197).
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.
   Testnet's server stays as it is. Every backup and WAL signal carries its network, so a healthy
@@ -119,11 +122,12 @@ path only.
   (`x402-router-testnet`, `x402-router-pubnet`), the metrics agent likewise
   (`x402-metrics-testnet`, `x402-metrics-pubnet`), and the tunnel reaches the router on
   `x402-entry`, which no facilitator joins, and the router listens on that network alone: it
-  shares a network with each facilitator and would otherwise answer it there. A facilitator listens on every network it joins and
+  shares a network with each facilitator and would otherwise answer it there. Before task 0191 a facilitator listened on every network it joined, and it
   trusts the client address the router passes on (`CF-Connecting-IP`), so on a shared network a
   break-in on testnet's facilitator could call mainnet's past the router, as any client. The
-  router and the metrics agent dial `facilitator-testnet` and `facilitator-pubnet`, each
-  facilitator's name on its own two networks. A CI test checks all of it.
+  router dials `facilitator-testnet` and `facilitator-pubnet`, and the metrics agent
+  `facilitator-testnet-metrics` and `facilitator-pubnet-metrics`: each facilitator's name on one
+  of its own two networks, at the fixed address where its listener alone answers (task 0191). A CI test checks all of it.
 - **Each network's catalog holds only its own listings,** as task 0155 decided; `pnpm seed` lists
   only its network's offers from task 0126 on. No separate Bazaar program.
 
@@ -136,6 +140,9 @@ path only.
   is deploy and a router, not a refactor of the code to a set of networks.
 - **One address keeps the seller's view simple,** and the router is the smallest piece that
   gives it: it reads one field and forwards, and answers `/supported` and its own health.
+- **`signers` by network id:** a facilitator lists its fee account under `stellar:*`. Merged under
+  that one key, both networks' accounts would be one list, and a reader couldn't tell which
+  account pays on which network.
 - **A PostgreSQL server per network** keeps task 0126's criterion that one network's database
   down doesn't stop the other's settles. Measured on a laptop with PostgreSQL 18 and the real
   migrations (2026-12-03): with two databases in one server, a crash of a testnet backend dropped

@@ -23,7 +23,7 @@ const MIN_BUYER_USDC = 100_000n;
 export let keys: Keys;
 export let unfunded: Keypair;
 export let catalog: FakeCatalog;
-export let facilitator: { url: string; stop(): Promise<void> };
+export let facilitator: { url: string; apiKey: string; stop(): Promise<void> };
 export let example: ExampleSeller;
 /** The example seller's 402; the fake sellers answer copies of it, so a real key signs them. */
 export let terms: PaymentRequired;
@@ -80,6 +80,7 @@ export function freshDir(): string {
 /** Settings without a key; a 3 s time limit keeps the scenarios that wait short. */
 export function base(extra: Record<string, string> = {}): Record<string, string> {
   return {
+    STELLAR_X402_NETWORK: "stellar:testnet",
     STELLAR_X402_DISCOVERY_URL: catalog.url,
     STELLAR_X402_ALLOW_INSECURE_LOCAL: "1",
     STELLAR_X402_TIMEOUT_MS: "3000",
@@ -151,7 +152,7 @@ export async function setUp(): Promise<void> {
     catalog = await startFakeCatalog(CATALOG);
     const started = await startFacilitator(database.urlFor(database.schema));
     facilitator = started;
-    example = await startExampleSeller(keys.sellerPublic, started.url);
+    example = await startExampleSeller(keys.sellerPublic, started.url, started.apiKey);
     // The fake sellers copy these terms; without them no later scenario means anything.
     const server = await startServer(base());
     const answer = await server.call("get_resource", httpArgs(weather()));

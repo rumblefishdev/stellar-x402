@@ -5,7 +5,8 @@
   resource URLs and empty fields), 2026-10-26 (task 0054: resource hosts) and 2026-10-28 (task
   0063: listings from the seller's own 402, entry limits), 2026-11-10 (task 0130: a wrong type
   in an optional field), 2026-11-20 (task 0155: the operator's seed), 2026-11-20 (task 0085:
-  the seller-fetch reasons) and 2026-11-27 (task 0068: the buyer held to the listing)
+  the seller-fetch reasons), 2026-11-27 (task 0068: the buyer held to the listing) and
+  2026-12-21 (task 0178: the `scheme` filter reads each entry's offers)
 
 ## Context
 
@@ -151,7 +152,8 @@ settlement.
 - **`GET /discovery/resources`.**
   - It uses the upstream discovery list types.
   - Filters: `type`, `payTo`, `network`, `extensions`, `limit` (bounded, with a fixed default),
-    `offset`, and upstream's `scheme`, which T1 answers from the schemes it settles (task 0032).
+    `offset`, and upstream's `scheme`, which matches an entry with an offer in that scheme (task
+    0178; before it, task 0032 matched `exact` to every entry).
   - No ranking in Tranche 1.
 
 ## Rationale

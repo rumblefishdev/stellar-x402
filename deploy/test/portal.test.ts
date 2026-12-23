@@ -48,14 +48,24 @@ describe("the portal's compose project", () => {
   const facilitators = read("testnet/compose.yaml");
   const name = (text: string) => text.match(/^name: (.*)$/m)?.[1];
 
-  test("is its own project, on the facilitator project's two networks", () => {
+  test("is its own project, on the tunnel's network to it and the registry's, neither with a route out", () => {
     expect(name(COMPOSE)).toBe(`x402-portal-${SERVER_DIR}`);
     expect(name(COMPOSE)).not.toBe(name(facilitators));
-    for (const network of ["edge", "db"]) {
-      const made = facilitators.match(new RegExp(`^  ${network}:\\n    name: (.*)$`, "m"))?.[1];
-      expect(made, network).toBeDefined();
-      expect(COMPOSE).toContain(`  ${network}:\n    external: true\n    name: ${made}\n`);
-    }
+    expect(COMPOSE).toContain("    networks:\n      - portal\n      - db\n");
+    expect(COMPOSE).toContain(
+      "\nnetworks:\n  portal:\n    external: true\n    name: x402-portal\n" +
+        "  db:\n    external: true\n    name: x402-production-db\n",
+    );
+    expect(PLAYBOOK).toMatch(/docker network create --internal .* x402-portal$/m);
+    expect(facilitators).toContain("  db:\n    name: x402-production-db\n    internal: true\n");
+  });
+
+  test("shares no network with the router, which would take a client address from it", () => {
+    const networks = (text: string) =>
+      [...text.matchAll(/^ {4}name: (x402-\S+)$/gm)].map((m) => m[1]);
+    const router = networks(read(`${SERVER_DIR}/router.compose.yaml`));
+    expect(router).toContain("x402-entry");
+    for (const network of networks(COMPOSE)) expect(router).not.toContain(network);
   });
 
   test("drops what the facilitator's services drop, and publishes no port", () => {
@@ -191,9 +201,9 @@ describe("the workflows", () => {
   const facilitators = FACILITATOR_WORKFLOW;
 
   test.skipIf(STUBS)("build the image the server pulls, from the portal's Dockerfile", () => {
-    expect(WORKFLOW).toContain(`IMAGE: ${IMAGE}`);
+    expect(WORKFLOW).toContain("uses: ./.github/actions/build-image\n");
+    expect(WORKFLOW).toContain("app: portal\n");
     expect(SCRIPT).toContain(`repo=${IMAGE.replace(/portal$/, "$app")}\n`);
-    expect(WORKFLOW).toContain("file: apps/portal/Dockerfile");
   });
 
   test.skipIf(STUBS)(

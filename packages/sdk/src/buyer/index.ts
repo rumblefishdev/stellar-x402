@@ -1,5 +1,5 @@
 export { memoryBudget, type BudgetEntry, type BudgetStore } from "./budget.js";
-export type { AssetLimits, QuotedOffer } from "./call.js";
+export type { AssetLimits, QuotedOffer, StellarNetwork } from "./call.js";
 export { PaymentError, type Paid, type PaymentErrorCode } from "./errors.js";
 export {
   createPayingFetch,
@@ -7,7 +7,7 @@ export {
   type PayingFetchConfig,
   type Payment,
 } from "./fetch.js";
-export { MAX_AUTHORIZATION_LEDGERS, type BuyerRpc, type SentPayment } from "./sent.js";
+export { MAX_AUTHORIZATION_LEDGERS, type SentPayment } from "./sent.js";
 export {
   checkPayment,
   type CheckPaymentOptions,

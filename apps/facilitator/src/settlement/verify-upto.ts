@@ -12,7 +12,8 @@ import type { SorobanRpc } from "@stellar-x402/signer-pool";
 import { getNetworkPassphrase } from "@x402/stellar";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import type { IsNonceUsed } from "./nonce-used.js";
-import type { UptoSimulated, UptoSimulation } from "./simulate-upto.js";
+import { settleArgs, type UptoSimulated, type UptoSimulation } from "./simulate-upto.js";
+import { SETTLE_MIN_VALIDITY_LEDGERS } from "./validity.js";
 
 /**
  * `/verify` for `upto` (task 0015), the rules in the spec's "Facilitator Verification Rules": the
@@ -20,8 +21,21 @@ import type { UptoSimulated, UptoSimulation } from "./simulate-upto.js";
  * safety and the nonce, then the simulation at the maximum (the spec's §6, `simulate-upto.ts`),
  * which checks a `C…` client's signature whenever the receiver authorizer is a `G…` account (and
  * refuses a `C…` client otherwise). `createChecker` reaches
- * this only while `UPTO_VERIFY` is on, and `/settle` refuses `upto` until then.
+ * this only while `UPTO_VERIFY` is on.
+ *
+ * `/settle` runs the same rules in its `settle` phase (the spec's "Settlement", steps 1–3, slice 3):
+ * the maximum is the one the client signed, read from its entry, since `requirements.amount` now
+ * holds the actual charge, which must be from 0 to that maximum; the seller's
+ * `payload.receiverAuthorization` must authorize exactly the call with that amount; and the
+ * simulation runs once, enforcing, at the actual amount with both signed entries (0015 slice 3
+ * decision 6). A facilitator-delegated payment reaches here only from the payTo's owner (ADR 0018,
+ * checked first) and carries no `receiverAuthorization`: the facilitator signs its own after the
+ * claim (ADR 0017). Its simulation is `/verify`'s, enforcing from the fee account with a
+ * source-account entry, at the actual amount (slice 4).
  */
+
+/** `/verify`, or `/settle`'s re-check of an `upto` payment. */
+export type UptoPhase = "verify" | "settle";
 
 /** The canonical UptoProxy per network (spec, "Canonical UptoProxy Deployments"). */
 export const UPTO_PROXY: Partial<Record<StellarNetwork, string>> = {
@@ -51,8 +65,11 @@ export const UPTO_REASONS = {
   expired: "invalid_upto_stellar_payload_expired",
   nonceUsed: "invalid_upto_stellar_payload_nonce_used",
   facilitatorIsPayer: "invalid_upto_stellar_payload_facilitator_is_payer",
+  /** Ours: a facilitator-delegated offer whose payTo has no link that counts (ADR 0018). */
+  payToNotLinked: "invalid_upto_stellar_payto_not_linked",
   receiverAuthorization: "invalid_upto_stellar_payload_receiver_authorization",
   invalidRecipient: "invalid_upto_stellar_payload_invalid_recipient",
+  settlementExceedsAmount: "invalid_upto_stellar_payload_settlement_exceeds_amount",
 } as const;
 
 /** The latest closed ledger: its sequence and its close time in unix seconds. */
@@ -82,6 +99,24 @@ export interface UptoVerifyDeps {
   nonceUsed: IsNonceUsed;
   /** The spec's §6: `settle_upto` simulated at the maximum, last, after every cheaper check. */
   simulate: (payment: UptoSimulation) => Promise<UptoSimulated>;
+  /**
+   * The owner whose link to `payTo` counts here ({@link countingOwner}), or `undefined` with none
+   * (ADR 0018). A read that fails or doesn't answer in time throws, for `/verify`'s 503.
+   */
+  payToOwner: (payTo: string) => Promise<string | undefined>;
+}
+
+/**
+ * The owner a payTo's link names, if the link counts on `network` (ADR 0018): an operator's link
+ * nobody proved counts on testnet only, however it got into the table (0015 slice 4 decision 2:
+ * mainnet never gets a link nobody proved). `/verify` and `/settle` both judge a link by it.
+ */
+export function countingOwner(
+  link: { owner: string; proof: string } | undefined,
+  network: string,
+): string | undefined {
+  if (!link || (link.proof === "operator" && network !== "stellar:testnet")) return undefined;
+  return link.owner;
 }
 
 /** What the `upto` checks need from `createChecker`'s dependencies. */
@@ -89,6 +124,11 @@ export interface UptoCheckDeps {
   network: StellarNetwork;
   facilitator: string;
   channels: readonly string[];
+  /**
+   * The most ledgers a settlement's transaction may stay valid after the latest (AD-22): the cap
+   * on its bound when the seller's entry runs longer (ADR 0017 decision 2).
+   */
+  maxValidityLedgers: number;
   upto: UptoVerifyDeps;
 }
 
@@ -117,6 +157,47 @@ export interface VerifiedUpto {
   delegated: boolean;
   /** The ledger the time checks read. */
   currentLedger: number;
+  /**
+   * The last ledger a settlement may land in: the client's allowance expiry, and at `/settle` the
+   * receiver authorizer's entry's expiry if that is earlier, capped at the latest ledger plus
+   * `maxValidityLedgers` (AD-22, ADR 0017 decision 2).
+   */
+  maxLedger: number;
+  /** At `/settle`: the actual amount, `requirements.amount`. */
+  actual?: bigint;
+  /**
+   * At `/settle`, self-managed: the seller's signed entry, `payload.receiverAuthorization`.
+   * Facilitator-delegated has none: the settler signs the fee account's after the claim.
+   */
+  receiver?: xdr.SorobanAuthorizationEntry;
+}
+
+/**
+ * The settlement key's parts read from an `upto` payload alone: the client's address and its
+ * entry's nonce, with the entry's expiry, and the proxy's `deadline` when the entry has
+ * `settle_upto`'s shape. `undefined` when `payload.authorization` isn't one entry with address
+ * credentials.
+ */
+export function uptoIdentityOf(
+  payload: PaymentPayload,
+): { payer: string; nonce: string; expiration: number; deadline?: bigint } | undefined {
+  const entry = decodeEntry(
+    (payload.payload as Record<string, unknown> | undefined)?.authorization,
+  );
+  const credentials = entry && addressCredentials(entry);
+  if (!credentials) return undefined;
+  try {
+    const payer = Address.fromScAddress(credentials.address()).toString();
+    const deadline = readTerms(entry, payer)?.deadline;
+    return {
+      payer,
+      nonce: credentials.nonce().toString(),
+      expiration: credentials.signatureExpirationLedger(),
+      ...(deadline !== undefined && { deadline }),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export type UptoChecked = { response: VerifyResponse; upto?: VerifiedUpto };
@@ -126,8 +207,10 @@ export async function checkUpto(
   deps: UptoCheckDeps,
   payload: PaymentPayload,
   requirements: PaymentRequirements,
+  phase: UptoPhase = "verify",
 ): Promise<UptoChecked> {
   const { upto } = deps;
+  const settling = phase === "settle";
   // §1 Protocol.
   if (requirements.network !== deps.network) {
     return refuse("invalid_network", undefined, `this facilitator serves ${deps.network}`);
@@ -141,12 +224,20 @@ export async function checkUpto(
   if (payload.accepted.network !== requirements.network) {
     return refuse(UPTO_REASONS.malformed, undefined, "the payload's network differs");
   }
-  if (!/^[1-9][0-9]*$/.test(requirements.amount)) {
-    return refuse(UPTO_REASONS.malformed, undefined, "the maximum must be a positive integer");
+  // At `/verify` the amount is the maximum, at `/settle` the actual charge, which may be 0.
+  const amountPattern = settling ? /^(0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/;
+  if (!amountPattern.test(requirements.amount)) {
+    return refuse(
+      UPTO_REASONS.malformed,
+      undefined,
+      settling
+        ? "the actual amount must be a non-negative integer"
+        : "the maximum must be a positive integer",
+    );
   }
   // The schema lets these through, and each would throw below: a 500 instead of a refusal.
   if (BigInt(requirements.amount) > I128_MAX) {
-    return refuse(UPTO_REASONS.malformed, undefined, "the maximum must fit an i128");
+    return refuse(UPTO_REASONS.malformed, undefined, "the amount must fit an i128");
   }
   if (!Number.isSafeInteger(requirements.maxTimeoutSeconds)) {
     return refuse(UPTO_REASONS.malformed, undefined, "maxTimeoutSeconds must be an integer");
@@ -166,7 +257,7 @@ export async function checkUpto(
     return refuse(UPTO_REASONS.malformed, undefined, "extra.receiverAuthorizer must be an address");
   }
   const body = (payload.payload ?? {}) as Record<string, unknown>;
-  if (body.receiverAuthorization !== undefined) {
+  if (!settling && body.receiverAuthorization !== undefined) {
     return refuse(
       UPTO_REASONS.receiverAuthorization,
       undefined,
@@ -208,12 +299,13 @@ export async function checkUpto(
   if (!signed) {
     return refuse(UPTO_REASONS.authMismatch, payer, "the entry's tree isn't settle_upto's");
   }
+  // At `/settle` the maximum is the signed one: `requirements.amount` is the actual charge.
   const terms: UptoTerms = {
     ...signed,
     token: requirements.asset,
     to: requirements.payTo,
     receiverAuthorizer,
-    maxAmount: BigInt(requirements.amount),
+    maxAmount: settling ? signed.maxAmount : BigInt(requirements.amount),
   };
   // Byte for byte: the tree from the requirements and the entry's own values must be the one signed.
   const expected = clientInvocation(upto.proxy, terms).toXDR("base64");
@@ -222,6 +314,14 @@ export async function checkUpto(
       UPTO_REASONS.authMismatch,
       payer,
       "the entry doesn't match the requirements (token, payTo, receiver authorizer, maximum or approve)",
+    );
+  }
+  const actual = settling ? BigInt(requirements.amount) : undefined;
+  if (actual !== undefined && actual > terms.maxAmount) {
+    return refuse(
+      UPTO_REASONS.settlementExceedsAmount,
+      payer,
+      `the actual amount ${actual} is above the signed maximum ${terms.maxAmount}`,
     );
   }
 
@@ -286,6 +386,19 @@ export async function checkUpto(
   if (now > terms.deadline || latest.sequence > allowance) {
     return refuse(UPTO_REASONS.expired, payer, "the payment's deadline or allowance has passed");
   }
+  // AD-22's minimum, in time: a settlement sent just before the deadline would land after it and
+  // fail on chain with `Expired`, the fee paid (review of #391, decision 4). At `/verify` too: the
+  // client picks the deadline, so one `/settle` must refuse would get the request served for
+  // free (second review of #391).
+  const minSeconds = BigInt(Math.ceil(SETTLE_MIN_VALIDITY_LEDGERS * closeSeconds));
+  if (terms.deadline - now < minSeconds) {
+    return refuse(
+      UPTO_REASONS.expired,
+      payer,
+      `the payment's deadline ${terms.deadline} is fewer than ${minSeconds} s after ${now}, too ` +
+        `close to land by`,
+    );
+  }
   if (terms.deadline > now + BigInt(requirements.maxTimeoutSeconds)) {
     return refuse(
       UPTO_REASONS.tooFar,
@@ -317,9 +430,85 @@ export async function checkUpto(
     return refuse(UPTO_REASONS.nonceUsed, payer, "the entry's nonce is already used on chain");
   }
 
-  // §6 Simulation.
   const delegated = upto.receiverAuthorizers.includes(receiverAuthorizer);
-  const simulated = await upto.simulate({ entry, terms, delegated });
+  // Only the payTo's owner can settle a facilitator-delegated payment (ADR 0018), so one whose
+  // payTo has no link that counts would pass here, be served, and never settle: refused before
+  // the seller serves (review of #393, decision 1). `/settle` checks the caller against the link
+  // before its lookup instead.
+  if (!settling && delegated && (await upto.payToOwner(requirements.payTo)) === undefined) {
+    return refuse(
+      UPTO_REASONS.payToNotLinked,
+      payer,
+      "the offer's payTo has no owner link that counts here: link the seller's API key to it " +
+        "before serving a facilitator-delegated upto payment",
+    );
+  }
+  let receiver: xdr.SorobanAuthorizationEntry | undefined;
+  let maxLedger = allowance;
+  if (actual !== undefined && delegated) {
+    // The facilitator consents itself, after the claim (ADR 0017): an entry in the payload is
+    // someone else's guess at its signature, never used.
+    if (body.receiverAuthorization !== undefined) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        "payload.receiverAuthorization must be absent for a facilitator-delegated payment: the " +
+          "facilitator signs its own",
+      );
+    }
+  } else if (actual !== undefined) {
+    // The spec's Settlement step 3: the seller's entry authorizes exactly the call we submit.
+    receiver = decodeEntry(body.receiverAuthorization);
+    const receiverCredentials = receiver && addressCredentials(receiver);
+    const expected = contractFn(upto.proxy, "settle_upto", settleArgs(terms, actual));
+    if (
+      !receiver ||
+      !receiverCredentials ||
+      Address.fromScAddress(receiverCredentials.address()).toString() !== receiverAuthorizer ||
+      receiver.rootInvocation().toXDR("base64") !== expected.toXDR("base64")
+    ) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        "payload.receiverAuthorization must be one address entry of the receiver authorizer for " +
+          "exactly settle_upto with the actual amount, with no sub-invocations",
+      );
+    }
+    const receiverExpiry = receiverCredentials.signatureExpirationLedger();
+    if (receiverExpiry > allowance) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        `the receiver authorization expires with ledger ${receiverExpiry}, after the client's ` +
+          `allowance (${allowance})`,
+      );
+    }
+    // AD-22's minimum on the bound the transaction shares with both entries, before the claim: the
+    // pool would refuse it after the claim, closing the record. Refused here, it writes no row
+    // (decision 7), so the seller signs its entry again with a later expiry and settles.
+    if (receiverExpiry - latest.sequence < SETTLE_MIN_VALIDITY_LEDGERS) {
+      return refuse(
+        UPTO_REASONS.receiverAuthorization,
+        payer,
+        `the receiver authorization expires with ledger ${receiverExpiry}, fewer than ` +
+          `${SETTLE_MIN_VALIDITY_LEDGERS} ledgers after the latest (${latest.sequence}): sign it ` +
+          `again with a later expiry`,
+      );
+    }
+    // ADR 0017 decision 2: the transaction's bound is capped like `exact`'s, or one accepted but
+    // never landed would hold its channel, and the shutdown drain, until the seller's entry
+    // expires, up to a day. The entry keeps its own expiry (review of #391, decision 3).
+    maxLedger = Math.min(receiverExpiry, latest.sequence + deps.maxValidityLedgers);
+  }
+
+  // §6 Simulation: at the maximum at `/verify`; at `/settle`, enforcing at the actual amount with
+  // both signed entries, the seller's signature included (0015 slice 3, decision 6), or with the
+  // fee account's source-account entry when facilitator-delegated (slice 4).
+  const simulated = await upto.simulate({
+    entry,
+    terms,
+    ...(actual !== undefined && { settle: { actual, ...(receiver && { receiver }) } }),
+  });
   if (!simulated.ok) return refuse(simulated.invalidReason, payer, simulated.invalidMessage);
   return {
     response: { isValid: true, payer },
@@ -330,6 +519,9 @@ export async function checkUpto(
       nonce,
       delegated,
       currentLedger: latest.sequence,
+      maxLedger,
+      ...(actual !== undefined && { actual }),
+      ...(receiver && { receiver }),
     },
   };
 }
@@ -399,7 +591,8 @@ function decodeEntry(value: unknown): xdr.SorobanAuthorizationEntry | undefined 
   }
 }
 
-function addressCredentials(
+/** An entry's address credentials, `Address` or `AddressV2` (CAP-71), or `undefined`. */
+export function addressCredentials(
   entry: xdr.SorobanAuthorizationEntry,
 ): xdr.SorobanAddressCredentials | undefined {
   const credentials = entry.credentials();
@@ -414,15 +607,19 @@ function addressCredentials(
 }
 
 /**
- * The client's own choices from its entry: the payment ID, `valid_after` and `deadline` from the
- * root, the allowance expiry from `approve`. The rest comes from the requirements, and the byte
- * comparison then checks the whole tree. `undefined` when the shape isn't `settle_upto`'s.
+ * The client's own choices from its entry: the maximum, the payment ID, `valid_after` and
+ * `deadline` from the root, the allowance expiry from `approve`. The rest comes from the
+ * requirements, and the byte comparison then checks the whole tree. `undefined` when the shape
+ * isn't `settle_upto`'s.
  */
 function readTerms(
   entry: xdr.SorobanAuthorizationEntry,
   from: string,
 ):
-  | Pick<UptoTerms, "from" | "paymentId" | "validAfter" | "deadline" | "allowanceExpirationLedger">
+  | Pick<
+      UptoTerms,
+      "from" | "maxAmount" | "paymentId" | "validAfter" | "deadline" | "allowanceExpirationLedger"
+    >
   | undefined {
   try {
     const root = entry.rootInvocation();
@@ -438,8 +635,10 @@ function readTerms(
     const approve = sub.contractFn().args();
     if (approve.length !== 4) return undefined;
     const id = args[4]!;
+    const max = args[3]!;
     const [validAfter, deadline, allowance] = [args[5]!, args[6]!, approve[3]!];
     if (
+      max.switch() !== xdr.ScValType.scvI128() ||
       id.switch() !== xdr.ScValType.scvBytes() ||
       id.bytes().length !== 32 ||
       validAfter.switch() !== xdr.ScValType.scvU64() ||
@@ -450,6 +649,7 @@ function readTerms(
     }
     return {
       from,
+      maxAmount: scValToNative(max) as bigint,
       paymentId: Buffer.from(id.bytes()),
       validAfter: scValToNative(validAfter) as bigint,
       deadline: scValToNative(deadline) as bigint,

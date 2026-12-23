@@ -15,6 +15,8 @@ export interface RouterOptions {
   networks: Record<string, string>;
   /** The network `/discovery/*` without a `network` uses, and whose `/health` sets the status. */
   defaultNetwork: string;
+  /** The OpenAPI document of this address, answered at `/openapi.json` as it is. */
+  openapi: Buffer;
 }
 
 /** The facilitator's own healthcheck waits 5 s for `/health`; the router asks the same way. */
@@ -51,7 +53,7 @@ export interface Router {
   stop(): Promise<void>;
 }
 
-export function createRouter({ networks, defaultNetwork }: RouterOptions): Router {
+export function createRouter({ networks, defaultNetwork, openapi }: RouterOptions): Router {
   // The table's own entries only: a network named `constructor` is one the router doesn't serve.
   const served = (network: string) => Object.hasOwn(networks, network);
   // Without it a `/discovery` request and a payment the router can't read would get no answer.
@@ -121,6 +123,14 @@ export function createRouter({ networks, defaultNetwork }: RouterOptions): Route
       }
       if (path === "/health") return await health(res);
       if (path === "/supported") return await mergedSupported(res);
+      if (path === "/openapi.json") {
+        // The API hub's reference page reads it from another origin, so any origin may.
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+        });
+        return res.end(openapi);
+      }
       return sendJson(res, 404, { error: "not_found" });
     } catch (error) {
       log("error", "router_error", { url: req.url, error: withCause(error) });

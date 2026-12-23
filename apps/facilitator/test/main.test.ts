@@ -24,6 +24,7 @@ import { spendHorizonMs } from "../src/pruner.js";
 import { longestSpendWindowMs } from "../src/spend/limits.js";
 import { start, type Started } from "../src/start.js";
 import { memoryMetrics } from "../src/metrics.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { hardened, ledgerEntries, rpcStub } from "./rpc-stub.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
@@ -342,7 +343,7 @@ describe("main()", () => {
       };
       const verified = await fetch(`${base}/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await registeredKey(app.stores)) },
         body: JSON.stringify({
           x402Version: 2,
           paymentPayload: {
@@ -361,6 +362,68 @@ describe("main()", () => {
         const health = (await (await fetch(`${base}/health`)).json()) as { signer: string };
         expect(health.signer).toBe("failed");
       });
+    } finally {
+      await app.close();
+      await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
+    }
+  });
+
+  it("wires facilitator-delegated upto on testnet: only its payTo's owner settles it (0015 slice 4)", async () => {
+    const app = await main({
+      ...env,
+      RPC_URLS: rpc.url,
+      PORT: "0",
+      LISTEN_HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+      UPTO_VERIFY: "true",
+    });
+    try {
+      const payTo = Keypair.random().publicKey();
+      // The fee account is the receiver authorizer: the facilitator signs, so the payTo's owner sets
+      // the amount. The owner check comes before the checks, so the entry needn't be a real one.
+      const requirements = {
+        scheme: "upto",
+        network: "stellar:testnet",
+        asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+        amount: "300",
+        payTo,
+        maxTimeoutSeconds: 60,
+        extra: { receiverAuthorizer: facilitator },
+      };
+      const settle = (headers: Record<string, string> = {}) =>
+        fetch(`http://127.0.0.1:${app.port}/settle`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({
+            x402Version: 2,
+            paymentPayload: {
+              x402Version: 2,
+              accepted: { ...requirements, amount: "1000" },
+              payload: { authorization: "AAAA" },
+            },
+            paymentRequirements: requirements,
+          }),
+        });
+      const keyless = await settle();
+      expect([keyless.status, await keyless.json()]).toEqual([401, { error: "missing_api_key" }]);
+      const key = newApiKey();
+      await app.stores.apiKeys.issue({
+        hash: apiKeyHash(key),
+        owner: "operator:seller",
+        now: Date.now(),
+      });
+      const bearer = { authorization: `Bearer ${key}` };
+      const unlinked = (await (await settle(bearer)).json()) as { errorReason?: string };
+      expect(unlinked.errorReason).toBe("settle_upto_stellar_caller_not_payto_owner");
+      await app.stores.payToOwners.link({
+        payTo,
+        owner: "operator:seller",
+        proof: "operator",
+        now: Date.now(),
+      });
+      // Linked, the call passes the owner check and reaches the checks, which refuse the entry.
+      const linked = (await (await settle(bearer)).json()) as { errorReason?: string };
+      expect(linked.errorReason).toBe("invalid_upto_stellar_payload_malformed");
     } finally {
       await app.close();
     }
@@ -403,6 +466,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -427,7 +491,7 @@ describe("main()", () => {
     await expect(fetch(metricsUrl)).rejects.toThrow();
   });
 
-  it("listens on LISTEN_HOST alone, both the public port and /metrics, so no one else takes it (0175)", async () => {
+  it("listens on LISTEN_HOST and METRICS_HOST alone, so no one else takes either port (0175)", async () => {
     const app = await main(
       {
         ...env,
@@ -435,6 +499,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -460,6 +525,55 @@ describe("main()", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("takes a name in LISTEN_HOST, and puts /metrics on METRICS_HOST when it is set (0191)", async () => {
+    const app = await main(
+      {
+        ...env,
+        RPC_URLS: rpc.url,
+        PORT: "0",
+        LISTEN_HOST: "localhost",
+        METRICS_PORT: "0",
+        METRICS_HOST: "127.0.0.1",
+        LOG_LEVEL: "error",
+      },
+      { write: () => {} },
+    );
+    try {
+      expect((await fetch(`http://localhost:${app.port}/supported`)).status).toBe(200);
+      expect((await fetch(`http://127.0.0.1:${app.metricsPort}/metrics`)).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+    // A name that doesn't resolve stops the start, so /metrics never listens somewhere unasked.
+    await expect(
+      main(
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "127.0.0.1",
+          METRICS_PORT: "0",
+          METRICS_HOST: "no-such-host.invalid",
+          LOG_LEVEL: "error",
+        },
+        { write: () => {} },
+      ),
+    ).rejects.toThrow(/ENOTFOUND/);
+    // The same for the routes' own listener.
+    await expect(
+      main(
+        {
+          ...env,
+          RPC_URLS: rpc.url,
+          PORT: "0",
+          LISTEN_HOST: "no-such-host.invalid",
+          LOG_LEVEL: "error",
+        },
+        { write: () => {} },
+      ),
+    ).rejects.toThrow(/ENOTFOUND/);
   });
 
   it("listens on every interface, both listeners, with LISTEN_HOST unset, as the container needs (0175)", async () => {
@@ -502,6 +616,7 @@ describe("main()", () => {
         PORT: "0",
         LISTEN_HOST: "127.0.0.1",
         METRICS_PORT: String(port),
+        METRICS_HOST: "127.0.0.1",
         LOG_LEVEL: "error",
       },
       { write: () => {} },
@@ -779,30 +894,29 @@ describe("main()", () => {
       PORT: "0",
       LISTEN_HOST: "127.0.0.1",
       LOG_LEVEL: "error",
-      SPEND_WINDOW_MS: String(5 * day),
+      SPEND_WINDOW_MS: String(40 * day),
       RATE_LIMIT_WINDOW_MS: String(hour),
     });
     try {
-      // On testnet, which takes no API key, no limit sums more than SPEND_WINDOW_MS, which 0024
-      // keeps: no account month is counted (`longestSpendWindowMs`).
+      // A window longer than an account's month of 31 days, so the horizon is the config's window.
       const reserve = (id: string, at: number) =>
         app.stores.spend.reserve({
           id,
           amount: 1n,
-          limits: [{ scope: "global", maxStroops: 10n, windowMs: 5 * day }],
+          limits: [{ scope: "global", maxStroops: 10n, windowMs: 40 * day }],
           now: at,
         });
       const now = Date.now();
-      // A 5-day window keeps 10 days.
-      await reserve("old", now - 10 * day - 60_000);
-      await reserve("kept", now - 9 * day);
+      // A 40-day window keeps 80 days.
+      await reserve("old", now - 80 * day - 60_000);
+      await reserve("kept", now - 79 * day);
       // An hour's window is kept for an hour after it ends: the one before this hour stays.
       const hit = (key: string, at: number) => app.stores.rateLimits.hit(key, hour, at);
       await hit("old", now - 3 * hour);
       await hit("ended", now - hour);
       await app.pruner.runOnce();
-      // Read over 11 days, past the window, to see which reservations are still stored.
-      expect(await app.stores.spend.used("global", 11 * day, Date.now())).toBe(1n);
+      // Read over 81 days, past the window, to see which reservations are still stored.
+      expect(await app.stores.spend.used("global", 81 * day, Date.now())).toBe(1n);
       // A stored window counts on; a pruned one starts again at 1.
       expect((await hit("old", now - 3 * hour)).count).toBe(1);
       expect((await hit("ended", now - hour)).count).toBe(2);
@@ -811,15 +925,13 @@ describe("main()", () => {
     }
   });
 
-  it("keeps an account's month of reservations where a key is required (0107)", () => {
+  it("keeps an account's month of reservations (0107)", () => {
     const day = 86_400_000;
     // An account's payments count from its month's 1st, up to 31 days back; the pruner keeps
     // twice its window, so about 62 days, as 0107 decision 24 has it.
-    expect(longestSpendWindowMs(day, true)).toBe(31 * day);
-    expect(spendHorizonMs(longestSpendWindowMs(day, true))).toBe(62 * day);
-    expect(longestSpendWindowMs(40 * day, true)).toBe(40 * day);
-    // Where none is, no month is counted: SPEND_WINDOW_MS alone, as in the test above.
-    expect(longestSpendWindowMs(5 * day, false)).toBe(5 * day);
+    expect(longestSpendWindowMs(day)).toBe(31 * day);
+    expect(spendHorizonMs(longestSpendWindowMs(day))).toBe(62 * day);
+    expect(longestSpendWindowMs(40 * day)).toBe(40 * day);
   });
 
   it("prunes on its timer until it closes", async () => {
@@ -1027,10 +1139,11 @@ describe("upstream's console.error in main()", () => {
     let stdout = "";
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
+    const authorization = await registeredKey(db.stores());
     const post = (port: number) =>
       fetch(`http://127.0.0.1:${port}/verify`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...authorization },
         body: JSON.stringify(body),
       }).then((response) => response.status);
     let statuses: Promise<number[]> | undefined;
@@ -1045,6 +1158,7 @@ describe("upstream's console.error in main()", () => {
       })().finally(() => child.kill("SIGTERM"));
     });
     await once(child, "exit");
+    await db.pool.query("DELETE FROM api_keys; DELETE FROM rate_limits WHERE key LIKE '%:key:%'");
 
     expect(await statuses).toEqual([503, 200]);
     const events = stdout

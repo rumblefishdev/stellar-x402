@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 
-const BASE = { STELLAR_X402_DISCOVERY_URL: "https://catalog.example.com" };
+const BASE = {
+  STELLAR_X402_NETWORK: "stellar:testnet",
+  STELLAR_X402_DISCOVERY_URL: "https://catalog.example.com",
+};
 const BUYER = Keypair.random();
 const PAYING = {
   ...BASE,
@@ -17,6 +20,7 @@ const PAYING = {
 describe("loadConfig", () => {
   it("browses only, with the defaults, when no key is given", () => {
     expect(loadConfig(BASE)).toEqual({
+      network: "stellar:testnet",
       discoveryUrl: "https://catalog.example.com",
       timeoutMs: 30_000,
       maxResponseBytes: 100_000,
@@ -46,8 +50,7 @@ describe("loadConfig", () => {
 
   it("pays in testnet USDC within the limits when a key is given", () => {
     const config = loadConfig(PAYING);
-    expect(config.payment?.payer).toBe(BUYER.publicKey());
-    expect(config.payment?.schemes.map((s) => s.network)).toEqual(["stellar:testnet"]);
+    expect(config.payment?.signer.address).toBe(BUYER.publicKey());
     expect(config.payment?.assets).toEqual({
       [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n, daily: 200_000n },
     });
@@ -76,7 +79,11 @@ describe("loadConfig", () => {
   });
 
   it.each([
-    ["no catalog URL", {}, "STELLAR_X402_DISCOVERY_URL is required"],
+    [
+      "no catalog URL",
+      { STELLAR_X402_NETWORK: "stellar:testnet" },
+      "STELLAR_X402_DISCOVERY_URL is required",
+    ],
     [
       "a misspelt setting",
       { ...BASE, STELLAR_X402_TIMEOUT: "5000" },
@@ -86,13 +93,8 @@ describe("loadConfig", () => {
     ["a zero size limit", { ...BASE, STELLAR_X402_MAX_RESPONSE_BYTES: "0" }, "positive integer"],
     [
       "a catalog address that is not a URL",
-      { STELLAR_X402_DISCOVERY_URL: "catalog.example.com" },
+      { ...BASE, STELLAR_X402_DISCOVERY_URL: "catalog.example.com" },
       "STELLAR_X402_DISCOVERY_URL must be a URL",
-    ],
-    [
-      "a network setting, which does not exist: it pays on testnet only",
-      { ...BASE, STELLAR_X402_NETWORK: "stellar:pubnet" },
-      "STELLAR_X402_NETWORK is not a setting of this server",
     ],
     [
       "a key without a per-call limit",

@@ -145,10 +145,10 @@ a whole zone, to Cloudflare on the Free plan.
   a database, a key or a channel set (AD-12, [ADR 0016](0016-a-facilitator-per-network.md)).
 - **No container publishes a port on the host,** and each network's unit has three Docker networks
   of its own, all part of its compose project (testnet's keep `production` in their names until
-  task 0172), beside the two the playbook makes for the router and the metrics agent (ADR 0016):
-  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. On testnet's
-    are also `cloudflared`, for its own way to Cloudflare, pgBackRest, for the Storage Box, and the
-    portal;
+  task 0172), beside those the playbook makes for the router, the metrics agent, the tunnel and the portal
+  (ADR 0016).
+  - `x402-<environment>-edge`: the facilitator's way to the internet, to its RPC URLs. pgBackRest
+    is on it too, for the Storage Box;
   - `x402-<environment>-db`: `internal: true`, the facilitator, Postgres and the migration
     services only, and on testnet's the portal, with no route out. Only the facilitator and a network's migration
     service hold that network's database password. With a unit per network (ADR 0016), each
@@ -158,10 +158,14 @@ a whole zone, to Cloudflare on the Free plan.
     (ADR 0014), so the model reaches no database and nothing outside.
   - The facilitator never joins the ClickHouse project's `app` network, so it can't reach
     ClickHouse. OpenBao is reached over unix sockets (ADR 0013), not a network.
-  - Each network has a fixed /28 from `172.31.200.0/24`, set in the compose file, since the
+  - The playbook makes the tunnel's networks, so it starts whether or not any facilitator has (task
+    0191): `x402-tunnel`, its route out, with nothing else on it; `x402-entry`, to the router; and
+    `x402-portal`, to the portal. The last two are internal and hold only the tunnel and the one
+    service, so the portal has no route out and can't reach the router.
+  - Each network has a fixed /28 from `172.31.200.0/24`, set in the compose file or the playbook, since the
     server's Docker address pool is taken whole by that `app` network. A second pool in
     `daemon.json` would also work, but it changes Docker for every project on the server, for the
-    sake of four networks.
+    sake of the x402 networks alone.
 - **systemd restarts a facilitator that crashes, not Docker.** Its unit runs Compose in the
   foreground with `--exit-code-from <service>`, since a plain `docker compose up` exits 0
   whatever the container's code, and with `Restart=on-failure`, so the unit ends with the
@@ -446,9 +450,9 @@ One request or one stop must never outlast the layer in front of it:
     gets 404. The server opens no port for it. The compose file keeps `PORT` at 4021; changing it
     means changing `cloudflare/x402.tf` too.
   - HTTPS ends at Cloudflare, so Cloudflare sees the requests and their answers in plain text.
-    They carry signed payments, never a signing key; a pubnet request also carries its seller's
-    API key (0105), and the portal's backend, behind the same tunnel, answers the hub's `reveal`
-    with one (0106).
+    They carry signed payments, never a signing key; a `/verify` or `/settle` also
+    carries its seller's API key (0105), and the portal's backend, behind the same tunnel, answers
+    the hub's `reveal` with one (0106).
   - The tunnel, its routing and the DNS record are Terraform in the `soroban-infrastructure`
     repo's `cloudflare/`, beside the `sorobanscan.com` zone, so routing changes are reviewed
     there. Task 0062 sets up the zone and the tunnel, the facilitator's prerequisite.
@@ -463,11 +467,14 @@ One request or one stop must never outlast the layer in front of it:
   - Caddy and the ClickHouse project's repo are not involved.
 - **The client IP is `CF-Connecting-IP`** (AD-11), which Cloudflare sets on every request and the
   router passes on. No client reaches a facilitator's port, so none can forge it, and
-  `X-Forwarded-For` is ignored (0023). What shares a Docker network with a facilitator, and so
-  could: the router and the metrics agent, each on a network of that facilitator's own, and its
-  own project's services; for testnet also `cloudflared` and the portal, on its `edge`. Never
-  another network's facilitator, and never the network where the tunnel reaches the router
-  (ADR 0016).
+  `X-Forwarded-For` is ignored (0023). A facilitator's routes listen only on its fixed address on
+  the router's network (`LISTEN_HOST`), and `/metrics` only on its address on the metrics agent's
+  (`METRICS_HOST`), so only the router reaches the routes. Its other networks (the database's, the
+  search model's, the route out) and what shares them (the portal, the search model, pgBackRest)
+  reach neither port (task 0191). Linux takes a packet for that address on any of the container's
+  interfaces, so this holds because none of those services can build its own packets or routes:
+  each drops every capability (`cap_drop: [ALL]`). Never another network's facilitator, and never the network where
+  the tunnel reaches the router (ADR 0016).
 - **Edge rate limiting:** the Free plan allows one rate-limit rule per zone, shared with
   sorobanscan and the Prices API, so the in-app limits (AD-11, AD-18) carry the load. Mainnet
   revisits this (0038).

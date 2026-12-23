@@ -18,7 +18,8 @@
     "start": "node dist/server.js",
     "migrate": "node dist/migrate.js",
     "keys": "node dist/keys.js",
-    "seed": "node dist/seed.js"
+    "seed": "node dist/seed.js",
+    "move-key": "node dist/move-key.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
@@ -38,7 +39,7 @@
     "robots-parser": "3.1.1",
     "smol-toml": "1.9.0",
     "undici": "~7.30.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@stellar-x402/sdk": "workspace:*",

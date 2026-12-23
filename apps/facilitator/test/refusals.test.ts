@@ -344,4 +344,135 @@ describe("verifyWithRefusals (0086)", () => {
     const { verify } = setup(Object.assign(Object.create(real) as typeof real, broken));
     await expect(verify(payload(), requirements)).rejects.toBeInstanceOf(StoreUnavailableError);
   });
+
+  describe("upto (0015, review of #391)", () => {
+    const uptoRequirements: PaymentRequirements = {
+      ...requirements,
+      scheme: "upto",
+      extra: { areFeesSponsored: true, receiverAuthorizer: payTo },
+    };
+    /** The client's entry alone, as `/verify` gets it; the checks are faked. */
+    const uptoPayload = (): PaymentPayload => ({
+      x402Version: 2,
+      accepted: uptoRequirements,
+      payload: {
+        authorization: new xdr.SorobanAuthorizationEntry({
+          credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+            new xdr.SorobanAddressCredentials({
+              address: new Address(payer).toScAddress(),
+              nonce: xdr.Int64.fromString(nonce),
+              signatureExpirationLedger: EXPIRATION,
+              signature: xdr.ScVal.scvVoid(),
+            }),
+          ),
+          rootInvocation: new xdr.SorobanAuthorizedInvocation({
+            function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+              new xdr.InvokeContractArgs({
+                contractAddress: new Address(asset).toScAddress(),
+                functionName: "settle_upto",
+                args: [],
+              }),
+            ),
+            subInvocations: [],
+          }),
+        }).toXDR("base64"),
+      },
+    });
+    /** `upto`'s own key space (second review of #391, decision 2). */
+    const uptoKey = (): SettlementKey => `${network}:upto:${payer}:${nonce}`;
+    const claimFor = (store: ReturnType<typeof setup>["store"], p: PaymentPayload) =>
+      store.claim({
+        key: uptoKey(),
+        network,
+        payer,
+        nonce,
+        fingerprint: "settled-at-zero",
+        paymentPayload: p,
+        paymentRequirements: { ...uptoRequirements, amount: "0" },
+        createdAt: 1_000,
+      });
+
+    it("refuses a payment settled at zero as nonce_used, without the checks or a row", async () => {
+      // A zero amount sends nothing, so the nonce stays unused on chain: only the record says
+      // the payment was spent, and the same payload must not be served again.
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      await claimFor(store, p);
+      await store.transition(uptoKey(), "claimed", { state: "success", updatedAt: 2_000 });
+      expect(await verify(p, uptoRequirements)).toEqual({
+        isValid: false,
+        invalidReason: "invalid_upto_stellar_payload_nonce_used",
+        invalidMessage:
+          "this payment was already sent to /settle here (record success): it pays for one " +
+          "request only; the seller that served it settles it at /settle",
+        payer,
+      });
+      expect(inner).not.toHaveBeenCalled();
+      expect(await store.get(uptoKey())).toMatchObject({ state: "success" });
+    });
+
+    it.each(["rejected", "expired"] as const)(
+      "refuses a payment whose record ended %s, as any record (review of #391, decision 2)",
+      async (state) => {
+        // Even one that may still reopen: the seller already served it, so it settles at /settle.
+        const { inner, verify, store } = setup();
+        const p = uptoPayload();
+        await claimFor(store, p);
+        await store.transition(uptoKey(), "claimed", {
+          state,
+          errorReason: "settle_exact_stellar_no_channels",
+          updatedAt: 2_000,
+        });
+        expect(await verify(p, uptoRequirements)).toMatchObject({
+          isValid: false,
+          invalidReason: "invalid_upto_stellar_payload_nonce_used",
+        });
+        expect(inner).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses a payment whose settlement is under way", async () => {
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      await claimFor(store, p);
+      expect(await verify(p, uptoRequirements)).toMatchObject({
+        isValid: false,
+        invalidReason: "invalid_upto_stellar_payload_nonce_used",
+      });
+      expect(inner).not.toHaveBeenCalled();
+    });
+
+    it("runs the checks for a payment with no record, and records none of their refusals", async () => {
+      const { inner, verify, store } = setup();
+      const p = uptoPayload();
+      expect(await verify(p, uptoRequirements)).toEqual(feeRefusal);
+      expect(inner).toHaveBeenCalledOnce();
+      expect(await store.get(uptoKey())).toBeUndefined();
+    });
+
+    it("isn't refused by an exact refusal under the same payer and nonce (second review of #391)", async () => {
+      // An unsigned `exact` payload with the client's nonce is refused, and its row is written
+      // before any signature check. Under one key it would refuse the seller's `upto` payment for
+      // good, after the seller served.
+      const { inner, verify, store } = setup();
+      expect(await verify(payload(), requirements)).toMatchObject({
+        invalidReason: feeRefusal.invalidReason,
+      });
+      expect(await store.get(key)).toMatchObject({ state: "refused" });
+
+      expect(await verify(uptoPayload(), uptoRequirements)).toEqual(feeRefusal);
+      expect(inner).toHaveBeenCalledTimes(2);
+      expect(await store.get(uptoKey())).toBeUndefined();
+    });
+
+    it("answers no verdict when the store doesn't answer", async () => {
+      const real = db.stores().settlements;
+      const broken = { get: async () => Promise.reject(new Error("down")) };
+      const { inner, verify } = setup(Object.assign(Object.create(real) as typeof real, broken));
+      await expect(verify(uptoPayload(), uptoRequirements)).rejects.toBeInstanceOf(
+        StoreUnavailableError,
+      );
+      expect(inner).not.toHaveBeenCalled();
+    });
+  });
 });

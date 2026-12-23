@@ -16,7 +16,7 @@ export interface BudgetStore {
    * read and the count are one step: two callers at the same moment must not both pass.
    */
   count(entry: BudgetEntry, amount: bigint, limit: bigint): boolean | Promise<boolean>;
-  /** Gives back an amount whose payment was never signed or sent, in the day it was counted on. */
+  /** Gives back an amount whose payment was never sent to the seller, in the day it was counted on. */
   giveBack(entry: BudgetEntry, amount: bigint): void | Promise<void>;
 }
 

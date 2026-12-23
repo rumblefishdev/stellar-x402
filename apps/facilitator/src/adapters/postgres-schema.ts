@@ -443,6 +443,57 @@ CREATE TABLE catalog_curation (
 );
 `,
   },
+  {
+    // 0015 slice 4, ADR 0018: who may settle a facilitator-delegated `upto` payment to a payTo.
+    // The payTo is the key, so it has one owner; the owner is an API key owner, like
+    // `api_keys.owner`, with no foreign key, as the link outlives the owner's revoked key. `proof`
+    // says how the link was proved: only `operator` (by hand, testnet) until slice 5 adds the
+    // seller's proofs. The CHECKs repeat the adapter's. Each network has its own database
+    // (ADR 0016), so no network column. A new table, so the release before keeps working: it
+    // never reads it.
+    name: "0023_payto_owners",
+    sql: `
+CREATE TABLE payto_owners (
+  pay_to text PRIMARY KEY CHECK (pay_to ~ '^[GC][A-Z2-7]{55}$'),
+  owner text NOT NULL
+    CHECK (owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(owner) <= 128),
+  proof text NOT NULL CHECK (proof IN ('operator')),
+  linked_at bigint NOT NULL CHECK (linked_at >= 0)
+);
+`,
+  },
+  {
+    // 0178: the schemes of an entry's offers, so `scheme` filters on them like `extensions` on
+    // `extension_keys`. The database keeps the column, unlike `extension_keys`, which the upsert
+    // writes: the release before never writes it, during the deploy or after a rollback, and its
+    // rows would keep `{}` and drop out of `scheme=exact`. `catalog_schemes` is the only
+    // definition: the schemes that are strings of 1 to 256 characters, distinct and sorted, `{}`
+    // when `accepts` isn't an array. A query's value is at most 256 characters too, and a seller's
+    // offer may name a scheme of any length: one over about 2.7 KB would fail the GIN index, and
+    // with it the seller's listing, or this migration over a stored one. The fill is one
+    // statement, and the trigger comes after it so a row isn't computed twice: the column's ACCESS
+    // EXCLUSIVE lock holds to the commit, so no write slips between them. Measured locally on 18
+    // with ~6 KB listings, it took 83 ms at mainnet's 1,553 entries, about 450 ms at 10,000 and
+    // 949 ms at 20,000, near the 1 s statement timeout. Past about 10,000 entries it holds the
+    // lock past the 500 ms above, and a catalog that size needs an online backfill (0080).
+    name: "0024_catalog_schemes",
+    sql: `
+CREATE FUNCTION catalog_schemes(resource jsonb) RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE
+RETURN ARRAY(SELECT DISTINCT offer->>'scheme'
+               FROM jsonb_array_elements(CASE jsonb_typeof(resource->'accepts')
+                                           WHEN 'array' THEN resource->'accepts' ELSE '[]' END) offer
+              WHERE jsonb_typeof(offer->'scheme') = 'string'
+                AND char_length(offer->>'scheme') BETWEEN 1 AND 256
+              ORDER BY 1);
+ALTER TABLE catalog ADD COLUMN schemes text[] NOT NULL DEFAULT '{}';
+UPDATE catalog SET schemes = catalog_schemes(resource);
+CREATE FUNCTION catalog_keep_schemes() RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT
+AS $$ BEGIN NEW.schemes := catalog_schemes(NEW.resource); RETURN NEW; END $$;
+CREATE TRIGGER catalog_schemes BEFORE INSERT OR UPDATE OF resource, schemes ON catalog
+  FOR EACH ROW EXECUTE FUNCTION catalog_keep_schemes();
+CREATE INDEX catalog_schemes ON catalog USING gin (schemes);
+`,
+  },
 ];
 
 /** Runs in one transaction with the transactional migrations next to it, as before 0067. */

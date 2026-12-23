@@ -2,7 +2,8 @@
 id: "0112"
 title: "Decide what the facilitator keeps of a client's URL, and for how long"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 1
 related_adr: ["0008", "0011"]
 related_tasks: ["0063", "0038"]
@@ -16,6 +17,12 @@ history:
     note: >
       Spawned from 0063: a client's URL can hold personal data, and it is kept in several places
       with no way to remove it.
+  - date: "2026-12-17"
+    status: active
+    who: akot
+    note: >
+      Started: one PR with the decision per place, the clearing in the facilitator and the
+      catalog's e-mail rule.
 ---
 
 # Decide what the facilitator keeps of a client's URL, and for how long

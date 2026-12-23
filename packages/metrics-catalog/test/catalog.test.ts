@@ -234,6 +234,7 @@ describe("CATALOG", () => {
       "settlement_hook_failures_total",
       "settlement_already_settled_total",
       "settlement_nonce_reuse_total",
+      "upto_receiver_entry_refused_total",
       "lease_changes_total",
       "spend_breaker_opened_total",
       "spend_budget_nearing_total",

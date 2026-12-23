@@ -79,3 +79,48 @@ export interface SealedKeyStore {
   /** The owner's active key and its last revocation; `{}` for an owner the registry never saw. */
   keysOf(owner: string): Promise<OwnerKeys>;
 }
+
+/** How a payTo's link to its owner was proved (ADR 0018). */
+export type PayToProof = "operator";
+
+/** One payTo and the owner whose key may set a facilitator-delegated `upto` amount for it. */
+export interface PayToLink {
+  payTo: string;
+  owner: string;
+  proof: PayToProof;
+  linkedAt: number;
+}
+
+/**
+ * Who may settle a facilitator-delegated `upto` payment to a payTo (ADR 0018, task 0015 slice 4).
+ * There, the facilitator signs the receiver authorization itself, so only the seller may set the
+ * amount: `/settle` takes the call only from a key whose owner is the payTo's. A payTo has at
+ * most one owner; an owner may hold several payTos. The link belongs to the owner, not its key,
+ * so it survives a revoked and reissued key.
+ *
+ * Until the proofs exist (slice 5), only the operator links, by hand, on testnet:
+ * `proof` is `operator`.
+ */
+export interface PayToOwnerStore {
+  /**
+   * The payTo's link, or `undefined` for a payTo nobody linked. Its `proof` says where it counts:
+   * an `operator` link only on testnet (slice 4 decision 2).
+   */
+  linkOf(payTo: string): Promise<PayToLink | undefined>;
+  /**
+   * Links `payTo` to `owner`. Resolves `linked` when it did, or when that owner already had it,
+   * and the other owner, storing nothing, when someone else holds it: unlink it first. Throws a
+   * `RangeError` for a payTo that isn't a `G…` or `C…` address or an owner that isn't
+   * `<kind>:<id>`.
+   */
+  link(link: {
+    payTo: string;
+    owner: string;
+    proof: PayToProof;
+    now: number;
+  }): Promise<{ linked: true } | { linked: false; owner: string }>;
+  /** Removes the payTo's link. Resolves the owner it had, or `undefined` when it had none. */
+  unlink(payTo: string): Promise<string | undefined>;
+  /** Every link, by payTo: for the operator's script. */
+  list(): Promise<PayToLink[]>;
+}

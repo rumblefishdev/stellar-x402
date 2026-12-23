@@ -1,7 +1,7 @@
 /**
- * Testnet run of 0015's first slice: `/verify` judges `upto` payments with `UPTO_VERIFY=true`, and
- * `/settle` still refuses them. A facilitator built by `main()`, real `upto` entries signed by fresh
- * friendbot accounts for the canonical UptoProxy and testnet's XLM SAC, and a multisig account set
+ * Testnet run of 0015's first slice: `/verify` judges `upto` payments with `UPTO_VERIFY=true`.
+ * `/settle`, in both modes, has its own run, `upto-settle.ts`. A facilitator built by `main()`,
+ * real `upto` entries signed by fresh friendbot accounts for the canonical UptoProxy and testnet's XLM SAC, and a multisig account set
  * up on chain. Each verdict on a signature or a tree is checked against the chain too: an enforcing
  * simulation of the `settle_upto` call the entry authorizes, with the facilitator's own entry as the
  * receiver authorization (ADR 0017), must agree with `/verify`.
@@ -44,7 +44,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { buildCreateChannelsTx, readAccountEntry } from "@stellar-x402/signer-pool";
-import type { PaymentRequirements, SettleResponse, VerifyResponse } from "@x402/core/types";
+import type { PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { Agent, fetch } from "undici";
 import { main } from "../../src/main.js";
 import {
@@ -53,6 +53,7 @@ import {
   createCloseTimeReader,
   type UptoTerms,
 } from "../../src/settlement/verify-upto.js";
+import { registeredKey } from "../api-key.js";
 import { fakeOpenBao, signerEnv } from "../fake-openbao.js";
 import { startSearchModel } from "../search-model.js";
 
@@ -127,6 +128,7 @@ const searchModel = await startSearchModel();
 const facilitatorServer = await main(
   {
     ...signerEnv(facilitator.publicKey(), openbao.socketPath),
+    RPC_URLS: RPC_URL,
     SEARCH_MODEL_URL: searchModel.url,
     CLIENT_IP: "socket",
     CHANNELS: channelKeys.map((keypair) => keypair.publicKey()).join(","),
@@ -137,6 +139,7 @@ const facilitatorServer = await main(
   },
   { write },
 );
+const apiKey = await registeredKey(facilitatorServer.stores, `operator:live-${Date.now()}`);
 
 const requirementsFor = (receiverAuthorizer: string): PaymentRequirements => ({
   scheme: "upto",
@@ -281,7 +284,7 @@ const post = async <T>(
   const response = await fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
     dispatcher: http,
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...apiKey },
     body: JSON.stringify({
       x402Version: 2,
       paymentPayload: {
@@ -337,16 +340,8 @@ try {
     requirementsFor(seller.publicKey()),
   );
 
-  log("3: /settle on the delegated payment");
-  const settled = await post<SettleResponse>("settle", e1, delegated);
-  const settlePass = !settled.success && settled.errorReason === "unsupported_scheme";
-  log(`${settlePass ? "PASS" : "FAIL"} settle refused: ${settled.errorReason}`);
-  cases.push({
-    name: "settle refuses upto",
-    expected: "unsupported_scheme",
-    settle: settled,
-    pass: settlePass,
-  });
+  // 3: `/settle` on the delegated payment is `upto-settle.ts`'s (0015 slice 4): without a key it
+  // is a 401 now, not the `unsupported_scheme` this run once checked.
 
   log("4: a multisig payer");
   const t4 = await termsNow(multisig.publicKey());

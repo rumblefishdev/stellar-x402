@@ -24,6 +24,8 @@ WORKDIR /app
 # Owned by root and read by `node`, so the process can't change its own code; the compose file
 # also makes the root filesystem read-only.
 COPY --from=build /out ./
+# The document it answers at /openapi.json (src/main.ts).
+COPY --from=build /repo/apps/router/openapi.json ./openapi.json
 USER node
 # Node is PID 1 and handles SIGTERM itself (`src/main.ts`).
 CMD ["node", "dist/main.js"]

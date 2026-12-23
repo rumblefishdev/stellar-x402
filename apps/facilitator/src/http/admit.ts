@@ -37,7 +37,7 @@ function refuse(res: Response, error: KeyRefusal): void {
  * Lets a `/verify` or `/settle` request in (AD-11, 0105): reads its body, then counts it against
  * the route's budget under the client its network calls for.
  *
- * - A network that requires an API key (`requiresApiKey`: `stellar:pubnet`): the key from
+ * - A network that requires an API key (`requiresApiKey`: both Stellar networks): the key from
  *   `Authorization: Bearer`, looked up in the registry on every request, so a revocation holds
  *   from the next one. No key is a 401 `missing_api_key`, and anything but an active key a 401
  *   `invalid_api_key`; neither counts anywhere, or a caller without a key could use up the budget
@@ -73,6 +73,6 @@ export function admit({ json, limiter, apiKeys }: Admission): RequestHandler {
   };
 }
 
-/** The caller {@link admit} let in with an API key; `undefined` on a network that takes none. */
+/** The caller {@link admit} let in with an API key; `undefined` where none was asked for. */
 export const callerOf = (res: Response): Caller | undefined =>
   res.locals.caller as Caller | undefined;

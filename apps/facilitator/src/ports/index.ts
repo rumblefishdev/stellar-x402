@@ -1,4 +1,4 @@
-import type { AccountPlanStore, ApiKeyStore } from "@stellar-x402/api-keys";
+import type { AccountPlanStore, ApiKeyStore, PayToOwnerStore } from "@stellar-x402/api-keys";
 import type { CatalogAttemptStore, CatalogStore } from "./catalog-store.js";
 import type { CurationStore } from "./curation-store.js";
 import type { RateLimitStore } from "./rate-limit-store.js";
@@ -73,4 +73,6 @@ export interface Stores {
   apiKeys: ApiKeyStore;
   /** Each API key holder's plan (0107), beside the registry. */
   accountPlans: AccountPlanStore;
+  /** Who may settle a facilitator-delegated `upto` payment to each payTo (ADR 0018). */
+  payToOwners: PayToOwnerStore;
 }

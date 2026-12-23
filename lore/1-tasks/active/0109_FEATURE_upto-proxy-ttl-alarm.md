@@ -2,7 +2,8 @@
 id: "0109"
 title: "Alarm on the UptoProxy's TTL before it is archived"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 1
 related_adr: ["0011"]
 related_tasks: ["0027", "0035", "0176"]
@@ -20,6 +21,10 @@ history:
     note: >
       Widened from 0176: during a quiet stretch nothing pays the proxy's rent, so the alarm's fix
       is a stellar contract extend by hand, with a runbook step. No keeper for the proxy.
+  - date: "2026-12-21"
+    status: active
+    who: akot
+    note: "Started: upto reaches /settle (#391, #393) and UPTO_PROXY names the testnet proxy."
 ---
 
 # Alarm on the UptoProxy's TTL before it is archived

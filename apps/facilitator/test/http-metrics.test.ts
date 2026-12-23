@@ -11,6 +11,7 @@ import { memoryMetrics, type Labels } from "../src/metrics.js";
 import type { Stores } from "../src/ports/index.js";
 import type { LeaseKeeper } from "../src/settlement/lease.js";
 import type { Verify } from "../src/settlement/verify.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { signerEnv } from "./fake-openbao.js";
 import { noSearchModel } from "./vectors.js";
@@ -90,10 +91,11 @@ async function serve(deps: { verify?: Verify; lease?: LeaseKeeper; stores?: Stor
     lease: deps.lease,
   });
   const url = `http://127.0.0.1:${app.port}`;
+  const authorization = await registeredKey(db.stores());
   const post = (path: string, body: unknown = request, signal?: AbortSignal) =>
     fetch(`${url}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authorization },
       body: JSON.stringify(body),
       signal,
     });
@@ -121,12 +123,11 @@ describe("http_requests_total", () => {
   });
 
   it("counts a request refused for want of an API key as status 401, which the catalog lists (0105)", async () => {
-    const { post, count, counted } = await serve();
-    const pubnet = { ...requirements, network: "stellar:pubnet" };
-    const refused = await post("/settle", {
-      ...request,
-      paymentPayload: { ...request.paymentPayload, accepted: pubnet },
-      paymentRequirements: pubnet,
+    const { url, count, counted } = await serve();
+    const refused = await fetch(`${url}/settle`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
     });
     expect(refused.status).toBe(401);
     await vi.waitFor(() => expect(count("/settle", "401")).toBe(1));

@@ -22,9 +22,9 @@ scrape_configs:
   # same value.
   - job_name: facilitator
     static_configs:
-      - targets: [facilitator-testnet:9464]
+      - targets: [facilitator-testnet-metrics:9464]
         labels: { network: "stellar:testnet" }
-      - targets: [facilitator-pubnet:9464]
+      - targets: [facilitator-pubnet-metrics:9464]
         labels: { network: "stellar:pubnet" }
     metric_relabel_configs:
       - { action: labeldrop, regex: exported_network }

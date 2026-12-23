@@ -10,6 +10,7 @@ import {
   MAX_RPC_URLS,
   parseConfig,
   parseMigrateConfig,
+  parseMoveKeyConfig,
   parseSeedConfig,
 } from "../src/config.js";
 import { signerEnv } from "./fake-openbao.js";
@@ -74,7 +75,7 @@ describe("parseConfig", () => {
       http: {
         bodyLimitBytes: 65_536,
         clientIp: "socket",
-        rateLimit: { windowMs: 60_000, verify: 600, settle: 600, discovery: 120 },
+        rateLimit: { windowMs: 60_000, verify: 120, settle: 120, discovery: 120 },
       },
       spend: {
         windowMs: 86_400_000,
@@ -238,13 +239,25 @@ describe("parseConfig", () => {
     expect(parseConfig({ ...minimal, PORT: "0" }).port).toBe(0);
   });
 
-  it("takes LISTEN_HOST as an IP address, and leaves it unset for every interface (0175)", () => {
+  it("takes LISTEN_HOST as an address or a name, and leaves it unset for every interface (0175)", () => {
     expect(parseConfig(minimal).host).toBeUndefined();
     expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
     expect(parseConfig({ ...minimal, LISTEN_HOST: "::1" }).host).toBe("::1");
-    expect(problems({ ...minimal, LISTEN_HOST: "localhost" })).toEqual([
-      "LISTEN_HOST must be an IP address",
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "facilitator-testnet-router" }).host).toBe(
+      "facilitator-testnet-router",
+    );
+  });
+
+  it("puts /metrics on METRICS_HOST alone, and on every interface without it", () => {
+    expect(parseConfig(minimal).metricsHost).toBeUndefined();
+    expect(parseConfig({ ...minimal, LISTEN_HOST: "127.0.0.1" }).metricsHost).toBeUndefined();
+    expect(problems({ ...minimal, LISTEN_HOST: "127.0.0.1", METRICS_PORT: "9464" })).toEqual([
+      "METRICS_HOST is required when LISTEN_HOST and METRICS_PORT are set",
     ]);
+    expect(parseConfig({ ...minimal, METRICS_PORT: "9464" }).metricsHost).toBeUndefined();
+    expect(
+      parseConfig({ ...minimal, LISTEN_HOST: "a-router", METRICS_HOST: "a-metrics" }).metricsHost,
+    ).toBe("a-metrics");
   });
 
   it("keeps the settle budget below the seller's 90 s and the repeat wait within the budget", () => {
@@ -436,6 +449,8 @@ describe("parseConfig", () => {
 
   it("bounds every spend budget and the floor to int64, the store's column", () => {
     const max = "9223372036854775807";
+    // The free plan's budget must fit in `global`, so `global` is at the maximum too.
+    const globalAtMax = { ...minimal, SPEND_GLOBAL_STROOPS: max };
     for (const name of [
       "SPEND_GLOBAL_STROOPS",
       "SPEND_PER_PAYER_STROOPS",
@@ -446,9 +461,11 @@ describe("parseConfig", () => {
       "SPEND_FREE_STROOPS",
       "SPEND_FLOOR_STROOPS",
     ]) {
-      expect(() => parseConfig({ ...minimal, [name]: max })).not.toThrow();
-      expect(problems({ ...minimal, [name]: "9223372036854775808" })).toEqual([
+      expect(() => parseConfig({ ...globalAtMax, [name]: max })).not.toThrow();
+      expect(problems({ ...globalAtMax, [name]: "9223372036854775808" })).toEqual([
         `${name} must be at most ${max}`,
+        // The free plan's budget past int64 is above any `global` as well.
+        ...(name === "SPEND_FREE_STROOPS" ? [freeAboveGlobal(max)] : []),
       ]);
       // A budget at 0 is also below the fee ceiling, and says so.
       expect(problems({ ...minimal, [name]: "0" })[0]).toBe(`${name} must be at least 1`);
@@ -459,7 +476,9 @@ describe("parseConfig", () => {
   });
 
   it("refuses a spend budget below MAX_FEE_STROOPS, which would refuse every settlement", () => {
-    // A settlement reserves the fee ceiling, so a budget below it can't hold a single one.
+    // A settlement reserves the fee ceiling, so a budget below it can't hold a single one. The free
+    // plan's budget is at the ceiling too, so a `global` at the ceiling still holds it.
+    const atCeiling = { ...minimal, MAX_FEE_STROOPS: "300000", SPEND_FREE_STROOPS: "300000" };
     for (const name of [
       "SPEND_GLOBAL_STROOPS",
       "SPEND_PER_PAYER_STROOPS",
@@ -469,27 +488,45 @@ describe("parseConfig", () => {
       "SPEND_TIER_OTHER_STROOPS",
       "SPEND_FREE_STROOPS",
     ]) {
-      expect(problems({ ...minimal, MAX_FEE_STROOPS: "300000", [name]: "299999" })).toEqual([
+      expect(problems({ ...atCeiling, [name]: "299999" })).toEqual([
         `${name} must be at least MAX_FEE_STROOPS (300000): a settlement reserves the fee ceiling`,
+        // A `global` below the ceiling is below the free plan's budget as well.
+        ...(name === "SPEND_GLOBAL_STROOPS" ? [freeAboveGlobal("299999")] : []),
       ]);
-      expect(() =>
-        parseConfig({ ...minimal, MAX_FEE_STROOPS: "300000", [name]: "300000" }),
-      ).not.toThrow();
+      expect(() => parseConfig({ ...atCeiling, [name]: "300000" })).not.toThrow();
     }
     // The floor is not a budget: nothing is reserved against it.
     expect(() => parseConfig({ ...minimal, SPEND_FLOOR_STROOPS: "1" })).not.toThrow();
   });
 
-  it("keeps the free plan's shared budget within global where a key is required (0107)", () => {
-    // `global` counts the same settlements there.
-    const keyed = { ...minimal, ...pubnet, RPC_URLS: "https://rpc.example" };
-    expect(problems({ ...keyed, SPEND_FREE_STROOPS: "500000001" })).toEqual([
+  it("refuses a budget or plan below UPTO_MAX_FEE_STROOPS while UPTO_VERIFY is on (second review of #391)", () => {
+    // An `upto` settlement reserves its own ceiling, the higher one, so a budget between the two
+    // would refuse every `upto` payment for good, after /verify passed it.
+    const upto = { ...minimal, UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "500000" };
+    expect(problems({ ...upto, SPEND_PER_PAYER_STROOPS: "300000" })).toEqual([
+      "SPEND_PER_PAYER_STROOPS must be at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(problems({ ...upto, ACCOUNT_PLANS: "free:1000:20000000,tiny:5:499999" })).toEqual([
+      "ACCOUNT_PLANS must give every plan a fee budget of at least UPTO_MAX_FEE_STROOPS (500000): a settlement reserves the fee ceiling",
+    ]);
+    expect(() => parseConfig({ ...upto, SPEND_PER_PAYER_STROOPS: "500000" })).not.toThrow();
+    // With `upto` off, its ceiling reserves nothing.
+    expect(() => parseConfig({ ...minimal, SPEND_PER_PAYER_STROOPS: "300000" })).not.toThrow();
+  });
+
+  it.each([
+    ["stellar:testnet", minimal],
+    ["stellar:pubnet", { ...minimal, ...pubnet }],
+  ])("keeps the free plan's shared budget within global on %s (0107)", (_network, env) => {
+    // `global` counts the same settlements.
+    expect(problems({ ...env, SPEND_FREE_STROOPS: "500000001" })).toEqual([
       freeAboveGlobal("500000000"),
     ]);
-    expect(() => parseConfig({ ...keyed, SPEND_FREE_STROOPS: "500000000" })).not.toThrow();
-    // Testnet reserves nothing against `free`, so a `global` lowered below it still starts.
-    const testnet = parseConfig({ ...minimal, SPEND_GLOBAL_STROOPS: "250000" });
-    expect(testnet.spend).toMatchObject({ globalStroops: 250_000n, freeStroops: 250_000_000n });
+    expect(() => parseConfig({ ...env, SPEND_FREE_STROOPS: "500000000" })).not.toThrow();
+    // A `global` lowered below the free plan's default is refused too.
+    expect(problems({ ...env, SPEND_GLOBAL_STROOPS: "250000" })).toEqual([
+      freeAboveGlobal("250000"),
+    ]);
   });
 
   it("reads the account plans the portal reads too, refusing bad text without echoing it (0107)", () => {
@@ -593,6 +630,40 @@ describe("parseSeedConfig (0126)", () => {
 
   it("refuses to run without NETWORK, so no run writes a network nobody named", () => {
     expect(() => parseSeedConfig({ DATABASE_URL: "postgres://db/x402" })).toThrow(/NETWORK/);
+  });
+});
+
+describe("parseMoveKeyConfig (0099)", () => {
+  const fee = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).publicKey();
+  const channel = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey();
+  const env = {
+    NETWORK: "stellar:testnet",
+    RPC_URLS: "https://rpc.example",
+    FACILITATOR_ADDRESS: fee,
+    OPENBAO_SOCKET: "/run/openbao/testnet.sock",
+    OPENBAO_KEY: "stellar-testnet",
+    OPENBAO_KEY_VERSION: "1",
+    CHANNELS: channel,
+  };
+
+  it("reads only what the move needs: no database and no AppRole", () => {
+    expect(parseMoveKeyConfig(env)).toEqual({
+      network: "stellar:testnet",
+      rpcUrls: ["https://rpc.example"],
+      facilitatorAddress: fee,
+      openBao: { socketPath: "/run/openbao/testnet.sock", key: "stellar-testnet", keyVersion: 1 },
+      channels: [channel],
+    });
+  });
+
+  it("refuses to run without NETWORK, so a move names its network", () => {
+    expect(() => parseMoveKeyConfig({ ...env, NETWORK: undefined })).toThrow(/NETWORK/);
+  });
+
+  it("checks the channels as the service does", () => {
+    expect(() => parseMoveKeyConfig({ ...env, CHANNELS: `${channel},${channel}` })).toThrow(
+      /must not repeat a channel/,
+    );
   });
 });
 

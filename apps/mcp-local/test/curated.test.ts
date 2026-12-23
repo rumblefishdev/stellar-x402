@@ -24,6 +24,7 @@ beforeEach(async () => {
   catalog = await startFakeCatalog(ITEMS);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await createServer({
+    network: "stellar:testnet",
     discoveryUrl: catalog.url,
     timeoutMs: 500,
     maxResponseBytes: 10_000,

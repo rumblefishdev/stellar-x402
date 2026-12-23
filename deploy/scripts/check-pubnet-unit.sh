@@ -10,6 +10,8 @@
 #   - testnet's facilitator stopped: the router's /health is 503, and mainnet's unit still settles;
 #   - the router's container reaches both facilitators by the names it dials, and neither
 #     facilitator's container reaches the other's port or the router's, on any of their addresses;
+#   - from each network a facilitator joins, its routes answer only from the router's network and
+#     its /metrics only from the metrics agent's, each at its fixed address there;
 #   - mainnet's facilitator stopped: a payment still settles through the router.
 # Run by hand before a change to either unit is promoted, and before task 0171 switches mainnet on;
 # CI doesn't run it (friendbot and the testnet RPC answer it). Takes about 10 minutes, most of it
@@ -260,8 +262,8 @@ done
 # By every address the target has, not its name: a name another network doesn't know proves nothing.
 # Its own port first, so a probe that can't run doesn't pass as a host that can't be reached.
 cut_off() {
-  from=$1 target=$2 service=$3 what=$4
-  reaches "$from" facilitator 127.0.0.1 || fail "$what: can't ask its own port, so the probe shows nothing"
+  from=$1 own=$2 target=$3 service=$4 what=$5
+  reaches "$from" facilitator "$own" || fail "$what: can't ask its own port, so the probe shows nothing"
   addresses=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' "$($target ps --quiet "$service")")
   [ -n "$addresses" ] || fail "$what: the target has no address"
   for ip in $addresses; do
@@ -269,32 +271,70 @@ cut_off() {
   done
   echo "$what: none of" $addresses "answers"
 }
-cut_off tc pc facilitator "testnet's facilitator to mainnet's"
-cut_off tc rc router "testnet's facilitator to the router"
-cut_off pc tc facilitator "mainnet's facilitator to testnet's"
-cut_off pc rc router "mainnet's facilitator to the router"
+cut_off tc facilitator-testnet pc facilitator "testnet's facilitator to mainnet's"
+cut_off tc facilitator-testnet rc router "testnet's facilitator to the router"
+cut_off pc facilitator-pubnet tc facilitator "mainnet's facilitator to testnet's"
+cut_off pc facilitator-pubnet rc router "mainnet's facilitator to the router"
+# A facilitator's routes listen on the router's network alone, and /metrics on the agent's (0191).
+# From a fresh container on each network the facilitator joins, as the portal, pgBackRest or a
+# migration would be: port 4021 answers only from the router's network at the facilitator's address
+# there, port 9464 only from the agent's network at its address there; nothing else answers.
+listens() {
+  c=$1 router_net=$2 metrics_net=$3
+  id=$($c ps --quiet facilitator)
+  pairs=$(docker inspect --format '{{range $n, $v := .NetworkSettings.Networks}}{{println $n $v.IPAddress}}{{end}}' "$id")
+  echo "$pairs" | while read -r net _; do
+    [ -n "$net" ] || continue
+    echo "$pairs" | while read -r at ip; do
+      [ -n "$at" ] || continue
+      for port in 4021 9464; do
+        want=no
+        if [ "$port" = 4021 ] && [ "$net" = "$router_net" ] && [ "$at" = "$router_net" ]; then want=yes; fi
+        if [ "$port" = 9464 ] && [ "$net" = "$metrics_net" ] && [ "$at" = "$metrics_net" ]; then want=yes; fi
+        if docker run --rm --network "$net" --entrypoint node "$facilitator_image" -e \
+          "fetch('http://$ip:$port/',{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
+          got=yes
+        else
+          got=no
+        fi
+        [ "$got" = "$want" ] || fail "$c: from $net, $ip:$port (on $at) answers: $got, expected $want"
+      done
+    done
+    echo "$c: from $net, only what that network is for answers"
+  done
+}
+listens tc x402-router-testnet x402-metrics-testnet
+listens pc x402-router-pubnet x402-metrics-pubnet
+
+# An API key of one unit's own registry: until task 0196 each network reads its own.
+issue_key() {
+  $1 exec -T facilitator node dist/keys.js issue rehearsal | sed -n 's/^key: //p'
+}
+testnet_key=$(issue_key tc)
+pubnet_key=$(issue_key pc)
+[ -n "$testnet_key" ] && [ -n "$pubnet_key" ] || fail "a unit issued no API key"
 
 pay() {
-  hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 npx tsx test/live/pay-through.ts) ||
+  hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 API_KEY=$4 npx tsx test/live/pay-through.ts) ||
     fail "$3: the payment didn't settle"
   echo "$3: settled $hash"
 }
 
 echo "== payments"
-pay http://127.0.0.1:14020 "$testnet_address" "through the router, to testnet's unit"
-pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, on testnet's values"
+pay http://127.0.0.1:14020 "$testnet_address" "through the router, to testnet's unit" "$testnet_key"
+pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, on testnet's values" "$pubnet_key"
 
 echo "== testnet's facilitator stopped"
 tc stop facilitator > /dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:14020/health)
 [ "$code" = 503 ] || fail "the router's /health is $code with testnet's facilitator stopped, not 503"
 echo "the router's /health: 503"
-pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, testnet's stopped"
+pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, testnet's stopped" "$pubnet_key"
 tc up --detach --pull never facilitator
 ready tc testnet
 
 echo "== mainnet's facilitator stopped"
 pc stop facilitator > /dev/null
-pay http://127.0.0.1:14020 "$testnet_address" "through the router, mainnet's stopped"
+pay http://127.0.0.1:14020 "$testnet_address" "through the router, mainnet's stopped" "$testnet_key"
 
 echo "ok"

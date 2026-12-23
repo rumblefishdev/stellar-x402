@@ -36,6 +36,9 @@ const asset = StrKey.encodeContract(Buffer.alloc(32, 7));
 const payer = Keypair.random().publicKey();
 const payTo = Keypair.random().publicKey();
 
+/** The API key's owner, which `/settle` hands the settler. */
+const caller = { owner: "operator:acme" };
+
 const requirements: PaymentRequirements = {
   scheme: "exact",
   network: "stellar:testnet",
@@ -169,7 +172,7 @@ describe("a deploy with a 5-minute envelope (0073)", () => {
         nonce,
       );
       const key = keyOf(pay, "stellar:testnet")!;
-      expect((await first.settle(pay, requirements)).response).toMatchObject({
+      expect((await first.settle(pay, requirements, undefined, caller)).response).toMatchObject({
         errorReason: SETTLE_REASONS.pending,
       });
       const release = vi.spyOn(first.lease!, "release");

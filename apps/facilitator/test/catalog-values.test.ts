@@ -2,11 +2,12 @@ import { byName } from "@stellar-x402/metrics-catalog";
 import type { SubmitterEvent } from "@stellar-x402/signer-pool";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import type { SignerFailure, SignerStep } from "../src/adapters/openbao-signer.js";
+import type { SignerStep } from "../src/adapters/openbao-signer.js";
+import type { SignerFailure } from "../src/adapters/openbao-transit.js";
 import { MAX_RPC_URLS } from "../src/config.js";
 import type { CatalogAttemptOutcome, CatalogAttemptStage } from "../src/ports/catalog-store.js";
 import type { SettlementHooks, SettlementOrigin } from "../src/settlement/hooks.js";
-import { SETTLE_REASONS, UNSENT_REASONS } from "../src/settlement/reasons.js";
+import { SETTLE_REASONS, reopenReasonsFor } from "../src/settlement/reasons.js";
 import { REFUSED_AFTER_VERIFY } from "../src/settlement/settle.js";
 import { spendLimitReason, type BudgetKind } from "../src/spend/limits.js";
 import { FAULT_LABELS } from "../src/spend/policy.js";
@@ -108,8 +109,15 @@ describe("the catalog's closed lists match their sources (0027)", () => {
   });
 
   // 0139 step 4: the log fields that are Prometheus labels.
-  it("settlement_reopened_total's reasons are UNSENT_REASONS", () => {
-    expect(listed("settlement_reopened_total", "reason")).toEqual([...UNSENT_REASONS].sort());
+  // `upto` reopens with more reasons than `exact`, and after an envelope that expired unlanded
+  // (review of #393).
+  it("settlement_reopened_total's reasons are every scheme's reopen reasons", () => {
+    const reasons = new Set([
+      ...reopenReasonsFor("exact"),
+      ...reopenReasonsFor("upto"),
+      SETTLE_REASONS.expired,
+    ]);
+    expect(listed("settlement_reopened_total", "reason")).toEqual([...reasons].sort());
   });
 
   it("settlement_refused_after_verify_total's reasons are REFUSED_AFTER_VERIFY", () => {

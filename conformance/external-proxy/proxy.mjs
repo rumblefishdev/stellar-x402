@@ -1,11 +1,12 @@
 // The facilitator the x402 e2e suite starts, standing in for the one under test (ADR 0009). It
 // answers the suite's /health and /close itself and forwards the payment calls to
-// GATE_FACILITATOR_URL unchanged. The suite copies only this folder into its checkout, so it uses
-// Node built-ins only.
+// GATE_FACILITATOR_URL, with GATE_API_KEY as their API key when it is set. The suite copies only
+// this folder into its checkout, so it uses Node built-ins only.
 import { createServer } from "node:http";
 import { text } from "node:stream/consumers";
 
 const target = process.env.GATE_FACILITATOR_URL;
+const apiKey = process.env.GATE_API_KEY;
 // 0 lets the system pick a free port; the "listening" line names the one bound.
 const port = /^\d+$/.test(process.env.PORT ?? "") ? Number(process.env.PORT) : NaN;
 if (!target || !(port <= 65535)) {
@@ -42,7 +43,10 @@ const server = createServer(async (req, res) => {
     const body = req.method === "POST" ? await text(req) : undefined;
     const answer = await fetch(`${target}${req.url}`, {
       method: req.method,
-      headers: body ? { "content-type": "application/json" } : undefined,
+      headers: {
+        ...(body && { "content-type": "application/json" }),
+        ...(body && apiKey && { authorization: `Bearer ${apiKey}` }),
+      },
       body,
     });
     const answerBody = await answer.text();

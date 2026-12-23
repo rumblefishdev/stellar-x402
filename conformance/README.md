@@ -16,6 +16,10 @@ GATE_FACILITATOR_URL=https://x402.org/facilitator pnpm conformance:e2e
 `GATE_FACILITATOR_URL` is the facilitator under test, without a trailing slash. The public x402.org
 facilitator settles Stellar testnet, so it proves the harness before ours is deployed.
 
+`GATE_API_KEY` is the API key the proxy sends on `/verify` and `/settle`. Ours requires one of its
+testnet keys; leave it unset for a facilitator that takes none. It comes from the shell only, so it
+goes to no facilitator you didn't set it for.
+
 The run needs the testnet accounts of the MCP e2e run: `.env.e2e-testnet` at the repo root
 (git-ignored), or the file named by `E2E_ENV_FILE`, with `E2E_BUYER_SECRET` (an account holding
 testnet USDC, which pays) and `E2E_SELLER_PUBLIC` (an account with a USDC trustline, which is paid).
@@ -60,7 +64,7 @@ before the gate has finished deleting the folder.
 
 The proxy (`external-proxy/proxy.mjs`) answers the suite's `/health` and `/close` itself and
 forwards `/verify`, `/settle` and `/supported` to `GATE_FACILITATOR_URL`: the method, path and body
-as sent, and the answer's status, body and headers, without those describing the connection or the
+as sent, with `GATE_API_KEY` as the API key of the first two, and the answer's status, body and headers, without those describing the connection or the
 raw bytes. It uses Node
 built-ins only, because nothing is installed for it inside the suite.
 

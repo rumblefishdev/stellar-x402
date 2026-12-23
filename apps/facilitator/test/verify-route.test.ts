@@ -16,6 +16,7 @@ import {
   UpstreamTimeoutError,
   type Verify,
 } from "../src/settlement/verify.js";
+import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
 import { bazaarExtensions, depthOf } from "./payment.js";
 import { signerEnv } from "./fake-openbao.js";
@@ -45,6 +46,7 @@ describe("POST /verify", () => {
   const metrics = memoryMetrics();
   let app: Started;
   let url: string;
+  let authorization: { authorization: string };
 
   beforeAll(async () => {
     const env = {
@@ -71,6 +73,7 @@ describe("POST /verify", () => {
       supported: supportedResponse(config.network, Keypair.random().publicKey()),
     });
     url = `http://127.0.0.1:${app.port}/verify`;
+    authorization = await registeredKey(db.stores());
   });
   afterAll(() => app.close());
   beforeEach(() => {
@@ -81,7 +84,7 @@ describe("POST /verify", () => {
   const post = (body: unknown) =>
     fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authorization },
       body: JSON.stringify(body),
     });
 
@@ -287,7 +290,11 @@ describe("POST /verify", () => {
     verify.mockResolvedValueOnce({ isValid: true, payer: "GPAYER" });
     const response = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "https://other.example" },
+      headers: {
+        "content-type": "application/json",
+        origin: "https://other.example",
+        ...authorization,
+      },
       body: JSON.stringify(request),
     });
     expect(response.status).toBe(200);
