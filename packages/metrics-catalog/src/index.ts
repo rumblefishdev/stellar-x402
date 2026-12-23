@@ -710,6 +710,16 @@ export const CATALOG = [
     scope: "network",
     sets: PLAIN,
   },
+  // Ledgers left before the UptoProxy's instance or code, whichever goes first, is archived
+  // (task 0109). Only a process that settles `upto` has it; ledgers, since CloudWatch has no day unit.
+  {
+    namespace: FAC,
+    name: "upto_proxy_ttl_ledgers",
+    kind: "gauge",
+    unit: "None",
+    scope: "network",
+    sets: PLAIN,
+  },
   {
     namespace: FAC,
     name: "fee_charged_stroops",

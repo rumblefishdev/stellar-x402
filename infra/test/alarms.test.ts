@@ -86,8 +86,8 @@ describe("every alarm reads a series the catalog declares (AD-1)", () => {
 });
 
 describe("the Alarms template", () => {
-  test("has every alarm of the list once per network, 112 with two networks", () => {
-    expect(alarms).toHaveLength(112);
+  test("has every alarm of the list once per network, 114 with two networks", () => {
+    expect(alarms).toHaveLength(114);
     expect(new Set(byName.keys()).size).toBe(alarms.length);
   });
 
@@ -506,6 +506,7 @@ const LEVEL: Record<
   "rpc-stalled": [">", t.rpcStalledSeconds, "Maximum", 60, 5, 5],
   "search-model-down": ["<", 1, "Maximum", 60, 5, 5],
   "balance-stale": [">", t.balanceStaleSeconds, "Maximum", 60, 1, 1],
+  "upto-proxy-ttl": ["<", 483_840, "Minimum", 3600, 1, 1],
   "balance-low": ["<", t.balanceLowStroops, "Minimum", 300, 1, 1],
   "balance-critical": ["<", t.balanceCriticalStroops, "Minimum", 300, 1, 1],
   "account-state": [">=", 1, "Maximum", 300, 2, 2],

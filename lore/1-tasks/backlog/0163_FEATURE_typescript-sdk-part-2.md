@@ -46,6 +46,12 @@ proposal describes is complete.
   from what the buyer in 0041's examples needs; "stays in MCP" closes this item without code.
 - **The buyer's core as a public API**: the client made per call, so the same limits hold outside
   HTTP. 0162 (paid MCP tools) is its first user; export it with that task, not before.
+- **One reader of a seller's 402 terms**: the MCP server reads them twice, with different rules.
+  `get_resource` decodes the header and checks it itself (`apps/mcp-local/src/preview.ts`);
+  `call_paid_http` pays through the SDK's reading (`packages/sdk/src/buyer/fetch.ts`). The preview
+  is stricter, so it can refuse terms that a payment accepts, as the tool's description says. The
+  SDK reads the terms in one place, and both tools use it. Before the npm release: it adds to what
+  the SDK exports.
 - **`upto` helpers**, seller and buyer, once the facilitator settles `upto` (0015) and upstream
   has the scheme (0034). If either is late, this item waits and the rest ships.
 - **Publish to npm**: the `@stellar-x402` scope's owner, the version policy, a release step in CI,
@@ -57,3 +63,5 @@ proposal describes is complete.
 - [ ] `@stellar-x402/sdk` installs from npm, and the guide names it
 - [ ] Given a listing the catalog would refuse, when a seller runs `validateListing`, then it gets
       the catalog's reason before any payment, and a test covers it
+- [ ] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
+      gets those terms, and a test covers it

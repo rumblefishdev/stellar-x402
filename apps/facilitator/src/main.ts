@@ -33,7 +33,6 @@ import { createSearchCardRewrite } from "./catalog/search-cards.js";
 import { createSearchVectors, type SearchVectors } from "./catalog/search-vectors.js";
 import { reportLines, parseHosts, seedHosts } from "./catalog/seed.js";
 import {
-  accountsSpend,
   parseAccountPlansConfig,
   parseConfig,
   parseMigrateConfig,
@@ -48,6 +47,7 @@ import { memoryMetrics, type NetworkMetrics, type ProcessMetrics } from "./metri
 import type { LeaseFence, SettlementStore } from "./ports/index.js";
 import { createPruner } from "./pruner.js";
 import { createRpcStallTracker, type RpcStallTracker } from "./rpc-stall.js";
+import { createProxyTtl, type ProxyTtlReader } from "./settlement/proxy-ttl.js";
 import { checkChannels } from "./settlement/channel-check.js";
 import { checkRpcNetworks } from "./settlement/network-check.js";
 import { feeSettings, type FeeSettings } from "./settlement/fees.js";
@@ -491,6 +491,8 @@ export function compose(
   signer: OpenBaoSigner;
   /** Unstarted: `main()` starts it with the process and stops it before the final flush. */
   rpcStall: RpcStallTracker;
+  /** Unstarted, and only when the process settles `upto`: `main()` starts it with `rpcStall`. */
+  proxyTtl?: ProxyTtlReader;
   /** Unstarted: `main()` starts the loop after the search card rewrite. */
   vectors: SearchVectors;
 } {
@@ -548,6 +550,14 @@ export function compose(
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);
   const checks = buildChecks(config, rpc, fees, logger, metrics, opts.seams, stores.payToOwners);
+  // The ledgers left before the proxy is archived, for the `upto-proxy-ttl` alarm (task 0109).
+  const proxyTtl =
+    checks.upto && createProxyTtl({ rpc, proxy: checks.upto.proxy, logger, now: Date.now });
+  if (proxyTtl)
+    metrics.registerGauge("upto_proxy_ttl_ledgers", () => {
+      const left = proxyTtl.ledgersLeft();
+      return left === undefined ? undefined : { value: left };
+    });
   const signer = openBaoSigner({
     ...config.signer,
     network: config.network,
@@ -659,13 +669,13 @@ export function compose(
       drain,
       signerState: signer.state,
       embedder,
-      ...(checks.upto && { uptoReceiverAuthorizers: checks.upto.receiverAuthorizers }),
     },
     cataloger,
     metrics: root,
     rpc,
     signer,
     rpcStall,
+    ...(proxyTtl && { proxyTtl }),
     vectors,
   };
 }
@@ -690,6 +700,7 @@ export async function main(
     | undefined;
   const endPools = () => Promise.all(Object.values(pools ?? {}).map((p) => p.end()));
   let rpcStall: RpcStallTracker | undefined;
+  let proxyTtl: ProxyTtlReader | undefined;
   /** `/metrics`'s listener, for the catch: a start that failed closes it. */
   let metricsServer: Server | undefined;
   try {
@@ -744,6 +755,8 @@ export async function main(
     // rising `rpc_stalled_seconds`.
     rpcStall = composed.rpcStall;
     rpcStall.start();
+    proxyTtl = composed.proxyTtl;
+    proxyTtl?.start();
     // AD-12: the service starts only when no other key can move a channel. An RPC that doesn't
     // answer fails the check with its error. `compose()` only wires parts, so nothing has called
     // the RPC yet.
@@ -772,11 +785,7 @@ export async function main(
       spend: stores.spend,
       rateLimits: stores.rateLimits,
       catalogAttempts: stores.catalogAttempts,
-      // A month where an account's quota can count (review of #393, decision 10).
-      spendWindowMs: longestSpendWindowMs(
-        config.spend.windowMs,
-        accountsSpend(config.network, config.upto.verify),
-      ),
+      spendWindowMs: longestSpendWindowMs(config.spend.windowMs),
       rateLimitWindowMs: config.http.rateLimit.windowMs,
       logger,
       metrics,
@@ -808,6 +817,7 @@ export async function main(
         }
       } finally {
         rpcStall?.stop();
+        proxyTtl?.stop();
         await closeMetrics(metricsServer);
       }
     };
@@ -840,6 +850,7 @@ export async function main(
     // It wrote no liveness series (above), so a crash loop shows as missing data.
     await closeMetrics(metricsServer);
     rpcStall?.stop();
+    proxyTtl?.stop();
     await endPools();
     throw error;
   }

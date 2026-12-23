@@ -2,19 +2,18 @@
  * Testnet smoke run of the API key rule (0105), on a facilitator built by `main()`, with real
  * `exact` payments signed by upstream's client and a key issued by the operator's script.
  *
- * 1. Testnet takes no key: a payment verifies and settles on chain with no `Authorization`
- *    header, with a made-up key and with a registered one, and each request counts under the
- *    client's IP.
- * 2. A request that names `stellar:pubnet` needs a key: 401 `missing_api_key` without one, 401
+ * 1. A request that names either network needs a key: 401 `missing_api_key` without one, 401
  *    `invalid_api_key` with a made-up one, and neither counts anywhere.
- * 3. With a registered key it reaches the real verifier, which answers `invalid_network` (this
- *    process serves testnet), and counts under the key's owner.
+ * 2. With a registered key a testnet payment verifies and settles on chain, and each request
+ *    counts under the key's owner.
+ * 3. With the same key a pubnet request reaches the real verifier, which answers
+ *    `invalid_network` (this process serves testnet).
  * 4. Once the script revokes the key, the next request with it is a 401.
  *
  * Env (each optional but DATABASE_URL; a missing key is a fresh friendbot-funded one, printed by
  * address only):
  *   FACILITATOR_SECRET  pays the fees and creates 2 channels (1.5 XLM each)
- *   CLIENT_SECRET       pays AMOUNT of the testnet XLM SAC per payment, three times
+ *   CLIENT_SECRET       pays AMOUNT of the testnet XLM SAC for its one payment
  *   PAY_TO              receives (a funded account)
  *   AMOUNT              base units (default 1000 = 0.0001 XLM)
  *   DATABASE_URL        required: the facilitator's PostgreSQL, migrated (`pnpm migrate`); the
@@ -132,7 +131,7 @@ async function post<T>(
 }
 
 /** A new testnet payment, verified and settled with `authorization`, then read on chain. */
-async function payWith(authorization?: string) {
+async function payWith(authorization: string) {
   const payload = {
     ...(await payer.createPaymentPayload(2, requirements)),
     accepted: requirements,
@@ -177,25 +176,29 @@ try {
   if (!key) throw new Error("the script printed no key");
   const bearer = `Bearer ${key}`;
 
-  // 1. Testnet: no header, a made-up key, the registered key.
-  const keyless = await payWith();
-  const madeUp = await payWith(`Bearer ${newApiKey()}`);
-  const registered = await payWith(bearer);
-  const afterTestnet = await counters();
-
-  // 2 and 3. The same kind of request, naming pubnet.
+  // 1. Both networks, without a key and with a made-up one.
   const pubnet: PaymentRequirements = { ...requirements, network: "stellar:pubnet" };
-  const pubnetPayload = {
-    ...(await payer.createPaymentPayload(2, requirements)),
-    accepted: pubnet,
-  };
-  const refusals = {
-    verifyNoKey: await post("verify", pubnetPayload, pubnet),
-    settleNoKey: await post("settle", pubnetPayload, pubnet),
-    verifyMadeUpKey: await post("verify", pubnetPayload, pubnet, `Bearer ${newApiKey()}`),
-    settleMadeUpKey: await post("settle", pubnetPayload, pubnet, `Bearer ${newApiKey()}`),
-  };
+  const payload = await payer.createPaymentPayload(2, requirements);
+  const refusals = [];
+  for (const asked of [requirements, pubnet]) {
+    for (const route of ["verify", "settle"] as const) {
+      const body = { ...payload, accepted: asked };
+      refusals.push({
+        network: asked.network,
+        route,
+        noKey: await post(route, body, asked),
+        madeUpKey: await post(route, body, asked, `Bearer ${newApiKey()}`),
+      });
+    }
+  }
   const afterRefusals = await counters();
+
+  // 2. A testnet payment with the key.
+  const payment = await payWith(bearer);
+  const afterPayment = await counters();
+
+  // 3. A pubnet request with the key.
+  const pubnetPayload = { ...payload, accepted: pubnet };
   const withKey = await post<VerifyResponse>("verify", pubnetPayload, pubnet, bearer);
   const afterKey = await counters();
 
@@ -210,39 +213,23 @@ try {
         .map(([counter, count]) => [counter, count - (then[counter] ?? 0)] as const)
         .filter(([, count]) => count > 0),
     );
-  const testnetCounters = made(afterTestnet, before);
-  const keyCounters = made(afterAll, afterTestnet);
   const refused = (answer: { status: number; body: unknown }, error: string) =>
     answer.status === 401 && JSON.stringify(answer.body) === JSON.stringify({ error });
 
   const checks = {
-    testnetSettlesWithoutAKey: paid(keyless),
-    testnetIgnoresAMadeUpKey: paid(madeUp),
-    testnetIgnoresARegisteredKey: paid(registered),
-    // Three `/verify` and three `/settle`, every one under an IP and none under a key.
-    testnetCountsByIp:
-      Object.keys(testnetCounters).length === 2 &&
-      Object.entries(testnetCounters).every(
-        ([counter, count]) => /^(verify|settle):ip:/.test(counter) && count === 3,
-      ),
-    pubnetWithoutAKeyIs401:
-      refused(refusals.verifyNoKey, "missing_api_key") &&
-      refused(refusals.settleNoKey, "missing_api_key"),
-    pubnetWithAMadeUpKeyIs401:
-      refused(refusals.verifyMadeUpKey, "invalid_api_key") &&
-      refused(refusals.settleMadeUpKey, "invalid_api_key"),
-    refusalsCountNowhere: JSON.stringify(afterRefusals) === JSON.stringify(afterTestnet),
+    withoutAKeyIs401: refusals.every(({ noKey }) => refused(noKey, "missing_api_key")),
+    withAMadeUpKeyIs401: refusals.every(({ madeUpKey }) => refused(madeUpKey, "invalid_api_key")),
+    refusalsCountNowhere: JSON.stringify(afterRefusals) === JSON.stringify(before),
+    testnetSettlesWithTheKey: paid(payment),
+    testnetCountsByOwner:
+      JSON.stringify(made(afterPayment, afterRefusals)) ===
+      JSON.stringify({ [`settle:key:${owner}`]: 1, [`verify:key:${owner}`]: 1 }),
     pubnetWithTheKeyReachesTheVerifier:
       withKey.status === 200 &&
       !withKey.body.isValid &&
       withKey.body.invalidReason === "invalid_network",
-    pubnetCountsByOwner:
-      JSON.stringify(made(afterKey, afterTestnet)) ===
-      JSON.stringify({ [`verify:key:${owner}`]: 1 }),
     revokedKeyIs401: refused(afterRevoke, "invalid_api_key"),
-    // The request after the revocation counted nowhere either.
-    onlyTheOwnersRequestCounted:
-      JSON.stringify(keyCounters) === JSON.stringify({ [`verify:key:${owner}`]: 1 }),
+    revokedKeyCountsNowhere: JSON.stringify(afterAll) === JSON.stringify(afterKey),
   };
 
   const result = {
@@ -256,8 +243,12 @@ try {
     owner,
     // The script's own lines, with the key cut out.
     issued: issued.map((line) => (line.startsWith("key: ") ? "key: (not recorded)" : line)),
-    testnet: { keyless, madeUp, registered, counters: testnetCounters },
-    pubnet: { ...refusals, withKey, revoked, afterRevoke, counters: keyCounters },
+    refusals,
+    testnet: payment,
+    pubnet: withKey,
+    revoked,
+    afterRevoke,
+    counters: made(afterAll, before),
     checks,
   };
   const text = `${JSON.stringify(result, null, 2)}\n`;

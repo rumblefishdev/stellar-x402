@@ -63,7 +63,8 @@ export function assetScope(asset: string): SpendScope {
  * - With an account (a key's settlement, 0107): its month's payments, its day's fees, `free` on
  *   the free plan, and global. Never the payer, payTo, asset or tier scopes: another key's
  *   payments could fill those for this one.
- * - Without (testnet): payer, payTo, asset, `tier:other` for another token, and global.
+ * - Without: payer, payTo, asset, `tier:other` for another token, and global. Neither Stellar
+ *   network settles without one any more.
  */
 export function spendLimits(
   ctx: { payer: string; payTo: string; asset: string; account?: AccountBudget },
@@ -135,9 +136,8 @@ const QUOTA_MONTH_MAX_MS = 31 * 86_400_000;
 
 /**
  * The longest window any limit sums, which the pruner keeps the rows of (0107 decision 26): the
- * budgets' rolling window, and on a network that requires an API key the account's month too,
- * counted from its 1st.
+ * budgets' rolling window, or an account's month, counted from its 1st, when that is longer.
  */
-export function longestSpendWindowMs(windowMs: number, keyed: boolean): number {
-  return keyed ? Math.max(windowMs, QUOTA_MONTH_MAX_MS) : windowMs;
+export function longestSpendWindowMs(windowMs: number): number {
+  return Math.max(windowMs, QUOTA_MONTH_MAX_MS);
 }

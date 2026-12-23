@@ -2,12 +2,12 @@
 //! crate has an integration for, and the facilitator settles each on chain.
 //!
 //! ```bash
-//! cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
+//! X402_API_KEY=x402_... cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 //! ```
 //!
 //! Both accounts are new and funded by friendbot, and the price is 0.0001 XLM through its token
 //! contract: testnet USDC comes only from Circle's faucet. `FACILITATOR_URL` names another
-//! facilitator than our public testnet one.
+//! facilitator than our public testnet one, and `X402_API_KEY` is that facilitator's API key.
 //!
 //! `an_upto_payment_is_settled_for_what_the_route_used` pays with `upto` through a facilitator
 //! on this machine; its doc says how to start one.
@@ -56,13 +56,17 @@ async fn a_rust_buyer_pays<F>(framework: &str, serve: impl FnOnce(PaidRoute) -> 
 where
     F: std::future::Future<Output = String>,
 {
-    let facilitator = std::env::var("FACILITATOR_URL")
+    let url = std::env::var("FACILITATOR_URL")
         .unwrap_or_else(|_| "https://x402-facilitator.sorobanscan.com".to_owned());
+    let mut facilitator = Facilitator::new(&url).unwrap();
+    if let Ok(key) = std::env::var("X402_API_KEY") {
+        facilitator = facilitator.with_api_key(key);
+    }
     let (buyer, seller) = (funded().await, funded().await);
     println!("{framework}: buyer {}", buyer.address());
     println!("{framework}: payTo {}", seller.address());
 
-    let gate = PaymentGate::connect(Facilitator::new(&facilitator).unwrap())
+    let gate = PaymentGate::connect(facilitator)
         .await
         .unwrap()
         .on_event(|event| println!("event {event:?}"));
@@ -235,9 +239,10 @@ async fn a_seller_signs_the_amount_of_an_upto_payment_made_on_testnet() {
 /// A seller's gate asks a local facilitator, started with `UPTO_VERIFY=true`, about the `upto`
 /// payment in `UPTO_AUTHORIZATION` (the buyer's signed entry), and prints what `/verify` and
 /// `/settle` answered. With `UPTO_AUTHORIZER_SECRET` the seller signs each amount itself;
-/// without it the facilitator at `FACILITATOR_ADDRESS` does, and the gate sends `UPTO_API_KEY`:
-/// the facilitator takes a facilitator-delegated payment only for the payTo that key's owner
-/// linked (`pnpm keys issue` and `pnpm keys link`, task 0015).
+/// without it the facilitator at `FACILITATOR_ADDRESS` does. The gate sends `UPTO_API_KEY`, a key
+/// of that facilitator (`pnpm keys issue`): it takes no payment without one (task 0194), and a
+/// facilitator-delegated one only for the payTo that key's owner linked (`pnpm keys link`, task
+/// 0015).
 ///
 /// The gate talks to a stand-in that lists `upto` at `/supported` and passes `/verify` and
 /// `/settle` on to `FACILITATOR_URL` as they came ([`stand_in`]).
@@ -253,16 +258,9 @@ async fn a_local_facilitator_verifies_the_upto_payment_a_gate_sends() {
     };
     let (stand_in_url, answers) = stand_in(kind).await;
 
-    let mut facilitator = Facilitator::new(&stand_in_url).unwrap();
-    match std::env::var("UPTO_API_KEY") {
-        Ok(key) => facilitator = facilitator.with_api_key(key),
-        // Since 0015 the facilitator verifies a facilitator-delegated payment only for a payTo
-        // linked to the seller's key (`invalid_upto_stellar_payto_not_linked` otherwise).
-        Err(_) if authorizer.is_none() => {
-            panic!("set UPTO_API_KEY: the seller's key, linked to UPTO_PAY_TO by `pnpm keys link`")
-        }
-        Err(_) => {}
-    }
+    let facilitator = Facilitator::new(&stand_in_url)
+        .unwrap()
+        .with_api_key(var("UPTO_API_KEY"));
     let gate = PaymentGate::connect(facilitator).await.unwrap();
     let max = Price::token(XLM, var("UPTO_MAX").parse().unwrap()).unwrap();
     let paid = match authorizer {
@@ -341,7 +339,7 @@ async fn stand_in(extra: Value) -> (String, Answers) {
         let facilitator = std::env::var("FACILITATOR_URL").expect("set FACILITATOR_URL");
         let url = format!("{}/{path}", facilitator.trim_end_matches('/'));
         let mut answer = reqwest::Client::new().post(url).json(&body);
-        // The seller's API key, which a facilitator-delegated `upto` payment needs (0015).
+        // The seller's API key: the facilitator takes no payment without one.
         if let Some(key) = headers.get(AUTHORIZATION) {
             answer = answer.header(AUTHORIZATION.as_str(), key.as_bytes());
         }
@@ -420,9 +418,11 @@ async fn stroops(account: &str, unless: Option<u128>) -> u128 {
 /// pnpm exec tsx src/migrate.ts
 /// pnpm exec tsx \
 ///   ../../lore/1-tasks/archive/0140_FEATURE_rust-seller-crate-part-2/live/local-facilitator.mjs
-/// # in another shell, with the FACILITATOR_URL it printed:
-/// cd packages/sdk/rust
-/// FACILITATOR_URL=http://127.0.0.1:4022 cargo test --all-features --test testnet \
+/// # in another shell, in apps/facilitator and with the same DATABASE_URL: prints a key
+/// pnpm exec tsx src/keys.ts issue upto-test
+/// # with that key and the FACILITATOR_URL the facilitator printed:
+/// cd ../../packages/sdk/rust
+/// FACILITATOR_URL=http://127.0.0.1:4022 X402_API_KEY=x402_... cargo test --all-features --test testnet \
 ///   an_upto_payment_is_settled_for_what_the_route_used -- --ignored --exact --nocapture
 /// ```
 #[cfg(feature = "axum")]
@@ -438,7 +438,9 @@ async fn an_upto_payment_is_settled_for_what_the_route_used() {
     println!("upto: payTo and receiver authorizer {}", seller.address());
 
     let (facilitator, answers) = stand_in(serde_json::json!({})).await;
-    let gate = PaymentGate::connect(Facilitator::new(&facilitator).unwrap())
+    let key = std::env::var("X402_API_KEY").expect("set X402_API_KEY: the facilitator's API key");
+    let facilitator = Facilitator::new(&facilitator).unwrap().with_api_key(key);
+    let gate = PaymentGate::connect(facilitator)
         .await
         .unwrap()
         .on_event(|event| println!("event {event:?}"));

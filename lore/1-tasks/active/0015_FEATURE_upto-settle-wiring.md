@@ -584,9 +584,9 @@ and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) ar
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
-- [ ] When `/supported` lists `upto`, `apps/facilitator/openapi.json` describes the `upto` request:
+- [ ] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request:
       today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
-      the document can't send `upto`'s `authorization` and `receiverAuthorization` (found in 0204)
+      the document can't send `upto`'s `authorization` and `receiverAuthorization`
 - [x] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling

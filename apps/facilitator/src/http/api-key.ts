@@ -15,8 +15,9 @@ export function bearerApiKey(authorization: string): string | undefined {
 }
 
 /**
- * Whether a request for `network` must carry an API key: `stellar:pubnet` does, and every other
- * network, testnet first, takes none (ADR 0007's amendment of 2026-11-03). `network` is the
+ * Whether a request for `network` must carry an API key: both Stellar networks do (ADR 0007's
+ * amendment of 2026-12-15), and any other value names no network we settle on. `network` is the
  * request's own `paymentRequirements.network`, unchecked, so it may be anything.
  */
-export const requiresApiKey = (network: unknown): boolean => network === STELLAR_NETWORKS.pubnet;
+export const requiresApiKey = (network: unknown): boolean =>
+  network === STELLAR_NETWORKS.testnet || network === STELLAR_NETWORKS.pubnet;

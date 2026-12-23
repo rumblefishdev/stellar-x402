@@ -4,8 +4,7 @@ import type { ExtensionResponses } from "@stellar-x402/bazaar";
 import type { SettlementKey, SettlementListing, SettlementRecord } from "../ports/index.js";
 
 /**
- * Who sent a request on a network that requires an API key (0105): `stellar:pubnet`. A network
- * that takes none, testnet, has no caller.
+ * Who sent a request on a network that requires an API key (0105), as both Stellar networks do.
  */
 export interface Caller {
   /** The key's owner in the registry, e.g. `operator:acme-weather` or `discord:<id>`. */
@@ -28,7 +27,7 @@ export interface BeforeSubmitContext {
   paymentRequirements: PaymentRequirements;
   /**
    * The caller this `/settle` request came from, on a network that requires an API key (0105);
-   * `undefined` on one that takes none. A repeat or a reopen carries its own request's caller,
+   * `undefined` where none was asked for. A repeat or a reopen carries its own request's caller,
    * which may differ from the first one's. The spend policy counts the settlement in
    * `caller.owner`'s account (0107).
    */

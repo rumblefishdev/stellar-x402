@@ -57,6 +57,7 @@ import { Agent, fetch } from "undici";
 import { migrate } from "../../src/adapters/postgres-schema.js";
 import { main } from "../../src/main.js";
 import { databaseUrlOrCompose } from "../compose-database.js";
+import { registeredKey } from "../api-key.js";
 import { fakeOpenBao, signerEnv } from "../fake-openbao.js";
 import { startSearchModel } from "../search-model.js";
 
@@ -296,6 +297,7 @@ const facilitatorServer = await main(
   },
   { write: (line) => process.stderr.write(line) },
 );
+const apiKey = await registeredKey(facilitatorServer.stores, `operator:live-${Date.now()}`);
 
 const payer = new ExactStellarScheme(createEd25519Signer(client.secret(), network));
 const requirementsFor = (asset: string): PaymentRequirements => ({
@@ -311,7 +313,7 @@ const post = async <T>(route: string, requirements: PaymentRequirements, payload
   const response = await fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
     dispatcher: http,
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...apiKey },
     body: JSON.stringify({
       x402Version: 2,
       paymentPayload: payload,

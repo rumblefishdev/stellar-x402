@@ -306,27 +306,35 @@ listens() {
 listens tc x402-router-testnet x402-metrics-testnet
 listens pc x402-router-pubnet x402-metrics-pubnet
 
+# An API key of one unit's own registry: until task 0196 each network reads its own.
+issue_key() {
+  $1 exec -T facilitator node dist/keys.js issue rehearsal | sed -n 's/^key: //p'
+}
+testnet_key=$(issue_key tc)
+pubnet_key=$(issue_key pc)
+[ -n "$testnet_key" ] && [ -n "$pubnet_key" ] || fail "a unit issued no API key"
+
 pay() {
-  hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 npx tsx test/live/pay-through.ts) ||
+  hash=$(cd "$repo/apps/facilitator" && FACILITATOR_URL=$1 FEE_SOURCE=$2 API_KEY=$4 npx tsx test/live/pay-through.ts) ||
     fail "$3: the payment didn't settle"
   echo "$3: settled $hash"
 }
 
 echo "== payments"
-pay http://127.0.0.1:14020 "$testnet_address" "through the router, to testnet's unit"
-pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, on testnet's values"
+pay http://127.0.0.1:14020 "$testnet_address" "through the router, to testnet's unit" "$testnet_key"
+pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, on testnet's values" "$pubnet_key"
 
 echo "== testnet's facilitator stopped"
 tc stop facilitator > /dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:14020/health)
 [ "$code" = 503 ] || fail "the router's /health is $code with testnet's facilitator stopped, not 503"
 echo "the router's /health: 503"
-pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, testnet's stopped"
+pay http://127.0.0.1:14022 "$pubnet_address" "to mainnet's unit, testnet's stopped" "$pubnet_key"
 tc up --detach --pull never facilitator
 ready tc testnet
 
 echo "== mainnet's facilitator stopped"
 pc stop facilitator > /dev/null
-pay http://127.0.0.1:14020 "$testnet_address" "through the router, mainnet's stopped"
+pay http://127.0.0.1:14020 "$testnet_address" "through the router, mainnet's stopped" "$testnet_key"
 
 echo "ok"

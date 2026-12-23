@@ -25,7 +25,7 @@ WORKDIR /app
 # also makes the root filesystem read-only.
 COPY --from=build /out ./
 # The document it answers at /openapi.json (src/main.ts).
-COPY --from=build /repo/apps/facilitator/openapi.json ./openapi.json
+COPY --from=build /repo/apps/router/openapi.json ./openapi.json
 USER node
 # Node is PID 1 and handles SIGTERM itself (`src/main.ts`).
 CMD ["node", "dist/main.js"]

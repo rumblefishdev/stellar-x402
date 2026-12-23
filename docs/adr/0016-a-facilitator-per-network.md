@@ -78,7 +78,7 @@ path only.
     `shutting_down`, the settles in flight get their answers, and then it closes.
   - It refuses to start when the default network isn't in its table.
   - It holds no key and no state.
-  - It answers `GET /openapi.json` itself, with `apps/facilitator/openapi.json` from its image, to
+  - It answers `GET /openapi.json` itself, with `apps/router/openapi.json` from its image, to
     any origin, so the API hub's page can read it (task 0197).
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,
   pgBackRest stanza, WAL folder, backup stamps and alarms, not a second database in one server.

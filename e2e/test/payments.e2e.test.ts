@@ -187,27 +187,6 @@ describe("payments: exact on testnet", () => {
     expect(await xlmBalance(payTo.publicKey())).toBe(payToBefore! + 1000n);
   });
 
-  it("takes a made-up API key on testnet as no key: the payment verifies and settles", async () => {
-    const asked = terms(payTo.publicKey(), "1000");
-    const signed = await signPayment(payer, asked);
-    const key = { authorization: "Bearer e2e-not-a-key" };
-    const verified = await verify(signed, asked, key);
-    expect(verified.status).toBe(200);
-    expect(verified.body).toMatchObject({ isValid: true, payer: payer.publicKey() });
-
-    await horizonCaughtUp();
-    const [payerBefore, payToBefore] = await Promise.all([
-      xlmBalance(payer.publicKey()),
-      xlmBalance(payTo.publicKey()),
-    ]);
-    const settled = await settle(signed, asked, key);
-    expect(settled.status).toBe(200);
-    expect(settled.body).toMatchObject({ success: true, payer: payer.publicKey() });
-    expect(await transactionSucceeded(settled.body.transaction)).toBe(true);
-    expect(await xlmBalance(payer.publicKey())).toBe(payerBefore! - 1000n);
-    expect(await xlmBalance(payTo.publicKey())).toBe(payToBefore! + 1000n);
-  });
-
   it("refuses a payment another transaction landed first: nonce_consumed_elsewhere", async () => {
     const asked = terms(payTo.publicKey());
     const signed = await signPayment(payer, asked);

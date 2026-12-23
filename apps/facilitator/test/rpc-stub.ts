@@ -19,8 +19,9 @@ export const hardened = (facilitator: string): StubAccount => ({
 
 /**
  * A Stellar RPC over HTTP for `main()`, which builds its own RPC from `RPC_URLS`: it answers
- * `getNetwork` with `passphrase`, `getLedgerEntries` for `accounts` (any other account doesn't
- * exist), `getLatestLedger` with one closed now, and every other method with a 503. `reads` lists each account read, in order.
+ * `getNetwork` with `passphrase`, `getLedgerEntries` for `accounts` (any other account, and any
+ * key not an account's, such as the UptoProxy's, doesn't exist), `getLatestLedger` with one closed
+ * now, and every other method with a 503. `reads` lists each account read, in order.
  */
 export async function rpcStub(
   accounts: Record<string, StubAccount>,
@@ -51,7 +52,7 @@ export async function rpcStub(
         res.writeHead(503).end();
         return;
       }
-      for (const key of params.keys) reads.push(accountOf(key));
+      for (const key of params.keys.filter(isAccount)) reads.push(accountOf(key));
       res.end(JSON.stringify({ jsonrpc: "2.0", id, result: ledgerEntries(params.keys, accounts) }));
     });
   }).listen(0, "127.0.0.1");
@@ -76,6 +77,7 @@ export const latestLedger = () => ({
 /** A `getLedgerEntries` result for these keys: an entry for each of `accounts`, none for others. */
 export function ledgerEntries(keys: string[], accounts: Record<string, StubAccount>) {
   const entries = keys.flatMap((key) => {
+    if (!isAccount(key)) return [];
     const accountId = xdr.LedgerKey.fromXDR(key, "base64").account().accountId();
     const account = accounts[accountOf(key)];
     if (!account) return [];
@@ -83,6 +85,11 @@ export function ledgerEntries(keys: string[], accounts: Record<string, StubAccou
     return [{ key, xdr: data.toXDR("base64"), lastModifiedLedgerSeq: 1 }];
   });
   return { entries, latestLedger: 100 };
+}
+
+/** Whether a ledger key, in base64 XDR, is an account's. */
+function isAccount(key: string): boolean {
+  return xdr.LedgerKey.fromXDR(key, "base64").switch() === xdr.LedgerEntryType.account();
 }
 
 /** The address of an account's ledger key, in base64 XDR. */

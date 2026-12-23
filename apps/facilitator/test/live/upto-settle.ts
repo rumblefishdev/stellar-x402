@@ -15,7 +15,7 @@
  * 5. The seller's entry signed by another key: the host refuses it, answered as the seller's
  *    `…_receiver_authorization` (decision 11); the properly signed entry then settles.
  * 6. A seller entry expiring next ledger: `…_receiver_authorization` before the claim (AD-22).
- * 7. Facilitator-delegated (slice 4): the seller's key is issued and linked to its payTo by the
+ * 7. Facilitator-delegated (slice 4): the seller's key is linked to its payTo by the
  *    operator's `keys link`. With no key, `/settle` answers 401; the client's own key at 0 and a
  *    stranger's key at the ceiling are refused `settle_upto_stellar_caller_not_payto_owner`, and
  *    the seller's key then settles the same entry at 300: the facilitator signs the fee account's
@@ -210,7 +210,7 @@ const postRaw = (
   route: "verify" | "settle",
   payload: Record<string, string>,
   requirements: PaymentRequirements,
-  { max = MAX, key }: { max?: bigint; key?: string } = {},
+  key?: string,
 ) =>
   fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
     dispatcher: http,
@@ -223,7 +223,8 @@ const postRaw = (
       x402Version: 2,
       paymentPayload: {
         x402Version: 2,
-        accepted: { ...requirements, amount: max.toString() },
+        // What the client accepted: the offer at its maximum.
+        accepted: { ...requirements, amount: MAX.toString() },
         payload,
       },
       paymentRequirements: requirements,
@@ -251,23 +252,8 @@ const post = async <T>(
   route: "verify" | "settle",
   payload: Record<string, string>,
   requirements: PaymentRequirements,
-  max = MAX,
 ) => {
-  const response = await fetch(`http://127.0.0.1:${facilitatorServer.port}/${route}`, {
-    dispatcher: http,
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      x402Version: 2,
-      paymentPayload: {
-        x402Version: 2,
-        // What the client accepted: the offer at its maximum.
-        accepted: { ...requirements, amount: max.toString() },
-        payload,
-      },
-      paymentRequirements: requirements,
-    }),
-  });
+  const response = await postRaw(route, payload, requirements, sellerKey);
   if (response.status !== 200) throw new Error(`/${route} answered ${response.status}`);
   return (await response.json()) as T;
 };
@@ -295,12 +281,23 @@ function record(name: string, pass: boolean, detail: Record<string, unknown>) {
 }
 /** What the run leaves in the database, undone in reverse at the end, whatever happened. */
 const undo: string[][] = [];
+// Names new each run: the database outlives it, and an owner has one active key.
+const run = randomBytes(4).toString("hex");
+const issued = async (name: string) => {
+  const key = await issue(name);
+  undo.push(["revoke", name]);
+  return key;
+};
+/** The key of every request but those that check another key or none. */
+let sellerKey: string | undefined;
 
 const refusedWith = (answer: SettleResponse, reason: string) =>
   !answer.success && answer.errorReason === reason;
 
 try {
   log(`close time ${closeSeconds} s; proxy ${proxy}`);
+
+  sellerKey = await issued(`seller-${run}`);
 
   log("1: verify at the maximum, then settle 300");
   const t1 = await termsNow();
@@ -388,14 +385,6 @@ try {
   );
 
   log("7: facilitator-delegated, only the payTo's owner sets the amount");
-  // Names new each run: the database outlives it, and an owner has one active key.
-  const run = randomBytes(4).toString("hex");
-  const issued = async (name: string) => {
-    const key = await issue(name);
-    undo.push(["revoke", name]);
-    return key;
-  };
-  const sellerKey = await issued(`seller-${run}`);
   const clientKey = await issued(`client-${run}`);
   const strangerKey = await issued(`stranger-${run}`);
   await keys("link", `seller-${run}`, seller.publicKey());
@@ -405,14 +394,14 @@ try {
   const only = { authorization: e7.toXDR("base64") };
   const delegatedFor = (amount: bigint) => requirementsFor(amount, facilitator.publicKey());
   const verified7 = await post<VerifyResponse>("verify", only, delegatedFor(MAX));
-  record("delegated verify at the maximum, keyless", verified7.isValid, { verify: verified7 });
+  record("delegated verify at the maximum", verified7.isValid, { verify: verified7 });
   const keyless = await postRaw("settle", only, delegatedFor(300n));
   record("delegated settle without a key", keyless.status === 401, {
     status: keyless.status,
     body: await keyless.json(),
   });
-  const answer = async (amount: bigint, key: string) =>
-    (await (await postRaw("settle", only, delegatedFor(amount), { key })).json()) as SettleResponse;
+  const answer = async (amount: bigint, key: string | undefined) =>
+    (await (await postRaw("settle", only, delegatedFor(amount), key)).json()) as SettleResponse;
   const clientZero = await answer(0n, clientKey);
   record(
     "client's own zero",

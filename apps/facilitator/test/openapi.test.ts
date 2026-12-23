@@ -6,7 +6,9 @@ import { createApp, type AppDeps } from "../src/http/app.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { signerEnv } from "./fake-openbao.js";
 
-const document = JSON.parse(readFileSync(new URL("../openapi.json", import.meta.url), "utf8")) as {
+const document = JSON.parse(
+  readFileSync(new URL("../../router/openapi.json", import.meta.url), "utf8"),
+) as {
   paths: Record<string, Record<string, unknown>>;
 };
 

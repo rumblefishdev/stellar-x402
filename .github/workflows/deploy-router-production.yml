@@ -11,6 +11,9 @@
 #                           deploy/ansible/files/deploy-router-production.pub); not the
 #                           facilitator's or the portal's key, which can't start this deploy
 #   vars.DEPLOY_PORT        the server's SSH port, 22 unless set
+#
+# The `testnet-payment` environment, deploy/production only, holds for the payment after the deploy:
+#   secrets.E2E_API_KEY     the facilitator's API key it pays with
 # The repository's secret DEPLOY_HOST is the server's address, one for every deploy; a secret so this
 # public repo's logs mask it.
 name: Deploy router production
@@ -25,8 +28,6 @@ on:
     # change, or by hand.
     paths:
       - apps/router/**
-      # The OpenAPI document the router answers at /openapi.json (apps/router/Dockerfile).
-      - apps/facilitator/openapi.json
       - .github/workflows/deploy-router-production.yml
       - "!**/*.md"
   workflow_dispatch:
@@ -98,6 +99,8 @@ jobs:
     # skipped image job would skip this one without a condition of its own.
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
+    # Holds E2E_API_KEY, as for the facilitator's payment (deploy-production.yml).
+    environment: testnet-payment
     timeout-minutes: 15
     permissions:
       contents: read

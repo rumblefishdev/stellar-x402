@@ -18,6 +18,7 @@ interface Seen {
   method?: string;
   url?: string;
   contentType?: string;
+  authorization?: string;
   body: string;
 }
 
@@ -37,7 +38,8 @@ let facilitatorUrl: string;
 beforeAll(async () => {
   facilitator = createServer(async (req, res) => {
     const body = await text(req);
-    seen.push({ method: req.method, url: req.url, contentType: req.headers["content-type"], body });
+    const { "content-type": contentType, authorization } = req.headers;
+    seen.push({ method: req.method, url: req.url, contentType, authorization, body });
     res.writeHead(answer.status, {
       ...(answer.contentType && { "content-type": answer.contentType }),
       ...answer.headers,
@@ -78,10 +80,10 @@ afterEach(() => {
  * Starts the proxy on a port the system picks and resolves, with that port, once it printed the
  * line the suite waits for.
  */
-async function startProxy(target = facilitatorUrl) {
+async function startProxy(target = facilitatorUrl, apiKey = "") {
   const child = spawn("bash", ["run.sh"], {
     cwd: folder,
-    env: { ...process.env, PORT: "0", GATE_FACILITATOR_URL: target },
+    env: { ...process.env, PORT: "0", GATE_FACILITATOR_URL: target, GATE_API_KEY: apiKey },
   });
   started.push(child);
   let stdout = "";
@@ -106,6 +108,19 @@ function exited(child: ChildProcess) {
 }
 
 describe("external proxy", () => {
+  it("sends GATE_API_KEY with the payment calls only", async () => {
+    const proxy = await startProxy(facilitatorUrl, "x402_test");
+    for (const path of ["/verify", "/settle"]) {
+      await fetch(`${proxy.url}${path}`, { method: "POST", body: "{}" });
+    }
+    await fetch(`${proxy.url}/supported`);
+    expect(seen.map(({ url, authorization }) => [url, authorization])).toEqual([
+      ["/verify", "Bearer x402_test"],
+      ["/settle", "Bearer x402_test"],
+      ["/supported", undefined],
+    ]);
+  });
+
   // An address of this machine other than loopback, as another host on the network would use.
   const lanAddress = Object.values(networkInterfaces())
     .flat()

@@ -53,8 +53,8 @@ beforeAll(async () => {
 });
 afterAll(() => rpc.close());
 
-describe("main() on a network that requires an API key (0107)", () => {
-  it("keeps a month of an account's reservations: the pruner gets the keyed window", async () => {
+describe("main() with accounts (0107)", () => {
+  it("keeps a month of an account's reservations: the pruner gets the month", async () => {
     const app = await main({ ...env, RPC_URLS: rpc.url }, { write: () => {} });
     try {
       const scope = "account:discord:412345678901234567";
@@ -67,8 +67,8 @@ describe("main() on a network that requires an API key (0107)", () => {
         });
       const now = Date.now();
       // An account's payments count from its month's 1st, up to 31 days back, and the pruner
-      // keeps twice its window: 62 days (0107 decision 24). Testnet's 7 days would delete both,
-      // and with them the month's count, so every account would get its quota back each week.
+      // keeps twice its window: 62 days (0107 decision 24). The budgets' day would delete both,
+      // and with them the month's count, so every account would get its quota back within days.
       await reserve("past the horizon", now - 63 * DAY);
       await reserve("the month's first day", now - 31 * DAY);
       await app.pruner.runOnce();

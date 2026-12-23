@@ -50,6 +50,33 @@ describe("service: what the facilitator answers before any payment", () => {
     expect(body).toEqual({ error: "bad_request" });
   });
 
+  it("refuses a keyless testnet /settle with 401 missing_api_key", async () => {
+    const { status, body, headers } = await call("/settle", {
+      body: {
+        x402Version: 2,
+        paymentPayload: {},
+        paymentRequirements: terms(Keypair.random().publicKey()),
+      },
+    });
+    expect(status).toBe(401);
+    expect(body).toEqual({ error: "missing_api_key" });
+    expect(headers.get("www-authenticate")).toBe("Bearer");
+  });
+
+  it("refuses an unknown key on a testnet /verify with 401 invalid_api_key", async () => {
+    const { status, body, headers } = await call("/verify", {
+      body: {
+        x402Version: 2,
+        paymentPayload: {},
+        paymentRequirements: terms(Keypair.random().publicKey()),
+      },
+      headers: { authorization: "Bearer e2e-not-a-key" },
+    });
+    expect(status).toBe(401);
+    expect(body).toEqual({ error: "invalid_api_key" });
+    expect(headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
+  });
+
   it.runIf(PUBNET_UNSERVED)("refuses a pubnet payment with invalid_network", async () => {
     const requirements = { ...terms(Keypair.random().publicKey()), network: "stellar:pubnet" };
     const request = {

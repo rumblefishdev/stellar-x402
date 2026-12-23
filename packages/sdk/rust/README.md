@@ -261,7 +261,7 @@ as our facilitator's `reason`), the cause of each failure, and the catalog's ans
 
 | Call                                             | Meaning                                                                                                                                                                                                                                          |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Facilitator::with_api_key(key)`                 | sent to `/verify` and `/settle` as `Authorization: Bearer`; pubnet will need one (0105)                                                                                                                                                          |
+| `Facilitator::with_api_key(key)`                 | sent to `/verify` and `/settle` as `Authorization: Bearer`; testnet and pubnet both require one; a portal key works on testnet only for now                                                                                                      |
 | `Facilitator::with_timeout(duration)`            | the longest one call may take; 90 s unless set. One paid request can make three calls, `/verify` and `/settle` twice after a `settlement_pending`: 270 s plus the route on the defaults, so size a proxy's timeout to that                       |
 | `PaymentGate::base_url(url)`                     | the seller's public address: the 402 and the catalog's listing name the resource by it. Without it the URL is `http://{Host}{path}`, wrong behind a proxy that ends TLS, and any buyer can choose the `Host`; a listed route behind TLS needs it |
 | `PaymentGate::on_event(observe)`                 | settlements, the facilitator's refusals and its failures, for logs and metrics                                                                                                                                                                   |
@@ -527,11 +527,11 @@ for features in "" "--no-default-features" "--no-default-features --features tow
   cargo clippy --all-targets $features -- -D warnings && cargo test $features || exit 1
 done
 # A payment on testnet through the public facilitator, for a seller on axum, on hyper and on
-# actix-web (new friendbot accounts, 0.0001 XLM each):
-cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
+# actix-web (new friendbot accounts, 0.0001 XLM each), with a testnet API key:
+X402_API_KEY=x402_... cargo test --all-features --test testnet a_rust_buyer -- --ignored --nocapture
 # An `upto` payment settled by a facilitator on this machine (the test's doc says how to start
-# one):
-FACILITATOR_URL=http://127.0.0.1:4022 \
+# one), with a key of that facilitator:
+FACILITATOR_URL=http://127.0.0.1:4022 X402_API_KEY=x402_... \
   cargo test --all-features --test testnet an_upto_payment_is_settled_for_what_the_route_used \
   -- --ignored --exact --nocapture
 ```

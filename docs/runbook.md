@@ -410,9 +410,10 @@ sudo -u x402-deploy env SSH_ORIGINAL_COMMAND=sha256:… /srv/x402/testnet/deploy
 ```
 
 After a deploy from GitHub, the workflow's `payment` job settles one payment on testnet through the
-public address and marks the digest; **Deploy pubnet** takes only a marked digest. Once testnet
-requires an API key (task 0171), the job needs a testnet key in the repository secret
-`E2E_API_KEY`: without it the payment ends in a 401. A failed payment leaves testnet on the new
+public address and marks the digest; **Deploy pubnet** takes only a marked digest. Testnet
+requires an API key, so the job needs a testnet key in the secret `E2E_API_KEY` of the GitHub
+environment `testnet-payment`, which allows only `deploy/production` and has no reviewers: without
+the key the payment ends in a 401. A failed payment leaves testnet on the new
 image. If testnet or friendbot was down, or the router was restarting, re-run the job: it asks the
 facilitator which commit it runs and refuses any other than its own. A rollback isn't paid for
 again: an older digest keeps the mark it earned. If settlement is broken, cancel the run if it still
@@ -1609,6 +1610,44 @@ and is compared with it in full, every character.
 Nothing restarts: the facilitator reads the balance by itself, and the balance alarms read OK at the
 off-server check's next run.
 
+## Extending the UptoProxy's TTL
+
+`upto-proxy-ttl` fires when the network's UptoProxy has under 28 days before its instance or its
+code is archived (task 0109). Settlements extend it only below 30 days, and only by about an hour
+each, so a proxy without one `upto` payment an hour runs out about 180 days after its last
+extension. An archived proxy makes every `upto` settlement pay for a restore first, over the fee
+ceiling, so `upto` stops on that network until someone extends it; `exact` goes on. Its rent is paid
+by hand, about twice a year: no keeper in the facilitator (task 0176).
+
+Any funded account can pay it, not only the deployer's. `deploy/scripts/deploy-contract.sh` is not
+the way: it extends the contract its own key and build would deploy, which may be another one
+(#337). From any machine with `stellar` (stellar-cli), on testnet:
+
+```sh
+network=testnet
+id=CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X   # UPTO_PROXY in apps/facilitator/src/settlement/verify-upto.ts
+stellar keys generate rent-payer --network "$network"   # or any funded identity you have
+stellar keys fund rent-payer --network "$network"       # Friendbot, testnet only
+stellar contract fetch --id "$id" --network "$network" --out-file proxy.wasm
+# The highest TTL an entry can have is max_entry_ttl - 1 ledgers.
+max=$(stellar network settings --network "$network" | grep -o '"max_entry_ttl":[0-9]*' | cut -d: -f2)
+: "${max:?could not read max_entry_ttl}"
+for target in "--id $id" "--wasm proxy.wasm"; do
+  stellar contract extend $target --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+    --source rent-payer --network "$network" --quiet
+done
+```
+
+Each `extend` prints the ledger its entry now lives until: both about `max` ledgers past the latest
+one. The facilitator reads the TTL every hour, so the alarm reads OK within about two hours. On
+mainnet, put `mainnet` for `network`, the mainnet proxy's ID from `UPTO_PROXY`, and a funded
+account of your own for `--source`; its rent costs XLM.
+
+Tried on 2026-12-21 with stellar-cli 30.1.0, from a fresh Friendbot account that never deployed
+anything: the instance went from ledger 8,820,871 to 9,477,906, the code to 9,477,907, and the
+facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
+(`apps/facilitator/test/live/upto-proxy-ttl.ts`).
+
 ## After a testnet reset
 
 SDF resets testnet a few times a year, announced at least two weeks ahead
@@ -1684,7 +1723,7 @@ its owners pick a new account and change the service's `payTo`: then the listing
 
 ## Account plans
 
-On pubnet each API key holder's account has a plan: payments a calendar month and a fee budget
+Each API key holder's account has a plan on each network: payments a calendar month and a fee budget
 per 24 h (task 0107). An account without a plan is on `free`, and every free account shares
 `free`'s budget. The plans, the limits and what each refusal means are in the
 [facilitator README](../apps/facilitator/README.md), "Accounts and plans". A seller who needs
@@ -1718,8 +1757,8 @@ hand.
 
    It prints the row it wrote: owner, plan, when, by whom and the note. The plan holds from the
    account's next settlement, with nothing restarted, and its month's count is kept. Lowering a
-   plan is the same command. On testnet no settlement reads a key: a plan set there shows only in
-   the hub's tab, which reads testnet's database until the portal moves to mainnet's (0171).
+   plan is the same command. An account's plan is one for both networks (0196); until they
+   share a registry, set it on each. The hub's tab reads testnet's database until then.
 
    `warning: no API key was ever issued to <owner>` after the row means the plan is set on an
    owner that never held a key (a revoked key counts as one). A plan before the first key is fine;
@@ -1907,7 +1946,7 @@ pin.
 ## The portal's backend
 
 The backend of x402's API keys (`apps/portal`, task 0106): it issues, shows and revokes a seller's
-pubnet key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
+key (0105) for the API hub. The hub (`rumblefishdev/sorobanscan-api-portal`, at
 `https://sorobanscan.com/api`) signs members in with Discord and shows them an x402 tab. Its
 backend calls this one server to server, at `https://x402-portal.sorobanscan.com/api/hub/v1/`,
 with a token on each call that lives 60 seconds and names one account and one act (`read`,
@@ -1922,8 +1961,8 @@ playbook makes and which holds only the two, and it reaches testnet's database o
 restarts the facilitator, and a facilitator deploy never restarts it.
 
 It writes the facilitator's registry, `api_keys`, and `api_key_copies`, a sealed copy of each key
-it issues so that the hub can show the key again. Until pubnet has a database (0126) both are
-testnet's, where no request reads a key: the keys it issues today are for testing the hub's tab.
+it issues so that the hub can show the key again. Until the networks share a registry (0196) both
+are testnet's. The facilitator asks for these keys there, so sellers pay with them.
 
 ```sh
 systemctl status x402-portal@production
@@ -2492,7 +2531,7 @@ A member presses "Get API Key" in the hub's x402 tab:
 
 Show is a call with a `reveal` token: the copy is opened and the key answered (`hub_key_revealed`).
 Regenerate is one with a `revoke` token: the key is marked revoked and its copy deleted in one
-transaction (`hub_key_revoked`), and on pubnet the facilitator refuses it from its next request
+transaction (`hub_key_revoked`), and the facilitator refuses it from its next request
 (0105); no new key until the next calendar month (UTC). The `jti` ties one call across both logs:
 the hub's names the account, this one the key. The account of a `key_id`:
 
@@ -2693,19 +2732,19 @@ pubnet** refuses it.
 **After a router deploy on the server,** which makes no payment, or when the payment failed, show
 that it forwards: the deploy waits only for an answer on
 `/health`, which a router that forwards nothing still gives, and no alarm reads `/verify` or
-`/settle`. A request with no payment in it is enough: a facilitator refuses it with a 400, and a
+`/settle`. A request with no API key is enough: a facilitator refuses it with a 401, and a
 router that can't forward answers 502 itself. To the facilitator's public address, as the checks
 after the switch (The first deploy, and the switch):
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' \
   -d '{"paymentRequirements":{"network":"stellar:testnet"}}' "$FACILITATOR_URL/verify"
-# 400: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
+# 401: testnet's facilitator answered through the router. 502: the router doesn't forward; deploy
 # the last good digest (above)
 ```
 
 Before the switch the public address doesn't reach the router yet: send the same request inside
-the router's container, to the address its `/supported` check uses, for the same 400.
+the router's container, to the address its `/supported` check uses, for the same 401.
 
 ## The metrics agent
 

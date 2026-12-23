@@ -19,6 +19,7 @@ import { createRecords } from "../src/settlement/records.js";
 import { testDatabase } from "./database.js";
 import { signerEnv } from "./fake-openbao.js";
 import { holdLease, settlement } from "./port-contracts.js";
+import { proxyAnswer } from "./proxy-entries.js";
 
 // The gauges that read state the facilitator already keeps (0027 AD-5): the pool's stats, the
 // shared RPC client's active endpoint and the reconciler's oldest open record.
@@ -101,6 +102,29 @@ describe("gauge registration", () => {
     }
     // No sweep has listed the records yet: no sample, rather than a 0 that reads as nothing open.
     expect(read("settlement_oldest_open_seconds")).toBeUndefined();
+  });
+
+  test("registers upto_proxy_ttl_ledgers only when the process settles upto, with the reader's value (0109)", async () => {
+    expect(composed().gauges.filter((g) => g.name === "upto_proxy_ttl_ledgers")).toEqual([]);
+    const upto = composed({ UPTO_VERIFY: "true", UPTO_MAX_FEE_STROOPS: "480000" });
+    // Unstarted: no read yet, so no sample rather than a 0 that would fire the alarm.
+    expect(upto.read("upto_proxy_ttl_ledgers")).toBeUndefined();
+    // After a read through the graph's RPC, the reader's value: the lower entry minus the latest.
+    const read = upto.fake.getLedgerEntries.bind(upto.fake);
+    vi.spyOn(upto.fake, "getLedgerEntries").mockImplementation(async (...keys) =>
+      keys[0]!.switch().name === "account"
+        ? read(...keys)
+        : (proxyAnswer(keys[0]!, {
+            instance: 1_500_000,
+            code: 1_200_000,
+            latest: 1_000_000,
+          }) as Awaited<ReturnType<typeof read>>),
+    );
+    await upto.proxyTtl!.runOnce();
+    expect(upto.read("upto_proxy_ttl_ledgers")).toEqual({
+      value: 200_000,
+      labels: { network },
+    });
   });
 });
 

@@ -56,7 +56,8 @@ export function GetKey() {
           id="key-title"
           title="Get your API key in under a minute"
         >
-          No emails. No waiting. No manual approval. One key works on mainnet and testnet.
+          No emails. No waiting. No manual approval. One key is for mainnet and testnet; today it
+          works on testnet.
         </SectionHead>
         <ol
           className="grid"

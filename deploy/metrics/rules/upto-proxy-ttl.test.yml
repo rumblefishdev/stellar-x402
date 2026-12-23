@@ -1,0 +1,40 @@
+# promtool test rules for `upto-proxy-ttl` (task 0109): the facilitator's `upto_proxy_ttl_ledgers`,
+# the ledgers left before the UptoProxy is archived. Settlements hold a used proxy just under
+# 518,400 ledgers (30 days), so the rule fires only below 483,840 (28 days).
+# CI's command is in agent-behind.test.yml.
+rule_files: [x402-production.yml]
+evaluation_interval: 1m
+
+tests:
+  # Settlements extend the proxy by up to 720 ledgers each, so its TTL dips and comes back just
+  # under 30 days.
+  - name: "a proxy kept extended by settlements fires nothing"
+    interval: 1m
+    input_series:
+      - series: 'upto_proxy_ttl_ledgers{project="x402",network="stellar:testnet"}'
+        values: '518400-12x60 517680+12x60'
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: x402-upto-proxy-ttl
+        exp_alerts: []
+
+  # Nobody pays its rent: it falls 12 ledgers a minute and crosses 28 days at the 10th minute.
+  - name: "a proxy under 28 days fires, until someone extends it"
+    interval: 1m
+    input_series:
+      - series: 'upto_proxy_ttl_ledgers{project="x402",network="stellar:testnet"}'
+        values: '483960-12x60 3110399x120'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: x402-upto-proxy-ttl
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: x402-upto-proxy-ttl
+        exp_alerts:
+          - exp_labels: {check: upto-proxy-ttl, severity: warning, shape: level, project: x402, network: "stellar:testnet"}
+            exp_annotations:
+              description: "The UptoProxy on stellar:testnet has under 28 days (483840 ledgers) before its instance or code is archived, the RPC no longer finds it, or no read has reached it in the 3 tries (about 2 hours) since the facilitator started. Settlements extend it only while about one upto payment an hour comes in. Once archived, every upto settlement would pay for a restore first, over the fee ceiling, so upto stops on stellar:testnet; exact goes on. Next: Extend the proxy's instance and code as docs/runbook.md, Extending the UptoProxy's TTL, says: any funded account can. The alarm's value is the ledgers left, at 5 s a ledger. No data: Resolves once its series stops, which is no recovery; facilitator-silent covers a stopped process. Only a process that settles upto has it. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, upto-proxy-ttl."
+      # The extension at 61m leaves the old low points in the rule's hour until 121m.
+      - eval_time: 125m
+        alertname: x402-upto-proxy-ttl
+        exp_alerts: []
