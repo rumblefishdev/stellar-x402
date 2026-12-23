@@ -1,9 +1,16 @@
 import { x402HTTPClient } from "@x402/core/client";
 import { MAX_CONTROL_PLANE_RESPONSE_BYTES, readLimitedText } from "@x402/core/http";
-import type { PaymentRequired } from "@x402/core/types";
 import { checkConfig, startCall, type BuyerConfig } from "./call.js";
-import { PaymentError } from "./errors.js";
-import { readAuthorization, type SentPayment } from "./sent.js";
+import {
+  cannotPay,
+  outcomeUnknown,
+  paymentFor,
+  sellerRefused,
+  settlementFailed,
+  signPayment,
+  transactionHash,
+  type Payment,
+} from "./pay.js";
 import { readPaymentTerms } from "./terms.js";
 
 export interface PayingFetchConfig extends BuyerConfig {
@@ -14,42 +21,11 @@ export interface PayingFetchConfig extends BuyerConfig {
   fetch?: typeof fetch;
 }
 
-/** What was paid for an answer. */
-export interface Payment {
-  /**
-   * The settlement's transaction hash. Null when the seller answered without a settlement it
-   * could show: the answer is still what was paid for.
-   */
-  transaction: string | null;
-  network: string;
-  asset: string;
-  /** Paid, in the asset's atomic units. */
-  amount: string;
-}
-
 /** The seller's answer; `payment` is present when a payment was sent for it. */
 export type PaidResponse = Response & { payment?: Payment };
 
 /** The headers that carry a signed payment, in x402 v2 and v1. */
 const PAYMENT_HEADERS = ["PAYMENT-SIGNATURE", "X-PAYMENT"];
-
-/** No registered scheme can pay what the seller asks: its terms, or a network, scheme or version. */
-function cannotPay(error: unknown): PaymentError {
-  return new PaymentError(
-    "unsupported_payment",
-    "The seller asks for a payment that cannot be made.",
-    { cause: String(error) },
-  );
-}
-
-/** The signed payment left this process and whether the seller settled it is unknown. */
-function outcomeUnknown(cause: unknown, payment: SentPayment): PaymentError {
-  return new PaymentError(
-    "payment_unknown",
-    "The payment's outcome is unknown; it counts as spent.",
-    { cause, payment },
-  );
-}
 
 /**
  * A `fetch` that pays a seller's 402 within the config's limits and returns the seller's answer.
@@ -95,39 +71,7 @@ export function createPayingFetch(
     await readLimitedText(unpaid, MAX_CONTROL_PLANE_RESPONSE_BYTES);
     const terms = readPaymentTerms(unpaid);
 
-    let payload;
-    try {
-      // Without a `resource` too: it is only copied into the payment, where x402 makes it optional.
-      payload = await http.createPaymentPayload(terms as PaymentRequired);
-    } catch (error) {
-      // A refusal of the limits, or signing failed (the amount went back in the failure hook);
-      // otherwise no registered scheme can pay any offer: a network, scheme or version not ours.
-      throw call.failure() ?? cannotPay(error);
-    }
-    // Set by the hook before signing, which ran: the payload was created.
-    const paid = call.paid()!;
-    // The nonce and expiry the chain will know the payment by.
-    const signed = readAuthorization(payload.payload, paid.network);
-    if (!signed) {
-      // The RPC added an entry the signer is never asked about: one of the transaction's source
-      // account, or one that came already signed.
-      await call.giveBack();
-      throw new PaymentError(
-        "unexpected_authorization",
-        "The RPC's answer holds more than the authorization of this payment's transfer. Nothing " +
-          "was sent to the seller. Use another RPC.",
-      );
-    }
-    const sent: SentPayment = {
-      network: paid.network,
-      payer: signed.payer,
-      payTo: paid.payTo,
-      asset: paid.asset,
-      amount: paid.amount.toString(),
-      nonce: signed.nonce,
-      signedLedger: paid.signedLedger,
-      expirationLedger: signed.expirationLedger,
-    };
+    const { payload, paid, sent } = await signPayment(call, terms);
     let paymentHeaders;
     try {
       paymentHeaders = http.encodePaymentSignatureHeader(payload);
@@ -176,31 +120,14 @@ export function createPayingFetch(
       if (response.headers.has("PAYMENT-RESPONSE")) unreadable = `, unreadable: ${String(error)}`;
       // A seller that answers 402 again without a settlement refused the payment before settling it.
       if (response.status === 402) {
-        throw new PaymentError("payment_rejected", "The seller refused the payment.", {
-          cause: refusedBody.slice(0, 500),
-          payment: sent,
-        });
+        throw sellerRefused(refusedBody, sent);
       }
     }
-    if (settle && !settle.success) {
-      throw new PaymentError("payment_rejected", "The seller's facilitator refused the payment.", {
-        // Seller-written, so in the cause only: the message's ledger could be any number.
-        cause: [settle.errorReason, settle.errorMessage].filter(Boolean).join(": "),
-        payment: sent,
-      });
-    }
-    // A Stellar transaction hash is 64 hex characters; anything else is not a settlement to show.
-    const transaction =
-      settle && /^[0-9a-f]{64}$/i.test(settle.transaction) ? settle.transaction : null;
+    if (settle && !settle.success) throw settlementFailed(settle, sent);
+    const transaction = transactionHash(settle?.transaction);
     if (transaction === null && !response.ok) {
       throw outcomeUnknown(`status ${response.status} without a settlement${unreadable}`, sent);
     }
-    const payment: Payment = {
-      transaction,
-      network: paid.network,
-      asset: paid.asset,
-      amount: paid.amount.toString(),
-    };
-    return Object.assign(response, { payment });
+    return Object.assign(response, { payment: paymentFor(paid, transaction) });
   };
 }
