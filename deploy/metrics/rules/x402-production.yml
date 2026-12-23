@@ -15,7 +15,7 @@
             "project": "x402"
           },
           "annotations": {
-            "description": "The latest ledger on {{ $labels.network }}, read through the facilitator's RPC, has not moved for over 120 s for 5 minutes: the active endpoint is frozen or unreachable, and verify and settle read stale state. ready does not show this. Next: Read rpc_failover and rpc_failback in the app logs and check the endpoints in RPC_URLS by their RPC_URLS[i]#fingerprint names; fix or reorder them. No data: Resolves once its series stops, which is no recovery; facilitator-silent covers a stopped process. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, rpc-stalled."
+            "description": "The latest ledger on {{ $labels.network }}, read through the facilitator's RPC, has not moved for over 120 s for 5 minutes: every endpoint in RPC_URLS is frozen or unreachable, or the network has stopped, and verify and settle answer rpc_unavailable. ready does not show this. Next: Read rpc_failover and rpc_failback in the app logs and check the endpoints in RPC_URLS by their RPC_URLS[i]#fingerprint names; fix or reorder them. No data: Resolves once its series stops, which is no recovery; facilitator-silent covers a stopped process. OK once it is back within its threshold; the next crossing fires it again. Runbook: docs/monitoring.md, rpc-stalled."
           }
         },
         {
