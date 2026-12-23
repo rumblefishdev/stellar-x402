@@ -2,7 +2,7 @@
 id: "0178"
 title: "Store each catalog entry's schemes, so the scheme filter works once upto is cataloged"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 3
 related_adr: ["0008", "0012"]
@@ -22,6 +22,12 @@ history:
     note: >
       Started: with 0109 it is what keeps `/supported` from listing `upto`, and so 0187 from
       publishing the crate. Discovery's code is Karol's, so the change is agreed with him first.
+  - date: "2026-12-23"
+    status: completed
+    who: akot
+    note: >
+      PR #410 merged on 2026-12-21; goes to testnet with the fourteenth deploy (#426). All three
+      criteria met. Migration 0024_catalog_schemes; catalog upto settlements left to 0200.
 ---
 
 # Store each catalog entry's schemes, so the scheme filter works once upto is cataloged
@@ -136,8 +142,8 @@ Planned by two planners on their own (BMAD's architect and GSD's planner), who a
   OpenBao. The route tests start the same app on PostgreSQL without those checks.
 - The migration is the schema's first trigger. Past about 10,000 entries its fill needs 0080's
   online runner.
-- #397 also adds a migration numbered `0023`, and #407 one numbered `0024`: whichever merges
-  later renumbers.
+- #397 also adds a migration numbered `0023`, and #407 one numbered `0024`: both merge after this
+  one, so #407's became `0025_payto_challenges`.
 
 ## Future Work
 
