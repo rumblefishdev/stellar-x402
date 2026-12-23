@@ -49,7 +49,7 @@ class RecordingRpc extends FakeRpc {
   }
 
   override async sendTransaction(tx: Transaction | FeeBumpTransaction) {
-    const hash = tx.hash().toString("hex");
+    const hash = Buffer.from(tx.hash()).toString("hex");
     this.sends.push({
       hash,
       envelope: tx.toXDR(),
@@ -136,7 +136,7 @@ describe("an accepted envelope that stays NOT_FOUND", () => {
       if (lost !== undefined) return sendTransaction(tx);
       // Accepted, then forgotten: no ledger will include it.
       lost = tx.toXDR();
-      const hash = tx.hash().toString("hex");
+      const hash = Buffer.from(tx.hash()).toString("hex");
       return { hash, status: "PENDING", latestLedger: 0, latestLedgerCloseTime: 0 };
     };
     const res = await submit({ maxLedger: fake.ledger + 60 });
