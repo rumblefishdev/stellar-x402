@@ -152,7 +152,7 @@ function errorEvents(res: rpc.Api.GetFailedTransactionResponse) {
     return [
       {
         type: event.type.name,
-        contract: id ? Address.contract(id as unknown as Buffer).toString() : null,
+        contract: id ? Address.contract(id.toBytes()).toString() : null,
         error: value?.type === "scvError" ? value.error.type : null,
         code:
           value?.type === "scvError" && value.error.type !== "sceContract"
