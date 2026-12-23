@@ -78,7 +78,10 @@ function payToOf(body: unknown): { payTo: string } | { refusal: LinkRefusal } {
 /**
  * `POST /links/challenge` and `POST /links/proof`: a seller links its payTo to the owner of the
  * API key it calls with (ADR 0018 decision 4, task 0015 slice 5). Both run after `admit`, which
- * requires the key on every network (decision 7): the key's owner is what gets linked.
+ * requires the key by the network the body names ({@link linkNetwork}), as on `/verify` and
+ * `/settle`: the key's owner is what gets linked (decision 7). A body that names no Stellar
+ * network comes in without a key, so the network is checked first, and such a body is refused
+ * before the owner is read.
  *
  * - `challenge` `{network, payTo}`: issues a challenge for that owner and payTo, valid
  *   {@link CHALLENGE_TTL_MS}, in place of any open one of theirs (decision 6), and answers
@@ -100,11 +103,11 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
   const nonceOf = deps.nonce ?? newChallengeNonce;
 
   const challenge: RequestHandler = async (req, res) => {
-    const owner = callerOf(res)?.owner;
-    if (owner === undefined) throw new Error("a link route ran without admit's API key");
     const network = text(req.body, "network");
     if (network === undefined) return refuse(res, "bad_request");
     if (network !== deps.network) return refuse(res, "invalid_network");
+    const owner = callerOf(res)?.owner;
+    if (owner === undefined) throw new Error("a link route ran without admit's API key");
     const parsed = payToOf(req.body);
     if ("refusal" in parsed) return refuse(res, parsed.refusal);
     const { payTo } = parsed;
@@ -132,14 +135,14 @@ export function linkRoutes(deps: LinkDeps): { challenge: RequestHandler; proof: 
   };
 
   const proof: RequestHandler = async (req, res) => {
-    const owner = callerOf(res)?.owner;
-    if (owner === undefined) throw new Error("a link route ran without admit's API key");
     const network = text(req.body, "network");
     const nonce = text(req.body, "nonce");
     const signature = text(req.body, "signature");
     if (network === undefined || nonce === undefined || signature === undefined)
       return refuse(res, "bad_request");
     if (network !== deps.network) return refuse(res, "invalid_network");
+    const owner = callerOf(res)?.owner;
+    if (owner === undefined) throw new Error("a link route ran without admit's API key");
     const parsed = payToOf(req.body);
     if ("refusal" in parsed) return refuse(res, parsed.refusal);
     const { payTo } = parsed;

@@ -74,7 +74,7 @@
 ## Consequences
 
 - **The facilitator serves the claim flow** (task 0015 slice 5 decision 2): `/links/challenge`
-  and `/links/proof`, behind an API key on every network, with their own rate limit, and a rule
+  and `/links/proof`, behind an API key on both networks, with their own rate limit, and a rule
   in the router that sends them to the network their body names. The portal is not in the path:
   the key already names the owner, so no service vouches for one to another, and the portal needs
   no RPC. A portal page can call the two routes later from its backend, with the portal's sealed

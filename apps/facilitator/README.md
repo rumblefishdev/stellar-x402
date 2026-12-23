@@ -106,9 +106,10 @@ one without the lease, answers with a 503. `/supported` has no limit.
 A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
 `stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
 0105). One key is for both networks; until they share a registry (task 0196), each reads its own,
-and the portal writes testnet's alone, so its keys work on testnet only. `/links/challenge` and `/links/proof` need
-the key too, since the key's owner is what gets linked ("Linking a payTo" below). The rule follows
-the network the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
+and the portal writes testnet's alone, so its keys work on testnet only. `/links/challenge` and
+`/links/proof` follow the same rule by the `network` at the top of their body, since the key's
+owner is what gets linked ("Linking a payTo" below). The rule follows the network the request
+names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:
@@ -1106,8 +1107,9 @@ stellar-cli restores one entry per call, and takes the parts of a key rather tha
 A seller links its payTo to its API key's owner by proving that it controls the payTo (ADR 0018
 decision 4, task 0015 slice 5). The link is what lets the owner's key settle
 facilitator-delegated `upto` payments to that payTo ("Facilitator-delegated" above). Each network
-keeps its own links, so a seller links once per network. Both routes need an API key on every
-network: its owner is what gets linked.
+keeps its own links, so a seller links once per network. Both routes need an API key on both
+networks: its owner is what gets linked. A body whose `network` is neither is refused with a 400
+(`bad_request` or `invalid_network`) before any key is read, and counts under the caller's IP.
 
 1. `POST /links/challenge` with `{"network": "stellar:pubnet", "payTo": "G…"}` answers
    `{"nonce", "challenge", "expiresAt"}`. `challenge` names the facilitator, the network, the

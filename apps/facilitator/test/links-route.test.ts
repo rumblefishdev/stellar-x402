@@ -516,6 +516,44 @@ describe("what a link proof refuses (stellar:pubnet)", () => {
     ).toEqual({ status: 400, body: { error: "invalid_network" } });
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ["/links/challenge", { payTo: "PAYTO" }, "bad_request"],
+    ["/links/challenge", { network: "stellar:foo", payTo: "PAYTO" }, "invalid_network"],
+    ["/links/proof", { payTo: "PAYTO", nonce: "0".repeat(64), signature: "AA==" }, "bad_request"],
+    [
+      "/links/proof",
+      { network: "eip155:8453", payTo: "PAYTO", nonce: "0".repeat(64), signature: "AA==" },
+      "invalid_network",
+    ],
+  ])(
+    "refuses %s for a body that names no Stellar network (%j) with %s, and reads no key",
+    async (path, body, error) => {
+      const t = await serve(network);
+      const seller = t.payTo().publicKey();
+      const filled = Object.fromEntries(
+        Object.entries(body).map(([k, v]) => [k, v === "PAYTO" ? seller : v]),
+      );
+      // Without a key, and with one the registry doesn't know: the answer is the body's refusal.
+      expect(await t.post(path, filled)).toEqual({ status: 400, body: { error } });
+      expect(await t.post(path, filled, newApiKey())).toEqual({ status: 400, body: { error } });
+      expect(t.events("link_challenge")).toEqual([]);
+      expect(await t.stores.payToOwners.list()).toEqual([]);
+    },
+  );
+
+  it("counts a body that names no Stellar network under its IP, apart from every owner", async () => {
+    const t = await serve(network, { RATE_LIMIT_LINKS: "2" });
+    const key = await t.issue("discord:111");
+    const seller = t.payTo();
+    const unnamed = { payTo: seller.publicKey() };
+    expect((await t.post("/links/challenge", unnamed)).status).toBe(400);
+    expect((await t.post("/links/proof", unnamed, key)).status).toBe(400);
+    const third = await t.post("/links/challenge", unnamed, key);
+    expect([third.status, third.body]).toEqual([429, { error: "too_many_requests" }]);
+    // The owner's own budget is untouched: its key was never read for those.
+    expect((await t.link(key, seller)).status).toBe(200);
+  });
+
   it("counts both routes against one RATE_LIMIT_LINKS budget per owner", async () => {
     const t = await serve(network, { RATE_LIMIT_LINKS: "2" });
     const key = await t.issue("discord:111");

@@ -690,7 +690,7 @@
             }
           },
           "401": {
-            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required when the body's `network` is `stellar:testnet` or `stellar:pubnet`, since the key's owner is what gets linked; a body that names neither is a 400, and its key isn't read. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -790,7 +790,7 @@
             }
           },
           "401": {
-            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required on every network, since the key's owner is what gets linked. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
+            "description": "No active API key: `missing_api_key` with no `Authorization` header, `invalid_api_key` for a malformed, unknown or revoked key. Required when the body's `network` is `stellar:testnet` or `stellar:pubnet`, since the key's owner is what gets linked; a body that names neither is a 400, and its key isn't read. Answered with `WWW-Authenticate: Bearer`, and the request counts in no rate limit",
             "content": {
               "application/json": {
                 "schema": {
