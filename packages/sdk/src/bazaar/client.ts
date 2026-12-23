@@ -9,8 +9,8 @@ import { FACILITATOR_URL } from "../seller/facilitator.js";
 
 /**
  * The longest description and service name passed on, in characters. A copy of
- * `@stellar-x402/bazaar`'s `LIMITS.descriptionChars`, which this package can't depend on; a test
- * holds the two equal.
+ * `@stellar-x402/bazaar`'s `LIMITS.descriptionChars`, so that `/bazaar` doesn't load the catalog's
+ * code; a test holds the two equal.
  */
 export const DESCRIPTION_CHARS = 500;
 
@@ -29,7 +29,7 @@ const ENTRY = z.object({
   description: z.string().optional(),
   serviceName: z.string().optional(),
   curated: z.boolean().optional(),
-  extensions: z.record(z.unknown()).optional(),
+  extensions: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** The catalog's answers, never trusted for their shape: a malformed page is `unavailable`. */
