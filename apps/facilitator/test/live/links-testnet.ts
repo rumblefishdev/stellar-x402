@@ -8,6 +8,9 @@
  * 3. A challenge of that owner, proved with another owner's key: 403 `link_owner_mismatch`.
  * 4. After a `set_options` that raises the account's medium threshold above its master key's
  *    weight, a fresh proof: `link_master_key_too_weak`, read from the chain.
+ * 5. The key rule, by the network the body names: a body for testnet with no key is a 401
+ *    `missing_api_key`; a body that names no Stellar network is refused on its body with a 400,
+ *    with no key and with a made-up one alike, since its key is never read.
  *
  * Env: DATABASE_URL, optional: the compose database by default. The run uses a schema of its own,
  * `links_live`, made afresh and dropped at the end. Keys and the challenge text stay out of the output.
@@ -81,10 +84,13 @@ async function main() {
     links: { account: accountReader(server) },
   });
   const url = `http://127.0.0.1:${app.port}`;
-  const post = async (path: string, body: unknown, key: string) => {
+  const post = async (path: string, body: unknown, key?: string) => {
     const response = await fetch(`${url}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      headers: {
+        "content-type": "application/json",
+        ...(key !== undefined && { authorization: `Bearer ${key}` }),
+      },
       body: JSON.stringify(body),
     });
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -105,11 +111,17 @@ async function main() {
   });
 
   const steps: Record<string, unknown>[] = [];
-  const record = (step: string, answer: { status: number; body: unknown }, expected: string) => {
+  const record = (
+    step: string,
+    answer: { status: number; body: unknown },
+    expected: string,
+    status?: number,
+  ) => {
     const ok =
       expected === "linked"
         ? answer.status === 200 && (answer.body as { linked?: boolean }).linked === true
-        : (answer.body as { error?: string }).error === expected;
+        : (answer.body as { error?: string }).error === expected &&
+          (status === undefined || answer.status === status);
     steps.push({ step, status: answer.status, body: answer.body, expected, ok });
   };
 
@@ -153,6 +165,35 @@ async function main() {
       await post("/links/proof", proofOf(third), key),
       "link_master_key_too_weak",
     );
+
+    // The key is asked by the network the body names, as on `/verify` and `/settle`.
+    const payTo = seller.publicKey();
+    record(
+      "5a. a challenge for testnet with no key",
+      await post("/links/challenge", { network, payTo }),
+      "missing_api_key",
+      401,
+    );
+    record(
+      "5b. a challenge that names no network, with no key",
+      await post("/links/challenge", { payTo }),
+      "bad_request",
+      400,
+    );
+    record(
+      "5c. a challenge for a network that isn't Stellar's, with no key",
+      await post("/links/challenge", { network: "stellar:foo", payTo }),
+      "invalid_network",
+      400,
+    );
+    record(
+      "5d. a proof that names no network, with a made-up key",
+      await post("/links/proof", { payTo, nonce: "0".repeat(64), signature: "AA==" }, newApiKey()),
+      "bad_request",
+      400,
+    );
+    const links = await stores.payToOwners.list();
+    steps.push({ step: "5e. no link but step 1's", links: links.length, ok: links.length === 1 });
   } finally {
     await app.close();
     await pool.end();

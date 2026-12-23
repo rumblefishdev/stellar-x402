@@ -1,8 +1,8 @@
 {
   "network": "stellar:testnet",
   "rpc": "https://soroban-testnet.stellar.org",
-  "seller": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
-  "ranAt": "2026-12-21T12:28:17.684Z",
+  "seller": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
+  "ranAt": "2026-12-23T10:31:45.226Z",
   "passed": true,
   "steps": [
     {
@@ -10,7 +10,7 @@
       "status": 200,
       "body": {
         "linked": true,
-        "payTo": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
+        "payTo": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
         "owner": "operator:links-live",
         "moved": false
       },
@@ -20,10 +20,10 @@
     {
       "step": "1a. the stored link",
       "link": {
-        "payTo": "GBSKO3DAYNF2IZKXZWBP3UFXPWMM673XP6R2ZULFMLI5OUOHNH2V3OD5",
+        "payTo": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
         "owner": "operator:links-live",
         "proof": "sep53",
-        "linkedAt": 1797856093399
+        "linkedAt": 1798021900108
       },
       "ok": true
     },
@@ -47,7 +47,7 @@
     },
     {
       "step": "4a. set_options medThreshold 2",
-      "hash": "48357a699cb44a10a5b618c2bf49c66c834902ec3373da535ede9da3620bb755",
+      "hash": "35f0274e330ad111408f38436bacd3d180c19ef3922822eed0bf08fce2ed3d26",
       "result": "SUCCESS"
     },
     {
@@ -57,6 +57,47 @@
         "error": "link_master_key_too_weak"
       },
       "expected": "link_master_key_too_weak",
+      "ok": true
+    },
+    {
+      "step": "5a. a challenge for testnet with no key",
+      "status": 401,
+      "body": {
+        "error": "missing_api_key"
+      },
+      "expected": "missing_api_key",
+      "ok": true
+    },
+    {
+      "step": "5b. a challenge that names no network, with no key",
+      "status": 400,
+      "body": {
+        "error": "bad_request"
+      },
+      "expected": "bad_request",
+      "ok": true
+    },
+    {
+      "step": "5c. a challenge for a network that isn't Stellar's, with no key",
+      "status": 400,
+      "body": {
+        "error": "invalid_network"
+      },
+      "expected": "invalid_network",
+      "ok": true
+    },
+    {
+      "step": "5d. a proof that names no network, with a made-up key",
+      "status": 400,
+      "body": {
+        "error": "bad_request"
+      },
+      "expected": "bad_request",
+      "ok": true
+    },
+    {
+      "step": "5e. no link but step 1's",
+      "links": 1,
       "ok": true
     }
   ]
