@@ -1675,7 +1675,9 @@ Manager; the account comes back under the same address, so nothing is redeployed
    ([The sellers probe](monitoring.md#the-sellers-probe), with a run by hand), and the alarm
    returns to OK. Then pay one route for real, as a reader would: the MCP CLI's
    `call_paid_http` on `https://api-testnet.sorobanscan.com/x402/v1/contracts/CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X/interface`, with a
-   buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline).
+   buyer that has testnet USDC again (<https://faucet.circle.com>, after its own trustline). The
+   route sells UptoProxy's interface, so first `deploy-contract.sh` has to return that contract
+   (above) and the explorer has to index it.
 
 The script was last run on 2026-12-01 against a fresh testnet account
 (`deploy/test/live/restore-pay-to.ts`), not yet against a real reset. If a seller's key is lost,
@@ -3499,8 +3501,8 @@ testnet's look fresh.
 Its RPC URL list is guarded against a hand edit as testnet's (The RPC URL list).
 
 Its signals and alarms are testnet's, each under `network="stellar:pubnet"`
-([monitoring](monitoring.md)). One reads testnet alone: the sellers probe, since mainnet has no
-sellers yet. Still to come with task 0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
+([monitoring](monitoring.md)). One reads testnet alone: the sellers probe, until
+task 0196 adds mainnet's sellers to it. Still to come with task 0171: a deploy from GitHub. **Deploy pubnet** refuses in its first job until the
 `production-pubnet` environment has its reviewers.
 
 Its `/srv/x402/pubnet/.env` has no defaults: its facilitator doesn't start while one of these is
