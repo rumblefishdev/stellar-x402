@@ -59,8 +59,7 @@ mainnet before it, 0194 and 0195 are done.
 
 Steps 1 to 4 reached production on 2026-12-23: the rules on the monitoring VM, the playbook, one
 restart of the tunnel and of the portal, then the Watch, Uptime and Alarms stacks. The alarms not yet
-fired are in the acceptance criteria. Step 5 is left, and a look at the server for the networks each
-container is on.
+fired are in the acceptance criteria. Step 5 is left.
 
 The deploys wait until the code of 0194 and 0195 is done too, so that one promotion brings all of it
 (the owner, 2026-12-17). Until then nobody is told when mainnet stops; it has no seller yet.
@@ -124,8 +123,9 @@ client IP").
 ## Acceptance Criteria
 
 - [ ] On a server where testnet's project never started, the tunnel starts and reaches the router
-- [ ] The tunnel shares no network with testnet's facilitator, the portal shares only `db` with it, and
-      the portal can't reach the router
+- [x] The tunnel shares no network with testnet's facilitator, the portal shares only `db` with it, and
+      the portal can't reach the router (read on the server on 2026-12-23 with `docker network inspect`:
+      the portal and the router have no network in common)
 - [ ] Mainnet's alarms were each fired once (2026-12-23: both `uptime` alarms, `facilitator-silent` and
       `target-down` by a stop of mainnet; `balance-low`, `balance-critical` and `watch-silent` by
       set-alarm-state; docs/monitoring.md, Drills. Left: the rules on a gauge or a counter, fired on
