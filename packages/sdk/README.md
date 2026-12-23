@@ -15,7 +15,12 @@ Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull req
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
 
-`@x402/core` and `@x402/stellar` are peer dependencies (`~2.35.0`): install them beside it.
+`@x402/core` and `@x402/stellar` are peer dependencies (`~2.35.0`): install them beside it. They
+bring `@stellar/stellar-sdk` 17, and an `rpc` you pass to `checkPayment` must come from that version
+too: its objects differ from 16's.
+
+The buyer signs the credentials the RPC records for the payment, the older address ones or
+`AddressV2` (CAP-71), which stellar-sdk 17 asks for by default.
 
 ## Pay for a resource
 

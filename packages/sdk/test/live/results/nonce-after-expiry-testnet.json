@@ -1,25 +1,25 @@
 {
-  "date": "2026-12-08T07:46:42.330Z",
+  "date": "2026-12-23T12:14:03.849Z",
   "rpc": "https://soroban-testnet.stellar.org",
   "maxTimeoutSeconds": 60,
-  "payer": "GDIPASRAMMUS7IQGOT23VEK7TVCSK3P5VLN7BTKRF6RRMYYDZGV47WH7",
-  "submitter": "GDZWSLCLLXM3W3BSDZRVA2EDACCVHCXZSS4XZOAIVMETNP4J7UMO3UVX",
-  "payTo": "GBRGNVLSOXEGA6S4NNVC2WMKKZUCXSBE76HXUZHOJIOUWECKUYWNDB4Q",
+  "payer": "GBUNWDH6YMMOCQHQKOKUX4JFTDKOAY5OH6RAEL2JMM4JRLJ5SKHBEBYA",
+  "submitter": "GDX2LUI66VYSGLAUQ6CAW3B77HKKVYCNOYHVUWEIA2WV7OYRW7EI6UWZ",
+  "payTo": "GB2XEVSAU5EUCRR2Y7LTGPAJQMATTFQLZ3GPCXTDPLNK3GAWG2WWVC7Z",
   "a": {
-    "nonce": "3272328905512911652",
-    "signedAt": 6138445,
-    "expiration": 6138457,
+    "nonce": "5806382497170402441",
+    "signedAt": 6400851,
+    "expiration": 6400863,
     "signedLedgers": 12,
     "sent": {
-      "hash": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f",
+      "hash": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068",
       "status": "SUCCESS",
-      "ledger": 6138447
+      "ledger": 6400853
     }
   },
   "b": {
-    "nonce": "3201935604412537993",
-    "signedAt": 6138445,
-    "expiration": 6138457,
+    "nonce": "6857279751698331439",
+    "signedAt": 6400851,
+    "expiration": 6400863,
     "signedLedgers": 12,
     "sentAfterExpiry": {
       "refused": "Error: HostError: Error(Auth, InvalidInput)"
@@ -29,146 +29,144 @@
     {
       "when": "after A landed",
       "a": {
-        "latestLedger": 6138447,
+        "latestLedger": 6400853,
         "present": true,
-        "lastModifiedLedgerSeq": 6138447,
-        "liveUntilLedgerSeq": 6139166
+        "lastModifiedLedgerSeq": 6400853,
+        "liveUntilLedgerSeq": 6401572
       },
       "b": {
-        "latestLedger": 6138447,
+        "latestLedger": 6400853,
         "present": false,
         "lastModifiedLedgerSeq": null,
         "liveUntilLedgerSeq": null
       },
       "checkA": {
         "status": "settled",
-        "latestLedger": 6138447,
-        "ledger": 6138447,
-        "transaction": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f"
+        "latestLedger": 6400853,
+        "ledger": 6400853,
+        "transaction": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068"
       },
       "checkB": {
         "status": "pending",
-        "latestLedger": 6138447,
-        "expirationLedger": 6138457,
-        "seconds": 66
+        "latestLedger": 6400853,
+        "expirationLedger": 6400863,
+        "seconds": 60
       }
     },
     {
       "when": "at B's expiry ledger",
       "a": {
-        "latestLedger": 6138457,
+        "latestLedger": 6400863,
         "present": true,
-        "lastModifiedLedgerSeq": 6138447,
-        "liveUntilLedgerSeq": 6139166
+        "lastModifiedLedgerSeq": 6400853,
+        "liveUntilLedgerSeq": 6401572
       },
       "b": {
-        "latestLedger": 6138457,
+        "latestLedger": 6400863,
         "present": false,
         "lastModifiedLedgerSeq": null,
         "liveUntilLedgerSeq": null
       },
       "checkA": {
         "status": "settled",
-        "latestLedger": 6138457,
-        "ledger": 6138447,
-        "transaction": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f"
+        "latestLedger": 6400863,
+        "ledger": 6400853,
+        "transaction": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068"
       },
       "checkB": {
-        "status": "pending",
-        "latestLedger": 6138457,
-        "expirationLedger": 6138457,
-        "seconds": 6
+        "status": "not_settled",
+        "latestLedger": 6400863
       }
     },
     {
       "when": "one ledger after",
       "a": {
-        "latestLedger": 6138458,
+        "latestLedger": 6400864,
         "present": true,
-        "lastModifiedLedgerSeq": 6138447,
-        "liveUntilLedgerSeq": 6139166
+        "lastModifiedLedgerSeq": 6400853,
+        "liveUntilLedgerSeq": 6401572
       },
       "b": {
-        "latestLedger": 6138458,
+        "latestLedger": 6400864,
         "present": false,
         "lastModifiedLedgerSeq": null,
         "liveUntilLedgerSeq": null
       },
       "checkA": {
         "status": "settled",
-        "latestLedger": 6138458,
-        "ledger": 6138447,
-        "transaction": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f"
+        "latestLedger": 6400864,
+        "ledger": 6400853,
+        "transaction": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068"
       },
       "checkB": {
         "status": "not_settled",
-        "latestLedger": 6138458
+        "latestLedger": 6400864
       }
     },
     {
       "when": "after B was sent",
       "a": {
-        "latestLedger": 6138458,
+        "latestLedger": 6400864,
         "present": true,
-        "lastModifiedLedgerSeq": 6138447,
-        "liveUntilLedgerSeq": 6139166
+        "lastModifiedLedgerSeq": 6400853,
+        "liveUntilLedgerSeq": 6401572
       },
       "b": {
-        "latestLedger": 6138458,
+        "latestLedger": 6400864,
         "present": false,
         "lastModifiedLedgerSeq": null,
         "liveUntilLedgerSeq": null
       },
       "checkA": {
         "status": "settled",
-        "latestLedger": 6138458,
-        "ledger": 6138447,
-        "transaction": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f"
+        "latestLedger": 6400864,
+        "ledger": 6400853,
+        "transaction": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068"
       },
       "checkB": {
         "status": "not_settled",
-        "latestLedger": 6138458
+        "latestLedger": 6400864
       }
     },
     {
       "when": "thirteen ledgers after",
       "a": {
-        "latestLedger": 6138470,
+        "latestLedger": 6400876,
         "present": true,
-        "lastModifiedLedgerSeq": 6138447,
-        "liveUntilLedgerSeq": 6139166
+        "lastModifiedLedgerSeq": 6400853,
+        "liveUntilLedgerSeq": 6401572
       },
       "b": {
-        "latestLedger": 6138470,
+        "latestLedger": 6400876,
         "present": false,
         "lastModifiedLedgerSeq": null,
         "liveUntilLedgerSeq": null
       },
       "checkA": {
         "status": "settled",
-        "latestLedger": 6138470,
-        "ledger": 6138447,
-        "transaction": "e49272f663b208a182d6e447ec5142633f7dcc90461757cd018ffeb8b3d0d16f"
+        "latestLedger": 6400876,
+        "ledger": 6400853,
+        "transaction": "5338d2a9049086890d5dc1d5eaa39cb49e46909e801f71a2eb27974f0a996068"
       },
       "checkB": {
         "status": "not_settled",
-        "latestLedger": 6138470
+        "latestLedger": 6400876
       }
     }
   ],
   "lookupByNonce": {
-    "ledger": 6138447,
-    "transactionsInLedger": 11,
+    "ledger": 6400853,
+    "transactionsInLedger": 28,
     "matchesA": true,
-    "oldestLedger": 6017511,
-    "latestLedger": 6138470
+    "oldestLedger": 6279917,
+    "latestLedger": 6400876
   },
   "health": {
     "status": "healthy",
-    "latestLedger": 6138470,
-    "latestLedgerCloseTime": "1796715999",
-    "oldestLedger": 6017511,
-    "oldestLedgerCloseTime": "1796111201",
+    "latestLedger": 6400876,
+    "latestLedgerCloseTime": "1798028038",
+    "oldestLedger": 6279917,
+    "oldestLedgerCloseTime": "1797423239",
     "ledgerRetentionWindow": 120960
   }
 }

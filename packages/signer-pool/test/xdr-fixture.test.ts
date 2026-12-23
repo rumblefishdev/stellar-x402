@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 
 // Recorded testnet XDR from protocol 29 (test/live/record-xdr-fixture.ts): a 0007 smoke-run
 // settlement in the delegated-bump shape, with the client's AddressV2 entry (CAP-71), and the
-// LedgerCloseMeta v2 of its ledger. It guards AD-14: we stay on @stellar/stellar-sdk 16.x and its
-// XDR accessor API, and that version must keep parsing what the network produces.
+// LedgerCloseMeta v2 of its ledger. It guards AD-14: we are on @stellar/stellar-sdk 17.x and read
+// XDR as it has it, and that version must keep parsing what the network produces.
 const dir = new URL("./fixtures/protocol-29/", import.meta.url);
 const fixture = JSON.parse(readFileSync(new URL("transaction.json", dir), "utf8")) as {
   hash: string;

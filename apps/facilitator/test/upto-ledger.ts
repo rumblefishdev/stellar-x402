@@ -26,15 +26,20 @@ export function accountEntry(holder: string, balance: bigint, seq = "1"): xdr.Le
   );
 }
 
-export function trustlineEntry(holder: string, balance: bigint, asset: Asset) {
+export function trustlineEntry(
+  holder: string,
+  balance: bigint,
+  asset: Asset,
+  { limit = 1_000_000_000_000n, flags = 1 } = {},
+) {
   return ledgerEntry(
     xdr.LedgerEntryData.trustline(
       new xdr.TrustLineEntry({
         accountId: Keypair.fromPublicKey(holder).xdrAccountId(),
         asset: asset.toTrustLineXDRObject(),
         balance: xdr.Int64.fromString(balance.toString()),
-        limit: xdr.Int64.fromString("1000000000000"),
-        flags: 1,
+        limit,
+        flags,
         ext: xdr.TrustLineEntryExt.v0(),
       }),
     ),

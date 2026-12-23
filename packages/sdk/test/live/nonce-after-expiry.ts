@@ -30,7 +30,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { PaymentRequirements } from "@x402/core/types";
-import { createEd25519Signer } from "@x402/stellar";
+import { createEd25519Signer, getAddressCredentials } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { checkPayment, type SentPayment } from "../../src/buyer/index.js";
 
@@ -74,10 +74,8 @@ async function sign() {
   const op = tx.operations[0] as Operation.InvokeHostFunction;
   const auth = op.auth ?? [];
   if (auth.length !== 1) throw new Error(`expected one auth entry, got ${auth.length}`);
-  const credentials = xdr.expectUnionVariant(
-    auth[0]!.credentials,
-    "sorobanCredentialsAddress",
-  ).address;
+  const credentials = getAddressCredentials(auth[0]!.credentials);
+  if (!credentials) throw new Error(`no address credentials: ${auth[0]!.credentials.type}`);
   return {
     op,
     signedAt,

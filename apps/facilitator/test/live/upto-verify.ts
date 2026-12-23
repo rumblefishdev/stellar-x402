@@ -10,7 +10,8 @@
  * for the fee account in facilitator-delegated mode, recording in self-managed mode, then the
  * balance check. The cases below go through it on the XLM SAC.
  *
- * 1. A facilitator-delegated payment: valid, and the simulation passes.
+ * 1. A facilitator-delegated payment, with either kind of address credentials: valid, and the
+ *    simulation passes.
  * 2. A self-managed payment, the seller as receiver authorizer: valid.
  * 3. `/settle` is `upto-settle.ts`'s.
  * 4. A multisig payer (master key weight 0, signers of weight 2 and 1, medium threshold 3): both
@@ -144,8 +145,6 @@ const apiKey = await registeredKey(facilitatorServer.stores, `operator:${keyName
 /** Runs the operator's `keys` commands on the same database. */
 const keys = (...argv: string[]) =>
   keysMain(argv, { DATABASE_URL: process.env.DATABASE_URL, NETWORK: network }, () => {});
-// `/verify` takes a facilitator-delegated payment only for a payTo its owner is linked to.
-await keys("link", keyName, seller.publicKey());
 
 const requirementsFor = (receiverAuthorizer: string): PaymentRequirements => ({
   scheme: "upto",
@@ -178,9 +177,13 @@ async function termsNow(from: string, overrides: Partial<UptoTerms> = {}): Promi
   };
 }
 
-const unsigned = (address: string, invocation: xdr.SorobanAuthorizedInvocation) =>
+const unsigned = (
+  address: string,
+  invocation: xdr.SorobanAuthorizedInvocation,
+  kind: "sorobanCredentialsAddress" | "sorobanCredentialsAddressV2" = "sorobanCredentialsAddress",
+) =>
   new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
+    credentials: xdr.SorobanCredentials[kind](
       new xdr.SorobanAddressCredentials({
         address: new Address(address).toScAddress(),
         nonce: xdr.Int64.fromString(
@@ -333,11 +336,27 @@ async function run(
 
 try {
   log(`close time ${closeSeconds} s; proxy ${proxy}`);
+  // `/verify` takes a facilitator-delegated payment only for a payTo its owner is linked to.
+  await keys("link", keyName, seller.publicKey());
 
   log("1: a facilitator-delegated payment");
   const t1 = await termsNow(client.publicKey());
   const e1 = await signedBy(t1, client);
   await run("delegated, valid", t1, e1, "valid", delegated, true);
+  const t1b = await termsNow(client.publicKey());
+  await run(
+    "delegated, AddressV2 credentials",
+    t1b,
+    await authorizeEntry(
+      unsigned(t1b.from, clientInvocation(proxy, t1b), "sorobanCredentialsAddressV2"),
+      client,
+      t1b.allowanceExpirationLedger,
+      Networks.TESTNET,
+    ),
+    "valid",
+    delegated,
+    true,
+  );
 
   log("2: a self-managed payment");
   const t2 = await termsNow(client.publicKey(), { receiverAuthorizer: seller.publicKey() });
@@ -442,9 +461,15 @@ try {
   log(`${passed} of ${cases.length} passed`);
   if (passed !== cases.length) process.exitCode = 1;
 } finally {
-  await keys("unlink", seller.publicKey());
   await facilitatorServer.close();
   await searchModel.stop();
   openbao.close();
   await http.close();
+  // Last, and a failure is logged, not thrown: the run's own result stands.
+  try {
+    await keys("unlink", seller.publicKey());
+  } catch (error) {
+    log(`keys unlink ${seller.publicKey()} failed: ${String(error)}`);
+    process.exitCode = 1;
+  }
 }

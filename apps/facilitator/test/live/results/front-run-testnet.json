@@ -1,41 +1,41 @@
 {
   "network": "stellar:testnet",
-  "ranAt": "2026-11-04T08:58:06.980Z",
-  "owner": "GDP6RE2JI64EOF4KJUTOJRVNSQUOBCHGO4Q4EK76FP7DIR5TORWHXG7T",
+  "ranAt": "2026-12-23T12:12:34.643Z",
+  "owner": "GD4GJKKYZ5CZP25GMG3KSFAGNS75XUOX4X6DMJAFBVRF4YOON2EM6AB3",
   "cases": [
     {
       "kind": "wasm",
-      "token": "CBWBB6VQWIMFVEOBY23U3Q2JRUVF4HC7CV2UESKNK2H5U65LAAYTGWGB",
-      "wallet": "CBGOSKWQ54AZO7GYBYJJF5RKXYA52KQNWBE7ENH6TCNSDBD6VSGX44N6",
+      "token": "CD4ILIUG7AI7ACWWTGHLE223NUFEKZXRRVOPGOTUYHEFCXI3MAT2BCLE",
+      "wallet": "CBR6CVZHOCPX4I2C3CC7OBUE7O6COLRB5FDYDLHEGB34RVC2BV4Z6FOC",
       "frontRun": {
-        "hash": "37815fda7c8284b6efcde7820eae4da711b9ae7a1ee25e6120f513c24e2fc188",
+        "hash": "418b69c905be585d445a76e91008b584c2d88e03bc06a0573e06c76ffa20e7bf",
         "status": "SUCCESS",
-        "ledger": 5551814
+        "ledger": 6400860
       },
       "ours": {
-        "hash": "39f63dd4dbf48f6404f3d7c57def5af96d42fc751ae0db96a71eed1dce8b9927",
+        "hash": "7cf2d4df38c9c4d93fa1b4ebb09e42d2f717612921e541775f3ed0fee579c847",
         "status": "FAILED",
-        "ledger": 5551815,
-        "feeCharged": "7546",
+        "ledger": 6400861,
+        "feeCharged": "7526",
         "failureCause": {
           "opCode": "invokeHostFunctionTrapped",
           "error": {
             "type": "sceAuth",
             "code": "scecExistingValue"
           },
-          "contract": "CBWBB6VQWIMFVEOBY23U3Q2JRUVF4HC7CV2UESKNK2H5U65LAAYTGWGB",
-          "data": ["CBGOSKWQ54AZO7GYBYJJF5RKXYA52KQNWBE7ENH6TCNSDBD6VSGX44N6"]
+          "contract": "CD4ILIUG7AI7ACWWTGHLE223NUFEKZXRRVOPGOTUYHEFCXI3MAT2BCLE",
+          "data": ["CBR6CVZHOCPX4I2C3CC7OBUE7O6COLRB5FDYDLHEGB34RVC2BV4Z6FOC"]
         },
         "errorEvents": [
           {
             "type": "diagnostic",
-            "contract": "CBWBB6VQWIMFVEOBY23U3Q2JRUVF4HC7CV2UESKNK2H5U65LAAYTGWGB",
+            "contract": "CD4ILIUG7AI7ACWWTGHLE223NUFEKZXRRVOPGOTUYHEFCXI3MAT2BCLE",
             "error": "sceAuth",
             "code": "scecExistingValue"
           },
           {
             "type": "diagnostic",
-            "contract": "CBWBB6VQWIMFVEOBY23U3Q2JRUVF4HC7CV2UESKNK2H5U65LAAYTGWGB",
+            "contract": "CD4ILIUG7AI7ACWWTGHLE223NUFEKZXRRVOPGOTUYHEFCXI3MAT2BCLE",
             "error": "sceAuth",
             "code": "scecExistingValue"
           }
@@ -45,31 +45,31 @@
     },
     {
       "kind": "sac",
-      "token": "CBR4YBXVOYW6L3VIBA4OXVXBGPQNVVVOTPR4GHMQR4PBLI4VD3MNQEBZ",
-      "wallet": "CBGOSKWQ54AZO7GYBYJJF5RKXYA52KQNWBE7ENH6TCNSDBD6VSGX44N6",
+      "token": "CDM66LOMTLAVOO2MFWXA7GALLQYMMSBEDQ7MROYD2HE5ZUHJRYSWHZHA",
+      "wallet": "CBR6CVZHOCPX4I2C3CC7OBUE7O6COLRB5FDYDLHEGB34RVC2BV4Z6FOC",
       "frontRun": {
-        "hash": "d789aba373474ddaa1fcfab2d264e9ae502807a0a5c6fcd1c52cfde24c81b8cf",
+        "hash": "4ca4db02a1982a79a1e5bcf54f3d0b7323a7133620f62988926278ab47efd603",
         "status": "SUCCESS",
-        "ledger": 5551820
+        "ledger": 6400862
       },
       "ours": {
-        "hash": "401016df03d0cf1fe1e828ae4b28156b3b46bdb61f8a64b100d9fdefb59ca0d0",
+        "hash": "6bcc4032e993e0817359a34f24b0cf40201e2c654b9914845d24e3b989871392",
         "status": "FAILED",
-        "ledger": 5551821,
-        "feeCharged": "5819",
+        "ledger": 6400863,
+        "feeCharged": "5814",
         "failureCause": {
           "opCode": "invokeHostFunctionTrapped",
           "error": {
             "type": "sceAuth",
             "code": "scecExistingValue"
           },
-          "contract": "CBR4YBXVOYW6L3VIBA4OXVXBGPQNVVVOTPR4GHMQR4PBLI4VD3MNQEBZ",
-          "data": ["CBGOSKWQ54AZO7GYBYJJF5RKXYA52KQNWBE7ENH6TCNSDBD6VSGX44N6"]
+          "contract": "CDM66LOMTLAVOO2MFWXA7GALLQYMMSBEDQ7MROYD2HE5ZUHJRYSWHZHA",
+          "data": ["CBR6CVZHOCPX4I2C3CC7OBUE7O6COLRB5FDYDLHEGB34RVC2BV4Z6FOC"]
         },
         "errorEvents": [
           {
             "type": "diagnostic",
-            "contract": "CBR4YBXVOYW6L3VIBA4OXVXBGPQNVVVOTPR4GHMQR4PBLI4VD3MNQEBZ",
+            "contract": "CDM66LOMTLAVOO2MFWXA7GALLQYMMSBEDQ7MROYD2HE5ZUHJRYSWHZHA",
             "error": "sceAuth",
             "code": "scecExistingValue"
           }

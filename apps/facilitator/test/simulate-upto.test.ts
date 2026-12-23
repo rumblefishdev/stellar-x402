@@ -749,6 +749,18 @@ describe("balanceProblem", () => {
     expect(balanceProblem(changes, expected(t))).toMatch("another asset");
   });
 
+  it.each([
+    ["flags", { flags: 0 }],
+    ["limit", { limit: 1n }],
+  ])("refuses a trustline whose %s changes along with its balance", (_, change) => {
+    const t = terms({ token: USDC });
+    const changes = [
+      updated(trustlineEntry(t.from, 5_000n), trustlineEntry(t.from, 5_000n - MAX)),
+      updated(trustlineEntry(t.to, 0n), anyTrustline(t.to, MAX, USDC_ASSET, change)),
+    ];
+    expect(balanceProblem(changes, expected(t))).toMatch("other than its balance");
+  });
+
   it("accepts a C payTo's balance entry, created by the payment", () => {
     const t = terms({ token: USDC, to: StrKey.encodeContract(Buffer.alloc(32, 9)) });
     const changes = [

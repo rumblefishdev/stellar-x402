@@ -1,25 +1,37 @@
 {
-  "run": "2026-12-23T10:42:16.520Z",
+  "run": "2026-12-23T12:12:25.022Z",
   "network": "stellar:testnet",
   "proxy": "CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X",
   "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "ledgerCloseSeconds": 5,
   "accounts": {
-    "facilitator": "GBOVRZT6LQDPI3QC4HBW7M7BCQYOVUFAGWMMRYDKWYWPP2CSFC43VKFI",
-    "client": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM",
-    "seller": "GBMCH7JQLFEWXEGEDUEEDYRCBQG72MBAY5HY3IKPAT55QT7MYVRA2ZM2",
-    "multisig": "GBYQAT6YYUHDAKXNODJ2GA7UMLZ2SXRTENK7RWZUKK6WBNXRJP3AOL4Q",
-    "multisigSetup": "9cd65a2cda23a9e6ad552116a677e761facd8c56b6e061f56587151c83c4a9df"
+    "facilitator": "GB5VWOQNCWENKP4ZXPU4IFL7H6IU67ILPDRQENXSWO2UWJS2MKLZIL5I",
+    "client": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C",
+    "seller": "GBIIZCZRWWLX65HDPLCBO5UEJHFIB27C7H5FGMN6B733JIBP3U462RJP",
+    "multisig": "GCB4ERTGLCATSMYRN36AOZY4GIIDIKH3ED4YBEJQUYZ5ST6BUKIU2U2I",
+    "multisigSetup": "3348706cbc5c136aca129c984b5d013f3ea3f4dac370e48dfd4802df6aa3adc9"
   },
-  "passed": 9,
-  "total": 9,
+  "passed": 10,
+  "total": 10,
   "cases": [
     {
       "name": "delegated, valid",
       "expected": "valid",
       "verify": {
         "isValid": true,
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
+      },
+      "chain": {
+        "simulation": "success"
+      },
+      "pass": true
+    },
+    {
+      "name": "delegated, AddressV2 credentials",
+      "expected": "valid",
+      "verify": {
+        "isValid": true,
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "chain": {
         "simulation": "success"
@@ -31,7 +43,7 @@
       "expected": "valid",
       "verify": {
         "isValid": true,
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "pass": true
     },
@@ -40,7 +52,7 @@
       "expected": "valid",
       "verify": {
         "isValid": true,
-        "payer": "GBYQAT6YYUHDAKXNODJ2GA7UMLZ2SXRTENK7RWZUKK6WBNXRJP3AOL4Q"
+        "payer": "GCB4ERTGLCATSMYRN36AOZY4GIIDIKH3ED4YBEJQUYZ5ST6BUKIU2U2I"
       },
       "chain": {
         "simulation": "success"
@@ -54,7 +66,7 @@
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
         "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
-        "payer": "GBYQAT6YYUHDAKXNODJ2GA7UMLZ2SXRTENK7RWZUKK6WBNXRJP3AOL4Q"
+        "payer": "GCB4ERTGLCATSMYRN36AOZY4GIIDIKH3ED4YBEJQUYZ5ST6BUKIU2U2I"
       },
       "chain": {
         "simulation": "failed",
@@ -69,7 +81,7 @@
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
         "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
-        "payer": "GBYQAT6YYUHDAKXNODJ2GA7UMLZ2SXRTENK7RWZUKK6WBNXRJP3AOL4Q"
+        "payer": "GCB4ERTGLCATSMYRN36AOZY4GIIDIKH3ED4YBEJQUYZ5ST6BUKIU2U2I"
       },
       "chain": {
         "simulation": "failed",
@@ -84,7 +96,7 @@
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_payload_missing_payer_signature",
         "invalidMessage": "the payer's signers don't reach its medium threshold, or a signature is invalid",
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "chain": {
         "simulation": "failed",
@@ -99,7 +111,7 @@
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_payload_auth_mismatch",
         "invalidMessage": "the entry doesn't match the requirements (token, payTo, receiver authorizer, maximum or approve)",
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "pass": true
     },
@@ -109,8 +121,8 @@
       "verify": {
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_signature_expiration_too_far",
-        "invalidMessage": "signatureExpirationLedger 6399836 differs from allowance_expiration_ledger 6399835",
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "invalidMessage": "signatureExpirationLedger 6400918 differs from allowance_expiration_ledger 6400917",
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "pass": true
     },
@@ -120,8 +132,8 @@
       "verify": {
         "isValid": false,
         "invalidReason": "invalid_upto_stellar_signature_expiration_too_far",
-        "invalidMessage": "allowance_expiration_ledger 6399935 is past ledger 6399847, the window's end",
-        "payer": "GDE7HAODNQ5I6HNQJC5KQGTUN63BO7P4QAYUU4ICWDFUCWIHUW44IJZM"
+        "invalidMessage": "allowance_expiration_ledger 6401017 is past ledger 6400929, the window's end",
+        "payer": "GCICANLDVMZ3X2OSIMWWOJUA2BY7X2SGKWCULS7SCFNCRRXIQROXGG3C"
       },
       "pass": true
     }
