@@ -238,6 +238,26 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
         return signed(entry);
       },
     ],
+    [
+      // The SDK decodes this address type, but `Address.fromScAddress` throws on it.
+      "an entry of the payTo as a muxed contract",
+      () => {
+        const entry = issued();
+        entry
+          .credentials()
+          .address()
+          .address(
+            xdr.ScAddress.fromXDR(
+              Buffer.concat([
+                Buffer.from([0, 0, 0, 5]), // SC_ADDRESS_TYPE_MUXED_CONTRACT
+                Buffer.alloc(8, 1), // its id
+                new Address(PAY_TO).toBuffer(),
+              ]),
+            ),
+          );
+        return signed(entry);
+      },
+    ],
     ["an AddressV2 entry of another payTo", () => signedV2(issued({ payTo: OTHER }))],
     ["an AddressV2 entry for another text", () => signedV2(issued({ text: `${TEXT}!` }))],
     [
