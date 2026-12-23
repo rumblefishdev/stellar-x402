@@ -116,6 +116,7 @@ describe.skipIf(FACILITATOR_URL !== DEPLOYED_FACILITATOR_URL)(
       const payer = await start(paying());
       expect((await payer.tools()).sort()).toEqual([
         "call_paid_http",
+        "call_paid_mcp_tool",
         "check_payment",
         "get_resource",
         "list_resources",

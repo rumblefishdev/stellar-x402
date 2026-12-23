@@ -97,8 +97,34 @@ search result of type `mcp` is as usable as an HTTP one.
 
 ## Acceptance Criteria
 
-- [ ] Given a paid MCP tool on testnet, when the agent calls it through the new tool, then it is
+- [x] Given a paid MCP tool on testnet, when the agent calls it through the new tool, then it is
       paid and answered, and the settlement transaction is returned
-- [ ] Given a price over the per-call limit or the remaining budget, then nothing is signed and the
+- [x] Given a price over the per-call limit or the remaining budget, then nothing is signed and the
       agent gets the same error code `call_paid_http` gives
-- [ ] Given 0137's search tool, then its description no longer says MCP tools can't be paid
+- [x] Given 0137's search tool, then its description no longer says MCP tools can't be paid
+
+## Implementation Notes
+
+- `createPayingToolCall` in `packages/sdk/src/buyer/tool.ts`: `createPayingFetch` for an MCP client's
+  `callTool`. The signing both share moved from `fetch.ts` to `pay.ts`.
+- `call_paid_mcp_tool` in `apps/mcp-local/src/pay-tool.ts`: Streamable HTTP through the guarded
+  fetch, one deadline, the daily budget of `call_paid_http`, and `quotedToolOffers` for the listing.
+- Tests: 19 in the SDK, 24 in the MCP server. Testnet, 2026-12-23 (`pnpm mcp:e2e`, E-29): a tool sold
+  with upstream's `@x402/mcp` wrapper was paid (`9d9238df…`), cataloged by our facilitator, and paid
+  again with its catalog item as the listing (`95536772…`); a third call was `over_budget`.
+
+## Design Decisions
+
+### Emerged
+
+1. **Our own paying call, not `wrapMCPClientWithPayment`.** Upstream's client refuses a whole 402
+   for one bad describing field, doesn't return the payment it signed, which `check_payment` needs,
+   and can sign a second payment in one call. Its wire format is kept, and the testnet seller is
+   upstream's own wrapper.
+2. **The SDK exports `createPayingToolCall`, not `startCall`.** A second payment refused on one
+   `startCall` gives the first one's amount back to the budget, though it was sent. The new call
+   makes one payment per `startCall`, so a caller can't get it wrong.
+3. **The SDK takes a `callTool` function** and depends on no MCP library.
+4. **A tool's own error is a result with `isError: true`**, not an error code: its text tells the
+   agent which argument was wrong. `call_paid_http` drops an error answer's body.
+5. **`get_resource` still previews HTTP only.** The limits and the listing hold an MCP tool's price.

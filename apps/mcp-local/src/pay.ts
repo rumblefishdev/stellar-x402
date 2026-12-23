@@ -25,27 +25,29 @@ export const CALL_PAID_HTTP_INPUT = z
   })
   .strict();
 
+export const LISTING_CHECK = z
+  .enum(["passed", "none"])
+  .describe(
+    "passed: the listing was for this call, and any payment was held to it; none: no " +
+      "listing, so only the limits held",
+  );
+
+export const PAYMENT = z.object({
+  transaction: z
+    .string()
+    .nullable()
+    .describe("Null when the seller sent no settlement it could show"),
+  network: z.string(),
+  asset: z.string(),
+  amount: z.string().describe("Paid, in the asset's smallest unit"),
+});
+
 export const CALL_PAID_HTTP_OUTPUT = {
   status: z.number(),
-  listingCheck: z
-    .enum(["passed", "none"])
-    .describe(
-      "passed: the listing was for this call, and any payment was held to it; none: no " +
-        "listing, so only the limits held",
-    ),
+  listingCheck: LISTING_CHECK,
   contentType: z.string().nullable(),
   body: z.string(),
-  payment: z
-    .object({
-      transaction: z
-        .string()
-        .nullable()
-        .describe("Null when the seller sent no settlement it could show"),
-      network: z.string(),
-      asset: z.string(),
-      amount: z.string().describe("Paid, in the asset's smallest unit"),
-    })
-    .optional(),
+  payment: PAYMENT.optional(),
 };
 
 export interface PaymentConfig {
@@ -98,7 +100,11 @@ function dailyDatabaseFailed(error: unknown): ToolError {
  * buyer shares. The day's spending is read and the amount recorded in one transaction, so processes
  * paying at the same moment never pass the day together.
  */
-function dailyBudget(dir: string, log: (message: string) => void): BudgetStore {
+export function dailyBudget(
+  tool: string,
+  dir: string,
+  log: (message: string) => void,
+): BudgetStore {
   return {
     count(entry, amount, daily) {
       try {
@@ -112,9 +118,7 @@ function dailyBudget(dir: string, log: (message: string) => void): BudgetStore {
         refundDaily(dir, entry, amount);
       } catch (refundError) {
         // The amount stays counted for today: too strict, never too loose.
-        log(
-          `call_paid_http: could not give back ${amount} to the daily budget (${String(refundError)})`,
-        );
+        log(`${tool}: could not give back ${amount} to the daily budget (${String(refundError)})`);
       }
     },
   };
@@ -141,11 +145,11 @@ const NOT_WITHOUT_LISTING =
   "pay the seller's new terms.";
 
 /**
- * The tool error for what the SDK's paying fetch threw, or `undefined` when it is not the SDK's: a
+ * The tool error for what the SDK's paying call threw, or `undefined` when it is not the SDK's: a
  * seller-fetch refusal before any payment passes through it unchanged. The code and the message
  * are the SDK's; what a seller or a library wrote (`cause`) goes to the log only.
  */
-function paymentToolError(error: unknown, deadline: AbortSignal): ToolError | undefined {
+export function paymentToolError(error: unknown, deadline: AbortSignal): ToolError | undefined {
   // A payment signed after the deadline is never sent: the SDK gives the amount back and throws
   // the deadline's own reason. A refusal, not a payment of unknown outcome.
   if (deadline.aborted && error === deadline.reason) {
@@ -204,7 +208,7 @@ export async function callPaidHttp(
     network,
     rpcUrl: config.rpcUrl,
     assets: config.assets,
-    budget: dailyBudget(config.dailyDir, log),
+    budget: dailyBudget("call_paid_http", config.dailyDir, log),
     now: config.now,
     quoted,
     fetch: guardedFetch(limits, deadline),

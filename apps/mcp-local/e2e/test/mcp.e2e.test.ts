@@ -18,6 +18,7 @@ import "./get-resource.js";
 import "./refusals.js";
 import "./after-signing.js";
 import "./real-payments.js";
+import "./mcp-tool.js";
 import "./check-payment.js";
 
 beforeAll(setUp);
