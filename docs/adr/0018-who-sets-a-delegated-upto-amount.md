@@ -1,6 +1,6 @@
 # ADR 0018: Who may set the amount of a facilitator-delegated `upto` settlement
 
-- Status: proposed
+- Status: accepted (2026-12-23; decision 4's `stellar.toml` proof is not built)
 - Date: 2026-12-09 (task 0015), amended 2026-12-15 (task 0171: testnet requires an API key for
   every payment, so it keeps the check of decision 6 after mainnet opens)
 - Amended: 2026-12-18 (task 0015 slice 5): the facilitator, not the portal, issues the challenge

@@ -1371,7 +1371,7 @@ not here yet).
 
 **With facilitator-delegated `upto` on** (`UPTO_VERIFY`), a new fee account leaves the payments in
 flight unpaid: their clients signed for the old fee account as receiver authorizer, and the
-facilitator signs only for its current one (ADR 0017 decision 6 isn't built yet; 0015 slice 4
+facilitator signs only for its current one (ADR 0017 decision 6 isn't built yet, task 0212; 0015 slice 4
 decision 9). Don't rotate the fee account for a planned reason while delegated `upto` runs. After a
 theft there is no choice: the sellers of those payments ask their clients to pay again, after each
 payment's deadline. A seller's server reads `/supported` when it starts, so it offers the old fee

@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0201", "0202", "0205", "0206", "0211"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0201", "0202", "0205", "0206", "0211", "0212"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -161,6 +161,12 @@ history:
       checks). Left: `upto` in /supported on testnet with its request in openapi.json. 0178 and 0109
       are done, so what comes first is the testnet /verify with a C seller.
       related_tasks += 0201, 0202, 0211.
+  - date: "2026-12-23"
+    status: active
+    who: okarcz
+    note: >
+      ADRs 0017 and 0018 accepted. ADR 0017 decision 6, signing for a retired fee account, is task
+      0212, needed before delegated upto runs on mainnet. related_tasks += 0212.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -446,8 +452,8 @@ Decided by okarcz on 2026-12-16, before any code.
    rather than guess (ADR 0017 decision 5; was "503" until the review of #393, decision 2).
 9. **A retired receiver authorizer waits** (ADR 0017 decision 6). Slice 4 signs only for the
    current fee account, so the fee account must not be rotated while facilitator-delegated `upto`
-   runs: a rotation would leave payments in flight unpaid. This must be built before mainnet
-   (0171).
+   runs: a rotation would leave payments in flight unpaid. This must be built before delegated
+   `upto` runs on mainnet (0212).
 10. **Tests:** unit tests for each piece, and the live script gets the delegated cases: the
     client's own zero `/settle`, a stranger's `/settle` at the ceiling, and the owner's paid one.
     `/supported` still doesn't list `upto`.

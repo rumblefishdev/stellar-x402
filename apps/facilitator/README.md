@@ -813,7 +813,7 @@ the reopen if another transaction used it. Reconcile gives a reopened `claimed` 
 grace as a new claim, so a sweep doesn't end it while the call signs.
 
 Not yet: only the current fee account is signed for, so the fee account must not be rotated while
-delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
+delegated `upto` runs (decision 6 waits for task 0212, slice 4 decision 9). `upto` settlements stay out of the
 catalog (0200). A listing still holds every offer of the
 seller's own 402, `upto` ones included, whether the seed or an `exact` payment's check read it,
 and `scheme=upto` finds those. With the flag off, every `upto` payment is refused with
