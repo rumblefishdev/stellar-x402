@@ -843,6 +843,14 @@ Decided by okarcz on 2026-12-23, before any code.
    restart, and the public `/supported` shows its state. Rejected: a fixed value in `compose.yaml`.
 5. **It goes on only after a promotion and 0099's rehearsal,** which changes testnet's fee account
    twice (slice 4 decision 9). The `/supported` criterion is ticked then.
+6. **Switching it on takes one real payment** (code review, 2026-12-23): a small self-managed `upto`
+   payment through the public address, before the criterion is ticked. `upto-settle.ts` starts its
+   own facilitator, so it first needs an option to take an address. Rejected: only checking
+   `/supported` and `/health`.
+7. **While it is off, a payment already sent answers `unsupported_scheme` too** (code review,
+   2026-12-23), with no hash, though it may have landed. The runbook says so; the restart's drain
+   makes it rare. Rejected: `/settle` answering from its records while `upto` is off, a new path
+   through the settlement code.
 
 ## Decisions (the `C…` seller check at `/verify`)
 
@@ -883,9 +891,8 @@ Not run on testnet since stellar-sdk 17: a `C…` client paying a `G…` receive
 - [x] Before that, `/verify` accepts a self-managed `upto` payment with a `C…` seller on testnet
       (`upto-verify.ts` case 7, 2026-12-23, 15 of 15; an enforcing simulation agreed on each
       payment)
-- [ ] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request:
-      today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
-      the document can't send `upto`'s `authorization` and `receiverAuthorization`
+- [x] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request, so a
+      client built from the document can send `upto`'s `authorization` and `receiverAuthorization`
 - [x] In facilitator-delegated mode, `/settle` refuses a caller that doesn't own the offer's
       `payTo`, before it records anything; tests cover the client's own zero `/settle` and a
       stranger's `/settle` at the ceiling
