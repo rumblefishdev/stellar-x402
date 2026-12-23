@@ -139,7 +139,10 @@ function issuedCredentials(
 ): xdr.SorobanAddressCredentials | undefined {
   const credentials = addressCredentials(entry);
   if (!credentials) return undefined;
-  if (Address.fromScAddress(credentials.address()).toString() !== payTo) return undefined;
+  // Compared as XDR: `Address.fromScAddress` throws on a type it doesn't know, such as a muxed
+  // contract, which would answer 500 (second review of #416).
+  if (credentials.address().toXDR("base64") !== new Address(payTo).toScAddress().toXDR("base64"))
+    return undefined;
   return entry.rootInvocation().toXDR("base64") === proveInvocation(verifier, text).toXDR("base64")
     ? credentials
     : undefined;
