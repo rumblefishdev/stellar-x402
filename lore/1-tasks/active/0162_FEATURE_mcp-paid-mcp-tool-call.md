@@ -110,8 +110,8 @@ search result of type `mcp` is as usable as an HTTP one.
 - `call_paid_mcp_tool` in `apps/mcp-local/src/pay-tool.ts`: Streamable HTTP through the guarded
   fetch, one deadline, the daily budget of `call_paid_http`, and `quotedToolOffers` for the listing.
 - Tests: 19 in the SDK, 24 in the MCP server. Testnet, 2026-12-23 (`pnpm mcp:e2e`, E-29): a tool sold
-  with upstream's `@x402/mcp` wrapper was paid (`25849a1d…`), cataloged by our facilitator, and paid
-  again with its catalog item as the listing (`48c72d9d…`); a third call was `over_budget`.
+  with upstream's `@x402/mcp` wrapper was paid (`9d9238df…`), cataloged by our facilitator, and paid
+  again with its catalog item as the listing (`95536772…`); a third call was `over_budget`.
 
 ## Design Decisions
 
