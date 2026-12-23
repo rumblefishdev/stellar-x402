@@ -118,7 +118,7 @@ const tx = new TransactionBuilder(new Account(from, source.sequence), {
   .addOperation(Operation.payment({ destination: to, asset: Asset.native(), amount: xlm(amount) }))
   .setTimeout(TIMEOUT_SECONDS)
   .build();
-const hash = tx.hash();
+const hash = Buffer.from(tx.hash());
 
 console.log(`hash     ${hash.toString("hex")}`);
 console.log(`valid for ${TIMEOUT_SECONDS} s. In the drill's shell, run:`);
@@ -149,11 +149,9 @@ function refused(code: string): never {
 }
 
 const sent = await server.sendTransaction(tx);
-if (sent.status === "ERROR" && sent.errorResult) refused(sent.errorResult.result().switch().name);
+if (sent.status === "ERROR" && sent.errorResult) refused(sent.errorResult.result.type);
 if (sent.status !== "PENDING" && sent.status !== "DUPLICATE")
-  fail(
-    `sendTransaction answered ${sent.status}: ${sent.errorResult?.result().switch().name ?? ""}`,
-  );
+  fail(`sendTransaction answered ${sent.status}: ${sent.errorResult?.result.type ?? ""}`);
 
 const deadline = Date.now() + (TIMEOUT_SECONDS + 30) * 1000;
 for (;;) {
@@ -162,8 +160,7 @@ for (;;) {
     if (refusal) fail(`NOT refused: the old key still signs for ${from} (${hash.toString("hex")})`);
     break;
   }
-  if (got.status === rpc.Api.GetTransactionStatus.FAILED)
-    refused(got.resultXdr.result().switch().name);
+  if (got.status === rpc.Api.GetTransactionStatus.FAILED) refused(got.resultXdr.result.type);
   if (Date.now() > deadline)
     fail(`no result for ${hash.toString("hex")} past its time bound: check it on chain`);
   await new Promise((resolve) => setTimeout(resolve, 1_000));
