@@ -825,6 +825,8 @@ throwaway `test-wallet` and the canonical verifier.
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
+- [ ] Before that, `/verify` accepts a self-managed `upto` payment with a `C…` seller on testnet:
+      the live scripts use `G…` sellers only, and unit tests alone cover the `C…` one (0192)
 - [ ] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request:
       today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
       the document can't send `upto`'s `authorization` and `receiverAuthorization`

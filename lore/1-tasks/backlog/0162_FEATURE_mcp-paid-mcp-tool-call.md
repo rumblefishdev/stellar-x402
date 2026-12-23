@@ -53,7 +53,7 @@ search result of type `mcp` is as usable as an HTTP one.
   `examples/mcp-metered`, after `upto` settlement (0015)". 0015 is still active, but a tool with a
   fixed (`exact`) price does not need `upto`, so this task does not wait for it.
   `examples/mcp-metered` is still a placeholder, and no other task needs it now.
-- Upstream `@x402/mcp` 2.31.0, already in the lockfile, has a paying client
+- Upstream `@x402/mcp` 2.35.0, already in the lockfile, has a paying client
   (`wrapMCPClientWithPayment(mcpClient, x402Client)`). Only `examples/mcp-metered` depends on it;
   `apps/mcp-local` would add it.
 - 0137's search tool description says MCP tools are listed but not paid
@@ -65,6 +65,9 @@ search result of type `mcp` is as usable as an HTTP one.
   `wrapMCPClientWithPayment` takes (`startCall(config).client` is an `x402Client`). `/buyer` exports
   the paying fetch built on it, not `startCall`; 0163 exports the client itself when this task
   starts, so the limits here are the same code.
+- One `startCall` must make one payment (0192). From `@x402/core` 2.35 the failure hook also runs when
+  the hook before signing throws, so a second payment refused on the same call would give the first
+  one's amount back to the budget, though it was sent. The MCP client's corrective retry can do that.
 - The facilitator's tests already have an MCP seller (`apps/facilitator/test/mcp-seller.ts`, from
   0063), with one tool, `weather`. It answers the 402 terms as upstream does, for the cataloger's
   check, but never verifies or settles a payment, so the test seller below starts from it and adds
