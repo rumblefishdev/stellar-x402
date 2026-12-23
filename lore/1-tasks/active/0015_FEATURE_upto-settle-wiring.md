@@ -673,6 +673,11 @@ Decided by okarcz on 2026-12-23, while rebasing #407 onto develop after #370 (01
 3. **`/settle`'s special case for facilitator-delegated `upto` on testnet is gone** with #370:
    every testnet payment needs a key, so slice 4 decision 4's rule in `admit` (`delegatedUpto`) has
    nothing left to do. The owner check in `/settle` doesn't change.
+4. **Slice 5 decision 7's last sentence no longer holds** ("After 0171, testnet links only for
+   operator keys"). It followed 0171's earlier plan, the portal moving to mainnet's database. #370
+   went the other way: the portal writes testnet's registry, so a seller's own key links on
+   testnet, and mainnet has only operator keys until both networks share a registry (0196). The
+   decision itself stands: both routes need a key on both networks.
 
 ## Decisions (slice 5 PR 2, the C account's proof)
 
