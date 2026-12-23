@@ -108,3 +108,6 @@ proposal describes is complete.
 3. **`listLocal` is an option**, so that a seller can check a server on its machine.
 4. **The SDK moves to zod 4.** The catalog's code extends `@x402/core`'s zod 4 schemas, and fields
    of zod 3 in them throw on every parse (0145).
+5. **`not_https` for a public `http://` URL** (review of #428), the facilitator's word for it. It
+   applies that rule only when it asks the seller, after the payment, so `listingFromSeller` doesn't
+   know it. `listLocal` doesn't lift it: that option opens local hosts only.

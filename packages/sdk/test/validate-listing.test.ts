@@ -97,11 +97,40 @@ describe("validateListing", () => {
     expect(inCatalog).toMatchObject({ ok: false, reason });
   });
 
+  // The facilitator refuses this URL only when it asks the seller, after the payment.
+  it.each([false, true])(
+    "refuses a public http URL as not_https, a proxy's scheme left in the terms (listLocal %s)",
+    (listLocal) => {
+      const paymentRequired = terms({ resource: { url: "http://api.example.com/weather" } });
+      expect(validateListing(paymentRequired, { network, payTo, listLocal })).toEqual({
+        ok: false,
+        reason: "not_https",
+        detail: "http://api.example.com/weather",
+      });
+    },
+  );
+
+  it("says in detail what is too large, and which field of an offer is missing", () => {
+    expect(check(terms({ accepts: Array(9).fill(offer) }))).toEqual({
+      ok: false,
+      reason: "too_large",
+      detail: "accepts",
+    });
+    expect(check(terms({ accepts: [{ ...offer, amount: undefined }] }))).toMatchObject({
+      detail: expect.stringContaining("amount"),
+    });
+  });
+
   it.each([
     ["nothing", undefined],
     ["text", "402"],
     ["no resource", terms({ resource: undefined })],
     ["an offer without an amount", terms({ accepts: [{ ...offer, amount: undefined }] })],
+    [
+      "a malformed offer on another network",
+      terms({ accepts: [offer, { ...offer, network: "eip155:8453", amount: undefined }] }),
+    ],
+    ["version 1", terms({ x402Version: 1 })],
   ])("answers unreadable_402 for %s, as the facilitator's own check does", (_, paymentRequired) => {
     expect(check(paymentRequired)).toMatchObject({ ok: false, reason: "unreadable_402" });
   });
