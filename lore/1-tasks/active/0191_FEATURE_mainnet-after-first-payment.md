@@ -121,7 +121,11 @@ client IP").
 - [ ] On a server where testnet's project never started, the tunnel starts and reaches the router
 - [ ] The tunnel shares no network with testnet's facilitator, the portal shares only `db` with it, and
       the portal can't reach the router
-- [ ] Mainnet's alarms were each fired once
+- [ ] Mainnet's alarms were each fired once (2026-12-23: both `uptime` alarms, `facilitator-silent` and
+      `target-down` by a stop of mainnet; `balance-low`, `balance-critical` and `watch-silent` by
+      set-alarm-state; docs/monitoring.md, Drills. Left: the rules on a gauge or a counter, fired on
+      2026-11-25 with a drill network only)
 - [ ] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
-      facilitator or search model of either fires its own
+      facilitator or search model of either fires its own (2026-12-23: a stopped mainnet fired its own
+      alarms and none of testnet's; testnet's stop and the search models are left)
 - [ ] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
