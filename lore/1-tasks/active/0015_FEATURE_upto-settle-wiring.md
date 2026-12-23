@@ -836,6 +836,29 @@ Decided by okarcz on 2026-12-23, before any code.
 2. **The `upto` kind's `extra` follows the spec** ("Receiver Authorizer Modes"):
    `areFeesSponsored: true`, as for `exact`, and `receiverAuthorizer`, the fee account.
 
+## Decisions (the `C…` seller check at `/verify`)
+
+Decided by okarcz on 2026-12-23, before any code.
+
+1. **One contract is payTo and receiver authorizer,** the usual smart-wallet seller: a `test-wallet`
+   on testnet, as case 7 of `upto-verify.ts`. Rejected: a second payment with a `G…` payTo.
+2. **An enforcing simulation confirms a "valid" answer,** with the wallet's own signature on the
+   seller's part; nothing is sent. `/verify` only records here and checks no seller signature.
+   Rejected: `/verify`'s answer alone, and a real settlement (0146's testnet run).
+3. **Two refusals:** a stranger's signature for the client, which recording doesn't check (so
+   `checkUpto`'s own check refuses it, before any simulation), and a `C…` client, refused on purpose
+   until 0146. The chain isn't asked about the second: it may accept a payment `/verify` can't
+   check.
+4. **Two more cases after the code review** (2026-12-23), since only the valid payment had reached
+   the recording simulation: a client that can't pay the maximum, refused by that simulation, and a
+   payment with `AddressV2` credentials to the wallet once it holds XLM. A contract seller's first
+   payment costs more, a resource fee of 235,395 stroops against 25,822 once it holds the token:
+   it creates the wallet's balance entry. Every case the chain accepts must also fit
+   `UPTO_MAX_FEE_STROOPS`, which `/verify` doesn't check for a `C…` seller.
+
+Not run on testnet since stellar-sdk 17: a `C…` client paying a `G…` receiver authorizer (last in the
+2026-12-14 spike, slice 2 decision 5).
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
@@ -849,8 +872,9 @@ Decided by okarcz on 2026-12-23, before any code.
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
-- [ ] Before that, `/verify` accepts a self-managed `upto` payment with a `C…` seller on testnet:
-      the live scripts use `G…` sellers only, and unit tests alone cover the `C…` one (0192)
+- [x] Before that, `/verify` accepts a self-managed `upto` payment with a `C…` seller on testnet
+      (`upto-verify.ts` case 7, 2026-12-23, 15 of 15; an enforcing simulation agreed on each
+      payment)
 - [ ] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request:
       today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
       the document can't send `upto`'s `authorization` and `receiverAuthorization`
