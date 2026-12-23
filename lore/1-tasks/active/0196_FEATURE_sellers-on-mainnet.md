@@ -139,9 +139,15 @@ Moved from 0171:
   raises none for an account at its own limit, by design (`budget-nearing` in `docs/monitoring.md`).
 - Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
   one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
-  the facilitator can still send the payment. And the sellers' account is on `basic`, 10,000
+  the facilitator can still send the payment. And each of our two sellers is on `basic` there, 10,000
   payments a month (the owner, 2026-12-23): on `free` its
   sales stop after 1,000 payments a month, which a buyer can use up for 1 USDC (ADR 0007).
+- Before that payment too, mainnet's registry gets the rows of our two sellers' keys,
+  `operator:prices-api` and `operator:sorobanscan-explorer`, copied from testnet's: one key works on
+  both networks, and until the common registry exists mainnet doesn't know them. `keys.js issue` would
+  make other keys. Compare each row's hash with the key in its seller's secret first.
+- The sellers' alarm also warns when an account passes 80% of its month's payments, before its sales
+  stop. The facilitator skips single accounts there today.
 - Pay each route once after its release, since the catalog lists a route only after a payment.
 - Still open: the repo skill for the next seller's move, and the Prices API's three listings in
   testnet's catalog, which outlive its move because nothing deletes a listing.
