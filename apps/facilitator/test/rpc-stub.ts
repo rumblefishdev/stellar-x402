@@ -22,6 +22,8 @@ export const hardened = (facilitator: string): StubAccount => ({
  * `getNetwork` with `passphrase`, `getLedgerEntries` for `accounts` (any other account, and any
  * key not an account's, such as the UptoProxy's or the link verifier's, doesn't exist), and every
  * other method with a 503. `reads` lists each account read, in order.
+ *
+ * `getLatestLedger` answers too, with a ledger closed now (0049).
  */
 export async function rpcStub(
   accounts: Record<string, StubAccount>,
@@ -44,6 +46,10 @@ export async function rpcStub(
         );
         return;
       }
+      if (method === "getLatestLedger") {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result: latestLedger() }));
+        return;
+      }
       if (method !== "getLedgerEntries") {
         res.writeHead(503).end();
         return;
@@ -59,6 +65,16 @@ export async function rpcStub(
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
+
+/** A `getLatestLedger` result: ledger 100, closed now, with an empty header and metadata. */
+export const latestLedger = () => ({
+  id: "0".repeat(64),
+  sequence: 100,
+  protocolVersion: 23,
+  closeTime: String(Math.floor(Date.now() / 1000)),
+  headerXdr: Buffer.alloc(324).toString("base64"),
+  metadataXdr: Buffer.alloc(412).toString("base64"),
+});
 
 /** A `getLedgerEntries` result for these keys: an entry for each of `accounts`, none for others. */
 export function ledgerEntries(keys: string[], accounts: Record<string, StubAccount>) {

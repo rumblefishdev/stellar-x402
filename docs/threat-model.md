@@ -322,7 +322,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   authorization.
 - **Mitigation:** For `exact`, `/verify` is advisory: `/settle` simulates again through
   `FallbackRpc` before it submits, and AD-6 refuses a nonce already used. The probe only returns to
-  `RPC_URLS[0]` when it isn't lagging, and `verified` names the URL that answered, so false answers
+  `RPC_URLS[0]` when it isn't lagging, a latest ledger over 15 s old counts as a failure, and `verified` names the URL that answered, so false answers
   can be traced to it.
 - **Residual risk:** A seller that serves on `/verify`'s answer alone, without `/settle`, can serve
   a payment that never settles. For `upto` (0015) `/verify` carries more weight, so its rules must

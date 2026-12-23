@@ -155,7 +155,8 @@ describe("pipelining", () => {
       submitter.submit(call(), { maxLedger }),
     ]);
     expect(results.map((r) => r.status)).toEqual(["success", "success"]);
-    expect(innerSeqs(fake)).toEqual(["1001", "1002"]);
+    // The first was not found for 5 ledgers, so it is sent again (0049).
+    expect(innerSeqs(fake)).toEqual(["1001", "1001", "1002"]);
     expect(submitter.stats().preparedAhead).toEqual({ used: 1, rebuilt: 0 });
   });
 
@@ -172,7 +173,8 @@ describe("pipelining", () => {
     });
     const results = await Promise.all([submitter.submit(call()), submitter.submit(call())]);
     expect(results.map((r) => r.status)).toEqual(["success", "success"]);
-    expect(innerSeqs(fake)).toEqual(["1001", "1002"]);
+    // The first was not found for 5 ledgers, so it is sent again (0049).
+    expect(innerSeqs(fake)).toEqual(["1001", "1001", "1002"]);
     expect(submitter.stats().preparedAhead).toEqual({ used: 0, rebuilt: 1 });
   });
 

@@ -74,8 +74,8 @@ export interface VerifierDeps {
   /**
    * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries;
    * 10,000 by default. Upstream's RPC and Horizon clients have no timeout
-   * of their own. The AD-22 ledger read comes after it, with `FallbackRpc`'s own timeout, and so
-   * does the trustline lookup, with a limit of its own.
+   * of their own. The AD-22 ledger read comes before it, with `FallbackRpc`'s own timeout, and the
+   * trustline lookup after it, with a limit of its own.
    */
   upstreamTimeoutMs?: number;
   /**
@@ -224,6 +224,9 @@ export function createChecker(deps: VerifierDeps): Check {
         ),
       };
     }
+    // Before upstream's checks: this read leaves a hung or frozen RPC URL, whose old ledger would
+    // make upstream refuse a valid payment as expiring too far ahead (0049).
+    const current = await deps.latestLedger();
     const upstream = withStringPayer(
       await withTimeout(
         deps.upstream.verify(payload, requirements, trace),
@@ -327,7 +330,6 @@ export function createChecker(deps: VerifierDeps): Check {
       };
     }
 
-    const current = await deps.latestLedger();
     if (expiration - current < deps.minValidityLedgers) {
       // A client signs for about this many ledgers, and some pass before `/verify`.
       const signed = signedLedgers(requirements.maxTimeoutSeconds);

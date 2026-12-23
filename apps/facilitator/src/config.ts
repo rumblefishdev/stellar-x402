@@ -166,9 +166,9 @@ const envFields = z.object({
   /** The commit the image was built from (its Dockerfile); unset on a local run. */
   GIT_COMMIT: z.string().optional(),
   /**
-   * Required, comma-separated, tried in order, at most 3: the pool and the ledger reads
-   * move to the next on a failure and stay there. Upstream verify (one scheme per URL) fails over
-   * on its own and returns to the first once a probe finds it healthy (AD-3). Each URL adds 10 s
+   * Required, comma-separated, tried in order, at most 3. The pool, the ledger reads and
+   * upstream verify (one scheme per URL) share one active URL: a failure moves them all to the
+   * next, and a probe that finds the first healthy brings them back (AD-3). Each URL adds 10 s
    * to upstream verify's worst case, which `/settle`'s budget must hold (ADR 0011).
    */
   RPC_URLS: list.pipe(

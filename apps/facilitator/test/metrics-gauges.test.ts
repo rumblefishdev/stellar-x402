@@ -215,6 +215,7 @@ describe("rpc_on_fallback", () => {
 
     // A probe is due, but reading the gauge never starts one.
     vi.setSystemTime(Date.now() + PRIMARY_PROBE_INTERVAL_MS + 1);
+    fake.closeTime = Math.floor(Date.now() / 1000); // else its ledger is too old to return to (0049)
     const ledgers = fake.calls.getLatestLedger ?? 0;
     read("rpc_on_fallback");
     await Promise.resolve();

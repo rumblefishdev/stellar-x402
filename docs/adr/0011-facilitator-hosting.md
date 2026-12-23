@@ -250,13 +250,15 @@ One request or one stop must never outlast the layer in front of it:
   of the record and its success mark, so up to the poll interval plus 3 s past the budget (3.46 s
   measured past a 1 s budget). Still below the seller's 90 s at the 80 s cap.
 - **The checks run inside the budget.** They are upstream verify plus the AD-22 ledger read,
-  which `FallbackRpc` bounds at 10 s per RPC URL. Their worst case:
+  which `FallbackRpc` bounds at 5 s per RPC URL since 0049. Their worst case:
 
   | `RPC_URLS`             | Upstream verify  | Ledger read  | Worst check            |
   | ---------------------- | ---------------- | ------------ | ---------------------- |
   | before 0045            | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
   | 0045, 2 URLs           | 21 s             | 20 s         | 41 s                   |
   | 0045, 3 URLs (its cap) | 31 s             | 30 s         | 61 s                   |
+  | 0049, 2 URLs           | 21 s             | 10 s         | 31 s                   |
+  | 0049, 3 URLs           | 31 s             | 15 s         | 46 s                   |
 
   Upstream verify after 0045 is 10 s per URL plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
   trustline lookup, at most 3 s, on the shared client (0078). Past the budget the answer is `…_timeout` before the claim, so the same

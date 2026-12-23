@@ -35,7 +35,8 @@ type StatusScript = "THROW";
  */
 export class FakeRpc implements SorobanRpc {
   ledger = 100;
-  closeTime = 1_000_000;
+  /** From the present on: `FallbackRpc` can refuse an old latest ledger (0049). */
+  closeTime = Math.floor(Date.now() / 1000);
   readonly ledgerSeconds = 5;
   readonly sequences = new Map<string, bigint>();
   /** Each account's balance in stroops, where it isn't `accountEntry`'s default. */

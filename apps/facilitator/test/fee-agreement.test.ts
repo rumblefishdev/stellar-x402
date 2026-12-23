@@ -31,6 +31,7 @@ import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import { createVerifier, type VerifyTrace } from "../src/settlement/verify.js";
 import { signerEnv } from "./fake-openbao.js";
+import { latestLedger as freshLedger } from "./rpc-stub.js";
 import realTrustlineMissing from "./fixtures/trustline-missing.json" with { type: "json" };
 
 const MAX_FEE = 250_000;
@@ -59,7 +60,8 @@ function simulation() {
 }
 
 /**
- * Answers upstream's `simulateTransaction`; upstream makes no other RPC call before its fee check.
+ * Answers upstream's `simulateTransaction`; upstream makes no other RPC call before its fee check,
+ * and ours reads the latest ledger before upstream (0049).
  */
 let server: Server;
 let rpcUrl: string;
@@ -81,6 +83,7 @@ beforeAll(async () => {
       res.setHeader("content-type", "application/json");
       const { events, error, instance, latestLedger: ledger } = realTrustlineMissing;
       const answers: Record<string, unknown> = {
+        getLatestLedger: freshLedger(),
         simulateTransaction: trustlineMissing
           ? { id: "1", latestLedger: ledger, events, error }
           : simulation(),
@@ -141,7 +144,10 @@ const poolRpc = {
     entries: [{ val: { type: "account", account: { seqNum: 1000n } } }],
   }),
   getLatestLedger: async () =>
-    ({ sequence: ++latestLedger }) as unknown as rpc.Api.GetLatestLedgerResponse,
+    ({
+      sequence: ++latestLedger,
+      closeTime: String(Date.now() / 1000),
+    }) as unknown as rpc.Api.GetLatestLedgerResponse,
   simulateTransaction: async () => rpc.parseRawSimulation(simulation()),
 } as unknown as SorobanRpc;
 

@@ -261,14 +261,14 @@ describe("createVerifier", () => {
       payer,
     });
     await expect(verify(payload(), requirements)).rejects.toBeInstanceOf(RpcUnavailableError);
-    expect(latestLedger).not.toHaveBeenCalled();
+    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   it("returns upstream's rejection as is, without the checks of its own", async () => {
     const answer = { isValid: false, invalidReason: "invalid_exact_stellar_payload_wrong_amount" };
     const { verify, latestLedger } = setup(answer);
     await expect(verify(payload({ from: channel }), requirements)).resolves.toBe(answer);
-    expect(latestLedger).not.toHaveBeenCalled();
+    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   describe("after upstream's simulation_failed", () => {
@@ -529,7 +529,7 @@ describe("createVerifier", () => {
     // `/settle` couldn't key such a payment, so `/verify` must not accept it.
     const { verify, latestLedger } = setup({ isValid: true });
     await expect(verify(payload(), requirements)).rejects.toThrow("upstream verify named no payer");
-    expect(latestLedger).not.toHaveBeenCalled();
+    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a source-account auth entry, which would authorize as the channel, even if upstream accepts it", async () => {
