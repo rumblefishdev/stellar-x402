@@ -6,3 +6,9 @@ export {
   type FacilitatorOptions,
 } from "./facilitator.js";
 export { checkTrustline, type TrustlineCheck, type TrustlineCheckOptions } from "../trustline.js";
+export {
+  validateListing,
+  type ListingCheck,
+  type ListingRefusal,
+  type ValidateListingOptions,
+} from "./validate-listing.js";

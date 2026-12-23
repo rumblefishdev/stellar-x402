@@ -316,6 +316,39 @@ Look at `resource.url` first: it must start with `https://` and name your public
 `http://` URL or an internal host there is the proxy trap from "What you need": the payment would
 settle and the route would never be listed.
 
+Then check the terms with the catalog's own rules, before you pay. Save this as `check.ts` in
+`examples/http-api`, with your public address in it:
+
+```ts
+import { validateListing } from "@stellar-x402/sdk/seller";
+import { decodePaymentRequiredHeader } from "@x402/core/http";
+
+const response = await fetch("https://your-host.example/weather?city=Warsaw");
+const header = response.headers.get("PAYMENT-REQUIRED");
+if (response.status !== 402 || !header) throw new Error(`no 402 terms: ${response.status}`);
+const check = validateListing(decodePaymentRequiredHeader(header), {
+  network: "stellar:testnet",
+  payTo: process.env.SELLER_ADDRESS!,
+});
+console.log(JSON.stringify(check, null, 2));
+```
+
+```bash
+SELLER_ADDRESS=G... pnpm exec tsx check.ts
+```
+
+`"ok": true` comes with the `listing` as the catalog would keep it. `"ok": false` comes with a
+`reason`: those in the table under "The settlement said `rejected`", or
+
+- `unreadable_402`: the terms don't have the shape of x402 version 2, and `detail` names the field;
+- `no_listing`: the terms have no `extensions.bazaar`;
+- `other_pay_to`: no offer is on that network and to that `payTo`;
+- `invalid_offer`: such an offer lacks a field or has a wrong one.
+
+`too_large` here also means more than 8 such offers, or a whole listing over 36 KiB: see `detail`.
+
+The script runs on your machine, so it doesn't show that the facilitator can reach your route.
+
 ## 4. Pay once for your own route
 
 Pay the route once with an x402 version 2 client that sends back the `402`'s `resource` and
