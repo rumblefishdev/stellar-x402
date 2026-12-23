@@ -1648,6 +1648,46 @@ anything: the instance went from ledger 8,820,871 to 9,477,906, the code to 9,47
 facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
 (`apps/facilitator/test/live/upto-proxy-ttl.ts`).
 
+## The link verifier's TTL
+
+A contract (`C…`) payTo links through the link verifier (`contracts/link-verifier`, ADR 0018,
+task 0015 slice 5 PR 2). The facilitator only simulates it, so no transaction renews its TTL: a
+deploy extends it to the network's maximum, about 180 days, and then it has to be renewed by hand.
+Since Protocol 23 a simulation restores archived entries itself, so an archived verifier still
+proves, but the RPC may fall back to asking for a restore by hand, and then every contract payTo's
+proof answers 503 `link_verifier_unavailable` (as it does when the verifier isn't on the ledger at
+all); `G…` payTos aren't affected. Renewing on time avoids both.
+
+The facilitator reads it at start and daily: `link_verifier_ttl_low` (warn) in its log under 30
+days left, and the `link_verifier_ttl_ledgers` gauge (its alarm is task 0202). Renew it then.
+
+**Renew it by its ID,** never by rerunning `deploy/scripts/deploy-contract.sh`: the script's ID
+comes from the deployer key and a fresh build, so another key, or a stellar-cli version that builds
+different wasm (task 0203), deploys and extends a second verifier and leaves this one to expire
+(Stan, #337; task 0109). The ID in use, and its code's hash, are
+`LINK_VERIFIER` and its comment in `apps/facilitator/src/links/c-proof.ts`, or the deployment's
+`LINK_VERIFIER_CONTRACT_ID`. Any funded
+account can pay; on testnet, `x402-testnet-deployer` on the admin's machine:
+
+```sh
+# READ-ONLY: the testnet verifier and its code's hash, from c-proof.ts
+id=CCTPOX43ALIV77AGQ2DXKN5BU4YID6HJVAQRCO7O3UPYF3QM6U42U4AQ
+hash=ee427e7da16e1382d09fd98633cf4706336941c08c79d5c1cbd02bd1f39a0894
+# READ-ONLY (testnet): the network's maximum TTL
+max=$(stellar network settings --network testnet | grep -o '"max_entry_ttl":[0-9]*' | cut -d: -f2)
+# WRITE (testnet): extends the instance, then the code
+stellar contract extend --id "$id" --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+  --source x402-testnet-deployer --network testnet
+stellar contract extend --wasm-hash "$hash" --ledgers-to-extend $((max - 1)) --ttl-ledger-only \
+  --source x402-testnet-deployer --network testnet
+```
+
+Each `extend` prints the ledger it now lives until. An archived instance or code needs
+`stellar contract restore` with the same arguments first. Not run yet; task 0202's drill runs it.
+
+**Mainnet.** No verifier is deployed yet (task 0038). Its renewal is paid from the outside wallet
+that tops up the float, never from a key on the server (ADR 0013).
+
 ## After a testnet reset
 
 SDF resets testnet a few times a year, announced at least two weeks ahead
@@ -1657,7 +1697,13 @@ things then stop a payment, in this order.
 **The facilitator's own accounts.** The fee account and its channels are gone:
 [watch-errors](monitoring.md#watch-errors) fires with `Account not found`. Friendbot creates the
 fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), step 6, with the
-same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs. The
+same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs, as
+long as the deployer key and the stellar-cli build are the same (task 0203). Check that the link
+verifier it prints is `LINK_VERIFIER` in `apps/facilitator/src/links/c-proof.ts`: until a release
+names a new one, contract payTos get 503 `link_verifier_unavailable`. To bridge the gap, set
+`LINK_VERIFIER_CONTRACT_ID` to the printed ID in `/srv/x402/testnet/.env` (its line alone, as
+[channel-quarantined](monitoring.md#channel-quarantined) edits `CHANNELS_TESTNET`) and restart
+`x402@testnet`; remove the line once the release is out. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
 **The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
@@ -2588,11 +2634,12 @@ metric filters with alarms on its log lines (`startup_failed`, `hub_call_failed`
 
 ## The router
 
-The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It
-reads the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to
-that network's facilitator; `/discovery/*` goes to the network the query names or the default
-one (testnet); `/health` and `/supported` answer for every network. It holds no
-key and no database, and it never retries.
+The one public address in front of every network's facilitator (ADR 0016, `apps/router`). It reads
+the network a `/verify` or `/settle` names and forwards the request, once and unchanged, to that
+network's facilitator, and a `/links/challenge` or `/links/proof` to the network its body's
+`network` names; `/discovery/*` goes to the network the query names or the default one (testnet);
+`/health` and `/supported` answer for every network. It holds no key and no database, and it never
+retries.
 
 It is `x402-router@production`, one container in a Compose project of its own,
 `x402-router-production` (`router.compose.yaml`). The tunnel reaches `router:4021` on the network

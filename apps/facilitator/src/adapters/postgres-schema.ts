@@ -494,6 +494,46 @@ CREATE TRIGGER catalog_schemes BEFORE INSERT OR UPDATE OF resource, schemes ON c
 CREATE INDEX catalog_schemes ON catalog USING gin (schemes);
 `,
   },
+  {
+    // 0015 slice 5, ADR 0018 decision 4: a seller links its payTo by a proof. `payto_owners` takes
+    // `sep53` beside `operator`; the release before reads a `sep53` link as a proven one, as it
+    // reads any link that isn't `operator`. `payto_challenges` holds each open challenge: one per
+    // owner and payTo (slice 5 decision 6), deleted when a proof uses it, and expired rows when
+    // the next challenge is issued, so no pruning job. `nonce` is 32 random bytes in hex and sits
+    // in `text`, the exact text the payTo signs. `seen_owner` is the payTo's owner when the
+    // challenge was issued (NULL for none): a proof links only while it still is, so a move never
+    // happens without the warning the text carried. The CHECKs repeat the adapter's. A small table
+    // and a new one, so one transaction.
+    name: "0025_payto_challenges",
+    sql: `
+ALTER TABLE payto_owners DROP CONSTRAINT payto_owners_proof_check;
+ALTER TABLE payto_owners ADD CONSTRAINT payto_owners_proof_check
+  CHECK (proof IN ('operator', 'sep53'));
+CREATE TABLE payto_challenges (
+  nonce text PRIMARY KEY CHECK (nonce ~ '^[0-9a-f]{64}$'),
+  owner text NOT NULL
+    CHECK (owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(owner) <= 128),
+  pay_to text NOT NULL CHECK (pay_to ~ '^[GC][A-Z2-7]{55}$'),
+  text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 1024),
+  expires_at bigint NOT NULL CHECK (expires_at >= 0),
+  seen_owner text
+    CHECK (seen_owner ~ '^[a-z]+:[a-z0-9][a-z0-9_-]*$' AND char_length(seen_owner) <= 128),
+  UNIQUE (owner, pay_to)
+);
+CREATE INDEX payto_challenges_expires_at ON payto_challenges (expires_at);
+`,
+  },
+  {
+    // 0015 slice 5 PR 2: a contract payTo links by authorizing the challenge through the link
+    // verifier, `c_verifier`. The release before reads it as a proven link, as it reads any link
+    // that isn't `operator`, so a rollback keeps these links counting.
+    name: "0026_payto_proof_c_verifier",
+    sql: `
+ALTER TABLE payto_owners DROP CONSTRAINT payto_owners_proof_check;
+ALTER TABLE payto_owners ADD CONSTRAINT payto_owners_proof_check
+  CHECK (proof IN ('operator', 'sep53', 'c_verifier'));
+`,
+  },
 ];
 
 /** Runs in one transaction with the transactional migrations next to it, as before 0067. */

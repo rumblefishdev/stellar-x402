@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0205", "0206"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -570,6 +570,247 @@ and most of finding 5 (every spend, quota and breaker refusal reopens `upto`) ar
     delegated `upto` `/settle` on testnet needs a key), the self-managed `expired` advice, the
     fee account rotation limit in the runbook and 0171. The live script revokes its keys and
     unlinks; the PR body gets the delegated testnet run on the final head.
+
+## Decisions (slice 5, the owner proofs)
+
+Decided by okarcz on 2026-12-18, before any code.
+
+1. **G accounts first, C accounts after.** PR 1: the challenge, the SEP-53 proof and the `keys`
+   script's steps. PR 2: the verifier contract and the C account's proof. A portal page, if any,
+   comes later and apart, in Adam's lane.
+2. **The facilitator issues the challenge and checks the proof,** through two endpoints,
+   `POST /links/challenge` and `POST /links/proof`, called with the seller's API key: the key's
+   owner is the link's owner, read by the check `admit` already makes. The portal is not in the
+   path, needs no RPC, and no service vouches for an owner to another. Costs: a router rule for
+   the new paths, which take the network from the request, their own rate limit, and ADR 0018's
+   Consequences ("the portal gets a claim flow") rewritten. Checked first against the RFP, ADRs
+   0004, 0007, 0016 and 0018 and the x402 spec: none limits the facilitator to the payment
+   endpoints, and `scheme_upto_stellar.md` asks for "an authenticated caller it has registered for
+   that `payTo`". Rejected: the check in `packages/api-keys` called by the portal (the portal
+   needs an RPC, Adam's lane); the portal alone (no proven link from the operator on mainnet).
+3. **The challenge is a stored row, deleted when used,** in the same transaction that writes the
+   link, and refused once expired. A captured proof can't move a link back. Rejected: a stateless
+   HMAC challenge (a proof replays until it expires), HMAC plus a table of used nonces (two
+   mechanisms for one).
+4. **No `stellar.toml` proof in slice 5.** It covers only a multisig seller whose master key is
+   below medium; an operator's link covers those until one asks, and its owner field in the file
+   is still undesigned. ADR 0018 keeps it, marked not built. When it is built, the file comes
+   through `guardedFetch` with a size cap and a strict parse, never through the SDK's
+   `StellarToml.Resolver`, which fetches without our guard.
+5. **The challenge text says all it binds, and lives 5 minutes.** Readable lines: the purpose, the
+   facilitator's domain, the network, the payTo, the owner, the nonce, and when it was issued and
+   expires. The wallet shows everything the signature covers. Rejected: 15 minutes (a captured
+   challenge lives longer), a minimal text (more room for a phishing page).
+6. **One open challenge per owner and payTo.** The row holds the nonce, owner, payTo, the exact
+   text and its expiry; a new challenge for the same owner and payTo replaces the old one, and
+   issuing one deletes the expired rows, so no pruning job. Rejected: many open rows with a prune,
+   kept rows for audit.
+7. **Both endpoints need an API key on both networks,** whatever `/verify` and `/settle` need:
+   the key's owner is what gets linked. After 0171, testnet links only for operator keys.
+8. **A proof may move a link, and the text says so.** When the payTo has an owner, the challenge
+   adds that the link replaces the payTo's current owner, without naming it (ADR 0018 decision
+   5). Rejected: a silent move, and refusing moves (against decision 5).
+9. **PR 1's details** (Implementation checkpoint, 2026-12-18): a `C…` payTo is refused
+   `link_payto_not_supported` until PR 2; a payTo with no account is refused
+   `link_payto_not_found`; the challenge names `LINK_DOMAIN` (`x402-facilitator.sorobanscan.com`
+   by default); one error code per refusal, 403 only for another owner's challenge; the logs carry
+   the owner, payTo and nonce, never the text or the signature; `/links/*` has its own budget,
+   `RATE_LIMIT_LINKS` (30 a window per owner). The `keys` script doesn't change: on mainnet the
+   operator links through the routes with an `operator:` key, so decision 1's "the `keys` script's
+   steps" is dropped.
+
+## Decisions (code review of slice 5 PR 1)
+
+Decided by okarcz on 2026-12-18, on the code review of PR 1 before it was opened. Each finding was
+checked against the code first.
+
+1. **A proof moves a link only from the owner its challenge saw.** The challenge row keeps the
+   payTo's owner when it was issued (`seen_owner`), and the proof's upsert replaces a link only
+   while it still has that owner. A link written or moved since answers 409 `link_owner_changed`,
+   uses the challenge up and keeps the link, so the seller asks again and signs the warning
+   (decision 8). The same conditional upsert closes the race of two proofs for a payTo with no
+   link. Rejected: dropping the warning from the text, and accepting the race.
+2. **Mainnet's gap is written down, not filled.** A multisig seller below medium, and a C seller
+   until PR 2, can't link on mainnet, so they can't take delegated `upto` there; the README and
+   ADR 0018's Consequences say so. Rejected: counting an operator's link on pubnet (slice 4
+   decision 2).
+3. **A seller's own unlink and list are task 0198,** not this PR.
+4. **The review's patches:** a `compose()` test that the link routes are served; the owner a move
+   took in the `link_proof` log; no malformed nonce in the logs; one clock reading for the expiry
+   check and the store's, so a challenge that expires during the account read still links; the
+   OpenAPI 400 list and the README's testnet sentence; tests for a relink by the same owner,
+   `bad_request`, `invalid_network` on the proof and the shared 429; the live script drops its
+   schema.
+
+## Decisions (Adam's review of slice 5 PR 1)
+
+Decided by okarcz on 2026-12-21, on Adam's review of #407 (at `23855e93`). Each point was checked
+against the code first.
+
+1. **The docs that disagreed with the code are fixed in PR 1** (Adam's B items): the signing step
+   (`Buffer.from`, `jq -r`, the tools that sign), the key and rate-limit sentences, the route
+   lists, ADR 0018's testnet and unlink lines, the openapi payTo pattern, the logs sentence, and
+   the live script rerun after the review fixes.
+2. **The rest are follow-ups** (Adam's C items): `keys unlink` on pubnet goes to 0198, as the
+   operator's incident tool (unlinking only takes authority away); the other points go to 0201.
+
+## Decisions (rebase of slice 5 onto 0171's key on both networks)
+
+Decided by okarcz on 2026-12-23, while rebasing #407 onto develop after #370 (0171, 0194).
+
+1. **The link routes ask for their key by the network their body names.** #370 made both Stellar
+   networks require a key and dropped `admit`'s `keyWanted`, which the link routes used to always
+   ask for one (`keyWanted: () => true`). `admit` now takes `networkOf`, where the body names its
+   network: `paymentRequirements.network` by default, the top-level `network` for `/links/*`. One
+   rule everywhere: a Stellar network means a key. Rejected: an option on `admit` that always asks
+   for a key (a second rule, a day after #370 removed one), and a key check of the link routes' own
+   (the 401s, the registry read and the owner's budget written twice).
+2. **A link body that names no Stellar network is refused without a key.** It gets in as a
+   malformed payment does, counted under the caller's IP against `RATE_LIMIT_LINKS`, and its
+   `Authorization` header isn't read; the routes check the network before the owner and answer 400
+   `bad_request` or `invalid_network`, where they answered 401 before. No challenge or link is ever
+   given without a key, so decision 7 of slice 5 holds for both networks.
+3. **`/settle`'s special case for facilitator-delegated `upto` on testnet is gone** with #370:
+   every testnet payment needs a key, so slice 4 decision 4's rule in `admit` (`delegatedUpto`) has
+   nothing left to do. The owner check in `/settle` doesn't change.
+4. **Slice 5 decision 7's last sentence no longer holds** ("After 0171, testnet links only for
+   operator keys"). It followed 0171's earlier plan, the portal moving to mainnet's database. #370
+   went the other way: the portal writes testnet's registry, so a seller's own key links on
+   testnet, and mainnet has only operator keys until both networks share a registry (0196). The
+   decision itself stands: both routes need a key on both networks.
+
+## Decisions (slice 5 PR 2, the C account's proof)
+
+Decided by okarcz on 2026-12-21, before any code.
+
+1. **The facilitator builds the authorization entry.** For a `C…` payTo, the challenge answer
+   carries the unsigned Soroban authorization entry for `verifier.prove(payTo, challenge)`, with
+   its nonce and expiry ledger; the wallet only signs it, and the proof sends it back. The
+   facilitator checks that the signed entry is exactly the call it issued. Rejected: the seller
+   building the call (more client code, more ways to get it wrong).
+2. **The simulation's source is the fee account.** It always exists, and `upto`'s checks already
+   simulate from it; it signs nothing, since nothing is sent. Rejected: an account of its own (one
+   more to fund and watch per network).
+3. **The verifier is immutable,** with no admin, no constructor arguments and no upgrade path, as
+   `upto-proxy` (ADR 0010 D8). Its address is a per-network constant in code, with an env override
+   for tests. A fix is a new deploy and a new constant; only the challenges open at that moment,
+   five minutes at most, are lost, since the contract holds no state. Rejected: an admin key that
+   can upgrade it (a new cold key per network under ADR 0013, and whoever holds it could ship a
+   verifier that skips the check and link any C payTo), and the same with the facilitator pinning
+   the wasm hash (each upgrade needs a release anyway).
+4. **`prove` takes the challenge as a `String`, the full text,** so a wallet that shows the call's
+   arguments shows the lines a G seller signs. The facilitator writes the text, so the contract
+   checks no size. Rejected: `Bytes` (shown as hex), a 32-byte hash (unreadable to the signer).
+5. **The testnet run uses `contracts/test-wallet` as the C payTo,** in a live script like PR 1's,
+   with a wrong-key and a wrong-call refusal. Rejected for now: a hand-run link from a real passkey
+   wallet.
+
+6. **The verifier's TTL is watched, and renewed by hand.** It is only simulated, so no sent
+   transaction renews it. The deploy extends it to the network's maximum (ADR 0010 D10). The
+   facilitator reads its `liveUntilLedger` at start and every 24 hours, and logs
+   `link_verifier_ttl_low` (warn) under 30 days. The runbook renews it by its ID with `stellar
+   contract extend`, which any account can pay, never by rerunning `deploy-contract.sh`, whose ID
+   follows the build (0109, 0203; corrected 2026-12-21). (Two lines here were stale and are
+   corrected, 2026-12-22: the alarm reads a gauge, not the log line, decision 9; and an archived
+   verifier still proves, so only one missing from the ledger answers 503
+   `link_verifier_unavailable`, decision 1 of the code review.) Daily, not hourly: the alarm fires 30
+   days ahead, so a day-old reading costs nothing. Rejected: the facilitator renewing it from the
+   fee account (the OpenBao key would sign a non-settlement, a second exception to 0036 decision
+   15), and a calendar step alone (a missed date shows up only as failing C proofs).
+7. **The signed call is `prove(challenge)`:** `require_auth_for_args` with the text as its one
+   argument, as ADR 0018 says. The payTo is a line of the text, and the facilitator checks the
+   entry's address. Rejected: plain `require_auth`, signing `[payTo, challenge]` (nothing safer).
+8. **The facilitator sets the entry's expiry ledger:** the latest ledger plus the challenge's five
+   minutes and a margin, so the entry works as given in any wallet. `/links/challenge` reads the
+   RPC for a `C…` payTo and answers 503 `rpc_unavailable` with `Retry-After` when it can't.
+   Neither the nonce nor the expiry is stored: the host checks the expiry, and the used-up
+   challenge row stops replays. Rejected: the wallet setting it (a wallet that signs the entry as
+   given gets `link_signature_invalid`).
+9. **The TTL reaches an alarm through a gauge** (found while coding, decided by okarcz on
+   2026-12-21). Decision 6's "an alarm counts the log line" doesn't fit: the facilitator's alarms
+   are rules on metrics, from the alarm rows in `infra/`. Each daily reading sets the
+   `link_verifier_ttl_ledgers` gauge (0 when the verifier can't be found), beside the log line;
+   the alarm row, its `docs/monitoring.md` section and its drill are task 0202. The first alarm
+   can't come sooner than about 180 days after the deploy. Rejected: the alarm in this PR (infra
+   and monitoring work in a payments PR), the log line alone (a calendar check, rejected in 6).
+
+## Decisions (code review of slice 5 PR 2)
+
+Decided by okarcz on 2026-12-21, on the code review of PR 2 before it was opened. Each finding was
+checked against the code first.
+
+1. **An archived verifier still proves; decision 6's 503 is for what can't.** Since Protocol 23 a
+   simulation restores archived entries itself (SDF's simulateTransaction docs; 0066 relies on the
+   same), so the `restorePreamble` the code read is only the RPC's fallback. `link_payto_archived`
+   is gone. A verifier missing from the ledger (a testnet reset, a wrong override) or a restore
+   asked by hand answers 503 `link_verifier_unavailable`, not `link_signature_invalid`; the seller
+   asks for a new challenge once it is fixed. 0202's alarm drops to low priority. Rejected:
+   reading the verifier's wasm hash to tell its archived code from the payTo's (a branch the RPC
+   no longer takes).
+2. **The live run goes through the verifier that ships.** The first run deployed its own verifier
+   with `cargo build` (wasm `942224b0…`); the constant's, built by `stellar contract build`, is
+   `ee427e7d…`. The script takes `--canonical` to use `LINK_VERIFIER` and records the wasm hash.
+3. **The review's patches:** the mainnet gap for a C payTo written down again (until 0038); the
+   TTL gauge cleared after a failed read, so it goes missing rather than stale;
+   `LINK_VERIFIER_CONTRACT` checked by its checksum and refused off testnet (decision 3); tests of
+   `linkContracts` (enforcing mode, the fee account), of `compose()`'s wiring per network and of
+   the gauge's registration; the route's remaining refusals; and the docs' rows.
+
+## Decisions (Adam's and Karol's reviews of slice 5 PR 2)
+
+Decided by okarcz on 2026-12-22, on Adam's review (sent before posting) and Karol's review of #416
+(at `f865dd38`). Each point was checked against the code first; three were run on testnet with a
+throwaway `test-wallet` and the canonical verifier.
+
+1. **A success must show the entry's nonce** (Adam's P1, and more than he asked). The SDK reads
+   every simulation answer whose `error` isn't a string as a success, so an endpoint's `{}` linked
+   an entry nobody signed: only the simulation checks the signature, and the challenge and its
+   unsigned entry go to any API key that names the payTo. A proof now counts only with a `result`
+   and with the entry's own nonce created under the payTo in `stateChanges`, as a real proof
+   answers (testnet: one temporary nonce entry, the entry's, and nothing else). Other writes are
+   ignored, so a wallet whose `__check_auth` writes its own storage still links: nothing is sent
+   and `prove` moves no funds, unlike `upto` (slice 2 decision 6). Anything else answers 503
+   `rpc_unavailable`, logged `link_simulation_unexpected` (error). Rejected: `result` alone
+   (Adam's fix), and the nonce as the only write.
+2. **The log takes the first line of the RPC's error, cut to 200 characters** (Adam's P2). The
+   whole error held the event log, with the challenge's text and the signature, against slice 5
+   decision 9, and a hostile wallet could size it. Rejected: the first line uncut
+   (`simulate-upto.ts`), and nothing from the RPC.
+3. **ADR 0018 says which wallets prove; co-signers' entries are 0205** (Adam's D1, Karol's 1).
+   Only the one entry is simulated, so a wallet whose `__check_auth` calls `require_auth` on
+   another address can't link. Rejected for this PR: taking extra entries (no such wallet to test
+   with, and mainnet has no verifier yet).
+4. **Two wallet facts are written down, not fixed** (Adam's D2): a session key the wallet doesn't
+   limit to named contracts can move a link, and a passkey signs a hash, so its device shows no
+   challenge text. ADR 0018's Consequences, the README's warnings and the threat model say so;
+   "the wallet shows that call" (decision 7 above) now reads "a wallet that decodes the entry".
+   The challenge stays a `String` (decision 4) for the wallets that do show it.
+5. **The log names the endpoint; which endpoint may prove is 0206** (Adam's D3, Karol's 2). A
+   contract payTo's link rests on one RPC's answer, a fallback's too. `link_proof` carries
+   `endpoint`, the one calls were on once the simulation answered, and the threat model has "A
+   link from the RPC's word". 0206 decides before mainnet gets a verifier (0038). Rejected for
+   this PR: simulating on `RPC_URLS[0]` only, and the threat-model entry alone.
+6. **The entry may carry `AddressV2` credentials** (Adam's D4, Karol's 1), as at `/verify` and
+   `/settle` (review of #393, decision 4): passkey-kit upgrades the entry before it signs. The
+   facilitator still issues `Address`. On testnet a V2 entry signed over its own payload passed
+   and wrote the same nonce entry; a V1 signature under V2 credentials was refused.
+7. **The entry lives 360 ledgers:** five minutes at a 1 s ledger, plus 60 (Adam's P6, Karol's 3).
+   The challenge's five minutes then always end first, so a late proof is
+   `link_challenge_expired` and never a bad signature, down to a 1 s ledger. Rejected: a separate
+   answer for an expired entry (a case this removes), and keeping 72.
+8. **`link_verifier_unavailable` carries no `Retry-After`** (Adam's P7): only the operator can
+   fix it. `rpc_unavailable` keeps its 5 s. Rejected: a long value (a guess), and keeping 5 s.
+9. **The draft's source stays the fee account** (Karol's 4; decision 2 above kept). `NULL_ACCOUNT`
+   passed both cases on testnet and would drop one RPC read and a 500 path, but it is a
+   simplification, not a fix, and `upto`'s simulations use the fee account. Not built.
+10. **The override is `LINK_VERIFIER_CONTRACT_ID`** (Adam's P5), the name `deploy-contract.sh`
+    prints, as `UPTO_PROXY_CONTRACT_ID`. The earlier sections above say `LINK_VERIFIER_CONTRACT`.
+11. **The rest of Adam's list:** the README's signing step with `authorizeEntry` (P3); tests that
+    `main()` starts and closes the TTL watch, of `c_verifier` in `countingOwner` and of a missing
+    payTo or verifier through `linkContracts` (P4); and the docs (P8): "the call issued", not
+    "the entry issued", `keys links`' `c_verifier`, the logged `link_rpc_unavailable` of a
+    challenge, decision 6's stale lines, `LinkProofRequest`'s `oneOf` in `openapi.json`, and the
+    PR body. The live script gets two cases: the entry as issued, unsigned, and a V2 entry.
 
 ## Acceptance Criteria
 

@@ -27,6 +27,7 @@ import type { BalanceReader } from "../spend/balance-floor.js";
 import { admit, callerOf } from "./admit.js";
 import { discoveryResources } from "./discovery.js";
 import { EXTENSION_RESPONSES_HEADER, encodeExtensionResponses } from "./extension-responses.js";
+import { linkNetwork, linkRoutes, type LinkDeps } from "./links.js";
 import { rateLimit, rateLimiter, type RateLimit } from "./rate-limit.js";
 import { discoverySearch } from "./search.js";
 
@@ -65,6 +66,11 @@ export interface AppDeps {
   signerState?: () => SignerState;
   /** The search model (ADR 0014); `/discovery/search` ranks by words alone while it fails. */
   embedder: Embedder;
+  /**
+   * The account reader of the link routes (task 0015 slice 5): with it, `/links/challenge` and
+   * `/links/proof` are served; without it, as in tests that don't link, they are 404s.
+   */
+  links?: Pick<LinkDeps, "account" | "contracts" | "now" | "nonce">;
 }
 
 /** Seconds a client waits before it tries `/settle` again on a process that can't settle now. */
@@ -165,6 +171,7 @@ export function routeLabel(path: string): string {
   const p = path.toLowerCase().replace(/(.)\/$/, "$1");
   if (COUNTED_ROUTES.has(p)) return p;
   if (p.startsWith("/discovery/")) return "/discovery";
+  if (p.startsWith("/links/")) return "/links";
   return "other";
 }
 
@@ -213,6 +220,7 @@ export function createApp({
   closing,
   signerState,
   embedder,
+  links,
 }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
@@ -373,6 +381,28 @@ export function createApp({
   app.use("/discovery", rateLimit(budget("discovery", config.http.rateLimit.discovery)));
   app.get("/discovery/resources", discoveryResources(stores.catalog, logger, metrics));
   app.get("/discovery/search", discoverySearch(stores.catalog, embedder, logger, metrics));
+  if (links) {
+    // A seller links its payTo to its key's owner (task 0015 slice 5). A link request names its
+    // network at the top of its body, and both Stellar networks require the key, whose owner is
+    // what gets linked (decision 7). A body that names neither gets in without one, and the
+    // routes refuse it. Both routes share a budget.
+    const linked = admit({
+      json,
+      limiter: rateLimiter(budget("links", config.http.rateLimit.links)),
+      apiKeys: stores.apiKeys,
+      networkOf: linkNetwork,
+    });
+    const { challenge, proof } = linkRoutes({
+      ...links,
+      network: config.network,
+      domain: config.links.domain,
+      challenges: stores.payToChallenges,
+      owners: stores.payToOwners,
+      logger,
+    });
+    app.post("/links/challenge", linked, challenge);
+    app.post("/links/proof", linked, proof);
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });

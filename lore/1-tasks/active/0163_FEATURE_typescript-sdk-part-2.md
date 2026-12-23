@@ -2,7 +2,8 @@
 id: "0163"
 title: "TypeScript SDK, part 2: validateListing, the buyer's core, upto and npm"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: ["0001"]
 related_tasks: ["0102", "0162", "0075", "0041", "0015", "0034", "0140"]
@@ -16,6 +17,11 @@ history:
     note: >
       Spawned from 0102 when its helper list was decided: the tranche table puts SDK helpers in #2
       and #3, and no task held the half that waits for M3.
+  - date: "2026-12-23"
+    status: active
+    who: akot
+    note: >
+      Started with `validateListing`. The open choices are decided, see "Decisions".
 ---
 
 # TypeScript SDK, part 2: validateListing, the buyer's core, upto and npm
@@ -34,6 +40,19 @@ proposal describes is complete.
   decisions 3, 4, 7, 10 and 11. The split follows the Rust crate's (0136, 0140).
 - Dropped for good in 0102, not put off: `searchAndPay`, and adding a trustline (`changeTrust`).
 - The example integrations are 0041's; this task gives them what they call.
+
+## Decisions (akot, 2026-12-23)
+
+1. **`validateListing` is built into the SDK.** A bundler takes the catalog's code from
+   `@stellar-x402/bazaar`, which stays private.
+2. **The SQLite budget store stays in MCP.** 0041's examples didn't need it, and a buyer who wants a
+   lasting budget implements `BudgetStore`. This closes the item without code.
+3. **The buyer's core is exported by 0162**, which is done before the first npm release.
+4. **`upto` helpers are our own, after the first npm release**, marked experimental, once 0015 lists
+   `upto` in `/supported`. If 0015 is late, they move to a task of their own.
+5. **0192 comes before the npm release**, so that the peer dependencies match npm's latest.
+6. **Rumble Fish's npm scope**, not `@stellar-x402`. The package's name, `@rumblefishdev/stellar-x402`
+   as proposed, waits for the scope's owners.
 
 ## Implementation Plan
 

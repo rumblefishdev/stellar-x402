@@ -75,8 +75,9 @@ describe("parseConfig", () => {
       http: {
         bodyLimitBytes: 65_536,
         clientIp: "socket",
-        rateLimit: { windowMs: 60_000, verify: 120, settle: 120, discovery: 120 },
+        rateLimit: { windowMs: 60_000, verify: 120, settle: 120, discovery: 120, links: 30 },
       },
+      links: { domain: "x402-facilitator.sorobanscan.com" },
       spend: {
         windowMs: 86_400_000,
         globalStroops: 500_000_000n,
@@ -120,6 +121,9 @@ describe("parseConfig", () => {
       RATE_LIMIT_VERIFY: "121",
       RATE_LIMIT_SETTLE: "122",
       RATE_LIMIT_DISCOVERY: "123",
+      RATE_LIMIT_LINKS: "124",
+      LINK_DOMAIN: "pay.example.org",
+      LINK_VERIFIER_CONTRACT_ID: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
       SPEND_WINDOW_MS: "3600000",
       SPEND_GLOBAL_STROOPS: "300011",
       SPEND_PER_PAYER_STROOPS: "300012",
@@ -152,7 +156,11 @@ describe("parseConfig", () => {
       http: {
         bodyLimitBytes: 70_000,
         clientIp: "cloudflare",
-        rateLimit: { windowMs: 61_000, verify: 121, settle: 122, discovery: 123 },
+        rateLimit: { windowMs: 61_000, verify: 121, settle: 122, discovery: 123, links: 124 },
+      },
+      links: {
+        domain: "pay.example.org",
+        verifierOverride: "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L",
       },
       spend: {
         windowMs: 3_600_000,
@@ -385,6 +393,21 @@ describe("parseConfig", () => {
         CATALOG_LIST_LOCAL: "true",
       }),
     ).toEqual(["CATALOG_LIST_LOCAL is only allowed on testnet"]);
+  });
+
+  it("takes LINK_VERIFIER_CONTRACT_ID on testnet only, as a contract address with its checksum", () => {
+    const verifier = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L";
+    expect(
+      parseConfig({ ...minimal, LINK_VERIFIER_CONTRACT_ID: verifier }).links.verifierOverride,
+    ).toBe(verifier);
+    // The right shape with a wrong checksum: `new Address()` would throw at every challenge.
+    expect(
+      problems({ ...minimal, LINK_VERIFIER_CONTRACT_ID: `${verifier.slice(0, -1)}A` }),
+    ).toEqual(["LINK_VERIFIER_CONTRACT_ID must be a contract address (C…)"]);
+    // Mainnet's verifier is the reviewed constant (slice 5 PR 2, decision 3).
+    expect(problems({ ...minimal, ...pubnet, LINK_VERIFIER_CONTRACT_ID: verifier })).toEqual([
+      "LINK_VERIFIER_CONTRACT_ID is only allowed on testnet",
+    ]);
   });
 
   it("judges upto at /verify on testnet only, and only when asked (0015)", () => {

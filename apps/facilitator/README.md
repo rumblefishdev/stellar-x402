@@ -49,7 +49,8 @@ document too.
 ## Callers and rate limits
 
 A `/verify` or `/settle` request requires an API key on testnet and pubnet alike (0105, "API keys"
-below); `/supported` and `/discovery/*` are open. `/verify` and `/settle` send no CORS
+below), and so do `/links/challenge` and `/links/proof` ("Linking a payTo" below); `/supported` and
+`/discovery/*` are open. `/verify` and `/settle` send no CORS
 headers, so a browser page can't call them; a seller's server calls them for its buyers.
 
 Each client has a budget per route and window. Past it the route answers 429
@@ -64,11 +65,12 @@ one without the lease, answers with a 503. `/supported` has no limit.
 | `RATE_LIMIT_VERIFY`    | 120      | `/verify` requests per window and client                                            |
 | `RATE_LIMIT_SETTLE`    | 120      | `/settle` requests per window and client; at least `/verify`'s                      |
 | `RATE_LIMIT_DISCOVERY` | 120      | `/discovery/*` requests per window and client                                       |
+| `RATE_LIMIT_LINKS`     | 30       | `/links/*` requests per window and API key owner, both routes together              |
 | `BODY_LIMIT_BYTES`     | 65 536   | a larger request body is a 413                                                      |
 | `CLIENT_IP`            | required | `cloudflare`: the `CF-Connecting-IP` header; `socket`: the connection's own address |
 
-- **A client is its IP**, an IPv6 one its /56, except on `/verify` and `/settle`, where
-  it is the API key's owner. The seller's server calls `/verify` and `/settle`
+- **A client is its IP**, an IPv6 one its /56, except on `/verify`, `/settle` and
+  `/links/*`, where it is the API key's owner. The seller's server calls `/verify` and `/settle`
   for all of its buyers, so a budget is a budget per seller: a seller above 120 paid requests
   a minute needs higher values. `/settle`'s budget is never below `/verify`'s, since the seller
   settles after serving: a payment refused there was work given away. The spend budgets (AD-18),
@@ -104,8 +106,10 @@ one without the lease, answers with a 503. `/supported` has no limit.
 A `/verify` or `/settle` request whose `paymentRequirements.network` is `stellar:testnet` or
 `stellar:pubnet` must carry an API key (ADR 0007's amendments of 2026-11-03 and 2026-12-15, task
 0105). One key is for both networks; until they share a registry (task 0196), each reads its own,
-and the portal writes testnet's alone, so its keys work on testnet only. The rule follows the network
-the request names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
+and the portal writes testnet's alone, so its keys work on testnet only. `/links/challenge` and
+`/links/proof` follow the same rule by the `network` at the top of their body, since the key's
+owner is what gets linked ("Linking a payTo" below). The rule follows the network the request
+names, not `NETWORK`, so it holds in whichever network's process gets the request (ADR 0016).
 
 - **The key travels as `Authorization: Bearer <key>`.** Upstream's `HTTPFacilitatorClient` sends
   it through `createAuthHeaders`, so a seller changes its config, not its code:
@@ -184,10 +188,11 @@ the request names, not `NETWORK`, so it holds in whichever network's process get
   to stdout and nowhere else; errors go to stderr with exit code 1. On the
   server mainnet's `facilitator` service runs it, from task 0171 (runbook, "Account plans").
   `link <owner> <payTo>` lets the owner's key settle facilitator-delegated `upto` payments to that
-  `G…` or `C…` payTo (ADR 0018, below); it needs `NETWORK`, runs on testnet only, until sellers
-  prove their payTo themselves (0015 slice 5), refuses an owner with no active key, and refuses a
-  payTo another owner holds until `unlink` removes that link. `links` prints each payTo, its
-  owner, `proof operator` and when it was linked.
+  `G…` or `C…` payTo (ADR 0018, below); it needs `NETWORK`, runs on testnet only (a seller, or
+  the operator with an `operator:` key, links on mainnet by a proof: "Linking a payTo" below),
+  refuses an owner with no active key, and refuses a payTo another owner holds until `unlink`
+  removes that link. `links` prints each payTo, its owner, its proof (`operator`, `sep53` or `c_verifier`) and
+  when it was linked.
 
 ## Spend budgets and breakers
 
@@ -767,7 +772,8 @@ slice 4) settles the same way, with three differences:
 
 - **Only the payTo's owner sets the amount** (ADR 0018). Here the facilitator signs the receiver
   authorization itself, so the chain proves nothing about who chose the amount. The owner of
-  `/settle`'s API key must be linked to the offer's `payTo` (`keys link` above). Anyone else, the
+  `/settle`'s API key must be linked to the offer's `payTo`: by the seller's own proof on any
+  network ("Linking a payTo" below), or on testnet also by the operator's `keys link` above. Anyone else, the
   client with its own key included, is refused `settle_upto_stellar_caller_not_payto_owner` before
   the record lookup, and nothing is recorded, so the seller's own call settles after it. `/verify`
   refuses an offer whose `payTo` has no link that counts here (none, or an
@@ -1095,6 +1101,177 @@ stellar-cli restores one entry per call, and takes the parts of a key rather tha
 `--wasm-hash <hash>` (`key.contractCode().hash().toString("hex")`), and a data entry with
 `--id <contract> --key-xdr <ScVal>` (`key.contractData().key().toXDR("base64")`), where
 `key = xdr.LedgerKey.fromXDR(k, "base64")` for a key `k` from the message.
+
+## Linking a payTo
+
+A seller links its payTo to its API key's owner by proving that it controls the payTo (ADR 0018
+decision 4, task 0015 slice 5). The link is what lets the owner's key settle
+facilitator-delegated `upto` payments to that payTo ("Facilitator-delegated" above). Each network
+keeps its own links, so a seller links once per network. Both routes need an API key on both
+networks: its owner is what gets linked. A body whose `network` is neither is refused with a 400
+(`bad_request` or `invalid_network`) before any key is read, and counts under the caller's IP.
+
+1. `POST /links/challenge` with `{"network": "stellar:pubnet", "payTo": "G…"}` answers
+   `{"nonce", "challenge", "expiresAt"}`. `challenge` names the facilitator, the network, the
+   payTo, the owner, the nonce and when it expires, five minutes later; when another owner holds
+   the payTo, it says the link replaces that owner, without naming it. A new challenge for the
+   same owner and payTo replaces the open one. `challenge` is a JSON string with line breaks:
+   take it decoded (`curl … | jq -r .challenge`), not copied from the raw JSON, which holds a
+   literal `\n`.
+2. The payTo signs `challenge`, exactly as given, as a SEP-53 message, within its five minutes:
+   - Stellar Lab's `/sign-message`, with the secret key or with Freighter through its extension
+     tab; it gives the signature in base64;
+   - `stellar message sign` (stellar CLI v25 or later), with a secret key or an identity;
+   - the SDK: `Buffer.from(keypair.signMessage(challenge)).toString("base64")`. `signMessage`
+     returns a `Uint8Array` from `@stellar/stellar-sdk` 17, whose own `toString` gives no base64.
+
+   A Ledger signs messages only as a Ledger account in Freighter, with the Stellar app 6.0.0 or
+   later; Lab's hardware tab and the CLI don't.
+
+3. `POST /links/proof` with `{"network", "payTo", "nonce", "signature"}`, the signature in base64,
+   answers `{"linked": true, "payTo", "owner", "moved"}`. The challenge is used up; `moved` says
+   the link was taken from another owner, which a proof may do (ADR 0018 decision 5). A proof
+   links only while the payTo still has the owner it had when the challenge was issued, so the
+   text the payTo signed is right about whom it replaces; otherwise it answers 409
+   `link_owner_changed` and links nothing.
+
+The proof counts only from the payTo's master key, and only when its weight meets the account's
+medium threshold. A payTo whose master key is retired, or below medium in a multisig, can't link
+this way. On testnet the operator can link such a payTo with `keys link`; **on mainnet it can't
+link at all**, so it can't take facilitator-delegated `upto` payments there: an operator's link
+doesn't count on mainnet, and the `stellar.toml` proof (ADR 0018) is not built (slice 5 decision 4).
+Neither can a contract payTo link on mainnet until a link verifier is deployed there (task 0038):
+it gets `link_payto_not_supported`. Self-managed `upto` and `exact` need no link.
+
+### A contract payTo
+
+A contract (`C…`) payTo, such as a smart wallet, signs no message: it authorizes calls through its
+own `__check_auth`. It proves through the link verifier (`contracts/link-verifier`, task 0015 slice
+5 PR 2), a contract whose one function, `prove(payTo, challenge)`, requires the payTo's
+authorization of the challenge. The facilitator only simulates that call and never sends it.
+
+1. `POST /links/challenge` with a `C…` payTo answers `authEntry` too: the unsigned Soroban
+   authorization entry for the verifier's `prove(challenge)`, in base64 XDR, with the payTo as its
+   address, a nonce, and an expiry ledger well past the challenge's five minutes (360 ledgers,
+   half an hour at today's 5 s a ledger), so the challenge always ends first. A wallet that
+   decodes the entry can show the call, with the challenge's text as its one argument; see the
+   warnings below for the wallets that can't.
+2. The payTo's wallet signs that entry as it signs any authorization of a contract call: the
+   call, the nonce and the expiry stay as issued, and only the signature is added. How the
+   signature is made is the wallet's own rule (its `__check_auth`); a wallet's SDK or app usually
+   does it from the entry's base64. With `@stellar/stellar-sdk`, for a wallet whose signature is
+   one ed25519 signature of the payload:
+
+   ```ts
+   import { Networks, authorizeEntry, xdr } from "@stellar/stellar-sdk";
+
+   const unsigned = xdr.SorobanAuthorizationEntry.fromXDR(authEntry, "base64"); // from step 1
+   const signed = await authorizeEntry(
+     unsigned,
+     // `payload` is the hash the host checks. Return the signature in the shape this wallet's
+     // `__check_auth` takes: here, the raw 64 bytes.
+     async (_preimage, payload) => ({ signatureScVal: xdr.ScVal.scvBytes(keypair.sign(payload)) }),
+     unsigned.credentials().address().signatureExpirationLedger(), // keep the expiry issued
+     Networks.PUBLIC, // or Networks.TESTNET: the network of the challenge
+   );
+   const proofEntry = signed.toXDR("base64"); // step 3's `authEntry`
+   ```
+
+   A wallet may upgrade the entry's credentials to `AddressV2` (CAP-71) before it signs, as
+   passkey-kit does; both formats are taken.
+
+3. `POST /links/proof` with `{"network", "payTo", "nonce", "authEntry"}`, the signed entry in
+   base64 XDR in place of `signature`. Its payTo and its call must be the ones issued, with no
+   sub-invocations (else `link_auth_entry_invalid`); its nonce, expiry and signature are the
+   host's to check. Then `prove(payTo, challenge)` with it is simulated, enforcing, from the fee
+   account, so the payTo's own `__check_auth` checks the signature. A simulation that fails is
+   `link_signature_invalid`. One that passes must have written the entry's nonce under the payTo,
+   as the host does once `__check_auth` accepted it; a "success" without it is the RPC's fault,
+   503 `rpc_unavailable`, and links nothing. The answer, the move and the 409 are as for a `G…`
+   payTo, and the link records `c_verifier` as its proof.
+
+What a contract payTo's proof does and doesn't cover:
+
+- **Only the one entry is simulated.** A wallet whose `__check_auth` asks another address to
+  authorize too (a co-signer's own entry, as an OpenZeppelin smart account with a delegated
+  signer does) can't prove yet: its simulation fails, `link_signature_invalid` (task 0205). A
+  wallet that needs only signatures inside its own entry (a passkey, several keys in one
+  signature) proves.
+- **Whatever the wallet accepts, links.** The facilitator knows no wallet's rules: a signature
+  the payTo's `__check_auth` accepts for this call is the payTo's proof. A session key or a
+  delegated signer that isn't limited to named contracts can therefore sign the entry, and move
+  the link to another API key's owner, who then sets the amounts of the payTo's
+  facilitator-delegated `upto` payments (the funds still go to the payTo). Limit such keys to
+  the contracts they are for before linking, and unlink through the operator if one leaks.
+- **A passkey shows no text.** A passkey signs the entry's hash, and the device shows nothing
+  of the call. The challenge's text is seen only if the wallet's app decodes the entry and shows
+  it, so link from a wallet app you trust, on the facilitator's own page or tool.
+- **The RPC's answer is the proof.** A `G…` payTo's signature is checked in the facilitator's
+  own process; a `C…` payTo's is checked by the RPC's simulation, and nothing lands on chain
+  afterwards. The log names the endpoint that answered each proof (`endpoint`). The threat model
+  ("A link from the RPC's word") says what that leaves open.
+
+The verifier is immutable, one per network (`LINK_VERIFIER` in `src/links/c-proof.ts`;
+`LINK_VERIFIER_CONTRACT_ID` overrides it). A network without one answers a contract payTo
+`link_payto_not_supported`. Since it is only simulated, no transaction renews its TTL: the
+facilitator reads it at start and daily, warns `link_verifier_ttl_low` under 30 days left, and sets
+the `link_verifier_ttl_ledgers` gauge. The runbook renews it ("The link verifier's TTL"). Since
+Protocol 23 a simulation restores archived entries itself, so an archived verifier, or an archived
+payTo, still proves. A verifier that isn't on the ledger (after a testnet reset, or a wrong
+`LINK_VERIFIER_CONTRACT_ID`), or an RPC that asks for a restore by hand, answers 503
+`link_verifier_unavailable`, with no `Retry-After`: only the operator can fix it, and the seller
+then asks for a new challenge, since this one expires within minutes.
+
+### Unlinking
+
+A seller can't unlink its payTo or list its links through these routes (0198). On testnet the
+operator does both with `keys unlink` and `keys links`; on mainnet nobody can remove a link yet,
+since `keys unlink` is refused off testnet too.
+
+### Errors, logs and settings
+
+| `error`                     | Status | Meaning                                                                         |
+| --------------------------- | ------ | ------------------------------------------------------------------------------- |
+| `missing_api_key`           | 401    | no `Authorization: Bearer` key                                                  |
+| `invalid_api_key`           | 401    | the key isn't active                                                            |
+| `bad_request`               | 400    | a field is missing (`signature` for `G…`, `authEntry` for `C…`) or malformed    |
+| `invalid_network`           | 400    | `network` isn't one this facilitator serves                                     |
+| `link_payto_not_supported`  | 400    | a contract payTo on a network with no link verifier                             |
+| `link_challenge_unknown`    | 400    | no open challenge has this nonce: never issued, used, replaced or deleted       |
+| `link_challenge_expired`    | 400    | the challenge's five minutes are over; ask for a new one (see below)            |
+| `link_owner_mismatch`       | 403    | the challenge was issued to another key's owner                                 |
+| `link_owner_changed`        | 409    | the payTo's owner changed since the challenge; ask for a new one                |
+| `link_payto_mismatch`       | 400    | the challenge was issued for another payTo                                      |
+| `link_signature_invalid`    | 400    | not the payTo's SEP-53 signature, or a contract payTo's authorization, of it    |
+| `link_payto_not_found`      | 400    | the payTo has no account, or no contract, on this network                       |
+| `link_master_key_too_weak`  | 400    | the payTo's master key is retired or below its medium threshold                 |
+| `link_auth_entry_invalid`   | 400    | `authEntry` isn't an entry of this payTo for the call issued with the challenge |
+| `rpc_unavailable`           | 503    | the ledger couldn't be read, or the RPC's simulation answer isn't a real one;   |
+|                             |        | send the same request again after `Retry-After`                                 |
+| `link_verifier_unavailable` | 503    | the verifier can't check proofs until the operator fixes it (see "A contract    |
+|                             |        | payTo"); no `Retry-After`: ask for a new challenge later                        |
+
+A late proof usually gets `link_challenge_unknown`, not `link_challenge_expired`: issuing any
+challenge deletes the expired ones, so `expired` comes only when none was issued since.
+
+The logs name the owner, the payTo and the nonce of each challenge issued (`link_challenge`, info)
+and of each proof that got as far as its nonce (`link_proof`, info, with the `error` when refused):
+a proof refused for its body (`bad_request`, `invalid_network`, `link_payto_not_supported`) is not
+logged, nor is a challenge refused for its body. A linked proof names the owner a move took the
+link from (`previous`). A contract payTo's proof names the RPC endpoint its simulation answered
+from (`endpoint`, as its place in `RPC_URLS`), linked or refused, and a refused one carries the
+first line of the host's error (`detail`, 200 characters at most), never the event log under it,
+which holds the call's arguments. A request whose account or ledger couldn't be read, a
+challenge's included, is `link_rpc_unavailable` (warn); a proof whose verifier couldn't check it
+is `link_verifier_unavailable` (warn, with why in `detail`); and a simulation "success" that no
+real simulation gives is `link_simulation_unexpected` (error, with `detail` and `endpoint`): look
+at that endpoint. They never hold the challenge's text, the signature or the entry.
+
+| Setting                     | Default                            | Meaning                                           |
+| --------------------------- | ---------------------------------- | ------------------------------------------------- |
+| `LINK_DOMAIN`               | `x402-facilitator.sorobanscan.com` | the hostname each challenge names                 |
+| `RATE_LIMIT_LINKS`          | 30                                 | see "Callers and rate limits" above               |
+| `LINK_VERIFIER_CONTRACT_ID` | the network's `LINK_VERIFIER`      | the link verifier a contract payTo proves through |
 
 ## `/discovery/resources`
 

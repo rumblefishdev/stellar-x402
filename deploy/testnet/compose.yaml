@@ -61,6 +61,9 @@ services:
       OPENBAO_ROLE_ID_FILE: /run/secrets/approle-role-id.testnet
       OPENBAO_SECRET_ID_FILE: /run/secrets/approle-secret-id.testnet
       SEARCH_MODEL_URL: http://search-model:8080
+      # The link verifier in place of the image's constant, for the days after a testnet reset
+      # (docs/runbook.md, "After a testnet reset"); blank is unset.
+      LINK_VERIFIER_CONTRACT_ID: ${LINK_VERIFIER_CONTRACT_ID:-}
     # Starts the model with it but never waits for it (ADR 0014): a model that can't start, as on a
     # rollback to an image without one, leaves search on words alone, not /settle down.
     depends_on:

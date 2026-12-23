@@ -15,6 +15,7 @@ import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "
 import { openBaoSigner } from "../src/adapters/openbao-signer.js";
 import { parseConfig, type Config, type Env } from "../src/config.js";
 import { jsonLogger, rpcEndpointName } from "../src/logger.js";
+import { LINK_VERIFIER } from "../src/links/c-proof.js";
 import { buildChecks, buildRpc, buildSettlement, compose } from "../src/main.js";
 import { prometheusMetrics, type MetricIssue } from "../src/adapters/prometheus-metrics.js";
 import { memoryMetrics, type ProcessMetrics } from "../src/metrics.js";
@@ -703,6 +704,26 @@ describe("main()'s composition (compose)", () => {
     ).toBe(1);
   });
 
+  // `createApp` serves `/links/*` only with `deps.links`; every route test injects its own, so
+  // without this one a `compose()` that dropped it would ship both routes as 404s (task 0015
+  // slice 5, review of PR 1).
+  it("gives the link routes an account reader", async () => {
+    const { deps } = await composed();
+    expect(deps.links?.account).toBeTypeOf("function");
+  });
+
+  // Without it a testnet `C…` payTo is refused `link_payto_not_supported`, and every route test
+  // still passes, since each injects its own (slice 5 PR 2 review).
+  it("gives the link routes testnet's link verifier, or the override in its place", async () => {
+    expect((await composed()).deps.links?.contracts?.verifier).toBe(
+      LINK_VERIFIER["stellar:testnet"],
+    );
+    const override = StrKey.encodeContract(Buffer.alloc(32, 7));
+    expect(
+      (await composed({ LINK_VERIFIER_CONTRACT_ID: override })).deps.links?.contracts?.verifier,
+    ).toBe(override);
+  });
+
   it("counts in memory without opts.metrics", async () => {
     const { deps, metrics, fake } = await composed();
     const settled = await deps.settle(payload(fake.ledger + 30), requirements, undefined, caller);
@@ -925,6 +946,12 @@ describe("main()'s composition (compose)", () => {
         undefined,
         owner === null ? undefined : { owner },
       );
+
+    it("links a contract payTo only where a link verifier exists: not on mainnet yet", async () => {
+      const { deps } = await keyed();
+      expect(deps.links?.account).toBeTypeOf("function");
+      expect(deps.links?.contracts === undefined).toBe(network === "stellar:pubnet");
+    });
 
     it("counts a keyed settlement in its account, free and global alone (criterion 1)", async () => {
       const graph = await keyed();

@@ -49,3 +49,29 @@ export function assertPayTo(payTo: string): void {
   if (!PAY_TO.test(payTo))
     throw new RangeError("a payTo must be a G… or C… address of 56 characters");
 }
+
+/** A link challenge's nonce: 32 random bytes in lower-case hex (task 0015 slice 5). */
+const CHALLENGE_NONCE = /^[0-9a-f]{64}$/;
+
+/** The longest link challenge text; the facilitator's own text is far shorter. */
+export const CHALLENGE_TEXT_MAX_LENGTH = 1024;
+
+/** Rejects a link challenge the challenge table would refuse. */
+export function assertChallenge(challenge: {
+  nonce: string;
+  owner: string;
+  payTo: string;
+  text: string;
+  expiresAt: number;
+  seenOwner: string | undefined;
+}): void {
+  if (!CHALLENGE_NONCE.test(challenge.nonce))
+    throw new RangeError("a challenge nonce must be 64 lower-case hex digits");
+  assertApiKeyOwner(challenge.owner);
+  assertPayTo(challenge.payTo);
+  if (challenge.text.length === 0 || challenge.text.length > CHALLENGE_TEXT_MAX_LENGTH)
+    throw new RangeError(`a challenge text must be 1 to ${CHALLENGE_TEXT_MAX_LENGTH} characters`);
+  if (!Number.isSafeInteger(challenge.expiresAt) || challenge.expiresAt < 0)
+    throw new RangeError("a challenge expiry must be a time in milliseconds");
+  if (challenge.seenOwner !== undefined) assertApiKeyOwner(challenge.seenOwner);
+}

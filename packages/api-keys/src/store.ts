@@ -80,8 +80,12 @@ export interface SealedKeyStore {
   keysOf(owner: string): Promise<OwnerKeys>;
 }
 
-/** How a payTo's link to its owner was proved (ADR 0018). */
-export type PayToProof = "operator";
+/**
+ * How a payTo's link to its owner was proved (ADR 0018): `operator` by hand (testnet only), `sep53`
+ * by the payTo's own SEP-53 signature of a challenge (task 0015 slice 5), `c_verifier` by a
+ * contract payTo's authorization of the challenge through the link verifier (slice 5 PR 2).
+ */
+export type PayToProof = "operator" | "sep53" | "c_verifier";
 
 /** One payTo and the owner whose key may set a facilitator-delegated `upto` amount for it. */
 export interface PayToLink {
@@ -98,8 +102,8 @@ export interface PayToLink {
  * most one owner; an owner may hold several payTos. The link belongs to the owner, not its key,
  * so it survives a revoked and reissued key.
  *
- * Until the proofs exist (slice 5), only the operator links, by hand, on testnet:
- * `proof` is `operator`.
+ * The operator links by hand, on testnet only (`proof` is `operator`); a seller links its payTo by
+ * a proof ({@link PayToChallengeStore}).
  */
 export interface PayToOwnerStore {
   /**
@@ -123,4 +127,59 @@ export interface PayToOwnerStore {
   unlink(payTo: string): Promise<string | undefined>;
   /** Every link, by payTo: for the operator's script. */
   list(): Promise<PayToLink[]>;
+}
+
+/**
+ * A challenge the facilitator issued to link `payTo` to `owner` (ADR 0018 decision 4, task 0015
+ * slice 5 decisions 5 and 6). `text` is what the payTo signs, exactly as issued.
+ */
+export interface PayToChallenge {
+  /** 32 random bytes in lower-case hex; also in `text`. */
+  nonce: string;
+  owner: string;
+  payTo: string;
+  text: string;
+  /** Milliseconds since the epoch; the challenge counts only before it. */
+  expiresAt: number;
+  /**
+   * The payTo's owner when the challenge was issued, `undefined` for none: what `text` told the
+   * signer it replaces. A proof links only while the payTo still has this owner.
+   */
+  seenOwner: string | undefined;
+}
+
+/**
+ * The open link challenges (task 0015 slice 5). An owner has at most one open challenge per payTo,
+ * and a challenge is used once: {@link prove} deletes it in the transaction that writes the link,
+ * so a captured proof can't link again.
+ */
+export interface PayToChallengeStore {
+  /**
+   * Deletes every challenge expired at `now`, then stores `challenge` in place of any open
+   * challenge of the same owner and payTo. Throws a `RangeError` for a challenge the table would
+   * refuse.
+   */
+  issue(challenge: PayToChallenge, now: number): Promise<void>;
+  /**
+   * The challenge with this nonce, expired or not; `undefined` when there is none: never issued,
+   * used, replaced, or deleted after it expired.
+   */
+  challengeOf(nonce: string): Promise<PayToChallenge | undefined>;
+  /**
+   * In one transaction: deletes the challenge, if it is still there and not expired at `now`, and
+   * links its payTo to its owner with `proof`, in place of any other owner (ADR 0018 decision 5),
+   * but only while the payTo's owner is still the challenge's `seenOwner`: a link that changed
+   * since would move without the warning the signed text should carry (review of slice 5 PR 1,
+   * D1). Resolves the owner the payTo had before, `undefined` when it had none; or `proved:
+   * false` and why: `gone` when the challenge wasn't there (writing nothing), `owner_changed`
+   * when the payTo's owner changed (the challenge is used up, the link stays).
+   */
+  prove(proof: {
+    nonce: string;
+    proof: PayToProof;
+    now: number;
+  }): Promise<
+    | { proved: true; previous: string | undefined }
+    | { proved: false; reason: "gone" | "owner_changed" }
+  >;
 }

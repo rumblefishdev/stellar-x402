@@ -10,12 +10,20 @@ Soroban contracts, in a Cargo workspace.
   ledger's first transfer), for the facilitator's testnet spend matrix
   (`apps/facilitator/test/live/spend-matrix.ts`). **Testnet only, never deploy it elsewhere**:
   anyone can mint it and anyone can set its mode.
+- `link-verifier`: `prove(pay_to, challenge)` requires the payTo's authorization of the challenge,
+  so a contract payTo can link itself to an API key's owner (ADR 0018, task 0015 slice 5). The
+  facilitator only simulates it and never sends it, so nothing renews its TTL by use: the
+  facilitator watches it, and the runbook renews it ("The link verifier's TTL"). Immutable, with no
+  admin and no state.
 - `test-wallet`: a minimal custom account (one ed25519 key, `__check_auth`), the C-account payer
   of the same matrix. Testnet only: it checks no auth context.
 
-`stellar contract build` builds all four. Without stellar-cli, the spend matrix's three wasm files
+`stellar contract build` builds all five. Without stellar-cli, the spend matrix's three wasm files
 build with
-`SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 cargo build --release --target wasm32v1-none -p test-token -p hostile-token -p test-wallet`.
+`SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2=1 cargo build --release --target wasm32v1-none -p test-token -p hostile-token -p test-wallet`. The
+link verifier's live run builds `-p link-verifier -p test-wallet` the same way. A `cargo build`
+gives other wasm, and another hash, than `stellar contract build`, which `deploy-contract.sh` uses
+(task 0203).
 
 ```sh
 pnpm contracts:test        # cargo test (unit, real-signature and property tests)

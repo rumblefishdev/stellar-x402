@@ -11,6 +11,12 @@ export interface Admission {
   /** The route's budget. */
   limiter: RateLimiter;
   apiKeys: Pick<ApiKeyStore, "ownerOf">;
+  /**
+   * Where the body names its network, when it isn't `paymentRequirements.network`: the link
+   * routes' bodies name it at the top (task 0015 slice 5). The rule stays the one rule, a network
+   * that requires an API key.
+   */
+  networkOf?: (body: unknown) => unknown;
 }
 
 /** Why a request that needs an API key got a 401, as its body's `error`. */
@@ -34,8 +40,9 @@ function refuse(res: Response, error: KeyRefusal): void {
 }
 
 /**
- * Lets a `/verify` or `/settle` request in (AD-11, 0105): reads its body, then counts it against
- * the route's budget under the client its network calls for.
+ * Lets a `/verify` or `/settle` request in (AD-11, 0105), or a link route's with its own
+ * `networkOf`: reads its body, then counts it against the route's budget under the client its
+ * network calls for.
  *
  * - A network that requires an API key (`requiresApiKey`: both Stellar networks): the key from
  *   `Authorization: Bearer`, looked up in the registry on every request, so a revocation holds
@@ -53,11 +60,16 @@ function refuse(res: Response, error: KeyRefusal): void {
  * names. A registry or counter error rejects, which Express answers with a 500: nothing is let in
  * unchecked.
  */
-export function admit({ json, limiter, apiKeys }: Admission): RequestHandler {
+export function admit({
+  json,
+  limiter,
+  apiKeys,
+  networkOf = namedNetwork,
+}: Admission): RequestHandler {
   return async (req, res, next) => {
     // body-parser never answers: it calls back, with its error for a body it refuses.
     const bodyError = await new Promise<unknown>((resolve) => json(req, res, resolve));
-    if (bodyError !== undefined || !requiresApiKey(namedNetwork(req.body))) {
+    if (bodyError !== undefined || !requiresApiKey(networkOf(req.body))) {
       // A refused body counts like any other request, then gets body-parser's 4xx.
       if (await limiter.byIp(req, res)) next(bodyError);
       return;

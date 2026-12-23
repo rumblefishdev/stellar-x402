@@ -91,6 +91,7 @@ describe("CATALOG", () => {
       "/supported",
       "/health",
       "/discovery",
+      "/links",
       "other",
     ]);
   });
@@ -272,6 +273,7 @@ describe("CATALOG", () => {
       rpc_stalled_seconds: [g, "Seconds", net],
       balance_reading_age_seconds: [g, "Seconds", net],
       upto_proxy_ttl_ledgers: [g, "None", net],
+      link_verifier_ttl_ledgers: [g, "None", net],
       channel_longest_hold_seconds: [g, "Seconds", net],
       search_model_up: [g, "None", proc],
       openbao_up: [g, "None", proc],
@@ -366,6 +368,7 @@ describe("scope-split name types", () => {
       | "rpc_stalled_seconds"
       | "balance_reading_age_seconds"
       | "upto_proxy_ttl_ledgers"
+      | "link_verifier_ttl_ledgers"
       | "channel_longest_hold_seconds"
     >();
     expectTypeOf<ProcessGaugeName>().toEqualTypeOf<"search_model_up">();

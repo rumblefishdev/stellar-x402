@@ -27,24 +27,24 @@ and
 
 ## Layout
 
-| Path                    | Contents                                                                    |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `apps/facilitator`      | HTTP service: `/verify`, `/settle`, `/supported`, `/health`, `/discovery/*` |
-| `apps/mcp-local`        | stdio MCP server: its tools (search, paid call), error codes and CLI        |
-| `apps/portal`           | the backend the API hub calls: a seller's API key                           |
-| `apps/portal-web`       | the page at `sorobanscan.com/api/x402-facilitator/` (in progress)           |
-| `packages/api-keys`     | the API key registry: a key's form and hash, owners, PostgreSQL store       |
-| `packages/bazaar`       | catalog validation, storage, ranking and search                             |
-| `packages/signer-pool`  | channel accounts: funding, sequence tracking, retry, fee bump               |
-| `packages/seller-fetch` | requests to seller URLs: public addresses only, no redirects, limits        |
-| `packages/config`       | shared network config and types                                             |
-| `packages/sdk`          | TypeScript helpers `@stellar-x402/sdk`: a buyer pays a 402 within limits    |
-| `packages/sdk/rust`     | Rust crate `stellar-x402`: a seller charges for a route (axum layer)        |
-| `contracts/upto-proxy`  | Soroban contract for the `upto` scheme                                      |
-| `examples/`             | buyer `pay-per-request`, test seller `http-api`, stub `mcp-metered`         |
-| `conformance/`          | wire-level conformance runs and report                                      |
-| `deploy/`               | per-network config and operational scripts                                  |
-| `docs/`                 | ADRs, runbook, monitoring, threat model, security reviews                   |
+| Path                    | Contents                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `apps/facilitator`      | HTTP service: `/verify`, `/settle`, `/supported`, `/health`, `/discovery/*`, `/links/*` |
+| `apps/mcp-local`        | stdio MCP server: its tools (search, paid call), error codes and CLI                    |
+| `apps/portal`           | the backend the API hub calls: a seller's API key                                       |
+| `apps/portal-web`       | the page at `sorobanscan.com/api/x402-facilitator/` (in progress)                       |
+| `packages/api-keys`     | the API key registry: a key's form and hash, owners, PostgreSQL store                   |
+| `packages/bazaar`       | catalog validation, storage, ranking and search                                         |
+| `packages/signer-pool`  | channel accounts: funding, sequence tracking, retry, fee bump                           |
+| `packages/seller-fetch` | requests to seller URLs: public addresses only, no redirects, limits                    |
+| `packages/config`       | shared network config and types                                                         |
+| `packages/sdk`          | TypeScript helpers `@stellar-x402/sdk`: a buyer pays a 402 within limits                |
+| `packages/sdk/rust`     | Rust crate `stellar-x402`: a seller charges for a route (axum layer)                    |
+| `contracts/upto-proxy`  | Soroban contract for the `upto` scheme                                                  |
+| `examples/`             | buyer `pay-per-request`, test seller `http-api`, stub `mcp-metered`                     |
+| `conformance/`          | wire-level conformance runs and report                                                  |
+| `deploy/`               | per-network config and operational scripts                                              |
+| `docs/`                 | ADRs, runbook, monitoring, threat model, security reviews                               |
 
 ## Requirements
 

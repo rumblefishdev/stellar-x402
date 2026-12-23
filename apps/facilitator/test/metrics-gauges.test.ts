@@ -91,17 +91,21 @@ describe("gauge registration", () => {
       "settlement_oldest_open_seconds",
       "rpc_stalled_seconds",
       "balance_reading_age_seconds",
+      "link_verifier_ttl_ledgers",
     ] as const) {
       expect(
         gauges.filter((g) => g.name === name),
         name,
       ).toHaveLength(1);
-      // The oldest open age has no value before the first listing (below).
-      if (name !== "settlement_oldest_open_seconds")
+      // The oldest open age and the verifier's TTL have no value before their first reading.
+      if (name !== "settlement_oldest_open_seconds" && name !== "link_verifier_ttl_ledgers")
         expect(read(name)!.labels).toMatchObject({ network });
     }
     // No sweep has listed the records yet: no sample, rather than a 0 that reads as nothing open.
     expect(read("settlement_oldest_open_seconds")).toBeUndefined();
+    // `main()` starts the TTL watch; `compose()` only builds it: no sample, rather than a 0 that
+    // reads as a verifier about to be archived.
+    expect(read("link_verifier_ttl_ledgers")).toBeUndefined();
   });
 
   test("registers upto_proxy_ttl_ledgers only when the process settles upto, with the reader's value (0109)", async () => {

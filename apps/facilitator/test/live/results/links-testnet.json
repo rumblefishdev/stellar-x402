@@ -1,0 +1,104 @@
+{
+  "network": "stellar:testnet",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "seller": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
+  "ranAt": "2026-12-23T10:31:45.226Z",
+  "passed": true,
+  "steps": [
+    {
+      "step": "1. proof by the payTo's master key",
+      "status": 200,
+      "body": {
+        "linked": true,
+        "payTo": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
+        "owner": "operator:links-live",
+        "moved": false
+      },
+      "expected": "linked",
+      "ok": true
+    },
+    {
+      "step": "1a. the stored link",
+      "link": {
+        "payTo": "GBAYGWTEZ7A4VRPN6S4JLNAKCT6EBGNKJWSLOUTBO3GXNW4BHKWNOLOH",
+        "owner": "operator:links-live",
+        "proof": "sep53",
+        "linkedAt": 1798021900108
+      },
+      "ok": true
+    },
+    {
+      "step": "2. the same proof again",
+      "status": 400,
+      "body": {
+        "error": "link_challenge_unknown"
+      },
+      "expected": "link_challenge_unknown",
+      "ok": true
+    },
+    {
+      "step": "3. that owner's challenge, proved with another key",
+      "status": 403,
+      "body": {
+        "error": "link_owner_mismatch"
+      },
+      "expected": "link_owner_mismatch",
+      "ok": true
+    },
+    {
+      "step": "4a. set_options medThreshold 2",
+      "hash": "35f0274e330ad111408f38436bacd3d180c19ef3922822eed0bf08fce2ed3d26",
+      "result": "SUCCESS"
+    },
+    {
+      "step": "4. a proof after the master key fell below medium",
+      "status": 400,
+      "body": {
+        "error": "link_master_key_too_weak"
+      },
+      "expected": "link_master_key_too_weak",
+      "ok": true
+    },
+    {
+      "step": "5a. a challenge for testnet with no key",
+      "status": 401,
+      "body": {
+        "error": "missing_api_key"
+      },
+      "expected": "missing_api_key",
+      "ok": true
+    },
+    {
+      "step": "5b. a challenge that names no network, with no key",
+      "status": 400,
+      "body": {
+        "error": "bad_request"
+      },
+      "expected": "bad_request",
+      "ok": true
+    },
+    {
+      "step": "5c. a challenge for a network that isn't Stellar's, with no key",
+      "status": 400,
+      "body": {
+        "error": "invalid_network"
+      },
+      "expected": "invalid_network",
+      "ok": true
+    },
+    {
+      "step": "5d. a proof that names no network, with a made-up key",
+      "status": 400,
+      "body": {
+        "error": "bad_request"
+      },
+      "expected": "bad_request",
+      "ok": true
+    },
+    {
+      "step": "5e. no link but step 1's",
+      "links": 1,
+      "ok": true
+    }
+  ]
+}

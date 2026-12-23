@@ -12,14 +12,14 @@
 # 180 days on testnet), so a deployment that nobody settles on isn't archived. UptoProxy also
 # extends itself on every settlement (task 0035).
 #
-# Usage: deploy/scripts/deploy-contract.sh <upto-proxy|test-token>
+# Usage: deploy/scripts/deploy-contract.sh <upto-proxy|test-token|link-verifier>
 # Env:   DEPLOYER    stellar-cli identity that deploys (default x402-testnet-deployer; created and
 #                    funded with friendbot when missing)
 #        EXTEND_TTL  0 skips the TTL extension, e.g. to measure the contract's own extension
 # Prints: <NAME>_WASM_HASH=… and <NAME>_CONTRACT_ID=… on stdout, e.g. UPTO_PROXY_CONTRACT_ID.
 set -euo pipefail
 
-name=${1:?usage: deploy-contract.sh <upto-proxy|test-token>}
+name=${1:?usage: deploy-contract.sh <upto-proxy|test-token|link-verifier>}
 deployer=${DEPLOYER:-x402-testnet-deployer}
 network=testnet
 root=$(git rev-parse --show-toplevel)

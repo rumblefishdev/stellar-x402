@@ -704,6 +704,54 @@ covered here.
   Revoking the key of an owner that floods doesn't spare the read: a revoked key is looked up
   like any other.
 
+## PayTo links
+
+A link from a payTo to an API key's owner decides who may set the amount of that payTo's
+facilitator-delegated `upto` payments (ADR 0018). A seller proves it once: a `G…` payTo by a SEP-53
+signature, checked in the facilitator's process, and a `C…` payTo by signing an authorization
+entry that the facilitator simulates through the link verifier (task 0015 slice 5). A link moves
+no funds: a payment still goes to the payTo. Whoever holds a link it shouldn't can settle the
+payTo's payments at 0, so the seller serves unpaid, or at the ceiling, so the client pays the
+maximum.
+
+### Threats
+
+#### A link from the RPC's word
+
+- **Attack:** For a `C…` payTo the facilitator can't run the wallet's `__check_auth`: an RPC's
+  enforcing simulation does, and nothing lands on chain afterwards, so no network rule ever
+  checks the answer. An endpoint of `RPC_URLS` that answers "success" for an entry nobody signed
+  links that payTo to the caller's API key, or moves its link. Any API key can ask: the challenge
+  is issued to whoever names the payTo, and the unsigned entry comes back with it. A client can
+  keep traffic on a fallback endpoint ("RPC steering" above).
+- **Mitigation:** A success counts only with a result and with the entry's own nonce written under
+  the payTo, which the host does once `__check_auth` accepted that entry. An empty or mangled
+  answer, which the SDK reads as a success, therefore links nothing and answers 503
+  `rpc_unavailable`, logged as `link_simulation_unexpected` (error). Each `link_proof` line names
+  the endpoint that answered, so a link can be traced to it afterwards. A `G…` payTo's link doesn't
+  rest on the RPC's verdict: the RPC only supplies the account's key weights.
+- **Residual risk:** An endpoint that lies on purpose can forge the result and the nonce too. Until
+  task 0206 decides which endpoint may prove a link, every endpoint of `RPC_URLS` is trusted with
+  contract payTo links, the third-party fallback included. Only testnet has a link verifier today;
+  0206 must be decided before mainnet gets one (0038). A forged link is undone by the operator's
+  `keys unlink`, on testnet only (0198).
+
+#### A wallet's own rules move a link
+
+- **Attack:** The facilitator knows no wallet's signature rules: whatever a `C…` payTo's
+  `__check_auth` accepts for the verifier's `prove` call is its proof. A session key or a delegated
+  signer that the wallet doesn't limit to named contracts can sign the entry, so whoever holds
+  that key (a dapp, or a thief) links the payTo to its own API key. A passkey signs only the
+  entry's hash and its device shows nothing, so a page that asks the seller to "confirm" can pass
+  the entry off as something else, unless the wallet's app decodes and shows it.
+- **Mitigation:** The entry authorizes one call, `prove` on the verifier with the challenge's full
+  text as its argument, so a wallet that decodes entries shows what is being linked, to whom, and
+  that an owner is replaced. A key limited to other contracts can't sign it. The challenge lives
+  five minutes and is used once. A move is logged with the owner it took the link from.
+- **Residual risk:** A seller with an unlimited session key, or one who confirms a passkey prompt on
+  a page it shouldn't trust, loses its link. The README warns of both ("A contract payTo"). The
+  seller isn't told when its link moves, and can't list or remove its links itself (0198).
+
 ## Facilitator key
 
 Scope: the facilitator key in OpenBao Transit on the facilitator's Hetzner server
@@ -813,10 +861,10 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
 ## Router
 
 Scope: the router on the facilitator's one address ([ADR 0016](adr/0016-a-facilitator-per-network.md),
-`apps/router`). It reads the network from each `/verify` and `/settle` body and forwards the request
-to that network's facilitator, and it answers `/supported` and `/health` for every network. It holds
-no signing key, no database and no state, but every request to both networks passes through it in
-plaintext.
+`apps/router`). It reads the network from each `/verify`, `/settle`, `/links/challenge` and
+`/links/proof` body and forwards the request to that network's facilitator, and it answers
+`/supported` and `/health` for every network. It holds no signing key, no database and no state,
+but every request to both networks passes through it in plaintext.
 
 ### Threats
 

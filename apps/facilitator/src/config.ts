@@ -292,6 +292,32 @@ const envFields = z.object({
   RATE_LIMIT_VERIFY: int(1).prefault("120"),
   RATE_LIMIT_SETTLE: int(1).prefault("120"),
   RATE_LIMIT_DISCOVERY: int(1).prefault("120"),
+  /**
+   * `/links/*` requests per window and API key owner (task 0015 slice 5): a seller links a payTo
+   * now and then, and each proof costs an RPC read.
+   */
+  RATE_LIMIT_LINKS: int(1).prefault("30"),
+  /**
+   * The facilitator's public hostname, named in each link challenge a seller signs (slice 5
+   * decision 5), so a wallet shows where the signature counts. Both networks answer on it
+   * (ADR 0016).
+   */
+  LINK_DOMAIN: z
+    .string()
+    .regex(
+      /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+      "must be a hostname",
+    )
+    .default("x402-facilitator.sorobanscan.com"),
+  /**
+   * The link verifier a contract payTo proves through (slice 5 PR 2), in place of the network's
+   * constant (`LINK_VERIFIER`): for tests and a testnet redeploy before the constant changes.
+   * Testnet only: mainnet's verifier is the reviewed constant (decision 3).
+   */
+  LINK_VERIFIER_CONTRACT_ID: z
+    .string()
+    .refine((value) => StrKey.isValidContract(value), "must be a contract address (C…)")
+    .optional(),
 
   /** Rolling window of every spend budget (AD-18); a store window, not a timer. */
   SPEND_WINDOW_MS: int(60_000).prefault("86400000"),
@@ -408,6 +434,10 @@ const envSchema = envFields
   .refine((env) => !env.CATALOG_LIST_LOCAL || env.NETWORK === STELLAR_NETWORKS.testnet, {
     message: "is only allowed on testnet",
     path: ["CATALOG_LIST_LOCAL"],
+  })
+  .refine((env) => !env.LINK_VERIFIER_CONTRACT_ID || env.NETWORK === STELLAR_NETWORKS.testnet, {
+    message: "is only allowed on testnet",
+    path: ["LINK_VERIFIER_CONTRACT_ID"],
   })
   .refine((env) => env.TRUSTED_PROXY_HOPS === undefined, {
     message: "is replaced by CLIENT_IP",
@@ -532,8 +562,16 @@ export interface Config {
   http: {
     bodyLimitBytes: number;
     clientIp: "cloudflare" | "socket";
-    rateLimit: { windowMs: number; verify: number; settle: number; discovery: number };
+    rateLimit: {
+      windowMs: number;
+      verify: number;
+      settle: number;
+      discovery: number;
+      links: number;
+    };
   };
+  /** A seller's payTo links (task 0015 slice 5): the hostname its challenges name. */
+  links: { domain: string; verifierOverride?: string };
   spend: {
     windowMs: number;
     globalStroops: bigint;
@@ -675,7 +713,12 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
         verify: e.RATE_LIMIT_VERIFY,
         settle: e.RATE_LIMIT_SETTLE,
         discovery: e.RATE_LIMIT_DISCOVERY,
+        links: e.RATE_LIMIT_LINKS,
       },
+    },
+    links: {
+      domain: e.LINK_DOMAIN,
+      ...(e.LINK_VERIFIER_CONTRACT_ID && { verifierOverride: e.LINK_VERIFIER_CONTRACT_ID }),
     },
     spend: {
       windowMs: e.SPEND_WINDOW_MS,
