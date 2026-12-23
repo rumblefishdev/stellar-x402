@@ -61,7 +61,7 @@ lockfile holds both copies and the build fails. Raise the whole workspace to 17,
 
 - [x] `pnpm why @stellar/stellar-sdk` shows one version
 - [x] AD-14 names the new versions
-- [ ] CI is green on #329's branch: build, typecheck and `pnpm test`
+- [x] CI is green on #329's branch: build, typecheck and `pnpm test`
 - [x] `exact` and `upto` `/verify` and `/settle` run once on testnet with the raised versions
 
 ## Implementation Notes
@@ -75,7 +75,20 @@ lockfile holds both copies and the build fails. Raise the whole workspace to 17,
 - Testnet, 2026-12-23: `settle-smoke.ts` 5 of 5 checks, `upto-verify.ts` 9 of 9, `upto-settle.ts`
   16 of 16. The new buyer also paid a deployed seller through the deployed facilitator, still on
   2.31 and v16 (`e2e/test/mcp.e2e.test.ts`, 8 of 8).
-- Not run: `pnpm contracts:e2e` and the conformance gate.
+- After the review of #329, the same day: `pnpm contracts:e2e` 61 of 61 with all three tokens, on a
+  deployment of its own. `upto-verify.ts` 10 of 10,
+  now with an `AddressV2` payment; `nonce-after-expiry.ts` and `front-run-probe.ts` run again.
+- Not run: the conformance gate.
+
+## Issues Encountered
+
+- Two live scripts passed the typecheck and threw at run time, found in the review: one narrowed the
+  credentials to the older kind, the other had a cast around a `ContractId`. CI runs neither.
+
+## Future Work
+
+- 0015: a testnet run of `/verify` for a self-managed `upto` payment with a `C…` seller, before
+  `/supported` lists `upto`. Only unit tests cover it, for both kinds of credentials.
 
 ## Upstream 2.31 to 2.35, compared from the published packages
 
