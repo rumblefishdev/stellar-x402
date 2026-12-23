@@ -1,4 +1,8 @@
-import { listingFromSeller, PaymentRequiredV2Schema } from "@stellar-x402/bazaar";
+import {
+  isPublicResourceUrl,
+  listingFromSeller,
+  PaymentRequiredV2Schema,
+} from "@stellar-x402/bazaar";
 import type { PaymentRequired } from "@x402/core/types";
 import type { DiscoveryResource } from "@x402/extensions/bazaar";
 
@@ -6,23 +10,24 @@ import type { DiscoveryResource } from "@x402/extensions/bazaar";
  * Why the catalog would not list the route. The developer guide's "Troubleshooting" says how to fix
  * those the facilitator also sends with a settlement; the others:
  *
- * - `unreadable_402`: the terms don't have the shape of x402 version 2.
+ * - `unreadable_402`: the terms don't have the shape of x402 version 2. One malformed offer, on any
+ *   network, makes the whole 402 unreadable.
  * - `no_listing`: the terms have no `extensions.bazaar`.
  * - `other_pay_to`: no offer in the terms is on `network` and to `payTo`.
- * - `invalid_offer`: such an offer lacks a field or has a wrong one.
+ * - `not_https`: `resource.url` is `http://` on a public host. The facilitator asks a route over https
+ *   only, so the payment would settle and the route would never be listed.
  */
 export type ListingRefusal =
   | "unreadable_402"
   | "no_listing"
   | "other_pay_to"
-  | "invalid_offer"
+  | "not_https"
   | "invalid_extension"
   | "invalid_info"
   | "invalid_resource_url"
   | "resource_not_public"
   | "too_large"
   | "schema_too_complex"
-  | "unsupported_version"
   | "internal_error";
 
 export type ListingCheck =
@@ -59,7 +64,8 @@ export interface ValidateListingOptions {
  * `paymentRequired` is the decoded terms (`decodePaymentRequiredHeader` from `@x402/core/http`). The
  * listing's URL is the terms' own `resource.url`, as in the catalog, since buyers send it back with
  * the payment: behind a proxy it can differ from the URL you called. Nothing is sent or paid, so
- * this doesn't show that the facilitator can reach the route.
+ * this doesn't show that the facilitator can reach the route. It passes an `upto` offer, though a
+ * payment with `upto` doesn't list a route yet.
  */
 export function validateListing(
   paymentRequired: unknown,
@@ -76,8 +82,16 @@ export function validateListing(
   );
   if (!result.ok) {
     const { reason, detail } = result;
+    // The schema above has already refused what these two stand for.
+    if (reason === "invalid_offer" || reason === "unsupported_version")
+      return { ok: false, reason: "unreadable_402", detail: detail ?? reason };
     return { ok: false, reason, ...(detail === undefined ? {} : { detail }) };
   }
   const { entry, droppedFields, routeTemplateIgnored } = result;
+  // The facilitator's own rule for the request it makes to the seller (`seller-fetch`), which
+  // `listingFromSeller` doesn't know. `listLocal` opens local hosts, not plain http elsewhere.
+  const { resource } = entry.resource;
+  if (new URL(resource).protocol === "http:" && isPublicResourceUrl(resource))
+    return { ok: false, reason: "not_https", detail: resource };
   return { ok: true, listing: entry.resource, droppedFields, routeTemplateIgnored };
 }

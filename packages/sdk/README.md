@@ -254,8 +254,9 @@ resourceServer.onAfterVerify(async ({ result }) => {
 - **`validateListing(terms, { network, payTo, listLocal? })`** checks your route's decoded 402 terms
   with the catalog's own rules, before anyone pays: `ok` with the `listing` the catalog would keep,
   or the `reason` it would refuse it for, with a `detail`. It sends nothing. The URL is the terms'
-  own `resource.url`, as in the catalog, so an internal address left there by a proxy shows up as
-  `resource_not_public`; `listLocal: true` lets one pass, to check a server on your machine. It
+  own `resource.url`, as in the catalog, so what a proxy left there shows up: an internal
+  address as `resource_not_public`, a public `http://` URL as `not_https`. `listLocal: true` lets a
+  local or private address pass, to check a server on your machine. It
   doesn't show that the facilitator can reach your route, and it passes an `upto` offer, though a
   payment with `upto` doesn't list a route yet. Step 3 of the
   [seller's guide](../../docs/developer-guide/seller.md) has a script to run.

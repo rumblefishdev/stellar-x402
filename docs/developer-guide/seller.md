@@ -324,6 +324,12 @@ import { validateListing } from "@stellar-x402/sdk/seller";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
 
 const response = await fetch("https://your-host.example/weather?city=Warsaw");
+// For a `POST`, `PUT` or `PATCH` route, send your declared `body` instead:
+// const response = await fetch("https://your-host.example/forecast", {
+//   method: "POST",
+//   headers: { "content-type": "application/json" },
+//   body: JSON.stringify({ city: "Warsaw" }),
+// });
 const header = response.headers.get("PAYMENT-REQUIRED");
 if (response.status !== 402 || !header) throw new Error(`no 402 terms: ${response.status}`);
 const check = validateListing(decodePaymentRequiredHeader(header), {
@@ -337,13 +343,15 @@ console.log(JSON.stringify(check, null, 2));
 SELLER_ADDRESS=G... pnpm exec tsx check.ts
 ```
 
-`"ok": true` comes with the `listing` as the catalog would keep it. `"ok": false` comes with a
-`reason`: those in the table under "The settlement said `rejected`", or
+`"ok": true` comes with the `listing` as the catalog would keep it. An `upto` offer passes too, but a
+payment with `upto` doesn't list a route yet. `"ok": false` comes with a `reason`: those in the table
+under "The settlement said `rejected`" except `unsupported_version`, or
 
-- `unreadable_402`: the terms don't have the shape of x402 version 2, and `detail` names the field;
+- `unreadable_402`: the terms don't have the shape of x402 version 2, and `detail` names the field.
+  One malformed offer, on any network, makes the whole `402` unreadable;
+- `not_https`: `resource.url` is an `http://` URL on a public host, the proxy trap above;
 - `no_listing`: the terms have no `extensions.bazaar`;
-- `other_pay_to`: no offer is on that network and to that `payTo`;
-- `invalid_offer`: such an offer lacks a field or has a wrong one.
+- `other_pay_to`: no offer is on that network and to that `payTo`.
 
 `too_large` here also means more than 8 such offers, or a whole listing over 36 KiB: see `detail`.
 

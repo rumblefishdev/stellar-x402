@@ -1,5 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { validateListing } from "@stellar-x402/sdk/seller";
 import {
   decodePaymentRequiredHeader,
   decodePaymentResponseHeader,
@@ -131,6 +132,18 @@ describe("GET /weather", () => {
         output: { example: { city: "Warsaw", tempC: 14 } },
       },
     });
+  });
+
+  // Through the SDK's build, where the catalog's code runs on the SDK's own zod.
+  it("would be listed by the catalog, by the SDK's own check", async () => {
+    const response = await fetch(`${sellerUrl}/weather?city=Warsaw`);
+    const terms = decodePaymentRequiredHeader(response.headers.get("payment-required")!);
+    const options = { network: "stellar:testnet", payTo: PAY_TO };
+    expect(validateListing(terms, { ...options, listLocal: true })).toMatchObject({
+      ok: true,
+      listing: { resource: `${sellerUrl}/weather`, type: "http" },
+    });
+    expect(validateListing(terms, options)).toMatchObject({ reason: "resource_not_public" });
   });
 
   it("names its https address behind a proxy that ends TLS", async () => {

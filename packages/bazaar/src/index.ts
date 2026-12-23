@@ -6,7 +6,13 @@ export {
   type BazaarRejectReason,
 } from "./limits.js";
 export { PaymentPayloadV2Schema, PaymentRequiredV2Schema } from "./service-metadata.js";
-export { canonicalizeUrl, sanitizeIconUrl, type CatalogKey, type ResourceType } from "./url.js";
+export {
+  canonicalizeUrl,
+  isPublicResourceUrl,
+  sanitizeIconUrl,
+  type CatalogKey,
+  type ResourceType,
+} from "./url.js";
 export {
   toExtensionResponses,
   validate,
