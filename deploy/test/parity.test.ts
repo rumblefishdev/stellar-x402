@@ -36,6 +36,12 @@ const DIFFERENCES = [
     testnet: "      LINK_VERIFIER_CONTRACT_ID: ${LINK_VERIFIER_CONTRACT_ID:-}\n",
     pubnet: "",
   },
+  // Testnet's alone: the facilitator refuses `upto` on mainnet (0015, the `/supported` slice).
+  {
+    file: "testnet/compose.yaml",
+    testnet: "      UPTO_VERIFY: ${UPTO_VERIFY:-false}\n",
+    pubnet: "",
+  },
   // A description only.
   {
     file: "systemd/x402-db-testnet@.service",

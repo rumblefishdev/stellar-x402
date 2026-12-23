@@ -710,7 +710,10 @@ export function compose(
       ),
       settle,
       extensionResponses: cataloger.extensionResponses,
-      supported: supportedResponse(config.network, checks.facilitator),
+      // The checks themselves, not the setting: `upto` is listed only where they judge it.
+      supported: supportedResponse(config.network, checks.facilitator, {
+        upto: checks.upto !== undefined,
+      }),
       reconciliation,
       lease,
       floor,

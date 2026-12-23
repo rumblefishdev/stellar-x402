@@ -677,6 +677,11 @@ transfer from the seller's own account that created the balance, then a payment 
 
 ### `upto` (task 0015, in progress)
 
+`GET /supported` lists `upto` while `UPTO_VERIFY` is on, and only then: `areFeesSponsored: true`, and
+the fee account as `receiverAuthorizer`, which a seller puts in its offer for facilitator-delegated
+mode. The deployed testnet facilitator takes the switch from the server's `.env`
+([Turning `upto` on](../../docs/runbook.md#turning-upto-on)).
+
 With `UPTO_VERIFY=true` (testnet only, `false` by default), `/verify` judges an `upto` payment by the
 spec's rules, answering its `invalid_upto_stellar_*` reasons: the protocol fields, the client's one
 auth entry and its tree against the canonical UptoProxy, a `G…` client's signature against its
@@ -809,7 +814,7 @@ grace as a new claim, so a sweep doesn't end it while the call signs.
 
 Not yet: only the current fee account is signed for, so the fee account must not be rotated while
 delegated `upto` runs (decision 6 waits, slice 4 decision 9). `upto` settlements stay out of the
-catalog (0200), and `/supported` doesn't list `upto`. A listing still holds every offer of the
+catalog (0200). A listing still holds every offer of the
 seller's own 402, `upto` ones included, whether the seed or an `exact` payment's check read it,
 and `scheme=upto` finds those. With the flag off, every `upto` payment is refused with
 `unsupported_scheme` before anything is recorded.

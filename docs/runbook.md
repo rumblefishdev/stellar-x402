@@ -1648,6 +1648,41 @@ anything: the instance went from ledger 8,820,871 to 9,477,906, the code to 9,47
 facilitator's `upto_proxy_ttl_ledgers` read 3,110,389, 180 days
 (`apps/facilitator/test/live/upto-proxy-ttl.ts`).
 
+## Turning `upto` on
+
+Testnet only: the facilitator refuses `UPTO_VERIFY` on mainnet. The switch lets `/verify` and
+`/settle` take `upto` payments, and `/supported` lists it at once, so it is public from that restart
+(task 0015).
+
+**Only after** testnet's key move rehearsal (task 0099): with the switch on, a new fee account leaves
+facilitator-delegated payments in flight unpaid. And only on an image and a `compose.yaml` that hold
+the switch, so after the promotion that brought this section and the playbook's run.
+
+1. In `/srv/x402/testnet/.env`, one more line, the others unchanged: `UPTO_VERIFY=true`. Then, on the
+   server:
+
+   ```sh
+   # READ-ONLY: what Compose reads
+   sudo /usr/local/libexec/x402/x402-compose testnet config facilitator | grep UPTO_VERIFY
+   # WRITE (testnet): a drain, then the start
+   sudo systemctl restart x402@testnet
+   ```
+
+2. From anywhere, `upto` on testnet, its `receiverAuthorizer` testnet's fee account:
+
+   ```sh
+   # READ-ONLY
+   curl -s https://x402-facilitator.sorobanscan.com/supported | jq -c '.kinds[] | select(.scheme == "upto")'
+   ```
+
+**Off again:** remove the line and restart. `/supported` stops listing it, and every `upto` payment
+is refused with `unsupported_scheme`, those already verified and not settled yet too: their sellers
+have served and aren't paid while it is off. A payment settles again once it is back on, while its
+buyer's authorization is valid.
+
+A step that writes `.env` whole, as "The four values in `.env`" above does for a new key, drops the
+line, which turns `upto` off: add it back by hand, unless the key move itself needs it off.
+
 ## The link verifier's TTL
 
 A contract (`C…`) payTo links through the link verifier (`contracts/link-verifier`, ADR 0018,
