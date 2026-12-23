@@ -6,11 +6,11 @@ published `@x402/*` packages and this repository's facilitator. The Rust crate i
 
 Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull request:
 
-| Entry point | For      | What it holds                                                                                                                | State |
-| ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----- |
-| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `checkPayment`: asks the chain what became of a payment sent | done  |
-| `/seller`   | a seller | the facilitator's config, a listing check, the catalog's answer, a refusal reader, a trustline check                         | done  |
-| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                       | done  |
+| Entry point | For      | What it holds                                                                                                                                                                          | State |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `createPayingToolCall`: the same for a seller's MCP tool; `checkPayment`: asks the chain what became of a payment sent | done  |
+| `/seller`   | a seller | the facilitator's config, a listing check, the catalog's answer, a refusal reader, a trustline check                                                                                   | done  |
+| `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                                                                                 | done  |
 
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
@@ -164,6 +164,30 @@ A failure of the underlying `fetch` before any payment was sent is thrown as it 
 
 A request's `signal` is honored before the payment leaves: a payment signed after it aborted is not
 sent, its amount goes back, and the signal's reason is thrown.
+
+## Pay for an MCP tool
+
+`createPayingToolCall` pays a tool on a seller's MCP server with the options, limits and errors
+above. Instead of `fetch` it takes `callTool`, your connected MCP client's call; the SDK depends on
+no MCP library.
+
+```ts
+import { createPayingToolCall } from "@stellar-x402/sdk/buyer";
+
+const callTool = createPayingToolCall({
+  signer,
+  network: "stellar:testnet",
+  assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n } },
+  callTool: (call) => client.callTool(call),
+});
+const result = await callTool({ name: "get_weather", arguments: { city: "Warsaw" } });
+console.log(result.content, result.payment?.transaction);
+```
+
+The tool is called unpaid first, and once more with the payment when it asks for one; it never pays
+twice in one call. The result comes as the seller sent it, a tool's own `isError` too, with `payment`
+when one was sent. Give `callTool` a time limit of its own, and pass the same `signal` as the second
+argument: a payment signed after it aborted is not sent.
 
 ## Check a sent payment
 

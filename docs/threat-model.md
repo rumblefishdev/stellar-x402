@@ -1068,7 +1068,7 @@ What a lying RPC can do is under "Blind signing by the client".
 - **Attack:** A catalog lists, or a prompt names, a URL on the buyer's machine or private network, or
   a public name that resolves there. The server sends the request from inside that network and
   hands the answer to the agent.
-- **Mitigation:** `get_resource` and `call_paid_http` call only `https` URLs at public addresses. The
+- **Mitigation:** `get_resource`, `call_paid_http` and `call_paid_mcp_tool` call only `https` URLs at public addresses. The
   address is checked when it is connected to, so DNS can't answer differently in between, and
   redirects are not followed (`packages/seller-fetch`). Such a listing is still shown, and the call is
   refused as `unsafe_url` before anything is signed.

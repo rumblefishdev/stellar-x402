@@ -12,10 +12,14 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "@stellar-x402/sdk": "workspace:*",
     "@stellar-x402/signer-pool": "workspace:*",
     "@stellar/stellar-sdk": "^17.4.0",
     "@x402/core": "~2.35.0",
-    "@x402/extensions": "~2.35.0"
+    "@x402/extensions": "~2.35.0",
+    "@x402/mcp": "~2.35.0",
+    "@x402/stellar": "~2.35.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@stellar-x402/facilitator": "workspace:*"

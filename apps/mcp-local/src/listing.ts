@@ -84,12 +84,7 @@ export function quotedOffers(
   method: string,
   payNetwork: StellarNetwork,
 ): QuotedOffer[] {
-  if (listing.type === undefined) {
-    throw new ToolError("invalid_input", "The listing has no type: pass the item as it came.");
-  }
-  if (listing.type !== "http") {
-    throw new ToolError("invalid_input", "The listing is not an HTTP resource.");
-  }
+  checkType(listing, "http");
   const called = resourceOf(url);
   if (!called) {
     throw new ToolError(
@@ -113,6 +108,52 @@ export function quotedOffers(
   if (listedMethod.toUpperCase() !== method) {
     throw new ToolError("invalid_input", "The listing is for another HTTP method.");
   }
+  return offersOn(listing, payNetwork);
+}
+
+/**
+ * The same for a tool of a seller's MCP server: an `mcp` listing of this server's URL and this
+ * tool, since one server lists each of its tools apart, at its own price.
+ */
+export function quotedToolOffers(
+  listing: Listing,
+  url: string,
+  tool: string,
+  payNetwork: StellarNetwork,
+): QuotedOffer[] {
+  checkType(listing, "mcp");
+  const listed = resourceOf(listing.resource);
+  if (!listed || listed.href !== resourceOf(url)?.href) {
+    throw new ToolError(
+      "invalid_input",
+      "The listing is for another MCP server than the one called.",
+    );
+  }
+  if (listing.input?.toolName !== tool) {
+    throw new ToolError(
+      "invalid_input",
+      "The listing's input.toolName is not the tool called: pass the item as it came.",
+    );
+  }
+  return offersOn(listing, payNetwork);
+}
+
+function checkType(listing: Listing, type: "http" | "mcp"): void {
+  if (listing.type === undefined) {
+    throw new ToolError("invalid_input", "The listing has no type: pass the item as it came.");
+  }
+  if (listing.type !== type) {
+    throw new ToolError(
+      "invalid_input",
+      type === "http"
+        ? "The listing is not an HTTP resource."
+        : "The listing is not an MCP tool; call_paid_http pays an HTTP resource.",
+    );
+  }
+}
+
+/** The listing's offers, when one of them is on the network this server pays on. */
+function offersOn(listing: Listing, payNetwork: StellarNetwork): QuotedOffer[] {
   // An agent can ask the catalog for another network's listings; such a listing says nothing
   // about this one's terms, and refusing the seller for it would blame the seller for the choice.
   if (!listing.accepts.some((offer) => offer.network === payNetwork)) {

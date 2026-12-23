@@ -400,7 +400,8 @@ It prints `200` and the transaction's hash, which a testnet explorer such as
 `PaymentError` whose `code` says why: `over_price_limit` when the price is over `maxPerCall`, or
 `insufficient_funds` when the payer holds less USDC than the price.
 
-An agent can do the same with `call_paid_http` from the MCP server in `apps/mcp-local`.
+An agent can do the same with `call_paid_http` from the MCP server in `apps/mcp-local`, or with
+`call_paid_mcp_tool` for a tool on your own MCP server.
 
 A payment of an `exact` route from `payTo` to itself settles and gets the route listed: measured
 on testnet on 2026-12-16 (`examples/http-api/test/live/self-payment.ts`, its result in `results/`
