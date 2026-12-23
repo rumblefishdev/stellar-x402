@@ -825,6 +825,17 @@ throwaway `test-wallet` and the canonical verifier.
     challenge, decision 6's stale lines, `LinkProofRequest`'s `oneOf` in `openapi.json`, and the
     PR body. The live script gets two cases: the entry as issued, unsigned, and a V2 entry.
 
+## Decisions (the `/supported` slice)
+
+Decided by okarcz on 2026-12-23, before any code.
+
+1. **`UPTO_VERIFY` lists `upto` in `/supported` too.** One switch: what the facilitator advertises
+   always matches what it accepts. Turning it on in the testnet deploy makes `upto` public at once.
+   Rejected: a flag of its own, for a quiet trial on the server (one more setting, and the two
+   could disagree).
+2. **The `upto` kind's `extra` follows the spec** ("Receiver Authorizer Modes"):
+   `areFeesSponsored: true`, as for `exact`, and `receiverAuthorizer`, the fee account.
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
