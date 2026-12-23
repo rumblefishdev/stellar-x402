@@ -80,7 +80,44 @@ proposal describes is complete.
 
 - [ ] Each item above is built, or the owner has dropped it in writing with the reason
 - [ ] `@stellar-x402/sdk` installs from npm, and the guide names it
-- [ ] Given a listing the catalog would refuse, when a seller runs `validateListing`, then it gets
+- [x] Given a listing the catalog would refuse, when a seller runs `validateListing`, then it gets
       the catalog's reason before any payment, and a test covers it
-- [ ] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
+- [x] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
       gets those terms, and a test covers it
+
+## Implementation Notes
+
+### `validateListing`
+
+- `packages/sdk/src/seller/validate-listing.ts` over the catalog's `listingFromSeller`. The tests put
+  the same bad terms through both and expect the same reason.
+- `packages/sdk/scripts/build.mjs` bundles the entry points with esbuild; tsc writes the types. The
+  build fails when a package other than `@stellar-x402/bazaar` is built in, or when a file in `dist`
+  imports that private one. `/buyer` loads none of the catalog's code.
+- Compared with the live catalog on 2026-12-23, unpaid: 13 of the 14 listed routes that answered gave
+  the stored entry. The other one's seller changed its `output` after it was listed.
+
+### One reader of the 402 terms
+
+- `readPaymentTerms` in `packages/sdk/src/buyer/terms.ts`, exported from `/buyer`: `createPayingFetch`
+  pays from it and `get_resource` shows it. A test sends each odd 402 through both tools.
+
+## Design Decisions
+
+### Emerged
+
+1. **`validateListing` takes no URL.** The plan had it as an input. The catalog takes the listing's
+   URL from the payment, which copies the terms' `resource.url`, so the check reads it there too: a
+   URL given apart would hide an internal address left by a proxy.
+2. **`unreadable_402` for terms of another shape**, the facilitator's own word for them.
+3. **`listLocal` is an option**, so that a seller can check a server on its machine.
+4. **The SDK moves to zod 4.** The catalog's code extends `@x402/core`'s zod 4 schemas, and fields
+   of zod 3 in them throw on every parse (0145).
+5. **`not_https` for a public `http://` URL** (review of #428), the facilitator's word for it. It
+   applies that rule only when it asks the seller, after the payment, so `listingFromSeller` doesn't
+   know it. `listLocal` doesn't lift it: that option opens local hosts only.
+6. **The reader leaves out what it can't read, and the payment sends back only the rest.** Upstream
+   copied a wrong-typed `resource` or `extensions` into the payment, which a facilitator refuses whole.
+7. **A broken offer is skipped, not fatal,** for both tools. Before, one on another network hid the
+   whole 402 from `get_resource`.
+8. **The facilitator's own check of a seller stays strict**: a listing needs the whole shape.

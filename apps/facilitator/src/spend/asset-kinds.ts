@@ -90,7 +90,7 @@ export function createAssetKinds(deps: {
       new xdr.LedgerKeyContractData({
         contract: new Address(asset).toScAddress(),
         key: xdr.ScVal.scvLedgerKeyContractInstance(),
-        durability: xdr.ContractDataDurability.persistent(),
+        durability: xdr.ContractDataDurability.persistent,
       }),
     );
     // A read that outruns the timeout fails like one that errs, with the `UpstreamTimeoutError`
@@ -104,8 +104,11 @@ export function createAssetKinds(deps: {
     );
     const entry = result.entries[0];
     if (entry === undefined) return "missing";
-    const executable = entry.val.contractData().val().instance().executable();
-    return executable.switch().name === "contractExecutableStellarAsset" ? "sac" : "wasm";
+    const executable = xdr.expectUnionVariant(
+      xdr.expectUnionVariant(entry.val, "contractData").contractData.val,
+      "scvContractInstance",
+    ).instance.executable;
+    return executable.type === "contractExecutableStellarAsset" ? "sac" : "wasm";
   }
 
   return {

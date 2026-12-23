@@ -683,7 +683,7 @@ covered here.
   when the seller writes to us.
 - **Residual risk:** Accepted (akot, 2026-11-23): such a buyer can't be told from a popular
   seller's buyers. Charging past the quota (0108) is the fix. Past its quota a seller's `/verify`
-  still passes, so its handler serves and `/settle` refuses; `@x402/express` 2.31.0 then withholds
+  still passes, so its handler serves and `/settle` refuses; `@x402/express` 2.35.0 then withholds
   the response it held back.
 
 #### A client over its budget still makes the server read its body

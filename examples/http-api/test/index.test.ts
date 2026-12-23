@@ -17,10 +17,10 @@ const sellers: ChildProcess[] = [];
 /** Testnet USDC's asset contract instance, as the RPC holds it. */
 const USDC_INSTANCE = xdr.LedgerEntryData.contractData(
   new xdr.ContractDataEntry({
-    ext: new xdr.ExtensionPoint(0),
+    ext: xdr.ExtensionPoint.v0(),
     contract: new Address(USDC_TESTNET_ADDRESS).toScAddress(),
     key: xdr.ScVal.scvLedgerKeyContractInstance(),
-    durability: xdr.ContractDataDurability.persistent(),
+    durability: xdr.ContractDataDurability.persistent,
     val: xdr.ScVal.scvContractInstance(
       new xdr.ScContractInstance({
         executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
@@ -46,7 +46,7 @@ const USDC_INSTANCE = xdr.LedgerEntryData.contractData(
 function answerRpc(body: string): unknown {
   const { id, params } = JSON.parse(body) as { id: number; params: { keys: string[] } };
   const entries = params.keys
-    .filter((key) => xdr.LedgerKey.fromXDR(key, "base64").switch().name === "contractData")
+    .filter((key) => xdr.LedgerKey.fromXDR(key, "base64").type === "contractData")
     .map((key) => ({ key, xdr: USDC_INSTANCE, lastModifiedLedgerSeq: 1 }));
   return { jsonrpc: "2.0", id, result: { entries, latestLedger: 1 } };
 }

@@ -6,7 +6,7 @@ status: active
 owner: okarcz
 milestone: 3
 related_adr: ["0003", "0005", "0006", "0013", "0015", "0017", "0018"]
-related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0205", "0206"]
+related_tasks: ["0009", "0004", "0005", "0012", "0035", "0019", "0024", "0025", "0034", "0105", "0058", "0048", "0176", "0177", "0178", "0201", "0202", "0205", "0206", "0211"]
 tags: [facilitator, signer-pool, upto, settlement, priority-medium, effort-medium, payments]
 links:
   - ../../../docs/architecture/m1-spine.md
@@ -148,6 +148,19 @@ history:
       in #393 (95396f6c); the testnet env needs checking for `free <= global` before the next
       deploy. Left: slice 5 (ADR 0018's owner proofs) and /supported, which waits on 0178 and
       0109. #391's review follow-ups are 0193.
+  - date: "2026-12-23"
+    status: active
+    who: okarcz
+    note: >
+      Slice 5 merged: #407 (a G payTo's SEP-53 link) and #416 (a contract payTo's link through the
+      verifier), both approved by Adam. Two fixes from his approval of #416 went in with it: an
+      entry with a muxed contract address answers 400 instead of 500, and testnet's compose passes
+      LINK_VERIFIER_CONTRACT_ID. #416 was merged by mistake with CI red: the compose line broke
+      deploy's parity test. #429 fixed it, and develop's CI is green again. Follow-ups: 0201 (three
+      points added), 0202, 0205, 0206 and 0211 (tests for muxed contract addresses in the payment
+      checks). Left: `upto` in /supported on testnet with its request in openapi.json. 0178 and 0109
+      are done, so what comes first is the testnet /verify with a C seller.
+      related_tasks += 0201, 0202, 0211.
 ---
 
 # Wire upto settlement into the facilitator's /settle (post-T1)
@@ -812,6 +825,40 @@ throwaway `test-wallet` and the canonical verifier.
     challenge, decision 6's stale lines, `LinkProofRequest`'s `oneOf` in `openapi.json`, and the
     PR body. The live script gets two cases: the entry as issued, unsigned, and a V2 entry.
 
+## Decisions (the `/supported` slice)
+
+Decided by okarcz on 2026-12-23, before any code.
+
+1. **`UPTO_VERIFY` lists `upto` in `/supported` too.** One switch: what the facilitator advertises
+   always matches what it accepts. Turning it on in the testnet deploy makes `upto` public at once.
+   Rejected: a flag of its own, for a quiet trial on the server (one more setting, and the two
+   could disagree).
+2. **The `upto` kind's `extra` follows the spec** ("Receiver Authorizer Modes"):
+   `areFeesSponsored: true`, as for `exact`, and `receiverAuthorizer`, the fee account.
+
+## Decisions (the `C…` seller check at `/verify`)
+
+Decided by okarcz on 2026-12-23, before any code.
+
+1. **One contract is payTo and receiver authorizer,** the usual smart-wallet seller: a `test-wallet`
+   on testnet, as case 7 of `upto-verify.ts`. Rejected: a second payment with a `G…` payTo.
+2. **An enforcing simulation confirms a "valid" answer,** with the wallet's own signature on the
+   seller's part; nothing is sent. `/verify` only records here and checks no seller signature.
+   Rejected: `/verify`'s answer alone, and a real settlement (0146's testnet run).
+3. **Two refusals:** a stranger's signature for the client, which recording doesn't check (so
+   `checkUpto`'s own check refuses it, before any simulation), and a `C…` client, refused on purpose
+   until 0146. The chain isn't asked about the second: it may accept a payment `/verify` can't
+   check.
+4. **Two more cases after the code review** (2026-12-23), since only the valid payment had reached
+   the recording simulation: a client that can't pay the maximum, refused by that simulation, and a
+   payment with `AddressV2` credentials to the wallet once it holds XLM. A contract seller's first
+   payment costs more, a resource fee of 235,395 stroops against 25,822 once it holds the token:
+   it creates the wallet's balance entry. Every case the chain accepts must also fit
+   `UPTO_MAX_FEE_STROOPS`, which `/verify` doesn't check for a `C…` seller.
+
+Not run on testnet since stellar-sdk 17: a `C…` client paying a `G…` receiver authorizer (last in the
+2026-12-14 spike, slice 2 decision 5).
+
 ## Acceptance Criteria
 
 - [x] `/settle` settles `upto` through the pool with the same record and budget rules as `exact`
@@ -825,6 +872,9 @@ throwaway `test-wallet` and the canonical verifier.
 - [x] Both "Decide before building" points are recorded before the code that depends on them
 - [ ] `/supported` lists `upto` on testnet, after 0178 and 0109 are done: a quiet proxy's rent is
       paid by hand when 0109's alarm fires (0176)
+- [x] Before that, `/verify` accepts a self-managed `upto` payment with a `C…` seller on testnet
+      (`upto-verify.ts` case 7, 2026-12-23, 15 of 15; an enforcing simulation agreed on each
+      payment)
 - [ ] When `/supported` lists `upto`, `apps/router/openapi.json` describes the `upto` request:
       today `PaymentPayload.payload` admits only `exact`'s `transaction`, so a client built from
       the document can't send `upto`'s `authorization` and `receiverAuthorization`

@@ -9,13 +9,18 @@ Part 1 of the TypeScript SDK (task 0102). Its entry points come one per pull req
 | Entry point | For      | What it holds                                                                                                                | State |
 | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- | ----- |
 | `/buyer`    | a buyer  | `createPayingFetch`: pays a seller's 402 within limits you set; `checkPayment`: asks the chain what became of a payment sent | done  |
-| `/seller`   | a seller | the facilitator's config, the catalog's answer, a refusal reader, a trustline check                                          | done  |
+| `/seller`   | a seller | the facilitator's config, a listing check, the catalog's answer, a refusal reader, a trustline check                         | done  |
 | `/bazaar`   | an agent | a client to list and search the Bazaar                                                                                       | done  |
 
 Not on npm before part 2 (task 0163). From this repository it is `@stellar-x402/sdk` in the
 workspace, as the MCP server (`apps/mcp-local`) uses it.
 
-`@x402/core` and `@x402/stellar` are peer dependencies (`~2.31.0`): install them beside it.
+`@x402/core` and `@x402/stellar` are peer dependencies (`~2.35.0`): install them beside it. They
+bring `@stellar/stellar-sdk` 17, and an `rpc` you pass to `checkPayment` must come from that version
+too: its objects differ from 16's.
+
+The buyer signs the credentials the RPC records for the payment, the older address ones or
+`AddressV2` (CAP-71), which stellar-sdk 17 asks for by default.
 
 ## Pay for a resource
 
@@ -48,6 +53,11 @@ try {
 the response carries `payment`: the settlement's `transaction` (null when the seller showed none),
 `network`, `asset` and `amount`. An answer that needs no payment, a 404 or a 500 among them, comes
 back as it is, without `payment`.
+
+To show what a seller asks before paying, call the route with plain `fetch` and give its `402` to
+`readPaymentTerms(response)`: the same reading `pay` makes, so the offers it returns are the ones a
+payment chooses from. A broken offer, or a describing field of a wrong type, is left out; without one
+whole x402 version 2 offer it throws `unsupported_payment`. The seller's text comes as sent.
 
 ## Limits
 
@@ -196,8 +206,9 @@ time, so the daily limit is reached sooner: it errs on the side of spending less
 
 ## Sell a resource
 
-`/seller` holds four small things around upstream's own server (`@x402/express`,
-`x402ResourceServer`); [`examples/http-api`](../../examples/http-api) uses all four.
+`/seller` holds five small things around upstream's own server (`@x402/express`,
+`x402ResourceServer`); [`examples/http-api`](../../examples/http-api) uses all but `validateListing`,
+which you run against your route.
 
 Before your first sale, check that `payTo` can receive each asset you sell. Without the trustline,
 or without the account, every buyer's client stops before signing and sends nothing, so you would
@@ -245,6 +256,15 @@ resourceServer.onAfterVerify(async ({ result }) => {
   `Authorization: Bearer` on `/verify` and `/settle` only; testnet and pubnet both require one. A key
   from the portal is for both networks, and for now works on testnet only. The library reads no environment variable, so a missing key shows at the
   first payment, as a 401.
+- **`validateListing(terms, { network, payTo, listLocal? })`** checks your route's decoded 402 terms
+  with the catalog's own rules, before anyone pays: `ok` with the `listing` the catalog would keep,
+  or the `reason` it would refuse it for, with a `detail`. It sends nothing. The URL is the terms'
+  own `resource.url`, as in the catalog, so what a proxy left there shows up: an internal
+  address as `resource_not_public`, a public `http://` URL as `not_https`. `listLocal: true` lets a
+  local or private address pass, to check a server on your machine. It
+  doesn't show that the facilitator can reach your route, and it passes an `upto` offer, though a
+  payment with `upto` doesn't list a route yet. Step 3 of the
+  [seller's guide](../../docs/developer-guide/seller.md) has a script to run.
 - **`readCatalogAnswer(result)`** reads the facilitator's answer about the route's Bazaar listing
   from a settlement: `processing` (taken for cataloging), `rejected` with its `reason`, or `none`.
   Whether the route was then cataloged isn't sent back: cataloging runs after the settlement's

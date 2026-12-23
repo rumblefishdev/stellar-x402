@@ -66,10 +66,8 @@ export function receiverEntry(
 
 /** An entry's contract call at its root, or `undefined` for any other root. */
 function rootCall(entry: xdr.SorobanAuthorizationEntry): xdr.InvokeContractArgs | undefined {
-  const fn = entry.rootInvocation().function();
-  return fn.switch() === xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn()
-    ? fn.contractFn()
-    : undefined;
+  const fn = entry.rootInvocation.function;
+  return fn.type === "sorobanAuthorizedFunctionTypeContractFn" ? fn.contractFn : undefined;
 }
 
 /**
@@ -79,8 +77,8 @@ function rootCall(entry: xdr.SorobanAuthorizationEntry): xdr.InvokeContractArgs 
 function addressOf(
   entry: xdr.SorobanAuthorizationEntry,
 ): xdr.SorobanAddressCredentials | undefined {
-  return entry.credentials().switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddress()
-    ? entry.credentials().address()
+  return entry.credentials.type === "sorobanCredentialsAddress"
+    ? entry.credentials.address
     : undefined;
 }
 
@@ -103,40 +101,42 @@ export function receiverEntryProblem(
 ): string | undefined {
   const credentials = addressOf(entry);
   if (!credentials) return "the entry isn't an address entry";
-  if (Address.fromScAddress(credentials.address()).toString() !== signer)
+  if (Address.fromScAddress(credentials.address).toString() !== signer)
     return `the entry's address isn't ${signer}`;
   const call = rootCall(entry);
-  if (!call || call.functionName().toString() !== "settle_upto")
+  if (!call || call.functionName.toString() !== "settle_upto")
     return "the entry's root isn't settle_upto";
-  if (Address.fromScAddress(call.contractAddress()).toString() !== proxy)
+  if (Address.fromScAddress(call.contractAddress).toString() !== proxy)
     return `the entry's contract isn't the UptoProxy ${proxy}`;
-  if (entry.rootInvocation().subInvocations().length > 0) return "the entry has sub-invocations";
+  if (entry.rootInvocation.subInvocations.length > 0) return "the entry has sub-invocations";
   // The client's entry may carry `AddressV2` credentials (CAP-71), as `/verify` accepts (review
   // of #393, decision 4).
   const client = addressCredentials(clientEntry);
   const clientCall = rootCall(clientEntry);
-  const approve = clientEntry.rootInvocation().subInvocations()[0]?.function();
+  const [sub] = clientEntry.rootInvocation.subInvocations;
+  const approve =
+    sub?.function.type === "sorobanAuthorizedFunctionTypeContractFn"
+      ? sub.function.contractFn.args
+      : undefined;
   if (
     !client ||
     !clientCall ||
-    Address.fromScAddress(clientCall.contractAddress()).toString() !== proxy ||
-    clientCall.functionName().toString() !== "settle_upto" ||
-    clientCall.args().length !== 7 ||
-    approve?.switch() !==
-      xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn() ||
-    approve.contractFn().args().length !== 4
+    Address.fromScAddress(clientCall.contractAddress).toString() !== proxy ||
+    clientCall.functionName.toString() !== "settle_upto" ||
+    clientCall.args.length !== 7 ||
+    approve?.length !== 4
   )
     return "the client's entry isn't an address entry of settle_upto on the UptoProxy";
-  const [token, to, receiverAuthorizer, max, paymentId, validAfter, deadline] = clientCall.args();
-  const allowanceExpiration = approve.contractFn().args()[3]!;
+  const [token, to, receiverAuthorizer, max, paymentId, validAfter, deadline] = clientCall.args;
+  const allowanceExpiration = approve[3]!;
   if (receiverAuthorizer!.toXDR("base64") !== new Address(signer).toScVal().toXDR("base64"))
     return `the client's receiver authorizer isn't ${signer}`;
-  const args = call.args();
+  const args = call.args;
   if (args.length !== 10) return "the entry's settle_upto doesn't take 10 arguments";
   // `settleArgs`' order, each from the client's signed terms but the actual amount.
   const expected = [
     token,
-    xdr.ScVal.scvAddress(client.address()),
+    xdr.ScVal.scvAddress(client.address),
     to,
     receiverAuthorizer,
     max,
@@ -150,17 +150,17 @@ export function receiverEntryProblem(
     if (want && args[index]!.toXDR("base64") !== want.toXDR("base64"))
       return `the entry's settle_upto argument ${index} isn't the client's`;
   const [actual, maximum] = [args[5]!, max!];
-  if (actual.switch() !== xdr.ScValType.scvI128() || maximum.switch() !== xdr.ScValType.scvI128())
+  if (actual.type !== "scvI128" || maximum.type !== "scvI128")
     return "the entry's amounts aren't i128";
   const amount = scValToBigInt(actual);
   if (amount < 0n || amount > scValToBigInt(maximum))
     return `the entry's actual amount ${amount} isn't from 0 to the client's maximum`;
   if (!Number.isInteger(expirationLedger) || expirationLedger <= 0)
     return `the expiry ${expirationLedger} isn't a ledger`;
-  if (expirationLedger > client.signatureExpirationLedger())
+  if (expirationLedger > client.signatureExpirationLedger)
     return (
       `the expiry ${expirationLedger} is after the client's ` +
-      `${client.signatureExpirationLedger()}`
+      `${client.signatureExpirationLedger}`
     );
   return undefined;
 }

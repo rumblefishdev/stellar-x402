@@ -171,10 +171,10 @@ const TOKEN = StrKey.encodeContract(Buffer.alloc(32, 7));
 function sacInstance(contract: string, name: string): xdr.LedgerEntryData {
   return xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(contract).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(
         new xdr.ScContractInstance({
           executable: xdr.ContractExecutable.contractExecutableStellarAsset(),
@@ -194,10 +194,10 @@ function sacInstance(contract: string, name: string): xdr.LedgerEntryData {
 function wasmInstance(contract: string): xdr.LedgerEntryData {
   return xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(contract).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(
         new xdr.ScContractInstance({
           executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.alloc(32, 9)),
@@ -241,7 +241,7 @@ function accountEntry(account: string): xdr.LedgerEntryData {
       homeDomain: "",
       thresholds: Buffer.from([1, 0, 0, 0]),
       signers: [],
-      ext: new xdr.AccountEntryExt(0),
+      ext: xdr.AccountEntryExt.v0(),
     }),
   );
 }
@@ -254,7 +254,7 @@ function trustlineEntry(account: string, flags: number): xdr.LedgerEntryData {
       balance: xdr.Int64.fromString("0"),
       limit: xdr.Int64.fromString("9223372036854775807"),
       flags,
-      ext: new xdr.TrustLineEntryExt(0),
+      ext: xdr.TrustLineEntryExt.v0(),
     }),
   );
 }
@@ -267,11 +267,11 @@ function ledger(
   const keys: string[] = [];
   const read = async (...asked: xdr.LedgerKey[]) => ({
     entries: asked.flatMap((key) => {
-      keys.push(key.switch().name);
+      keys.push(key.type);
       const val =
-        key.switch().name === "contractData"
+        key.type === "contractData"
           ? entries.instance
-          : key.switch().name === "account"
+          : key.type === "account"
             ? entries.account && accountEntry(holder)
             : entries.trustlineFlags !== undefined
               ? trustlineEntry(holder, entries.trustlineFlags)

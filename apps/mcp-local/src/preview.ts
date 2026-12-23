@@ -1,6 +1,5 @@
-import { LIMITS, PaymentRequiredV2Schema } from "@stellar-x402/bazaar";
-import { decodePaymentRequiredHeader } from "@x402/core/http";
-import type { PaymentRequired } from "@x402/core/types";
+import { LIMITS } from "@stellar-x402/bazaar";
+import { PaymentError, readPaymentTerms, type PaymentTerms } from "@stellar-x402/sdk/buyer";
 import { z } from "zod";
 import { checkUrl, guardedFetch, type SellerLimits } from "@stellar-x402/seller-fetch";
 import { ToolError } from "./results.js";
@@ -32,7 +31,7 @@ export const GET_RESOURCE_OUTPUT = {
 export async function previewPayment(
   request: { url: string; method: string; body?: string },
   limits: SellerLimits,
-): Promise<{ status: number; paymentRequired: PaymentRequired | null }> {
+): Promise<{ status: number; paymentRequired: PaymentTerms | null }> {
   const url = checkUrl(request.url, limits.allowInsecureLocal);
   // A GET carries no body: fetch would throw, and the mistake is the agent's input, not the seller.
   if (request.method === "GET" && request.body !== undefined) {
@@ -55,35 +54,27 @@ export async function previewPayment(
       `The seller answered ${response.status} instead of its payment terms.`,
     );
   }
-  let paymentRequired: PaymentRequired;
+  let terms: PaymentTerms;
   try {
-    paymentRequired = decodePaymentRequiredHeader(response.headers.get("PAYMENT-REQUIRED") ?? "");
+    terms = readPaymentTerms(response);
   } catch (error) {
+    if (!(error instanceof PaymentError)) throw error;
     throw new ToolError(
       "unsupported_payment",
       "The seller's 402 carries no payment terms this server can read.",
-      String(error),
-    );
-  }
-  // Decoding checks the encoding only; the schema checks the shape.
-  const parsed = PaymentRequiredV2Schema.safeParse(paymentRequired);
-  if (!parsed.success) {
-    throw new ToolError(
-      "unsupported_payment",
-      "The seller's 402 carries no payment terms this server can read.",
-      parsed.error.message,
+      String(error.cause),
     );
   }
   // The terms come in a header, which Node's HTTP client caps at 16 KiB: that bounds what reaches
   // the agent, the seller's input schema included.
   // The seller writes these; keep its free text short before it reaches the model.
-  const { resource } = paymentRequired;
+  const { resource } = terms;
   return {
     status: response.status,
     paymentRequired: {
-      ...paymentRequired,
-      error: paymentRequired.error?.slice(0, LIMITS.descriptionChars),
-      resource: {
+      ...terms,
+      error: terms.error?.slice(0, LIMITS.descriptionChars),
+      resource: resource && {
         ...resource,
         description: resource.description?.slice(0, LIMITS.descriptionChars),
         mimeType: resource.mimeType?.slice(0, LIMITS.mimeTypeChars),

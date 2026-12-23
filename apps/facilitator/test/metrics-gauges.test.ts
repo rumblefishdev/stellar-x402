@@ -116,7 +116,7 @@ describe("gauge registration", () => {
     // After a read through the graph's RPC, the reader's value: the lower entry minus the latest.
     const read = upto.fake.getLedgerEntries.bind(upto.fake);
     vi.spyOn(upto.fake, "getLedgerEntries").mockImplementation(async (...keys) =>
-      keys[0]!.switch().name === "account"
+      keys[0]!.type === "account"
         ? read(...keys)
         : (proxyAnswer(keys[0]!, {
             instance: 1_500_000,
@@ -253,7 +253,7 @@ describe("settlement_oldest_open_seconds", () => {
     ({
       status: rpc.Api.GetTransactionStatus.SUCCESS,
       ledger: 4_000,
-      resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+      resultXdr: { feeCharged: 41_000n },
     }) as unknown as rpc.Api.GetTransactionResponse;
 
   function setup() {

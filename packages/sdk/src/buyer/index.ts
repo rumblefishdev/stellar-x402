@@ -7,6 +7,7 @@ export {
   type PayingFetchConfig,
   type Payment,
 } from "./fetch.js";
+export { readPaymentTerms, type PaymentTerms } from "./terms.js";
 export { MAX_AUTHORIZATION_LEDGERS, type SentPayment } from "./sent.js";
 export {
   checkPayment,

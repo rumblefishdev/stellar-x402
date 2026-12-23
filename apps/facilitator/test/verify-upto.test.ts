@@ -78,19 +78,23 @@ interface Signing {
   signatureExpiration?: number;
   /** The contract the tree names; the canonical proxy by default. */
   contract?: string;
+  /** The credentials' kind: SDK 17 records `addressV2` (CAP-71) by default. */
+  kind?: "address" | "addressV2";
 }
 
 /** The client's entry for `t`, signed as `@stellar/stellar-sdk`'s `authorizeEntry` signs one. */
 async function entry(t: UptoTerms, signing: Signing = {}): Promise<xdr.SorobanAuthorizationEntry> {
+  const credentials = new xdr.SorobanAddressCredentials({
+    address: new Address(t.from).toScAddress(),
+    nonce: xdr.Int64.fromString("42"),
+    signatureExpirationLedger: 0,
+    signature: xdr.ScVal.scvVoid(),
+  });
   const unsigned = new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(t.from).toScAddress(),
-        nonce: xdr.Int64.fromString("42"),
-        signatureExpirationLedger: 0,
-        signature: xdr.ScVal.scvVoid(),
-      }),
-    ),
+    credentials:
+      signing.kind === "addressV2"
+        ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials)
+        : xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
     rootInvocation: clientInvocation(signing.contract ?? proxy, t),
   });
   return authorizeEntry(
@@ -162,7 +166,7 @@ function account(
       ([signer, weight]) =>
         new xdr.Signer({ key: xdr.SignerKey.signerKeyTypeEd25519(signer.rawPublicKey()), weight }),
     ),
-    ext: new xdr.AccountEntryExt(0),
+    ext: xdr.AccountEntryExt.v0(),
   });
 }
 
@@ -252,6 +256,24 @@ describe("checkUpto", () => {
     });
     expect(nonceUsed).toHaveBeenCalledWith(client.publicKey(), "42");
   });
+
+  it.each(["address", "addressV2"] as const)(
+    "accepts the client's own signature and refuses another key's, with %s credentials",
+    async (kind) => {
+      const { check } = setup();
+      const signed = await entry(terms(), { kind });
+      expect(signed.credentials.type).toBe(
+        kind === "addressV2" ? "sorobanCredentialsAddressV2" : "sorobanCredentialsAddress",
+      );
+      await expect(check(payload(signed))).resolves.toMatchObject({
+        response: { isValid: true, payer: client.publicKey() },
+      });
+      const forged = await entry(terms(), { kind, signer: Keypair.random() });
+      await expect(check(payload(forged))).resolves.toMatchObject({
+        response: refused(UPTO_REASONS.missingSignature),
+      });
+    },
+  );
 
   it("accepts a self-managed payment, as not delegated", async () => {
     const { check } = setup();
@@ -828,7 +850,7 @@ describe("checkUpto at /settle (0015 slices 3 and 4)", () => {
         "source-account credentials",
         new xdr.SorobanAuthorizationEntry({
           credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-          rootInvocation: receiver(t, 300n).rootInvocation(),
+          rootInvocation: receiver(t, 300n).rootInvocation,
         }),
       ],
     ];

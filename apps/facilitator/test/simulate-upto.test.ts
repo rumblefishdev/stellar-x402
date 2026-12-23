@@ -153,12 +153,13 @@ describe("simulateUpto, facilitator-delegated", () => {
     expect(draft.signatures).toHaveLength(0);
     const [clientAuth, receiverAuth] = authOf(draft);
     expect(clientAuth!.toXDR("base64")).toBe(entry.toXDR("base64"));
-    expect(receiverAuth!.credentials().switch()).toBe(
-      xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
-    );
-    const call = receiverAuth!.rootInvocation().function().contractFn();
-    expect(call.functionName().toString()).toBe("settle_upto");
-    expect(call.args().map((a) => a.toXDR("base64"))).toEqual(
+    expect(receiverAuth!.credentials.type).toBe("sorobanCredentialsSourceAccount");
+    const call = xdr.expectUnionVariant(
+      receiverAuth!.rootInvocation.function,
+      "sorobanAuthorizedFunctionTypeContractFn",
+    ).contractFn;
+    expect(call.functionName.toString()).toBe("settle_upto");
+    expect(call.args.map((a) => a.toXDR("base64"))).toEqual(
       settleArgs(t, MAX).map((a) => a.toXDR("base64")),
     );
   });
@@ -176,16 +177,14 @@ describe("simulateUpto, facilitator-delegated", () => {
     expect(draft.signatures).toHaveLength(0);
     const [clientAuth, receiverAuth] = authOf(draft);
     expect(clientAuth!.toXDR("base64")).toBe(entry.toXDR("base64"));
-    expect(receiverAuth!.credentials().switch()).toBe(
-      xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
-    );
+    expect(receiverAuth!.credentials.type).toBe("sorobanCredentialsSourceAccount");
     expect(
-      receiverAuth!
-        .rootInvocation()
-        .function()
-        .contractFn()
-        .args()
-        .map((a) => a.toXDR("base64")),
+      xdr
+        .expectUnionVariant(
+          receiverAuth!.rootInvocation.function,
+          "sorobanAuthorizedFunctionTypeContractFn",
+        )
+        .contractFn.args.map((a) => a.toXDR("base64")),
     ).toEqual(settleArgs(t, 300n).map((a) => a.toXDR("base64")));
     // Writes at the maximum aren't the settlement's at 300.
     const atMax = setup(success());
@@ -319,9 +318,7 @@ describe("simulateUpto, self-managed with a G seller", () => {
     expect(draft.signatures).toHaveLength(0);
     const [clientAuth, receiverAuth] = authOf(draft);
     expect(clientAuth!.toXDR("base64")).toBe(entry.toXDR("base64"));
-    expect(receiverAuth!.credentials().switch()).toBe(
-      xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
-    );
+    expect(receiverAuth!.credentials.type).toBe("sorobanCredentialsSourceAccount");
   });
 
   it("checks the upto fee ceiling, as for a delegated payment", async () => {
@@ -348,22 +345,26 @@ describe("simulateUpto, self-managed with a G seller", () => {
 });
 
 describe("simulateUpto, self-managed with a C seller", () => {
+  const credentialsOf = (who: string) =>
+    new xdr.SorobanAddressCredentials({
+      address: new Address(who).toScAddress(),
+      nonce: xdr.Int64.fromString("9"),
+      signatureExpirationLedger: 0,
+      signature: xdr.ScVal.scvVoid(),
+    });
+  /** The entries a recording answers; stellar-sdk 17 asks the RPC for `AddressV2` ones (CAP-71). */
   const recorded = async (
     t: UptoTerms,
     receiverTree = settleArgs(t, MAX),
     clientTree?: xdr.SorobanAuthorizedInvocation,
+    v2 = true,
   ) => {
-    const client = clientTree ?? (await signed(t)).rootInvocation();
+    const client = clientTree ?? (await signed(t)).rootInvocation;
     const entry = (who: string, tree: xdr.SorobanAuthorizedInvocation) =>
       new xdr.SorobanAuthorizationEntry({
-        credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-          new xdr.SorobanAddressCredentials({
-            address: new Address(who).toScAddress(),
-            nonce: xdr.Int64.fromString("9"),
-            signatureExpirationLedger: 0,
-            signature: xdr.ScVal.scvVoid(),
-          }),
-        ),
+        credentials: v2
+          ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentialsOf(who))
+          : xdr.SorobanCredentials.sorobanCredentialsAddress(credentialsOf(who)),
         rootInvocation: tree,
       });
     const receiver = new xdr.SorobanAuthorizedInvocation({
@@ -394,6 +395,15 @@ describe("simulateUpto, self-managed with a C seller", () => {
     const draft = draftOf(simulate);
     expect(draft.source).toBe(facilitator);
     expect(authOf(draft)).toHaveLength(0);
+  });
+
+  it("takes the older address credentials from an RPC that records them", async () => {
+    const t = terms({ receiverAuthorizer: sellerContract });
+    const auth = await recorded(t, undefined, undefined, false);
+    const { deps } = setup(success({ result: { auth, retval: xdr.ScVal.scvVoid() } }));
+    await expect(simulateUpto(deps, { entry: await signed(t), terms: t })).resolves.toMatchObject({
+      ok: true,
+    });
   });
 
   it("refuses when the recorded receiver tree is another call", async () => {
@@ -498,9 +508,10 @@ describe("simulateUpto at /settle (self-managed, 0015 slice 3)", () => {
         entry.toXDR("base64"),
         receiver.toXDR("base64"),
       ]);
-      const args = (draft.operations[0] as unknown as { func: xdr.HostFunction }).func
-        .invokeContract()
-        .args();
+      const args = xdr.expectUnionVariant(
+        (draft.operations[0] as unknown as { func: xdr.HostFunction }).func,
+        "hostFunctionTypeInvokeContract",
+      ).invokeContract.args;
       expect(args.map((a) => a.toXDR("base64"))).toEqual(
         settleArgs(t, ACTUAL).map((a) => a.toXDR("base64")),
       );
@@ -724,7 +735,7 @@ describe("balanceProblem", () => {
         USDC,
         allowanceKey(t.from, proxy),
         allowanceVal(0n),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     );
     const changes = [
@@ -736,6 +747,18 @@ describe("balanceProblem", () => {
     const other = new Asset("EURC", issuer);
     changes.push(updated(trustlineEntry(t.to, 0n, other), trustlineEntry(t.to, 1n, other)));
     expect(balanceProblem(changes, expected(t))).toMatch("another asset");
+  });
+
+  it.each([
+    ["flags", { flags: 0 }],
+    ["limit", { limit: 1n }],
+  ])("refuses a trustline whose %s changes along with its balance", (_, change) => {
+    const t = terms({ token: USDC });
+    const changes = [
+      updated(trustlineEntry(t.from, 5_000n), trustlineEntry(t.from, 5_000n - MAX)),
+      updated(trustlineEntry(t.to, 0n), anyTrustline(t.to, MAX, USDC_ASSET, change)),
+    ];
+    expect(balanceProblem(changes, expected(t))).toMatch("other than its balance");
   });
 
   it("accepts a C payTo's balance entry, created by the payment", () => {
@@ -767,7 +790,7 @@ describe("balanceProblem", () => {
         XLM,
         allowanceKey(t.from, proxy),
         allowanceVal(1n),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     );
     expect(balanceProblem(changes, expected(t))).toMatch("keeps 1");
@@ -776,7 +799,7 @@ describe("balanceProblem", () => {
         XLM,
         allowanceKey(t.from, stranger),
         allowanceVal(0n),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     );
     expect(balanceProblem(changes, expected(t))).toMatch("other than (from, proxy)");
@@ -802,7 +825,7 @@ describe("balanceProblem", () => {
     const t = terms({ receiverAuthorizer: seller });
     const nonceOf = (who: string) =>
       created(
-        dataEntry(who, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+        dataEntry(who, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary),
       );
     expect(balanceProblem([...xlmChanges(t), nonceOf(seller)], expected(t))).toBeUndefined();
     expect(balanceProblem([...xlmChanges(t), nonceOf(stranger)], expected(t))).toMatch(
@@ -816,7 +839,7 @@ describe("balanceProblem", () => {
       t.from,
       nonceKey(),
       xdr.ScVal.scvVoid(),
-      xdr.ContractDataDurability.temporary(),
+      xdr.ContractDataDurability.temporary,
     );
     expect(
       balanceProblem([...xlmChanges(t).slice(0, 2), updated(nonce, nonce)], expected(t)),

@@ -370,7 +370,7 @@ The window rolls: a budget frees up as the oldest fees in it pass 24 h, not all 
 
 **Past its quota**, an account's `/verify` still passes, since `/verify` checks no budget and
 spends nothing, so your server serves the resource and only `/settle` refuses. `@x402/express`
-2.31.0 then withholds the response it held back for that payment. Your buyers' payments count in
+2.35.0 then withholds the response it held back for that payment. Your buyers' payments count in
 your account, whoever pays you, so a buyer can use up your month at the price of its purchases,
 which you receive; the operator raises your plan when you write to us.
 
@@ -1048,9 +1048,9 @@ they are the token's. Check both before paying their rent, since otherwise you p
 the buyer chose:
 
 - whose: the key says it. For a data entry,
-  `Address.fromScAddress(key.contractData().contract()).toString()` must be the token's contract
+  `Address.fromScAddress(key.contractData.contract).toString()` must be the token's contract
   (`asset` in the requirements), which holds its instance and its balances; for a code entry,
-  `key.contractCode().hash()` must be the Wasm hash the token's instance names.
+  `key.contractCode.hash` must be the Wasm hash the token's instance names.
 - archived: `server.getLedgerEntries(...keys)` returns each entry with its `liveUntilLedgerSeq`;
   one below the latest ledger (`server.getLatestLedger()`), or 0, is no longer live.
 
@@ -1098,8 +1098,8 @@ that payment can pass too, next to the new one (0086).
 
 stellar-cli restores one entry per call, and takes the parts of a key rather than the
 `LedgerKey`: an instance with `stellar contract restore --id <contract>`, code with
-`--wasm-hash <hash>` (`key.contractCode().hash().toString("hex")`), and a data entry with
-`--id <contract> --key-xdr <ScVal>` (`key.contractData().key().toXDR("base64")`), where
+`--wasm-hash <hash>` (`key.contractCode.hash.toString()`), and a data entry with
+`--id <contract> --key-xdr <ScVal>` (`key.contractData.key.toXDR("base64")`), where
 `key = xdr.LedgerKey.fromXDR(k, "base64")` for a key `k` from the message.
 
 ## Linking a payTo

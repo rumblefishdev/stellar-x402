@@ -65,7 +65,7 @@ export async function fakeOpenBao(key: Keypair): Promise<FakeOpenBao> {
     const keyOf = (name: string) => (name === "stellar-testnet" ? fake.key : fake.more.get(name));
     const read = /^\/v1\/transit\/keys\/([^/]+)$/.exec(req.url ?? "");
     if (req.method === "GET" && read && keyOf(read[1]!)) {
-      const publicKey = keyOf(read[1]!)!.rawPublicKey().toString("base64");
+      const publicKey = Buffer.from(keyOf(read[1]!)!.rawPublicKey()).toString("base64");
       return answer(200, { data: { type: "ed25519", keys: { "1": { public_key: publicKey } } } });
     }
     const sign = /^\/v1\/transit\/sign\/([^/]+)$/.exec(req.url ?? "");
@@ -78,7 +78,7 @@ export async function fakeOpenBao(key: Keypair): Promise<FakeOpenBao> {
         input,
         keyVersion: json.key_version,
       });
-      const signature = signing.sign(input).toString("base64");
+      const signature = Buffer.from(signing.sign(input)).toString("base64");
       return answer(200, { data: { key_version: 1, signature: `vault:v1:${signature}` } });
     }
     answer(404, { errors: ["no handler"] });

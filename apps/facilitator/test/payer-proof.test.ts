@@ -24,7 +24,7 @@ const NONCE = "5206736521";
 const nonceKey = (
   owner: string,
   nonce: string,
-  durability = xdr.ContractDataDurability.temporary(),
+  durability = xdr.ContractDataDurability.temporary,
 ): xdr.LedgerKey =>
   xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
@@ -43,11 +43,10 @@ function sim(
   const event = new xdr.DiagnosticEvent({
     inSuccessfulContractCall: true,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
-      contractId: StrKey.decodeContract(asset) as never,
-      type: xdr.ContractEventType.contract(),
-      body: new xdr.ContractEventBody(
-        0,
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: new xdr.ContractId(StrKey.decodeContract(asset)),
+      type: xdr.ContractEventType.contract,
+      body: xdr.ContractEventBody.v0(
         new xdr.ContractEventV0({
           topics: [
             xdr.ScVal.scvSymbol("transfer"),
@@ -98,7 +97,7 @@ describe("the payer's nonce in the settlement's footprint", () => {
   });
 
   it("refuses a persistent key", () => {
-    const key = nonceKey(gPayer, NONCE, xdr.ContractDataDurability.persistent());
+    const key = nonceKey(gPayer, NONCE, xdr.ContractDataDurability.persistent);
     expect(hasPayerNonce(sim(gPayer, [key]), gPayer, NONCE)).toBe(false);
   });
 });

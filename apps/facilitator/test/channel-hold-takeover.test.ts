@@ -64,13 +64,10 @@ class PaymentRpc extends FakeRpc {
     const event = new xdr.DiagnosticEvent({
       inSuccessfulContractCall: true,
       event: new xdr.ContractEvent({
-        ext: new xdr.ExtensionPoint(0),
-        contractId: StrKey.decodeContract(
-          asset,
-        ) as unknown as xdr.ContractEvent["contractId"] extends () => infer T ? T : never,
-        type: xdr.ContractEventType.contract(),
-        body: new xdr.ContractEventBody(
-          0,
+        ext: xdr.ExtensionPoint.v0(),
+        contractId: new xdr.ContractId(StrKey.decodeContract(asset)),
+        type: xdr.ContractEventType.contract,
+        body: xdr.ContractEventBody.v0(
           new xdr.ContractEventV0({ topics, data: nativeToScVal(1000n, { type: "i128" }) }),
         ),
       }),

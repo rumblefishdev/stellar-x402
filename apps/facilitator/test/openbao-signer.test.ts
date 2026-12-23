@@ -87,10 +87,10 @@ describe("openBaoSigner", () => {
     const signed = await sign(signer, tx);
 
     expect(fake.signs).toEqual([
-      { name: "stellar-testnet", token: "s.token-1", input: tx.hash(), keyVersion: 1 },
+      { name: "stellar-testnet", token: "s.token-1", input: Buffer.from(tx.hash()), keyVersion: 1 },
     ]);
     expect(signed.signatures).toHaveLength(1);
-    expect(KEY.verify(tx.hash(), signed.signatures[0]!.signature())).toBe(true);
+    expect(KEY.verify(tx.hash(), signed.signatures[0]!.signature)).toBe(true);
     expect(signer.address).toBe(KEY.publicKey());
     expect(signer.state()).toBe("ok");
   });
@@ -296,19 +296,22 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     const fake = await started();
     const { signer } = setup(fake, undefined, undefined, proxy);
     const signed = await signer.signAuthEntry(receiverEntry(proxy, terms, 300n, 9n), opts());
-    const credentials = signed.credentials().address();
-    expect(credentials.signatureExpirationLedger()).toBe(1_050);
-    expect(credentials.nonce().toString()).toBe("9");
+    const credentials = xdr.expectUnionVariant(
+      signed.credentials,
+      "sorobanCredentialsAddress",
+    ).address;
+    expect(credentials.signatureExpirationLedger).toBe(1_050);
+    expect(credentials.nonce.toString()).toBe("9");
     // The signature is the key's over the entry's preimage, the one the host checks.
     const preimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
       new xdr.HashIdPreimageSorobanAuthorization({
         networkId: hash(Buffer.from(Networks.TESTNET)),
-        nonce: credentials.nonce(),
+        nonce: credentials.nonce,
         signatureExpirationLedger: 1_050,
-        invocation: signed.rootInvocation(),
+        invocation: signed.rootInvocation,
       }),
     );
-    expect(fake.signs.map((s) => s.input)).toEqual([hash(preimage.toXDR())]);
+    expect(fake.signs.map((s) => s.input)).toEqual([Buffer.from(hash(preimage.toXDR()))]);
     expect(signer.state()).toBe("ok");
   });
 
@@ -321,7 +324,10 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
       receiverEntry(proxy, terms, 300n, 9n),
       opts(1_050, true),
     );
-    expect(signed.credentials().address().signatureExpirationLedger()).toBe(1_050);
+    expect(
+      xdr.expectUnionVariant(signed.credentials, "sorobanCredentialsAddress").address
+        .signatureExpirationLedger,
+    ).toBe(1_050);
     expect(fake.signs).toHaveLength(1);
   });
 
@@ -338,8 +344,8 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
 
   const transfer = () => {
     const entry = receiverEntry(proxy, terms, 300n);
-    entry.rootInvocation(
-      new xdr.SorobanAuthorizedInvocation({
+    Object.assign(entry, {
+      rootInvocation: new xdr.SorobanAuthorizedInvocation({
         function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
           new xdr.InvokeContractArgs({
             contractAddress: new Address(terms.token).toScAddress(),
@@ -349,12 +355,12 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
         ),
         subInvocations: [],
       }),
-    );
+    });
     return entry;
   };
   const withSubInvocation = () => {
     const entry = receiverEntry(proxy, terms, 300n);
-    entry.rootInvocation().subInvocations([transfer().rootInvocation()]);
+    Object.assign(entry.rootInvocation, { subInvocations: [transfer().rootInvocation] });
     return entry;
   };
   const otherProxy = () => receiverEntry(StrKey.encodeContract(Buffer.alloc(32, 6)), terms, 300n);
@@ -363,7 +369,7 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
   const sourceAccount = () =>
     new xdr.SorobanAuthorizationEntry({
       credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-      rootInvocation: receiverEntry(proxy, terms, 300n).rootInvocation(),
+      rootInvocation: receiverEntry(proxy, terms, 300n).rootInvocation,
     });
 
   it.each([
@@ -410,10 +416,13 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
   /** The fee account's entry at 300 with argument `index` of `settle_upto` replaced by `value`. */
   const withArg = (index: number, value: xdr.ScVal) => () => {
     const entry = receiverEntry(proxy, terms, 300n);
-    const fn = entry.rootInvocation().function().contractFn();
-    const args = [...fn.args()];
+    const fn = xdr.expectUnionVariant(
+      entry.rootInvocation.function,
+      "sorobanAuthorizedFunctionTypeContractFn",
+    ).contractFn;
+    const args = [...fn.args];
     args[index] = value;
-    fn.args(args);
+    Object.assign(fn, { args: args });
     return entry;
   };
   const addressVal = (a: string) => new Address(a).toScVal();
@@ -436,8 +445,11 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
 
   const nineArgs = () => {
     const entry = receiverEntry(proxy, terms, 300n);
-    const fn = entry.rootInvocation().function().contractFn();
-    fn.args(fn.args().slice(0, 9));
+    const fn = xdr.expectUnionVariant(
+      entry.rootInvocation.function,
+      "sorobanAuthorizedFunctionTypeContractFn",
+    ).contractFn;
+    Object.assign(fn, { args: fn.args.slice(0, 9) });
     return entry;
   };
   it.each([
@@ -483,38 +495,53 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     (change: (root: xdr.SorobanAuthorizedInvocation) => void) =>
     (): xdr.SorobanAuthorizationEntry => {
       const entry = opts().clientEntry;
-      change(entry.rootInvocation());
+      change(entry.rootInvocation);
       return entry;
     };
   it.each([
     [
       "isn't settle_upto",
-      clientWith((root) => root.function().contractFn().functionName("settle_exact")),
+      clientWith((root) =>
+        Object.assign(
+          xdr.expectUnionVariant(root.function, "sorobanAuthorizedFunctionTypeContractFn")
+            .contractFn,
+          { functionName: "settle_exact" },
+        ),
+      ),
     ],
     [
       "is on another contract",
       clientWith((root) =>
-        root
-          .function()
-          .contractFn()
-          .contractAddress(new Address(StrKey.encodeContract(Buffer.alloc(32, 6))).toScAddress()),
+        Object.assign(
+          xdr.expectUnionVariant(root.function, "sorobanAuthorizedFunctionTypeContractFn")
+            .contractFn,
+          {
+            contractAddress: new Address(StrKey.encodeContract(Buffer.alloc(32, 6))).toScAddress(),
+          },
+        ),
       ),
     ],
     [
       "has 6 arguments",
       clientWith((root) => {
-        const fn = root.function().contractFn();
-        fn.args(fn.args().slice(0, 6));
+        const fn = xdr.expectUnionVariant(
+          root.function,
+          "sorobanAuthorizedFunctionTypeContractFn",
+        ).contractFn;
+        Object.assign(fn, { args: fn.args.slice(0, 6) });
       }),
     ],
     [
       "approves with 3 arguments",
       clientWith((root) => {
-        const fn = root.subInvocations()[0]!.function().contractFn();
-        fn.args(fn.args().slice(0, 3));
+        const fn = xdr.expectUnionVariant(
+          root.subInvocations[0]!.function,
+          "sorobanAuthorizedFunctionTypeContractFn",
+        ).contractFn;
+        Object.assign(fn, { args: fn.args.slice(0, 3) });
       }),
     ],
-    ["has no approve", clientWith((root) => root.subInvocations([]))],
+    ["has no approve", clientWith((root) => Object.assign(root, { subInvocations: [] }))],
     [
       "is a source-account entry",
       () =>
@@ -542,7 +569,12 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
   it("gives each entry a random nonce, so no two consents share one", () => {
     const nonces = new Set(
       Array.from({ length: 8 }, () =>
-        receiverEntry(proxy, terms, 300n).credentials().address().nonce().toString(),
+        xdr
+          .expectUnionVariant(
+            receiverEntry(proxy, terms, 300n).credentials,
+            "sorobanCredentialsAddress",
+          )
+          .address.nonce.toString(),
       ),
     );
     expect(nonces.size).toBe(8);
@@ -578,9 +610,11 @@ describe("openBaoSigner.signAuthEntry (ADR 0017, 0015 slice 4)", () => {
     const { signer } = setup(fake, undefined, undefined, proxy);
     const theirs = { ...terms, receiverAuthorizer: OTHER.publicKey() };
     const entry = receiverEntry(proxy, theirs, 300n);
-    entry.credentials().address().address(new Address(KEY.publicKey()).toScAddress());
+    Object.assign(xdr.expectUnionVariant(entry.credentials, "sorobanCredentialsAddress").address, {
+      address: new Address(KEY.publicKey()).toScAddress(),
+    });
     const other = opts();
-    other.clientEntry.rootInvocation(clientInvocation(proxy, theirs));
+    Object.assign(other.clientEntry, { rootInvocation: clientInvocation(proxy, theirs) });
     const error = await failure(signer.signAuthEntry(entry, other));
     expect((error as Error).message).toContain("client's receiver authorizer isn't");
     expect(fake.signs).toEqual([]);

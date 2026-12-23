@@ -4,7 +4,6 @@ import {
   Networks,
   TransactionBuilder,
   scValToNative,
-  xdr,
 } from "@stellar/stellar-sdk";
 
 /**
@@ -56,14 +55,14 @@ export function readSettlement(
   if (
     inner.operations.length !== 1 ||
     op?.type !== "invokeHostFunction" ||
-    op.func.switch() !== xdr.HostFunctionType.hostFunctionTypeInvokeContract()
+    op.func.type !== "hostFunctionTypeInvokeContract"
   ) {
     return read;
   }
-  const call = op.func.invokeContract();
-  const [from, to, amount] = call.args().map((arg) => scValToNative(arg));
-  const asset = Address.fromScAddress(call.contractAddress()).toString();
-  return { ...read, call: `${call.functionName()} ${from} -> ${to} ${amount} of ${asset}` };
+  const call = op.func.invokeContract;
+  const [from, to, amount] = call.args.map((arg) => scValToNative(arg));
+  const asset = Address.fromScAddress(call.contractAddress).toString();
+  return { ...read, call: `${call.functionName} ${from} -> ${to} ${amount} of ${asset}` };
 }
 
 /**

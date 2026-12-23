@@ -51,19 +51,26 @@ async function ttlFromRpc() {
     new xdr.LedgerKeyContractData({
       contract: new Address(proxy).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
   const instance = (await server.getLedgerEntries(instanceKey)).entries[0];
   if (!instance) throw new Error(`no instance entry for ${proxy}`);
-  const hash = instance.val.contractData().val().instance().executable().wasmHash();
+  const hash = xdr.expectUnionVariant(
+    xdr.expectUnionVariant(
+      xdr.expectUnionVariant(instance.val, "contractData").contractData.val,
+      "scvContractInstance",
+    ).instance.executable,
+    "contractExecutableWasm",
+  ).wasmHash;
   const code = await server.getLedgerEntries(
     xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash })),
   );
   const codeEntry = code.entries[0];
-  if (!codeEntry) throw new Error(`no code entry for ${hash.toString("hex")}`);
+  if (!codeEntry)
+    throw new Error(`no code entry for ${Buffer.from(hash.toBytes()).toString("hex")}`);
   return {
-    wasmHash: hash.toString("hex"),
+    wasmHash: Buffer.from(hash.toBytes()).toString("hex"),
     latestLedger: code.latestLedger,
     instanceLiveUntil: instance.liveUntilLedgerSeq!,
     codeLiveUntil: codeEntry.liveUntilLedgerSeq!,
@@ -76,7 +83,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,

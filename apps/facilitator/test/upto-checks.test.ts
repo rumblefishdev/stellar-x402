@@ -91,8 +91,10 @@ function setup(
       }) as rpc.Api.SimulateTransactionSuccessResponse,
   );
   const getLedgerEntries = vi.fn(async (key: xdr.LedgerKey) => {
-    const holder = StrKey.encodeEd25519PublicKey(key.account().accountId().ed25519());
-    return { entries: [{ val: accountEntry(holder, 10_000n, "77").data() }] };
+    const holder = StrKey.encodeEd25519PublicKey(
+      xdr.expectUnionVariant(key, "account").account.accountId.ed25519.toBytes(),
+    );
+    return { entries: [{ val: accountEntry(holder, 10_000n, "77").data }] };
   });
   const deps = buildUptoChecks(
     config,

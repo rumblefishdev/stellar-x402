@@ -192,7 +192,7 @@ function run(
   delete discovered.resourceUrl;
   delete discovered.routeTemplate;
   // Upstream servers send `description` and `mimeType` as `routeConfig.… || ""` (`@x402/core`
-  // 2.31.0): "" means none, so the entry leaves it out.
+  // 2.35.0): "" means none, so the entry leaves it out.
   if (discovered.description === "") delete discovered.description;
   if (discovered.mimeType === "") delete discovered.mimeType;
   // A long description is cut, not refused (0063), to 500 UTF-16 units as the buyer's MCP counts

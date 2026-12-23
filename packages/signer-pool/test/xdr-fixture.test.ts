@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 
 // Recorded testnet XDR from protocol 29 (test/live/record-xdr-fixture.ts): a 0007 smoke-run
 // settlement in the delegated-bump shape, with the client's AddressV2 entry (CAP-71), and the
-// LedgerCloseMeta v2 of its ledger. It guards AD-14: we stay on @stellar/stellar-sdk 16.x and its
-// XDR accessor API, and that version must keep parsing what the network produces.
+// LedgerCloseMeta v2 of its ledger. It guards AD-14: we are on @stellar/stellar-sdk 17.x and read
+// XDR as it has it, and that version must keep parsing what the network produces.
 const dir = new URL("./fixtures/protocol-29/", import.meta.url);
 const fixture = JSON.parse(readFileSync(new URL("transaction.json", dir), "utf8")) as {
   hash: string;
@@ -33,13 +33,13 @@ const installed = (name: string) =>
 
 describe("protocol-29 XDR fixture", () => {
   it("runs on the versions AD-14 pins", () => {
-    expect(installed("@stellar/stellar-sdk")).toMatch(/^16\./);
-    expect(installed("@x402/stellar")).toMatch(/^2\.31\./);
+    expect(installed("@stellar/stellar-sdk")).toMatch(/^17\./);
+    expect(installed("@x402/stellar")).toMatch(/^2\.35\./);
   });
 
   it("loads the copy of @stellar/stellar-sdk that upstream loads", () => {
     // AD-14: one copy in the process. Upstream resolves from its real place in pnpm's store, so
-    // a range of ours that lets an older 16.x in shows here as a second path.
+    // a range of ours that lets an older 17.x in shows here as a second path.
     const upstream = createRequire(
       realpathSync(new URL("../node_modules/@x402/stellar/package.json", import.meta.url)),
     );
@@ -52,7 +52,7 @@ describe("protocol-29 XDR fixture", () => {
     const tx = TransactionBuilder.fromXDR(fixture.envelopeXdr, Networks.TESTNET);
     expect(tx).toBeInstanceOf(FeeBumpTransaction);
     const bump = tx as FeeBumpTransaction;
-    expect(bump.hash().toString("hex")).toBe(fixture.hash);
+    expect(Buffer.from(bump.hash()).toString("hex")).toBe(fixture.hash);
     expect(bump.toXDR()).toBe(fixture.envelopeXdr);
 
     const inner = bump.innerTransaction;
@@ -65,46 +65,58 @@ describe("protocol-29 XDR fixture", () => {
     expect(op.source).toBe(bump.feeSource);
     expect(inner.source).not.toBe(bump.feeSource);
 
-    const kinds = op.auth?.map((a) => a.credentials().switch().name);
+    const kinds = op.auth?.map((a) => a.credentials.type);
     expect(kinds).toEqual(["sorobanCredentialsAddressV2", "sorobanCredentialsSourceAccount"]);
-    const client = op.auth![0]!.credentials().addressV2();
+    const client = xdr.expectUnionVariant(
+      op.auth![0]!.credentials,
+      "sorobanCredentialsAddressV2",
+    ).addressV2;
     expect(
       StrKey.isValidEd25519PublicKey(
-        StrKey.encodeEd25519PublicKey(client.address().accountId().ed25519()),
+        StrKey.encodeEd25519PublicKey(
+          xdr
+            .expectUnionVariant(client.address, "scAddressTypeAccount")
+            .accountId.ed25519.toBytes(),
+        ),
       ),
     ).toBe(true);
-    expect(client.signatureExpirationLedger()).toBeGreaterThan(fixture.ledger);
-    expect(client.signature().switch().name).toBe("scvVec");
-    const root = op.auth![0]!.rootInvocation().function().contractFn();
-    expect(root.functionName().toString()).toBe("settle_upto");
+    expect(client.signatureExpirationLedger).toBeGreaterThan(fixture.ledger);
+    expect(client.signature.type).toBe("scvVec");
+    const root = xdr.expectUnionVariant(
+      op.auth![0]!.rootInvocation.function,
+      "sorobanAuthorizedFunctionTypeContractFn",
+    ).contractFn;
+    expect(root.functionName.toString()).toBe("settle_upto");
   });
 
   it("parses the fee bump's result and the transaction meta", () => {
     const result = xdr.TransactionResult.fromXDR(fixture.resultXdr, "base64");
-    expect(result.result().switch().name).toBe("txFeeBumpInnerSuccess");
-    expect(result.feeCharged().toBigInt()).toBeGreaterThan(0n);
+    expect(result.result.type).toBe("txFeeBumpInnerSuccess");
+    expect(result.feeCharged).toBeGreaterThan(0n);
 
     const meta = xdr.TransactionMeta.fromXDR(fixture.resultMetaXdr, "base64");
-    expect(meta.switch()).toBe(4);
-    expect(meta.v4().sorobanMeta()).toBeTruthy();
+    expect(meta.type).toBe("v4");
+    expect(xdr.expectUnionVariant(meta, "v4").v4.sorobanMeta).toBeTruthy();
   });
 
   it("parses the LedgerCloseMeta v2 of the ledger that applied it", () => {
     const lcm = xdr.LedgerCloseMeta.fromXDR(ledgerCloseMeta);
-    expect(lcm.switch()).toBe(2);
-    const v2 = lcm.v2();
-    const header = v2.ledgerHeader().header();
-    expect(header.ledgerSeq()).toBe(fixture.ledger);
-    expect(header.ledgerVersion()).toBe(29);
+    expect(lcm.type).toBe("v2");
+    const v2 = xdr.expectUnionVariant(lcm, "v2").v2;
+    const header = v2.ledgerHeader.header;
+    expect(header.ledgerSeq).toBe(fixture.ledger);
+    expect(header.ledgerVersion).toBe(29);
 
-    const hashes = v2.txProcessing().map((p) => p.result().transactionHash().toString("hex"));
+    const hashes = v2.txProcessing.map((p) =>
+      Buffer.from(p.result.transactionHash.toBytes()).toString("hex"),
+    );
     expect(hashes).toContain(fixture.hash);
-    const ours = v2
-      .txProcessing()
-      .find((p) => p.result().transactionHash().toString("hex") === fixture.hash)!;
+    const ours = v2.txProcessing.find(
+      (p) => Buffer.from(p.result.transactionHash.toBytes()).toString("hex") === fixture.hash,
+    )!;
     // The ledger's copy of the apply meta is not byte-equal to the one getTransaction returns
     // (change order and timing metrics differ), so compare the result and the meta version.
-    expect(ours.result().result().toXDR("base64")).toBe(fixture.resultXdr);
-    expect(ours.txApplyProcessing().switch()).toBe(4);
+    expect(ours.result.result.toXDR("base64")).toBe(fixture.resultXdr);
+    expect(ours.txApplyProcessing.type).toBe("v4");
   });
 });

@@ -2,7 +2,8 @@
 id: "0162"
 title: "Pay for a seller's MCP tool from the MCP server: call_paid_mcp_tool"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 related_adr: []
 related_tasks: ["0037", "0137", "0041", "0044", "0102", "0163"]
 tags: [mcp, dev-tools, priority-low, effort-medium]
@@ -34,6 +35,12 @@ history:
       catalog lists no MCP tools. Context brought up to date: 0102 and 0041 are closed, 0041 with
       no MCP example, 0015 is still active, and the facilitator's tests already have an MCP seller
       that asks for payment, though it never takes one.
+  - date: "2026-12-23"
+    status: active
+    who: akot
+    note: >
+      Started. The catalog still lists no paid MCP tool that we know of; the tool goes into the
+      SDK's 0.1.0 (0163), and our own test seller is what it pays.
 ---
 
 # Pay for a seller's MCP tool from the MCP server: `call_paid_mcp_tool`
@@ -53,7 +60,7 @@ search result of type `mcp` is as usable as an HTTP one.
   `examples/mcp-metered`, after `upto` settlement (0015)". 0015 is still active, but a tool with a
   fixed (`exact`) price does not need `upto`, so this task does not wait for it.
   `examples/mcp-metered` is still a placeholder, and no other task needs it now.
-- Upstream `@x402/mcp` 2.31.0, already in the lockfile, has a paying client
+- Upstream `@x402/mcp` 2.35.0, already in the lockfile, has a paying client
   (`wrapMCPClientWithPayment(mcpClient, x402Client)`). Only `examples/mcp-metered` depends on it;
   `apps/mcp-local` would add it.
 - 0137's search tool description says MCP tools are listed but not paid
@@ -65,6 +72,9 @@ search result of type `mcp` is as usable as an HTTP one.
   `wrapMCPClientWithPayment` takes (`startCall(config).client` is an `x402Client`). `/buyer` exports
   the paying fetch built on it, not `startCall`; 0163 exports the client itself when this task
   starts, so the limits here are the same code.
+- One `startCall` must make one payment (0192). From `@x402/core` 2.35 the failure hook also runs when
+  the hook before signing throws, so a second payment refused on the same call would give the first
+  one's amount back to the budget, though it was sent. The MCP client's corrective retry can do that.
 - The facilitator's tests already have an MCP seller (`apps/facilitator/test/mcp-seller.ts`, from
   0063), with one tool, `weather`. It answers the 402 terms as upstream does, for the cataloger's
   check, but never verifies or settles a payment, so the test seller below starts from it and adds

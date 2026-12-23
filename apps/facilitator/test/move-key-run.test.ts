@@ -87,7 +87,7 @@ class Chain {
             weight,
           }),
       ),
-      ext: new xdr.AccountEntryExt(0),
+      ext: xdr.AccountEntryExt.v0(),
     });
   }
 
@@ -95,7 +95,10 @@ class Chain {
     const keys = new Set<string>();
     for (const sig of tx.signatures)
       for (const kp of [OLD_KP, NEW_KP])
-        if (sig.hint().equals(kp.signatureHint()) && kp.verify(tx.hash(), sig.signature()))
+        if (
+          kp.signatureHint().every((byte, i) => byte === sig.hint.toBytes()[i]) &&
+          kp.verify(tx.hash(), sig.signature)
+        )
           keys.add(kp.publicKey());
     return keys;
   }
@@ -122,7 +125,7 @@ class Chain {
       if (this.sendStatus) return { status: this.sendStatus, hash: "" };
       if (!this.drops) this.apply(t);
       if (this.sendThrows) throw new Error("timeout of 30000ms exceeded");
-      return { status: "PENDING", hash: t.hash().toString("hex") };
+      return { status: "PENDING", hash: Buffer.from(t.hash()).toString("hex") };
     }) as unknown as MoveKeyPorts["rpc"]["sendTransaction"],
     getTransaction: (async () => {
       if (this.readErrors > 0) {
@@ -140,7 +143,9 @@ class Chain {
     return {
       latestLedger: 100,
       entries: keys.flatMap((key) => {
-        const address = StrKey.encodeEd25519PublicKey(key.account().accountId().ed25519());
+        const address = StrKey.encodeEd25519PublicKey(
+          xdr.expectUnionVariant(key, "account").account.accountId.ed25519.toBytes(),
+        );
         const a = this.accounts.get(address);
         return a ? [{ key, val: xdr.LedgerEntryData.account(this.entryOf(address, a)) }] : [];
       }),
@@ -196,7 +201,7 @@ function failedMerge(count: number, failing: number): xdr.TransactionResult {
   return new xdr.TransactionResult({
     feeCharged: xdr.Int64.fromString("700"),
     result: xdr.TransactionResultResult.txFailed(results),
-    ext: new xdr.TransactionResultExt(0),
+    ext: xdr.TransactionResultExt.v0(),
   });
 }
 
@@ -227,7 +232,7 @@ function harness(chain: Chain, token = "s.root\n") {
       },
       sign: async (signer, hash) => {
         signs.push(signer);
-        return (signer.address === OLD ? OLD_KP : NEW_KP).sign(hash);
+        return Buffer.from((signer.address === OLD ? OLD_KP : NEW_KP).sign(hash));
       },
     },
     readToken: async () => token,
@@ -467,7 +472,7 @@ describe("runMoveKey", () => {
       runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports),
     );
 
-    const hash = chain.sent[0]!.hash().toString("hex");
+    const hash = Buffer.from(chain.sent[0]!.hash()).toString("hex");
     expect(lines).toContain(`sending ${hash}`);
     expect((error as Error).message).toContain("may have reached the network");
     expect((error as Error).message).toContain(hash);

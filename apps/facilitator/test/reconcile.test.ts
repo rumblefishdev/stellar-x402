@@ -86,7 +86,7 @@ const landed = (status: "SUCCESS" | "FAILED", ledger = 4_000) =>
   ({
     status: rpc.Api.GetTransactionStatus[status],
     ledger,
-    resultXdr: { feeCharged: () => ({ toBigInt: () => 41_000n }) },
+    resultXdr: { feeCharged: 41_000n },
   }) as unknown as rpc.Api.GetTransactionResponse;
 
 /** `NOT_FOUND`; by default the RPC's history reaches back before every record. */
@@ -123,8 +123,8 @@ function rewrapped(status: "SUCCESS" | "FAILED" = "SUCCESS") {
     envelopeXdr: bump.toEnvelope(),
   } as unknown as rpc.Api.GetTransactionResponse;
   return {
-    innerHash: inner.hash().toString("hex"),
-    theirs: bump.hash().toString("hex"),
+    innerHash: Buffer.from(inner.hash()).toString("hex"),
+    theirs: Buffer.from(bump.hash()).toString("hex"),
     feeSource: rival.publicKey(),
     answer,
   };

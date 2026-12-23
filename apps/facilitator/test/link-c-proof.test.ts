@@ -46,7 +46,7 @@ const nonceChange = (
       key: xdr.ScVal.scvLedgerKeyNonce(
         new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(nonce.toString()) }),
       ),
-      durability: over.durability ?? xdr.ContractDataDurability.temporary(),
+      durability: over.durability ?? xdr.ContractDataDurability.temporary,
     }),
   ),
   before: over.before ?? null,
@@ -60,7 +60,7 @@ const walletWrite = (): rpc.Api.LedgerEntryChange => ({
     new xdr.LedgerKeyContractData({
       contract: new Address(PAY_TO).toScAddress(),
       key: xdr.ScVal.scvSymbol("uses"),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   ),
   before: {} as xdr.LedgerEntry,
@@ -113,22 +113,27 @@ const issued = (over: Partial<Parameters<typeof cAuthEntry>[0]> = {}) =>
     ...over,
   });
 
+/** The address credentials of an entry as `cAuthEntry` issues it. */
+const credentialsOf = (entry: xdr.SorobanAuthorizationEntry) =>
+  xdr.expectUnionVariant(entry.credentials, "sorobanCredentialsAddress").address;
+/** The contract call an entry authorizes. */
+const callOf = (entry: xdr.SorobanAuthorizationEntry) =>
+  xdr.expectUnionVariant(entry.rootInvocation.function, "sorobanAuthorizedFunctionTypeContractFn")
+    .contractFn;
+
 /** The entry issued for `PAY_TO` and `TEXT`, signed as a wallet returns it (any bytes). */
 const signed = (entry = issued()) => {
-  entry
-    .credentials()
-    .address()
-    .signature(xdr.ScVal.scvBytes(Buffer.alloc(64, 9)));
+  Object.assign(credentialsOf(entry), { signature: xdr.ScVal.scvBytes(Buffer.alloc(64, 9)) });
   return entry.toXDR("base64");
 };
 
 /** The same entry as a wallet that upgrades it to `AddressV2` credentials returns it (CAP-71). */
 const signedV2 = (entry = issued()) => {
-  const credentials = entry.credentials().address();
-  credentials.signature(xdr.ScVal.scvBytes(Buffer.alloc(64, 9)));
+  const credentials = credentialsOf(entry);
+  Object.assign(credentials, { signature: xdr.ScVal.scvBytes(Buffer.alloc(64, 9)) });
   return new xdr.SorobanAuthorizationEntry({
     credentials: xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials),
-    rootInvocation: entry.rootInvocation(),
+    rootInvocation: entry.rootInvocation,
   }).toXDR("base64");
 };
 
@@ -144,29 +149,27 @@ describe("the entry a contract payTo signs (slice 5 PR 2, decisions 1, 7 and 8)"
       latestLedger: 1000,
       nonce: 5n,
     });
-    const credentials = entry.credentials().address();
-    expect(Address.fromScAddress(credentials.address()).toString()).toBe(PAY_TO);
-    expect(credentials.nonce().toString()).toBe("5");
-    expect(credentials.signatureExpirationLedger()).toBe(1000 + AUTH_ENTRY_LEDGERS);
+    const credentials = credentialsOf(entry);
+    expect(Address.fromScAddress(credentials.address).toString()).toBe(PAY_TO);
+    expect(credentials.nonce.toString()).toBe("5");
+    expect(credentials.signatureExpirationLedger).toBe(1000 + AUTH_ENTRY_LEDGERS);
     // 300 ledgers for five minutes at 1 s each, and 60 more: at today's 5 s the entry outlives
     // its challenge six times over, so a late proof is `link_challenge_expired`, not a bad signature.
     expect(AUTH_ENTRY_LEDGERS).toBe(360);
-    expect(credentials.signature().switch()).toBe(xdr.ScValType.scvVoid());
-    const call = entry.rootInvocation().function().contractFn();
-    expect(Address.fromScAddress(call.contractAddress()).toString()).toBe(VERIFIER);
-    expect(call.functionName().toString()).toBe("prove");
-    expect(call.args().map((arg) => scValToNative(arg))).toEqual([TEXT]);
-    expect(call.args()[0]!.switch()).toBe(xdr.ScValType.scvString());
-    expect(entry.rootInvocation().subInvocations()).toEqual([]);
+    expect(credentials.signature.type).toBe("scvVoid");
+    const call = callOf(entry);
+    expect(Address.fromScAddress(call.contractAddress).toString()).toBe(VERIFIER);
+    expect(call.functionName.toString()).toBe("prove");
+    expect(call.args.map((arg) => scValToNative(arg))).toEqual([TEXT]);
+    expect(call.args[0]!.type).toBe("scvString");
+    expect(entry.rootInvocation.subInvocations).toEqual([]);
   });
 
   it("gets a new random nonce each time", () => {
     const nonce = () =>
-      cAuthEntry({ verifier: VERIFIER, payTo: PAY_TO, text: TEXT, latestLedger: 1 })
-        .credentials()
-        .address()
-        .nonce()
-        .toString();
+      credentialsOf(
+        cAuthEntry({ verifier: VERIFIER, payTo: PAY_TO, text: TEXT, latestLedger: 1 }),
+      ).nonce.toString();
     expect(nonce()).not.toBe(nonce());
   });
 });
@@ -184,10 +187,10 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
       func: xdr.HostFunction;
       auth: xdr.SorobanAuthorizationEntry[];
     };
-    const call = op.func.invokeContract();
-    expect(Address.fromScAddress(call.contractAddress()).toString()).toBe(VERIFIER);
-    expect(call.functionName().toString()).toBe("prove");
-    expect(call.args().map((arg) => scValToNative(arg))).toEqual([PAY_TO, TEXT]);
+    const call = xdr.expectUnionVariant(op.func, "hostFunctionTypeInvokeContract").invokeContract;
+    expect(Address.fromScAddress(call.contractAddress).toString()).toBe(VERIFIER);
+    expect(call.functionName.toString()).toBe("prove");
+    expect(call.args.map((arg) => scValToNative(arg))).toEqual([PAY_TO, TEXT]);
     expect(op.auth.map((entry) => entry.toXDR("base64"))).toEqual([authEntry]);
   });
 
@@ -217,11 +220,9 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
           text: TEXT,
           latestLedger: 100,
         });
-        entry
-          .rootInvocation()
-          .function()
-          .contractFn()
-          .args([new Address(PAY_TO).toScVal(), nativeToScVal(TEXT, { type: "string" })]);
+        Object.assign(callOf(entry), {
+          args: [new Address(PAY_TO).toScVal(), nativeToScVal(TEXT, { type: "string" })],
+        });
         return signed(entry);
       },
     ],
@@ -234,7 +235,9 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
           text: TEXT,
           latestLedger: 100,
         });
-        entry.rootInvocation().subInvocations([proveInvocation(VERIFIER, TEXT)]);
+        Object.assign(entry.rootInvocation, {
+          subInvocations: [proveInvocation(VERIFIER, TEXT)],
+        });
         return signed(entry);
       },
     ],
@@ -243,18 +246,15 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
       "an entry of the payTo as a muxed contract",
       () => {
         const entry = issued();
-        entry
-          .credentials()
-          .address()
-          .address(
-            xdr.ScAddress.fromXDR(
-              Buffer.concat([
-                Buffer.from([0, 0, 0, 5]), // SC_ADDRESS_TYPE_MUXED_CONTRACT
-                Buffer.alloc(8, 1), // its id
-                new Address(PAY_TO).toBuffer(),
-              ]),
-            ),
-          );
+        Object.assign(credentialsOf(entry), {
+          address: xdr.ScAddress.fromXDR(
+            Buffer.concat([
+              Buffer.from([0, 0, 0, 5]), // SC_ADDRESS_TYPE_MUXED_CONTRACT
+              Buffer.alloc(8, 1), // its id
+              new Address(PAY_TO).toBuffer(),
+            ]),
+          ),
+        });
         return signed(entry);
       },
     ],
@@ -386,7 +386,7 @@ describe("checking a contract payTo's proof (slice 5 PR 2)", () => {
       "a success whose nonce entry is persistent",
       () =>
         success([
-          nonceChange(PAY_TO, NONCE, { durability: xdr.ContractDataDurability.persistent() }),
+          nonceChange(PAY_TO, NONCE, { durability: xdr.ContractDataDurability.persistent }),
         ]),
       "a simulation success without the entry's nonce",
     ],

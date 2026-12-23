@@ -23,23 +23,24 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^16.4.1",
-    "@x402/extensions": "~2.31.0",
-    "zod": "^3.25.76"
+    "@stellar/stellar-sdk": "^17.4.0",
+    "@x402/extensions": "~2.35.0",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@x402/core": "~2.31.0",
-    "@x402/stellar": "~2.31.0"
+    "@x402/core": "~2.35.0",
+    "@x402/stellar": "~2.35.0"
   },
   "devDependencies": {
     "@stellar-x402/bazaar": "workspace:*",
-    "@x402/core": "~2.31.0",
-    "@x402/stellar": "~2.31.0"
+    "@x402/core": "~2.35.0",
+    "@x402/stellar": "~2.35.0",
+    "esbuild": "0.28.2"
   }
 }

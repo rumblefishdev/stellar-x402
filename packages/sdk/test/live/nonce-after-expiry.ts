@@ -30,7 +30,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { PaymentRequirements } from "@x402/core/types";
-import { createEd25519Signer } from "@x402/stellar";
+import { createEd25519Signer, getAddressCredentials } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { checkPayment, type SentPayment } from "../../src/buyer/index.js";
 
@@ -74,12 +74,13 @@ async function sign() {
   const op = tx.operations[0] as Operation.InvokeHostFunction;
   const auth = op.auth ?? [];
   if (auth.length !== 1) throw new Error(`expected one auth entry, got ${auth.length}`);
-  const credentials = auth[0]!.credentials().address();
+  const credentials = getAddressCredentials(auth[0]!.credentials);
+  if (!credentials) throw new Error(`no address credentials: ${auth[0]!.credentials.type}`);
   return {
     op,
     signedAt,
-    nonce: credentials.nonce().toString(),
-    expiration: credentials.signatureExpirationLedger(),
+    nonce: credentials.nonce.toString(),
+    expiration: credentials.signatureExpirationLedger,
   };
 }
 type Signed = Awaited<ReturnType<typeof sign>>;
@@ -113,7 +114,7 @@ async function readNonce(nonce: string) {
     new xdr.LedgerKeyContractData({
       contract: new Address(payer.publicKey()).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(nonce) })),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   );
   const { entries, latestLedger } = await server.getLedgerEntries(key);

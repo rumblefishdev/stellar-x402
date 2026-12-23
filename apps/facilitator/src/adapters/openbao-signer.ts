@@ -119,7 +119,7 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
   }
 
   /** OpenBao's signature of `hash`, checked against `address`. */
-  async function signatureOf(hash: Buffer): Promise<Buffer> {
+  async function signatureOf(hash: Uint8Array): Promise<Buffer> {
     return transitSignature(
       client,
       { key: opts.key, keyVersion, address, token: await currentToken() },

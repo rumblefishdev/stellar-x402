@@ -4,7 +4,7 @@ import type { UptoTerms } from "../src/settlement/verify-upto.js";
 /** Ledger entries and their changes, as the RPC returns them in `stateChanges` (task 0015). */
 
 export function ledgerEntry(data: xdr.LedgerEntryData): xdr.LedgerEntry {
-  return new xdr.LedgerEntry({ lastModifiedLedgerSeq: 1, data, ext: new xdr.LedgerEntryExt(0) });
+  return new xdr.LedgerEntry({ lastModifiedLedgerSeq: 1, data, ext: xdr.LedgerEntryExt.v0() });
 }
 
 export function accountEntry(holder: string, balance: bigint, seq = "1"): xdr.LedgerEntry {
@@ -20,22 +20,27 @@ export function accountEntry(holder: string, balance: bigint, seq = "1"): xdr.Le
         homeDomain: "",
         thresholds: Buffer.from([1, 0, 0, 0]),
         signers: [],
-        ext: new xdr.AccountEntryExt(0),
+        ext: xdr.AccountEntryExt.v0(),
       }),
     ),
   );
 }
 
-export function trustlineEntry(holder: string, balance: bigint, asset: Asset) {
+export function trustlineEntry(
+  holder: string,
+  balance: bigint,
+  asset: Asset,
+  { limit = 1_000_000_000_000n, flags = 1 } = {},
+) {
   return ledgerEntry(
     xdr.LedgerEntryData.trustline(
       new xdr.TrustLineEntry({
         accountId: Keypair.fromPublicKey(holder).xdrAccountId(),
         asset: asset.toTrustLineXDRObject(),
         balance: xdr.Int64.fromString(balance.toString()),
-        limit: xdr.Int64.fromString("1000000000000"),
-        flags: 1,
-        ext: new xdr.TrustLineEntryExt(0),
+        limit,
+        flags,
+        ext: xdr.TrustLineEntryExt.v0(),
       }),
     ),
   );
@@ -45,12 +50,12 @@ export function dataEntry(
   contract: string,
   key: xdr.ScVal,
   val: xdr.ScVal,
-  durability = xdr.ContractDataDurability.persistent(),
+  durability = xdr.ContractDataDurability.persistent,
 ) {
   return ledgerEntry(
     xdr.LedgerEntryData.contractData(
       new xdr.ContractDataEntry({
-        ext: new xdr.ExtensionPoint(0),
+        ext: xdr.ExtensionPoint.v0(),
         contract: new Address(contract).toScAddress(),
         key,
         durability,
@@ -90,26 +95,24 @@ export const balanceVal = (amount: bigint, authorized = true) =>
   );
 
 export function keyOf(entry: xdr.LedgerEntry): xdr.LedgerKey {
-  const data = entry.data();
-  switch (data.switch()) {
-    case xdr.LedgerEntryType.account():
-      return xdr.LedgerKey.account(
-        new xdr.LedgerKeyAccount({ accountId: data.account().accountId() }),
-      );
-    case xdr.LedgerEntryType.trustline():
+  const data = entry.data;
+  switch (data.type) {
+    case "account":
+      return xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: data.account.accountId }));
+    case "trustline":
       return xdr.LedgerKey.trustline(
         new xdr.LedgerKeyTrustLine({
-          accountId: data.trustLine().accountId(),
-          asset: data.trustLine().asset(),
+          accountId: data.trustLine.accountId,
+          asset: data.trustLine.asset,
         }),
       );
     default: {
-      const d = data.contractData();
+      const d = xdr.expectUnionVariant(data, "contractData").contractData;
       return xdr.LedgerKey.contractData(
         new xdr.LedgerKeyContractData({
-          contract: d.contract(),
-          key: d.key(),
-          durability: d.durability(),
+          contract: d.contract,
+          key: d.key,
+          durability: d.durability,
         }),
       );
     }
@@ -127,14 +130,14 @@ export function xlmChanges(t: UptoTerms, proxy: string) {
     updated(accountEntry(t.to, 10_000n), accountEntry(t.to, 10_000n + t.maxAmount)),
     updated(accountEntry(t.from, 10_000n), accountEntry(t.from, 10_000n - t.maxAmount)),
     created(
-      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary),
     ),
     created(
       dataEntry(
         t.token,
         allowanceKey(t.from, proxy),
         allowanceVal(0n),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     ),
   ];
@@ -160,14 +163,14 @@ export function settlementChanges(t: UptoTerms, proxy: string, actual: bigint) {
           updated(holding(t, t.from, 10_000n), holding(t, t.from, 10_000n - actual)),
         ]),
     created(
-      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary()),
+      dataEntry(t.from, nonceKey(), xdr.ScVal.scvVoid(), xdr.ContractDataDurability.temporary),
     ),
     created(
       dataEntry(
         t.receiverAuthorizer,
         nonceKey(),
         xdr.ScVal.scvVoid(),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     ),
     created(
@@ -175,7 +178,7 @@ export function settlementChanges(t: UptoTerms, proxy: string, actual: bigint) {
         t.token,
         allowanceKey(t.from, proxy),
         allowanceVal(t.maxAmount - actual),
-        xdr.ContractDataDurability.temporary(),
+        xdr.ContractDataDurability.temporary,
       ),
     ),
   ];

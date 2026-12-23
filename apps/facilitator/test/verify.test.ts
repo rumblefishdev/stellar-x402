@@ -36,6 +36,7 @@ import {
   type VerifyTrace,
 } from "../src/settlement/verify.js";
 import { createAssetKinds } from "../src/spend/asset-kinds.js";
+import { withMuxedSource } from "./payment.js";
 
 const network = STELLAR_NETWORKS.testnet;
 const asset = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -86,8 +87,10 @@ function authEntry(address: string, expiration: number, credentialType = "addres
 }
 
 interface Shape {
-  txSource?: Account | MuxedAccount;
+  txSource?: Account;
+  muxedTxSource?: string;
   opSource?: string;
+  muxedOpSource?: string;
   from?: string;
   to?: string;
   auth?: xdr.SorobanAuthorizationEntry[];
@@ -117,12 +120,15 @@ function payload(shape: Shape = {}): PaymentPayload {
     )
     .setTimeout(60);
   if (shape.sorobanData) builder.setSorobanData(shape.sorobanData);
-  const transaction = builder.build();
+  const transaction = withMuxedSource(builder.build().toXDR(), {
+    tx: shape.muxedTxSource,
+    op: shape.muxedOpSource,
+  });
   return {
     x402Version: 2,
     // Differs from the requirements, so the tests see which one reaches upstream.
     accepted: { ...requirements, amount: "1" },
-    payload: { transaction: transaction.toXDR() },
+    payload: { transaction },
   };
 }
 
@@ -132,7 +138,7 @@ const dataKey = (contract: string, key: xdr.ScVal) =>
     new xdr.LedgerKeyContractData({
       contract: new Address(contract).toScAddress(),
       key,
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
 /** The key of `holder`'s balance in a SAC: its `DataKey::Balance(Address)`. */
@@ -171,12 +177,12 @@ class LedgerRpc extends FakeRpc {
   }
 
   private put(key: xdr.LedgerKey, val: xdr.ScVal) {
-    const data = key.contractData();
+    const data = xdr.expectUnionVariant(key, "contractData").contractData;
     const entry = new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
-      contract: data.contract(),
-      key: data.key(),
-      durability: data.durability(),
+      ext: xdr.ExtensionPoint.v0(),
+      contract: data.contract,
+      key: data.key,
+      durability: data.durability,
       val,
     });
     this.data.set(key.toXDR("base64"), xdr.LedgerEntryData.contractData(entry));
@@ -185,15 +191,13 @@ class LedgerRpc extends FakeRpc {
   override async getLedgerEntries(...keys: xdr.LedgerKey[]) {
     const answer = await super.getLedgerEntries(...keys);
     const balance = keys.some(
-      (key) =>
-        key.switch().name === "contractData" && key.contractData().key().switch().name === "scvVec",
+      (key) => key.type === "contractData" && key.contractData.key.type === "scvVec",
     );
     if (balance && this.balanceReads === "down") throw new Error("rpc down");
     if (balance && this.balanceReads === "hung") return new Promise<never>(() => {});
     const instance = keys.some(
       (key) =>
-        key.switch().name === "contractData" &&
-        key.contractData().key().switch().name === "scvLedgerKeyContractInstance",
+        key.type === "contractData" && key.contractData.key.type === "scvLedgerKeyContractInstance",
     );
     if (instance && this.kindReads === "down") throw new Error("rpc down");
     if (instance && this.kindReads === "hung") return new Promise<never>(() => {});
@@ -401,8 +405,7 @@ describe("createVerifier", () => {
       rpc.token(asset, "sac");
       const archived = balanceKey(asset, payer);
       const sorobanData = new xdr.SorobanTransactionData({
-        ext: new xdr.SorobanTransactionDataExt(
-          1,
+        ext: xdr.SorobanTransactionDataExt.resourceExt(
           new xdr.SorobanResourcesExtV0({ archivedSorobanEntries: [0] }),
         ),
         resources: new xdr.SorobanResources({
@@ -532,7 +535,7 @@ describe("createVerifier", () => {
   it("rejects a source-account auth entry, which would authorize as the channel, even if upstream accepts it", async () => {
     const sourceAccount = new xdr.SorobanAuthorizationEntry({
       credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-      rootInvocation: authEntry(payer, CURRENT + MIN_VALIDITY).rootInvocation(),
+      rootInvocation: authEntry(payer, CURRENT + MIN_VALIDITY).rootInvocation,
     });
     const { verify } = setup();
     await expect(
@@ -565,22 +568,23 @@ describe("createVerifier", () => {
 
   it("rejects a V0 envelope as malformed before upstream sees it", async () => {
     const { verify, upstream } = setup();
-    const v1 = xdr.TransactionEnvelope.fromXDR(
-      (payload().payload as { transaction: string }).transaction,
-      "base64",
-    )
-      .v1()
-      .tx();
+    const v1 = xdr.expectUnionVariant(
+      xdr.TransactionEnvelope.fromXDR(
+        (payload().payload as { transaction: string }).transaction,
+        "base64",
+      ),
+      "envelopeTypeTx",
+    ).v1.tx;
     const v0 = xdr.TransactionEnvelope.envelopeTypeTxV0(
       new xdr.TransactionV0Envelope({
         tx: new xdr.TransactionV0({
-          sourceAccountEd25519: v1.sourceAccount().ed25519(),
-          fee: v1.fee(),
-          seqNum: v1.seqNum(),
-          timeBounds: v1.cond().timeBounds(),
-          memo: v1.memo(),
-          operations: v1.operations(),
-          ext: new xdr.TransactionV0Ext(0),
+          sourceAccountEd25519: xdr.expectUnionVariant(v1.sourceAccount, "keyTypeEd25519").ed25519,
+          fee: v1.fee,
+          seqNum: v1.seqNum,
+          timeBounds: xdr.expectUnionVariant(v1.cond, "precondTime").timeBounds,
+          memo: v1.memo,
+          operations: v1.operations,
+          ext: xdr.TransactionV0Ext.v0(),
         }),
         signatures: [],
       }),
@@ -661,9 +665,9 @@ describe("createVerifier", () => {
       const { verify } = setup();
       const muxed = new MuxedAccount(new Account(channel, "1"), "42");
       expect(muxed.accountId()).toMatch(/^M/);
-      await expect(verify(payload({ txSource: muxed }), requirements)).resolves.toEqual(
-        unsafeSource,
-      );
+      await expect(
+        verify(payload({ muxedTxSource: muxed.accountId() }), requirements),
+      ).resolves.toEqual(unsafeSource);
     });
 
     it("rejects a channel as the operation source", async () => {
@@ -709,14 +713,18 @@ describe("createVerifier", () => {
 
     it("rejects it as the transaction source", async () => {
       const { verify } = setup();
-      await expect(verify(payload({ txSource: muxed }), requirements)).resolves.toEqual(
+      await expect(
+        verify(payload({ muxedTxSource: muxed.accountId() }), requirements),
+      ).resolves.toEqual(
         facilitatorRejected("invalid_exact_stellar_payload_unsafe_tx_or_op_source"),
       );
     });
 
     it("rejects it as the operation source", async () => {
       const { verify } = setup();
-      await expect(verify(payload({ opSource: muxed.accountId() }), requirements)).resolves.toEqual(
+      await expect(
+        verify(payload({ muxedOpSource: muxed.accountId() }), requirements),
+      ).resolves.toEqual(
         facilitatorRejected("invalid_exact_stellar_payload_unsafe_tx_or_op_source"),
       );
     });

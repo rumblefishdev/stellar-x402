@@ -43,7 +43,7 @@ export function createNonceLookup(
           key: xdr.ScVal.scvLedgerKeyNonce(
             new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(nonce) }),
           ),
-          durability: xdr.ContractDataDurability.temporary(),
+          durability: xdr.ContractDataDurability.temporary,
         }),
       );
       const { entries } = await rpc.getLedgerEntries(key);

@@ -421,12 +421,9 @@ export function channelProblem(
   for (const operation of transaction.operations) {
     if (operation.type !== "invokeHostFunction") continue;
     const func = operation.func;
-    if (func.switch() === xdr.HostFunctionType.hostFunctionTypeInvokeContract()) {
-      const from = func.invokeContract().args()[0];
-      const payer =
-        from?.switch() === xdr.ScValType.scvAddress()
-          ? found(addressOf(from.address()))
-          : undefined;
+    if (func.type === "hostFunctionTypeInvokeContract") {
+      const from = func.invokeContract.args[0];
+      const payer = from?.type === "scvAddress" ? found(addressOf(from.address)) : undefined;
       if (payer) {
         return {
           invalidReason: "invalid_exact_stellar_payload_facilitator_is_payer",
@@ -435,8 +432,8 @@ export function channelProblem(
       }
     }
     for (const entry of operation.auth ?? []) {
-      const credentials = getAddressCredentials(entry.credentials());
-      const signer = credentials ? found(addressOf(credentials.address())) : undefined;
+      const credentials = getAddressCredentials(entry.credentials);
+      const signer = credentials ? found(addressOf(credentials.address)) : undefined;
       if (signer) {
         return {
           invalidReason: "invalid_exact_stellar_payload_facilitator_in_auth",
@@ -454,7 +451,7 @@ export function hasSourceAccountAuth(transaction: Transaction): boolean {
     (operation) =>
       operation.type === "invokeHostFunction" &&
       (operation.auth ?? []).some(
-        (entry) => getAddressCredentials(entry.credentials()) === undefined,
+        (entry) => getAddressCredentials(entry.credentials) === undefined,
       ),
   );
 }
@@ -471,9 +468,9 @@ export function payerNonce({
   for (const operation of transaction.operations) {
     if (operation.type !== "invokeHostFunction") continue;
     for (const entry of operation.auth ?? []) {
-      const credentials = getAddressCredentials(entry.credentials());
-      if (credentials && addressOf(credentials.address()) === payer) {
-        nonces.push(credentials.nonce().toString());
+      const credentials = getAddressCredentials(entry.credentials);
+      if (credentials && addressOf(credentials.address) === payer) {
+        nonces.push(credentials.nonce.toString());
       }
     }
   }
@@ -486,9 +483,9 @@ export function payerExpiration(transaction: Transaction, payer: string): number
   for (const operation of transaction.operations) {
     if (operation.type !== "invokeHostFunction") continue;
     for (const entry of operation.auth ?? []) {
-      const credentials = getAddressCredentials(entry.credentials());
-      if (credentials && addressOf(credentials.address()) === payer)
-        expirations.push(credentials.signatureExpirationLedger());
+      const credentials = getAddressCredentials(entry.credentials);
+      if (credentials && addressOf(credentials.address) === payer)
+        expirations.push(credentials.signatureExpirationLedger);
     }
   }
   return expirations.length === 1 ? expirations[0] : undefined;
@@ -500,8 +497,8 @@ function hasOtherAddressAuth(transaction: Transaction, payer: string): boolean {
     (operation) =>
       operation.type === "invokeHostFunction" &&
       (operation.auth ?? []).some((entry) => {
-        const credentials = getAddressCredentials(entry.credentials());
-        return credentials !== undefined && addressOf(credentials.address()) !== payer;
+        const credentials = getAddressCredentials(entry.credentials);
+        return credentials !== undefined && addressOf(credentials.address) !== payer;
       }),
   );
 }
@@ -511,10 +508,7 @@ function isV0Envelope(payload: PaymentPayload): boolean {
   const transaction = (payload.payload as { transaction?: unknown } | undefined)?.transaction;
   if (typeof transaction !== "string") return false;
   try {
-    return (
-      xdr.TransactionEnvelope.fromXDR(transaction, "base64").switch() ===
-      xdr.EnvelopeType.envelopeTypeTxV0()
-    );
+    return xdr.TransactionEnvelope.fromXDR(transaction, "base64").type === "envelopeTypeTxV0";
   } catch {
     return false;
   }
@@ -585,16 +579,14 @@ function archivedEntries(payload: PaymentPayload): string[] {
   if (typeof transaction !== "string") return [];
   try {
     const envelope = xdr.TransactionEnvelope.fromXDR(transaction, "base64");
-    if (envelope.switch() !== xdr.EnvelopeType.envelopeTypeTx()) return [];
-    const ext = envelope.v1().tx().ext();
-    if (ext.switch() !== 1) return [];
-    const data = ext.sorobanData();
-    if (data.ext().switch() !== 1) return [];
-    const readWrite = data.resources().footprint().readWrite();
+    if (envelope.type !== "envelopeTypeTx") return [];
+    const ext = envelope.v1.tx.ext;
+    if (ext.type !== "sorobanData") return [];
+    const { ext: dataExt, resources } = ext.sorobanData;
+    if (dataExt.type !== "resourceExt") return [];
+    const { readWrite } = resources.footprint;
     const keys = new Map<string, string>();
-    for (const i of new Set(
-      (data.ext().value() as xdr.SorobanResourcesExtV0).archivedSorobanEntries(),
-    )) {
+    for (const i of new Set(dataExt.resourceExt.archivedSorobanEntries)) {
       const key = readWrite[i];
       if (key === undefined || !archivable(key)) continue;
       const encoded = key.toXDR("base64");
@@ -613,10 +605,10 @@ function archivedEntries(payload: PaymentPayload): string[] {
 
 /** Whether `key` is of an entry that archives: persistent contract data or contract code. */
 function archivable(key: xdr.LedgerKey): boolean {
-  if (key.switch() === xdr.LedgerEntryType.contractCode()) return true;
+  if (key.type === "contractCode") return true;
   return (
-    key.switch() === xdr.LedgerEntryType.contractData() &&
-    key.contractData().durability() === xdr.ContractDataDurability.persistent()
+    key.type === "contractData" &&
+    key.contractData.durability === xdr.ContractDataDurability.persistent
   );
 }
 
@@ -679,7 +671,7 @@ export function sacBalanceKey(asset: string, holder: string): xdr.LedgerKey {
     new xdr.LedgerKeyContractData({
       contract: new Address(asset).toScAddress(),
       key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Balance"), new Address(holder).toScVal()]),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
 }

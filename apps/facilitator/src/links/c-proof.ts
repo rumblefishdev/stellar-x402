@@ -141,9 +141,9 @@ function issuedCredentials(
   if (!credentials) return undefined;
   // Compared as XDR: `Address.fromScAddress` throws on a type it doesn't know, such as a muxed
   // contract, which would answer 500 (second review of #416).
-  if (credentials.address().toXDR("base64") !== new Address(payTo).toScAddress().toXDR("base64"))
+  if (credentials.address.toXDR("base64") !== new Address(payTo).toScAddress().toXDR("base64"))
     return undefined;
-  return entry.rootInvocation().toXDR("base64") === proveInvocation(verifier, text).toXDR("base64")
+  return entry.rootInvocation.toXDR("base64") === proveInvocation(verifier, text).toXDR("base64")
     ? credentials
     : undefined;
 }
@@ -161,14 +161,13 @@ function nonceConsumed(
 ): boolean {
   return (changes ?? []).some((change) => {
     if (change.before || !change.after) return false;
-    if (change.key.switch() !== xdr.LedgerEntryType.contractData()) return false;
-    const data = change.key.contractData();
-    const key = data.key();
+    if (change.key.type !== "contractData") return false;
+    const { contract, durability, key } = change.key.contractData;
     return (
-      data.durability() === xdr.ContractDataDurability.temporary() &&
-      key.switch() === xdr.ScValType.scvLedgerKeyNonce() &&
-      Address.fromScAddress(data.contract()).toString() === payTo &&
-      key.nonceKey().nonce().toString() === nonce.toString()
+      durability === xdr.ContractDataDurability.temporary &&
+      key.type === "scvLedgerKeyNonce" &&
+      Address.fromScAddress(contract).toString() === payTo &&
+      key.nonceKey.nonce === nonce
     );
   });
 }
@@ -229,7 +228,7 @@ export async function checkCProof(
     return { unavailable: "link_verifier_unavailable", detail: "the RPC asks for a restore" };
   if (!rpc.Api.isSimulationSuccess(sim) || sim.result === undefined)
     return { unavailable: "rpc_unavailable", detail: "a simulation success without a result" };
-  if (!nonceConsumed(sim.stateChanges, proof.payTo, credentials.nonce()))
+  if (!nonceConsumed(sim.stateChanges, proof.payTo, credentials.nonce))
     return {
       unavailable: "rpc_unavailable",
       detail: "a simulation success without the entry's nonce",

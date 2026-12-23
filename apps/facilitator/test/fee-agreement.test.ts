@@ -78,10 +78,7 @@ beforeAll(async () => {
       // The payer's nonce is unused, so its read finds nothing (0141).
       const nonceRead = (params?.keys ?? []).some((raw) => {
         const key = xdr.LedgerKey.fromXDR(raw, "base64");
-        return (
-          key.switch().name === "contractData" &&
-          key.contractData().key().switch().name === "scvLedgerKeyNonce"
-        );
+        return key.type === "contractData" && key.contractData.key.type === "scvLedgerKeyNonce";
       });
       res.setHeader("content-type", "application/json");
       const { events, error, instance, latestLedger: ledger } = realTrustlineMissing;
@@ -144,7 +141,7 @@ function payload(sorobanData?: xdr.SorobanTransactionData): PaymentPayload {
 /** The pool's RPC: one channel, a ledger per call, and the same simulation. */
 const poolRpc = {
   getLedgerEntries: async () => ({
-    entries: [{ val: { account: () => ({ seqNum: () => xdr.Int64.fromString("1000") }) } }],
+    entries: [{ val: { type: "account", account: { seqNum: 1000n } } }],
   }),
   getLatestLedger: async () =>
     ({
@@ -197,7 +194,7 @@ describe("the fee ceiling at /verify and in the pool (AD-10)", () => {
     });
     const op = transfer();
     const call = {
-      func: (op.body().value() as xdr.InvokeHostFunctionOp).hostFunction(),
+      func: xdr.expectUnionVariant(op.body, "invokeHostFunction").invokeHostFunctionOp.hostFunction,
       auth: [],
     };
     // A fee it accepts is signed; refusing the signed hash stops it before anything is sent.
@@ -355,7 +352,7 @@ const dataKey = (key: xdr.ScVal) =>
     new xdr.LedgerKeyContractData({
       contract: Address.fromString(asset).toScAddress(),
       key,
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
 const instanceKey = dataKey(xdr.ScVal.scvLedgerKeyContractInstance());
@@ -373,8 +370,7 @@ function restoringData(
   readOnly: xdr.LedgerKey[] = [],
 ) {
   return new xdr.SorobanTransactionData({
-    ext: new xdr.SorobanTransactionDataExt(
-      1,
+    ext: xdr.SorobanTransactionDataExt.resourceExt(
       new xdr.SorobanResourcesExtV0({ archivedSorobanEntries: archived }),
     ),
     resources: new xdr.SorobanResources({
@@ -403,17 +399,16 @@ describe("a fee refusal for a payment that restores archived state (task 0066)",
       ...simulation(),
       transactionData: restoringData([instanceKey, payerBalanceKey], [1]).toXDR("base64"),
     });
-    const ext = rpc
-      .assembleTransaction(raw, sim)
-      .build()
-      .toEnvelope()
-      .v1()
-      .tx()
-      .ext()
-      .sorobanData()
-      .ext();
-    expect(ext.switch()).toBe(1);
-    expect((ext.value() as xdr.SorobanResourcesExtV0).archivedSorobanEntries()).toEqual([1]);
+    const ext = xdr.expectUnionVariant(
+      xdr.expectUnionVariant(
+        rpc.assembleTransaction(raw, sim).build().toEnvelope(),
+        "envelopeTypeTx",
+      ).v1.tx.ext,
+      "sorobanData",
+    ).sorobanData.ext;
+    expect(xdr.expectUnionVariant(ext, "resourceExt").resourceExt.archivedSorobanEntries).toEqual([
+      1,
+    ]);
   });
 
   /** The checks `main()` builds for `/verify` and `/settle`, simulating `fee` stroops. */
@@ -510,7 +505,7 @@ describe("a fee refusal for a payment that restores archived state (task 0066)",
       new xdr.LedgerKeyContractData({
         contract: Address.fromString(asset).toScAddress(),
         key: xdr.ScVal.scvU32(1),
-        durability: xdr.ContractDataDurability.temporary(),
+        durability: xdr.ContractDataDurability.temporary,
       }),
     );
     const accountKey = xdr.LedgerKey.account(

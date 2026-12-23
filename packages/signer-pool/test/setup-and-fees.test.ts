@@ -72,15 +72,14 @@ describe("buildCreateChannelsTx", () => {
 
 function accountEntry(signers: { key: string; weight: number }[], thresholds = [0, 0, 0, 0]) {
   return {
-    signers: () =>
-      signers.map(
-        (s) =>
-          new xdr.Signer({
-            key: xdr.SignerKey.signerKeyTypeEd25519(Keypair.fromPublicKey(s.key).rawPublicKey()),
-            weight: s.weight,
-          }),
-      ),
-    thresholds: () => Buffer.from(thresholds),
+    signers: signers.map(
+      (s) =>
+        new xdr.Signer({
+          key: xdr.SignerKey.signerKeyTypeEd25519(Keypair.fromPublicKey(s.key).rawPublicKey()),
+          weight: s.weight,
+        }),
+    ),
+    thresholds: new xdr.Thresholds(Buffer.from(thresholds)),
   } as unknown as xdr.AccountEntry;
 }
 

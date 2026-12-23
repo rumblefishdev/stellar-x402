@@ -57,6 +57,8 @@ export interface FakeSeller {
   paidStatus: number;
   /** The resource description in the 402 answer. */
   description: string;
+  /** Changes the 402 terms before they are sent. */
+  changeTerms?: (terms: PaymentRequired) => unknown;
   /** The `error` field of the 402 answer. */
   termsError?: string;
   /** `resource.serviceName` and `resource.tags` of the 402 answer. */
@@ -149,7 +151,8 @@ export async function startFakeSeller(): Promise<FakeSeller> {
           },
         },
       };
-      res.writeHead(402, { "payment-required": encodePaymentRequiredHeader(required) }).end("{}");
+      const sent = (seller.changeTerms?.(required) ?? required) as PaymentRequired;
+      res.writeHead(402, { "payment-required": encodePaymentRequiredHeader(sent) }).end("{}");
       return;
     }
     if (seller.settle === "slow") return;
@@ -212,7 +215,7 @@ export async function startFakeSeller(): Promise<FakeSeller> {
 }
 
 /**
- * What `ExactStellarScheme` 2.31 throws when the asset contract refuses the simulation, with the RPC's
+ * What `ExactStellarScheme` 2.35 throws when the asset contract refuses the simulation, with the RPC's
  * text as measured on testnet: `#13` for an account without a USDC trustline, the payer's or the
  * seller's, and `#10` for a payer with a trustline and too little USDC.
  */
@@ -250,7 +253,11 @@ export interface FakeChain {
 
 export function fakeChain(): FakeChain {
   const archival = {
-    configSetting: () => ({ stateArchivalSettings: () => ({ minTemporaryTtl: () => 720 }) }),
+    type: "configSetting",
+    configSetting: {
+      type: "configSettingStateArchival",
+      stateArchivalSettings: { minTemporaryTtl: 720 },
+    },
   } as unknown as xdr.LedgerEntryData;
   const read = () => {
     if (chain.down) throw new Error("rpc down");
@@ -264,8 +271,15 @@ export function fakeChain(): FakeChain {
       read();
       if (chain.hang) await new Promise(() => {});
       const entries = keys.flatMap((key) => {
-        if (key.switch() === xdr.LedgerEntryType.configSetting()) return [{ key, val: archival }];
-        const used = chain.used.get(key.contractData().key().nonceKey().nonce().toString());
+        if (key.type === "configSetting") return [{ key: key as xdr.LedgerKey, val: archival }];
+        const used = chain.used.get(
+          xdr
+            .expectUnionVariant(
+              xdr.expectUnionVariant(key, "contractData").contractData.key,
+              "scvLedgerKeyNonce",
+            )
+            .nonceKey.nonce.toString(),
+        );
         return used ? [{ key, val: archival, lastModifiedLedgerSeq: used.ledger }] : [];
       });
       return { entries, latestLedger: chain.latest };

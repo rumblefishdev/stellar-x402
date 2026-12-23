@@ -8,6 +8,7 @@ import {
   nativeToScVal,
   xdr,
   type Transaction,
+  decodeAddressToMuxedAccount,
 } from "@stellar/stellar-sdk";
 import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { declareDiscoveryExtension } from "@x402/extensions/bazaar";
@@ -102,14 +103,30 @@ export function depthOf(value: unknown): number {
 export function usedNonces(transaction: Transaction): SorobanDataBuilder {
   const call = transaction.operations[0] as { auth?: xdr.SorobanAuthorizationEntry[] };
   const nonces = (call.auth ?? []).map((entry) => {
-    const credentials = entry.credentials().address();
+    const credentials = xdr.expectUnionVariant(
+      entry.credentials,
+      "sorobanCredentialsAddress",
+    ).address;
     return xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
-        contract: credentials.address(),
-        key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: credentials.nonce() })),
-        durability: xdr.ContractDataDurability.temporary(),
+        contract: credentials.address,
+        key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: credentials.nonce })),
+        durability: xdr.ContractDataDurability.temporary,
       }),
     );
   });
   return new SorobanDataBuilder().setFootprint([], nonces);
+}
+
+/**
+ * A transaction with muxed addresses as its source or its operation's: stellar-sdk 17 builds no
+ * contract call from one, but a client can still write one.
+ */
+export function withMuxedSource(transaction: string, muxed: { tx?: string; op?: string }): string {
+  const envelope = xdr.TransactionEnvelope.fromXDR(transaction, "base64");
+  const { tx } = xdr.expectUnionVariant(envelope, "envelopeTypeTx").v1;
+  const source = (address: string) => ({ sourceAccount: decodeAddressToMuxedAccount(address) });
+  if (muxed.tx) Object.assign(tx, source(muxed.tx));
+  if (muxed.op) Object.assign(tx.operations[0]!, source(muxed.op));
+  return envelope.toXDR("base64");
 }

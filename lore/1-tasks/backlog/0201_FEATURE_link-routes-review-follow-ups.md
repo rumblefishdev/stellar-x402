@@ -6,12 +6,16 @@ status: backlog
 related_adr: ["0018"]
 related_tasks: ["0015", "0198", "0199"]
 tags: ["payments", "upto", "effort-small", "priority-low"]
-links: ["https://github.com/rumblefishdev/stellar-x402/pull/407"]
+links: ["https://github.com/rumblefishdev/stellar-x402/pull/407", "https://github.com/rumblefishdev/stellar-x402/pull/416"]
 history:
   - date: 2026-12-21
     status: backlog
     who: okarcz
     note: "Spawned from Adam's review of 0015 slice 5 PR 1 (#407, C items), kept out of that PR."
+  - date: 2026-12-23
+    status: backlog
+    who: okarcz
+    note: "Added three follow-ups from Adam's approvals of #407 and #416: two OpenAPI gaps and a deeply nested signature."
 ---
 
 # Link routes: signature encodings, missing tests, store failures and a threat-model section
@@ -56,6 +60,17 @@ through a mutation pass; these points are what it left over.
 - **The signer can't recognise the owner.** The challenge shows `Owner: discord:<snowflake>`,
   which a seller can't tell is its own. Decide with whoever builds the portal's link page: the
   portal shows the owner ID next to the key, or the text carries something the seller knows.
+- **OpenAPI: `/links/*` lacks 415 and 502.** `/verify` and `/settle` list both: 415 for a body's
+  charset or encoding, 502 for the router's `facilitator_unavailable`. Add them to both link
+  routes in `apps/router/openapi.json` (approval of #407).
+- **OpenAPI: `/links/proof`'s 500 gives the wrong advice.** It says "Send the same request again",
+  but if the answer was lost after the commit, the challenge is used up and the repeat gets
+  `link_challenge_unknown` although the link stands. Say the link may already stand, and to ask
+  for a new challenge (approval of #407).
+- **A deeply nested signature answers 503, not 400.** A contract payTo's entry whose signature is
+  nested 64 or 65 levels deep decodes alone but not inside the transaction, so it answers
+  `rpc_unavailable` instead of `link_auth_entry_invalid`. Found by Adam on #416, not reproduced
+  by us yet.
 
 ## Acceptance Criteria
 
@@ -65,3 +80,6 @@ through a mutation pass; these points are what it left over.
 - [ ] A proof whose own owner's link appeared after the challenge links
 - [ ] The threat model has a link routes section
 - [ ] The owner-recognition question is decided and written down
+- [ ] `openapi.json` lists 415 and 502 on both link routes, and `/links/proof`'s 500 says the link
+      may already stand
+- [ ] An entry whose signature is nested too deep answers 400 `link_auth_entry_invalid`
