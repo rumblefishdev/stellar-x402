@@ -1,8 +1,10 @@
 import { x402HTTPClient } from "@x402/core/client";
 import { MAX_CONTROL_PLANE_RESPONSE_BYTES, readLimitedText } from "@x402/core/http";
+import type { PaymentRequired } from "@x402/core/types";
 import { checkConfig, startCall, type BuyerConfig } from "./call.js";
 import { PaymentError } from "./errors.js";
 import { readAuthorization, type SentPayment } from "./sent.js";
+import { readPaymentTerms } from "./terms.js";
 
 export interface PayingFetchConfig extends BuyerConfig {
   /**
@@ -87,24 +89,16 @@ export function createPayingFetch(
     const unpaid = await baseFetch(request);
     if (unpaid.status !== 402) return unpaid;
 
-    // A body too large to read is thrown as it is, as the fetch's other failures before paying.
-    const text = await readLimitedText(unpaid, MAX_CONTROL_PLANE_RESPONSE_BYTES);
-    let paymentRequired;
-    try {
-      let body: unknown;
-      try {
-        body = text ? JSON.parse(text) : undefined;
-      } catch {
-        // Not JSON: only an x402 v1 402 carries its terms in the body.
-      }
-      paymentRequired = http.getPaymentRequiredResponse((name) => unpaid.headers.get(name), body);
-    } catch (error) {
-      throw cannotPay(error);
-    }
+    // The terms are in a header. The body is read to its end all the same, so that the connection
+    // can be used again; one too large is thrown as it is, as the fetch's other failures before
+    // paying.
+    await readLimitedText(unpaid, MAX_CONTROL_PLANE_RESPONSE_BYTES);
+    const terms = readPaymentTerms(unpaid);
 
     let payload;
     try {
-      payload = await http.createPaymentPayload(paymentRequired);
+      // Without a `resource` too: it is only copied into the payment, where x402 makes it optional.
+      payload = await http.createPaymentPayload(terms as PaymentRequired);
     } catch (error) {
       // A refusal of the limits, or signing failed (the amount went back in the failure hook);
       // otherwise no registered scheme can pay any offer: a network, scheme or version not ours.

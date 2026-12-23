@@ -34,9 +34,9 @@ export type SellerAnswer =
     };
 
 /**
- * Asks the seller for its listing with one unpaid request (0063) and reads its 402 terms as the
- * buyer's MCP server does (`apps/mcp-local` preview). The request goes through the seller-fetch
- * guard: public addresses only, no redirects, a deadline and a body cap.
+ * Asks the seller for its listing with one unpaid request (0063). Its 402 terms must have x402's
+ * whole shape, unlike for a payment, which leaves out what it can't read. The request goes through
+ * the seller-fetch guard: public addresses only, no redirects, a deadline and a body cap.
  */
 export async function askSeller(
   request: { url: string; method: string; body?: string },

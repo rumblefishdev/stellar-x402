@@ -54,6 +54,11 @@ the response carries `payment`: the settlement's `transaction` (null when the se
 `network`, `asset` and `amount`. An answer that needs no payment, a 404 or a 500 among them, comes
 back as it is, without `payment`.
 
+To show what a seller asks before paying, call the route with plain `fetch` and give its `402` to
+`readPaymentTerms(response)`: the same reading `pay` makes, so the offers it returns are the ones a
+payment chooses from. A broken offer, or a describing field of a wrong type, is left out; without one
+whole x402 version 2 offer it throws `unsupported_payment`. The seller's text comes as sent.
+
 ## Limits
 
 Checked before anything is signed, in this order; the first that leaves no offer gives the code:

@@ -57,6 +57,8 @@ export interface FakeSeller {
   paidStatus: number;
   /** The resource description in the 402 answer. */
   description: string;
+  /** Changes the 402 terms before they are sent. */
+  changeTerms?: (terms: PaymentRequired) => unknown;
   /** The `error` field of the 402 answer. */
   termsError?: string;
   /** `resource.serviceName` and `resource.tags` of the 402 answer. */
@@ -149,7 +151,8 @@ export async function startFakeSeller(): Promise<FakeSeller> {
           },
         },
       };
-      res.writeHead(402, { "payment-required": encodePaymentRequiredHeader(required) }).end("{}");
+      const sent = (seller.changeTerms?.(required) ?? required) as PaymentRequired;
+      res.writeHead(402, { "payment-required": encodePaymentRequiredHeader(sent) }).end("{}");
       return;
     }
     if (seller.settle === "slow") return;

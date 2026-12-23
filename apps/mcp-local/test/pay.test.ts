@@ -2,7 +2,7 @@
 import { fakes } from "./fake-stellar.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { SchemeNetworkClient } from "@x402/core/types";
+import type { PaymentRequired, SchemeNetworkClient } from "@x402/core/types";
 import { SimulationFailedError } from "@x402/stellar";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -653,6 +653,22 @@ describe("get_resource", () => {
     const { status, paymentRequired } = await preview();
     expect(status).toBe(402);
     expect(paymentRequired!.resource).toMatchObject({ tags: seller.tags });
+  });
+
+  it.each<[string, (terms: PaymentRequired) => unknown]>([
+    ["a tag list of a wrong type", (t) => ({ ...t, resource: { ...t.resource, tags: "weather" } })],
+    ["no resource", (t) => ({ ...t, resource: undefined })],
+    ["extensions of a wrong type", (t) => ({ ...t, extensions: "none" })],
+    [
+      "a broken offer beside the good one",
+      (t) => ({ ...t, accepts: [{ scheme: "exact", network: "eip155:8453" }, ...t.accepts] }),
+    ],
+  ])("shows terms a payment can pay, with %s (0163)", async (_, changeTerms) => {
+    seller.changeTerms = changeTerms;
+    const { status, paymentRequired } = await preview();
+    expect(status).toBe(402);
+    expect(paymentRequired!.accepts).toEqual([expect.objectContaining({ amount: "10000" })]);
+    expect((await pay()).payment).toBeDefined();
   });
 
   it("cuts the seller's text to the catalog's limits", async () => {
