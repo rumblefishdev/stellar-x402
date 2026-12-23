@@ -59,7 +59,45 @@ lockfile holds both copies and the build fails. Raise the whole workspace to 17,
 
 ## Acceptance Criteria
 
-- [ ] `pnpm why @stellar/stellar-sdk` shows one version
-- [ ] AD-14 names the new versions
+- [x] `pnpm why @stellar/stellar-sdk` shows one version
+- [x] AD-14 names the new versions
 - [ ] CI is green on #329's branch: build, typecheck and `pnpm test`
-- [ ] `exact` and `upto` `/verify` and `/settle` run once on testnet with the raised versions
+- [x] `exact` and `upto` `/verify` and `/settle` run once on testnet with the raised versions
+
+## Implementation Notes
+
+- `@x402/*` on `~2.35.0` and `@stellar/stellar-sdk` on `^17.4.0` in every manifest; the lockfile
+  holds one copy, 17.5.0.
+- The XDR reads were ported with a type-driven script, then reviewed by hand in `packages/sdk`,
+  `packages/signer-pool` and the facilitator.
+- Tests written against v16's shapes through casts compiled and failed at run time; they were
+  rebuilt on the real v17 shapes.
+- Testnet, 2026-12-23: `settle-smoke.ts` 5 of 5 checks, `upto-verify.ts` 9 of 9, `upto-settle.ts`
+  16 of 16. The new buyer also paid a deployed seller through the deployed facilitator, still on
+  2.31 and v16 (`e2e/test/mcp.e2e.test.ts`, 8 of 8).
+- Not run: `pnpm contracts:e2e` and the conformance gate.
+
+## Upstream 2.31 to 2.35, compared from the published packages
+
+- `verify` and `settle` of `exact` on Stellar keep their rules; only the XDR calls changed.
+- The client's payment-failure hook now also runs when the hook before signing throws. Our hook
+  gives back only an amount that was counted. One `startCall` that created two payments would give
+  back the first one, already sent: 0162 must not do that.
+- `@x402/express` clears the handler's headers when a settlement fails.
+- 0130's fix isn't in 2.35, so `packages/bazaar/src/service-metadata.ts` stays.
+
+## Design Decisions
+
+### Emerged
+
+1. **The buyer signs either kind of address credentials.** SDK 17 asks the RPC to record
+   `AddressV2` (CAP-71), which our guard refused, so every payment from the SDK would have failed.
+   The guard still compares the whole transfer, and for `AddressV2` the payer's address too.
+   `checkPayment` finds a payment under either kind.
+2. **`simulateUpto` takes either kind in a recorded simulation.** Otherwise every self-managed
+   `upto` payment with a `C…` seller would have been refused.
+3. **The muxed-source tests write their transaction by hand.** SDK 17 builds no contract call from
+   an `M…` source, but a client can still send one, so the check stays tested.
+4. **`checkTrustline` gives its limit to `rpc.Server`**, whose `timeout` works from 17.
+5. **`upto-verify.ts` links the seller's key to its `payTo`.** The script was stale since #393:
+   two of its cases failed on that, not on the new versions.
