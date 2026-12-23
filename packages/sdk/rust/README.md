@@ -138,8 +138,8 @@ no more. [A seller can sign each amount itself](#sign-each-amount-yourself) inst
 seller at start (`GateError::Unsupported`, or `NoReceiverAuthorizer` when the key is missing); a
 lazy gate answers 500 on every request and reports `PaymentEvent::Unsupported`. A gate keeps the
 `/supported` it read, so a seller sees a facilitator's new scheme after a restart. Our facilitator
-does not list `upto` yet (task 0015): it verifies `upto` payments on testnet behind a flag and
-settles none.
+lists `upto` only while its operator has it switched on, on testnet only (task 0015): read
+`/supported` to see whether it is.
 
 `upto` pays an account (`G…`) or a contract (`C…`), not a muxed account (`M…`). Price it in a
 Stellar Asset Contract token, as USDC and XLM are: our facilitator's `/verify` refuses `upto` in any

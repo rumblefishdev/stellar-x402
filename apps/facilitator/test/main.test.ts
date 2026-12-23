@@ -378,7 +378,8 @@ describe("main()", () => {
       UPTO_VERIFY: "true",
     });
     try {
-      // With the switch on, `/supported` lists `upto`; the test above has it off, and `exact` alone.
+      // With the switch on, `/supported` lists `upto`; "serves /supported for the key it checked the
+      // channels against" has it off, and `exact` alone.
       const supported = await fetch(`http://127.0.0.1:${app.port}/supported`);
       expect(await supported.json()).toEqual(
         supportedResponse("stellar:testnet", facilitator, { upto: true }),

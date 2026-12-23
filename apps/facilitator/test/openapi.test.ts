@@ -39,7 +39,7 @@ it("openapi.json describes every route of the app, and no other", () => {
   expect(described.sort()).toEqual([...new Set(routes)].sort());
 });
 
-it("openapi.json's payment request takes exact's payload and upto's, and no other (0015)", () => {
+it("openapi.json's payment request takes exact's payload and upto's, each with what it requires (0015)", () => {
   const $defs = JSON.parse(
     JSON.stringify(document.components.schemas).replaceAll("#/components/schemas/", "#/$defs/"),
   ) as Record<string, never>;
@@ -52,7 +52,10 @@ it("openapi.json's payment request takes exact's payload and upto's, and no othe
       asset: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
       payTo: Keypair.random().publicKey(),
       maxTimeoutSeconds: 60,
-      extra: { areFeesSponsored: true },
+      extra: {
+        areFeesSponsored: true,
+        ...(scheme === "upto" && { receiverAuthorizer: Keypair.random().publicKey() }),
+      },
     };
     return request.safeParse({
       x402Version: 2,
@@ -65,4 +68,5 @@ it("openapi.json's payment request takes exact's payload and upto's, and no othe
   expect(accepts("upto", { authorization: "AAAA" })).toBe(true);
   expect(accepts("upto", { authorization: "AAAA", receiverAuthorization: "AAAA" })).toBe(true);
   expect(accepts("upto", { receiverAuthorization: "AAAA" })).toBe(false);
+  expect(accepts("exact", {})).toBe(false);
 });

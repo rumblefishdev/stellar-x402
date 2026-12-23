@@ -1374,7 +1374,9 @@ flight unpaid: their clients signed for the old fee account as receiver authoriz
 facilitator signs only for its current one (ADR 0017 decision 6 isn't built yet; 0015 slice 4
 decision 9). Don't rotate the fee account for a planned reason while delegated `upto` runs. After a
 theft there is no choice: the sellers of those payments ask their clients to pay again, after each
-payment's deadline.
+payment's deadline. A seller's server reads `/supported` when it starts, so it offers the old fee
+account as `receiverAuthorizer` until it restarts, and such a payment can't settle: tell the sellers
+to restart once the new account is in.
 
 1. **Stop the facilitator** and note the time:
 
@@ -1468,7 +1470,8 @@ payment's deadline.
    `.env.new` first, are read back, and only then replace `.env`: a write straight to `.env` that
    stops half way (a placeholder the shell refuses, Ctrl-C) leaves it empty, and every start of
    `x402@` then stops at interpolation. It writes the four values only: add back by hand any
-   comment line the old file had. Each block is its own paste:
+   other line the old file had, `UPTO_VERIFY` too, without which `upto` goes off
+   ([Turning `upto` on](#turning-upto-on)). Each block is its own paste:
 
    ```sh
    printf 'OPENBAO_KEY_TESTNET=%s\nOPENBAO_KEY_VERSION_TESTNET=%s\nFACILITATOR_ADDRESS_TESTNET=%s\nCHANNELS_TESTNET=%s\n' \
@@ -1662,23 +1665,42 @@ the switch, so after the promotion that brought this section and the playbook's 
    server:
 
    ```sh
-   # READ-ONLY: what Compose reads
+   # READ-ONLY: what Compose reads; it must be exactly "true"
    sudo /usr/local/libexec/x402/x402-compose testnet config facilitator | grep UPTO_VERIFY
    # WRITE (testnet): a drain, then the start
    sudo systemctl restart x402@testnet
    ```
 
-2. From anywhere, `upto` on testnet, its `receiverAuthorizer` testnet's fee account:
+   Any other value than `true` or `false` stops the facilitator at its start, and testnet with it:
+   remove the line and restart.
+
+2. From anywhere: testnet healthy, and `upto` listed on testnet with testnet's fee account as its
+   `receiverAuthorizer`:
 
    ```sh
-   # READ-ONLY
+   # READ-ONLY, both
+   curl -s https://x402-facilitator.sorobanscan.com/health | jq .
    curl -s https://x402-facilitator.sorobanscan.com/supported | jq -c '.kinds[] | select(.scheme == "upto")'
    ```
+
+3. **One real payment:** a small self-managed `upto` payment on testnet, verified and settled through
+   that public address, its amount seen on chain. `apps/facilitator/test/live/upto-settle.ts` starts a
+   facilitator of its own, so it proves nothing here until it can take an address (task 0015). If
+   the payment fails, turn `upto` off again.
+4. The texts that say `upto` isn't live: the root `README.md` (Status), `docs/threat-model.md`
+   ("not served yet") and the portal's `apps/portal-web/src/sections/Endpoints.tsx`.
 
 **Off again:** remove the line and restart. `/supported` stops listing it, and every `upto` payment
 is refused with `unsupported_scheme`, those already verified and not settled yet too: their sellers
 have served and aren't paid while it is off. A payment settles again once it is back on, while its
 buyer's authorization is valid.
+
+- **A payment already sent** gets `unsupported_scheme` too when its seller repeats the call, with no
+  hash, though it may have landed and charged the buyer. The restart drains running settlements
+  first, so this is rare: look for the payment on chain, or repeat it once `upto` is back on, before
+  anyone asks the buyer to pay again.
+- **A seller's server reads `/supported` when it starts,** so it keeps offering `upto` until it
+  restarts, and each of those payments is refused at `/verify`. Tell the sellers we know.
 
 A step that writes `.env` whole, as "The four values in `.env`" above does for a new key, drops the
 line, which turns `upto` off: add it back by hand, unless the key move itself needs it off.
@@ -1738,7 +1760,10 @@ verifier it prints is `LINK_VERIFIER` in `apps/facilitator/src/links/c-proof.ts`
 names a new one, contract payTos get 503 `link_verifier_unavailable`. To bridge the gap, set
 `LINK_VERIFIER_CONTRACT_ID` to the printed ID in `/srv/x402/testnet/.env` (its line alone, as
 [channel-quarantined](monitoring.md#channel-quarantined) edits `CHANNELS_TESTNET`) and restart
-`x402@testnet`; remove the line once the release is out. The
+`x402@testnet`; remove the line once the release is out. The UptoProxy it prints must be `UPTO_PROXY`
+in `apps/facilitator/src/settlement/verify-upto.ts`, which has no override: with another ID, or until
+the proxy is deployed again, turn `upto` off ([Turning `upto` on](#turning-upto-on)), or
+`/supported` lists what can't settle. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
 **The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
