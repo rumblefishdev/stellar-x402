@@ -23,6 +23,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import {
   createPayingFetch,
+  createPayingToolCall,
   memoryBudget,
   PaymentError,
   type PayingFetchConfig,
@@ -663,5 +664,180 @@ describe("the classic assets a trustline message names", () => {
       new Asset(code!, issuer!).contractId(network),
     );
     expect(ids).toContain(contract);
+  });
+});
+
+describe("createPayingToolCall", () => {
+  type ToolResult = {
+    content: { type: string; text?: string }[];
+    isError?: boolean;
+    structuredContent?: unknown;
+    _meta?: Record<string, unknown>;
+  };
+  const offer = {
+    scheme: "exact",
+    network: "stellar:testnet",
+    asset: USDC,
+    amount: "10000",
+    payTo: PAY_TO,
+    maxTimeoutSeconds: 60,
+    extra: { areFeesSponsored: true },
+  };
+  const toolTerms = { x402Version: 2, resource: { url: PAID_URL }, accepts: [offer] };
+  /** The 402 as upstream's payment wrapper sends it. */
+  const asked: ToolResult = {
+    isError: true,
+    structuredContent: toolTerms,
+    content: [{ type: "text", text: JSON.stringify(toolTerms) }],
+  };
+  const answer: ToolResult = { content: [{ type: "text", text: "14 C" }] };
+  const settled = (over = {}): ToolResult => ({
+    ...answer,
+    _meta: { "x402/payment-response": { success: true, transaction: HASH, ...over } },
+  });
+  const signs = (): SchemeNetworkClient => ({
+    scheme: "exact",
+    createPaymentPayload: async (x402Version) => ({ x402Version, payload: signedPayload() }),
+  });
+
+  /** A seller's tool that answers each call in turn; an `Error` is thrown. */
+  function tool(...answers: (ToolResult | Error)[]) {
+    fakes.scheme = signs();
+    fakes.rpc = rpc;
+    const budget = memoryBudget();
+    const calls: { name: string; _meta?: Record<string, unknown> }[] = [];
+    const call = createPayingToolCall({
+      signer,
+      network: "stellar:testnet",
+      assets: { [USDC]: { maxPerCall: 10_000n, daily: 10_000n } },
+      budget,
+      callTool: async (params): Promise<ToolResult> => {
+        calls.push(params);
+        const next = answers[calls.length - 1]!;
+        if (next instanceof Error) throw next;
+        return next;
+      },
+    });
+    /** Whether the day's budget is untouched: its whole amount can still be counted. */
+    const unspent = async () =>
+      budget.count(
+        { day: new Date().toISOString().slice(0, 10), payer: BUYER, asset: USDC },
+        10_000n,
+        10_000n,
+      );
+    return { call, calls, unspent };
+  }
+  const weather = { name: "weather", arguments: { city: "Warsaw" } };
+
+  it("sends the same call again with the payment in _meta and returns what was paid", async () => {
+    const { call, calls } = tool(asked, settled());
+    expect(await call({ ...weather, _meta: { trace: "1" } })).toMatchObject({
+      content: answer.content,
+      payment: { transaction: HASH, network: "stellar:testnet", asset: USDC, amount: "10000" },
+    });
+    expect(calls).toEqual([
+      { ...weather, _meta: { trace: "1" } },
+      {
+        ...weather,
+        _meta: {
+          trace: "1",
+          "x402/payment": expect.objectContaining({ x402Version: 2, accepted: offer }),
+        },
+      },
+    ]);
+  });
+
+  it.each<[string, ToolResult | Error]>([
+    ["in the text alone", { isError: true, content: asked.content }],
+    ["in error 402", Object.assign(new Error("Payment required"), { code: 402, data: toolTerms })],
+    [
+      "in error -32042",
+      Object.assign(new Error("Payment required"), { code: -32042, data: { x402: toolTerms } }),
+    ],
+  ])("reads the terms %s", async (_, first) => {
+    const { call } = tool(first, settled());
+    expect((await call(weather)).payment?.transaction).toBe(HASH);
+  });
+
+  it.each<[string, ToolResult]>([
+    ["a free tool's answer", answer],
+    ["a tool's own error", { isError: true, content: [{ type: "text", text: "no such city" }] }],
+    ["terms in an answer that is no error", { ...asked, isError: false }],
+  ])("returns %s as it is, unpaid", async (_, result) => {
+    const { call, calls, unspent } = tool(result);
+    expect(await call(weather)).toEqual(result);
+    expect(calls).toHaveLength(1);
+    expect(await unspent()).toBe(true);
+  });
+
+  it("refuses a price over the limit before anything is signed", async () => {
+    const dear = { ...toolTerms, accepts: [{ ...offer, amount: "10001" }] };
+    const { call, calls } = tool({ ...asked, structuredContent: dear });
+    await expect(call(weather)).rejects.toMatchObject({ code: "over_price_limit", paid: "none" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("refuses terms without an offer it can read", async () => {
+    const { call } = tool({ ...asked, structuredContent: { ...toolTerms, accepts: [{}] } });
+    await expect(call(weather)).rejects.toMatchObject({ code: "unsupported_payment" });
+  });
+
+  it.each<[string, ToolResult | Error, string]>([
+    ["the terms again", asked, "payment_rejected"],
+    [
+      "a settlement that failed",
+      settled({ success: false, errorReason: "insufficient_funds" }),
+      "payment_rejected",
+    ],
+    ["no answer", new Error("connection closed"), "payment_unknown"],
+    [
+      "an error without a settlement",
+      { isError: true, content: [{ type: "text", text: "Internal Server Error" }] },
+      "payment_unknown",
+    ],
+  ])("after the payment, %s is %s with the payment sent", async (_, second, code) => {
+    const { call, calls, unspent } = tool(asked, second, settled());
+    await expect(call(weather)).rejects.toMatchObject({
+      code,
+      payment: { payer: BUYER, payTo: PAY_TO, amount: "10000", nonce: "7" },
+    });
+    // Never paid a second time, and the amount sent stays counted.
+    expect(calls).toHaveLength(2);
+    expect(await unspent()).toBe(false);
+  });
+
+  it.each<[string, ToolResult]>([
+    ["no settlement", answer],
+    ["a settlement without a transaction", settled({ transaction: "" })],
+    ["a settlement that is no object", { ...answer, _meta: { "x402/payment-response": "yes" } }],
+  ])("returns a paid answer with %s, its transaction null", async (_, second) => {
+    const { call } = tool(asked, second);
+    expect((await call(weather)).payment).toMatchObject({ transaction: null, amount: "10000" });
+  });
+
+  it("returns a tool's error that was settled: it was paid for", async () => {
+    const { call } = tool(asked, { ...settled(), isError: true });
+    expect(await call(weather)).toMatchObject({ isError: true, payment: { transaction: HASH } });
+  });
+
+  it("never sends a payment signed after the caller's signal, and gives it back", async () => {
+    const { call, calls, unspent } = tool(asked, settled());
+    const stop = new AbortController();
+    fakes.scheme = {
+      ...signs(),
+      createPaymentPayload: async (...args) => {
+        stop.abort(new Error("too late"));
+        return signs().createPaymentPayload(...args);
+      },
+    };
+    await expect(call(weather, { signal: stop.signal })).rejects.toThrow("too late");
+    expect(calls).toHaveLength(1);
+    expect(await unspent()).toBe(true);
+  });
+
+  it("refuses a call that already carries a payment, before the seller is asked", async () => {
+    const { call, calls } = tool(asked);
+    await expect(call({ ...weather, _meta: { "x402/payment": {} } })).rejects.toThrow(TypeError);
+    expect(calls).toHaveLength(0);
   });
 });

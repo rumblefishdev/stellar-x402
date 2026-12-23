@@ -7,7 +7,7 @@ import { PaymentError } from "./errors.js";
 export type PaymentTerms = Omit<PaymentRequired, "resource"> &
   Partial<Pick<PaymentRequired, "resource">>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -46,6 +46,11 @@ export function readPaymentTerms(response: Pick<Response, "headers">): PaymentTe
   } catch (error) {
     throw unreadable(String(error));
   }
+  return parsePaymentTerms(terms);
+}
+
+/** The same reading of terms that came decoded, as an MCP tool sends them. */
+export function parsePaymentTerms(terms: unknown): PaymentTerms {
   if (!isRecord(terms) || terms.x402Version !== 2) throw unreadable("not x402 version 2");
   const offers: unknown[] = Array.isArray(terms.accepts) ? terms.accepts : [];
   // Each offer as sent, not as parsed: the seller compares the paid one with its own.
