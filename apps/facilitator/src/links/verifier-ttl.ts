@@ -23,9 +23,10 @@ export function instanceKey(contract: string): xdr.LedgerKey {
 }
 
 /**
- * The last ledger the verifier stays live: the lower of its instance's and its code's, since
- * either archived stops every contract payTo's proof. `undefined` when the instance can't be read,
- * archived or never deployed. Also the latest ledger, which the RPC answered with.
+ * The last ledger the verifier stays live: the lower of its instance's and its code's, since a
+ * proof needs both. A simulation restores an archived one itself, so proofs go on unless the RPC
+ * asks for a restore by hand. `undefined` when the instance can't be read, archived or never
+ * deployed. Also the latest ledger, which the RPC answered with.
  */
 export async function verifierLiveUntil(
   getLedgerEntries: LedgerEntries,
@@ -52,10 +53,10 @@ export async function verifierLiveUntil(
  * Reads the verifier's TTL at start and every {@link VERIFIER_TTL_INTERVAL_MS} (task 0015 slice 5
  * PR 2, decision 6). The facilitator only simulates the verifier, so no sent transaction renews
  * it: under {@link VERIFIER_TTL_LOW_LEDGERS} left, or when it can't be found, it logs
- * `link_verifier_ttl_low` (warn), and each reading sets the `link_verifier_ttl_ledgers` gauge an
- * alarm watches (decision 9, task 0202); the runbook renews it. A read
- * the RPC didn't answer logs `link_verifier_ttl_unread`, clears the gauge's value and waits for the
- * next one.
+ * `link_verifier_ttl_low` (warn), and each reading sets the `link_verifier_ttl_ledgers` gauge
+ * (decision 9; its alarm is task 0202, not built yet). The runbook renews it. A read the RPC
+ * didn't answer logs `link_verifier_ttl_unread`, clears the gauge's value and waits for the next
+ * one.
  */
 export function createVerifierTtlWatch(deps: {
   verifier: string;

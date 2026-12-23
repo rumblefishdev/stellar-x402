@@ -8,7 +8,7 @@ Testnet and mainnet run as separate deployments. They never share keys.
 - `scripts/`: operational scripts (signer funding, testnet reset recovery, contract deploy) and
   CI's check of production's Postgres. `check-production-portal.sh` is run by hand: it builds
   both images and starts the portal's backend from its compose file.
-  - `deploy-contract.sh <upto-proxy|test-token>`: builds and deploys a contract to testnet. The
+  - `deploy-contract.sh <upto-proxy|test-token|link-verifier>`: builds and deploys a contract to testnet. The
     salt is the WASM hash, so a rerun deploys nothing, changed code gets a new ID, and after a
     testnet reset the same code returns under the same ID. Every run then extends the contract
     instance and its WASM to the network's maximum TTL (about 180 days), so an unused deployment
