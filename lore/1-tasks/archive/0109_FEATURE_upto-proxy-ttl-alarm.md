@@ -2,7 +2,7 @@
 id: "0109"
 title: "Alarm on the UptoProxy's TTL before it is archived"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 milestone: 1
 related_adr: ["0011"]
@@ -25,6 +25,13 @@ history:
     status: active
     who: akot
     note: "Started: upto reaches /settle (#391, #393) and UPTO_PROXY names the testnet proxy."
+  - date: "2026-12-23"
+    status: completed
+    who: akot
+    note: >
+      PR #415 merged on 2026-12-23. All three criteria met: the promtool scenario fires under 28
+      days and stays quiet just under 30, and the runbook's extend step ran on testnet. The rule
+      reaches the server with the next deploy after the fourteenth.
 ---
 
 # Alarm on the UptoProxy's TTL before it is archived
