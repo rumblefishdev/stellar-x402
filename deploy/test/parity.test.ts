@@ -30,6 +30,12 @@ const DIFFERENCES = [
   // Each facilitator's fixed address on its own router and metrics networks (0191).
   { file: "testnet/compose.yaml", testnet: "172.31.200.78", pubnet: "172.31.200.174" },
   { file: "testnet/compose.yaml", testnet: "172.31.200.158", pubnet: "172.31.200.190" },
+  // Testnet's alone: the facilitator refuses the override on mainnet (0015 slice 5 PR 2, decision 3).
+  {
+    file: "testnet/compose.yaml",
+    testnet: "      LINK_VERIFIER_CONTRACT_ID: ${LINK_VERIFIER_CONTRACT_ID:-}\n",
+    pubnet: "",
+  },
   // A description only.
   {
     file: "systemd/x402-db-testnet@.service",
