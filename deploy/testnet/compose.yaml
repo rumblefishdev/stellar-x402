@@ -64,6 +64,9 @@ services:
       # The link verifier in place of the image's constant, for the days after a testnet reset
       # (docs/runbook.md, "After a testnet reset"); blank is unset.
       LINK_VERIFIER_CONTRACT_ID: ${LINK_VERIFIER_CONTRACT_ID:-}
+      # `upto`, at /verify and /settle and in /supported, from .env so it goes off without a pull
+      # request (docs/runbook.md, "Turning `upto` on"; task 0015).
+      UPTO_VERIFY: ${UPTO_VERIFY:-false}
     # Starts the model with it but never waits for it (ADR 0014): a model that can't start, as on a
     # rollback to an image without one, leaves search on words alone, not /settle down.
     depends_on:

@@ -1,6 +1,6 @@
 # ADR 0017: How the facilitator authorizes a facilitator-delegated `upto` settlement
 
-- Status: proposed
+- Status: accepted (2026-12-23; decision 6 is not built yet, task 0212)
 - Date: 2026-12-09 (task 0015)
 
 ## Context
@@ -69,7 +69,9 @@
    the facilitator signs a new entry for the same amount (decision 4) with a new bound. The nonce
    is the proof, not a lookup of the hash: past the RPC's history a landed transaction is
    `NOT_FOUND` too (`reconcile.ts`).
-6. **A retired receiver authorizer stays the facilitator's own for one window.** The spec says a
+6. **A retired receiver authorizer stays the facilitator's own for one window** (not built, task
+   0212: until then the fee account isn't rotated for a planned reason while delegated `upto`
+   runs). The spec says a
    facilitator that rotates its receiver authorizer MUST keep treating the retired one as its own
    until every authorization bound to it has expired, at most `maxTimeoutSeconds` (a day). After a
    planned rotation `/supported` publishes only the new fee account, but the check below and the

@@ -229,7 +229,7 @@ graph TD
     - `kinds`: `exact` with `extra.areFeesSponsored: true` on each network served; in T1 that is `stellar:testnet`
     - `extensions`: `bazaar`
     - `signers`: the facilitator key of each network served, under the network's id (`stellar:testnet`, `stellar:pubnet`), never the channels. The router merges them so (ADR 0016); a single facilitator lists its own key under `stellar:*`
-  - `upto` is not advertised until its `/settle` wiring exists (post-T1).
+  - `upto` is listed only where the process judges it (`UPTO_VERIFY`, testnet only), with `extra.areFeesSponsored: true` and `extra.receiverAuthorizer`, the fee account (task 0015). One switch: what is advertised is what is accepted.
 
 ### AD-14: One upstream version
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "x402 Facilitator for Stellar",
     "version": "1.0.0",
-    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks it serves. One address serves them all: `/verify` and `/settle` go to the network the payment requirements name. This document is served at `GET /openapi.json`. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
+    "description": "The facilitator a seller's server calls to check an x402 payment on Stellar and to settle it on chain, and the catalog (the Bazaar) that buyers and AI agents read to find paid resources. It speaks x402 version 2 with the `exact` scheme, and with `upto` only on a network whose `GET /supported` lists it. The facilitator pays the network fee of every settlement, so neither the buyer nor the seller needs XLM for it. `POST /verify` and `POST /settle` are called server to server: they send no CORS headers, so a browser page can't call them. `GET /supported` says which networks it serves. One address serves them all: `/verify` and `/settle` go to the network the payment requirements name. This document is served at `GET /openapi.json`. Amounts are strings of digits in the token's smallest unit, never JSON numbers, so no precision is lost in transport."
   },
   "servers": [
     {
@@ -34,7 +34,7 @@
       "post": {
         "tags": ["payments"],
         "summary": "`POST /verify` — check a payment without settling it.",
-        "description": "Checks that the payment the buyer signed pays what the requirements ask: the scheme, the network, the asset, the amount, the recipient and the expiry of the buyer's signature, and that the transaction would succeed on chain. Nothing is sent to the network, and a valid payment can be verified any number of times.\n\nA refusal is recorded: the same payment never settles through this facilitator afterwards, even once it would pass, and sent again it gets the recorded answer without the checks. `extra.expirationLedger` is the last ledger in which the buyer's signature can still land, and the buyer signs a new payment only once that ledger has closed. Three refusals are not recorded: one while a breaker is open (`settle_exact_stellar_breaker_open_*`), one of a payload that names no payer and nonce, and one of a payment whose signature expires more than 720 ledgers (about an hour) ahead, whose `invalidMessage` says until which ledger the payment may still settle.\n\n`invalid_exact_stellar_pay_to_balance_missing`: `payTo` is a contract address (`C…`) that holds no balance of this token, a Stellar Asset Contract, yet, and the payment that would create one costs more in fees than the facilitator pays. The seller sends `payTo` a first amount of the token from its own account, once; the buyer then signs a new payment, after `extra.expirationLedger` has closed.\n\nEvery verdict is a `200`: read `isValid`, never the status. A refused payment carries `invalidReason`, a stable code, and often `invalidMessage`, a sentence for a person. A `503` gives no verdict: `rpc_unavailable` when no Stellar RPC judged the payment, `store_unavailable` when a refusal could not be recorded. The same request may be sent again after `Retry-After`.\n\nA request must carry an API key as `Authorization: Bearer <key>`. For now a key from the dashboard works on testnet only.\n\nEach caller may send 120 requests a minute. A caller is its IP address (an IPv6 one counts by its /56), or the API key's owner when the request carries a valid key. A seller's server calls this route for all of its buyers, so the budget is a budget per seller.",
+        "description": "Checks that the payment the buyer signed pays what the requirements ask: the scheme, the network, the asset, the amount, the recipient and the expiry of the buyer's signature, and that the transaction would succeed on chain. Nothing is sent to the network, and a valid payment can be verified any number of times.\n\nA refusal is recorded: the same payment never settles through this facilitator afterwards, even once it would pass, and sent again it gets the recorded answer without the checks. `extra.expirationLedger` is the last ledger in which the buyer's signature can still land, and the buyer signs a new payment only once that ledger has closed. Three refusals are not recorded: one while a breaker is open (`settle_exact_stellar_breaker_open_*`), one of a payload that names no payer and nonce, and one of a payment whose signature expires more than 720 ledgers (about an hour) ahead, whose `invalidMessage` says until which ledger the payment may still settle.\n\n`invalid_exact_stellar_pay_to_balance_missing`: `payTo` is a contract address (`C…`) that holds no balance of this token, a Stellar Asset Contract, yet, and the payment that would create one costs more in fees than the facilitator pays. The seller sends `payTo` a first amount of the token from its own account, once; the buyer then signs a new payment, after `extra.expirationLedger` has closed.\n\nEvery verdict is a `200`: read `isValid`, never the status. A refused payment carries `invalidReason`, a stable code, and often `invalidMessage`, a sentence for a person. A `503` gives no verdict: `rpc_unavailable` when no Stellar RPC judged the payment, `store_unavailable` when a refusal could not be recorded. The same request may be sent again after `Retry-After`.\n\nA request must carry an API key as `Authorization: Bearer <key>`. For now a key from the dashboard works on testnet only.\n\nEach caller may send 120 requests a minute. A caller is its IP address (an IPv6 one counts by its /56), or the API key's owner when the request carries a valid key. A seller's server calls this route for all of its buyers, so the budget is a budget per seller.\n\nWith `upto`, only on a network whose `GET /supported` lists it, `amount` is the maximum the buyer signed for, and `isValid: true` says the whole of it could be charged. A refusal is not recorded, so a corrected request is checked again. A payment that `/settle` already has a record of gets `invalid_upto_stellar_payload_nonce_used`. When `extra.receiverAuthorizer` is the facilitator's, `payTo` must already be linked to an owner (`POST /links/challenge`), or the answer is `invalid_upto_stellar_payto_not_linked`: link first, then serve. `store_unavailable` then also means that the payment's record or `payTo`'s link could not be read.",
         "operationId": "verify",
         "security": [
           {
@@ -155,7 +155,7 @@
             }
           },
           "503": {
-            "description": "No verdict. `rpc_unavailable`: no Stellar RPC judged the payment. `store_unavailable`: the refusal could not be recorded within 2 seconds, and answering it unrecorded would invite a second signature. Send the same request again after `Retry-After` (5 seconds)",
+            "description": "No verdict. `rpc_unavailable`: no Stellar RPC judged the payment. `store_unavailable`: the refusal could not be recorded within 2 seconds, and answering it unrecorded would invite a second signature; with `upto`, the payment's record or `payTo`'s link could not be read. Send the same request again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
                 "schema": {
@@ -174,7 +174,7 @@
       "post": {
         "tags": ["payments"],
         "summary": "`POST /settle` — settle a payment on chain.",
-        "description": "Runs the checks of `/verify` again, then submits the buyer's signed transfer to Stellar and waits for it to be final. The facilitator pays the network fee.\n\nEvery outcome is a `200`: read `success`, never the status. `success: true` is answered once per payment. Every later call with the same payment gets `settle_exact_stellar_already_settled`, so one payment unlocks one response from the seller.\n\nWhen `success` is false, `errorReason` says what happened and `transaction` says whether anything reached the network:\n\n- `settlement_pending`: sent and not final yet, or not signed yet. Send the same request again, or look the hash up.\n- A reason with `extra.retryable: true`: nothing was sent. Send the same payment again, as it is, while the network's latest ledger is at most `extra.expirationLedger - 2`.\n- A reason with `extra.retryable: false` and `extra.expirationLedger`: the payment ended. The buyer signs a new payment only once that ledger has closed; before it, the first one could still land and charge the buyer twice.\n- `invalid_exact_stellar_*` and `invalid_network`: the checks refused the payment before anything was sent. The refusal is recorded as on `/verify`, so the same payment gets the same answer again: fix what the reason names, and the buyer signs a new payment once `extra.expirationLedger` has closed. `invalid_exact_stellar_pay_to_balance_missing` is one of them, as on `/verify`.\n\nEvery settlement counts in the account of the API key's owner, by its plan: payments in a calendar month (UTC), and fees in any 24 hours. A payment counts once the network has charged a fee for it, a failed one too, and while it is in flight. Three reasons come from the account, each with nothing sent, and each ends the payment as above:\n\n- `settle_exact_stellar_quota_exhausted`: the account has used its payments for the month. `extra.resetsAt` is the start of the next month, when they come back; the operator can raise the account's plan sooner.\n- `settle_exact_stellar_spend_limit_account`: the account's payments cost more than usual, and its fees for the last 24 hours are used up. They free up as the 24 hours roll.\n- `settle_exact_stellar_spend_limit_free`: the accounts on the free plan together have used their fees for the last 24 hours. An account on a raised plan still settles.\n\nThe buyer's payments count in the seller's account, since the seller's server calls `/settle` with its own key. `/verify` checks no quota, so past it a payment still verifies, and only `/settle` refuses it.\n\nA `503` (`no_lease` or `shutting_down`) means nothing was read or settled: send the same request again after `Retry-After`. After a `500`, send the same request again and never sign a new payment because of it, since the first one may still be settling.\n\nA settlement whose payment carries the `bazaar` extension lists the resource in the catalog that `GET /discovery/resources` serves. The answer's `EXTENSION-RESPONSES` header says whether the listing was accepted; a rejected listing never fails the settlement.\n\nA request must carry an API key as `Authorization: Bearer <key>`. For now a key from the dashboard works on testnet only.\n\nEach caller may send 120 requests a minute, counted as on `/verify`.",
+        "description": "Runs the checks of `/verify` again, then submits the buyer's signed transfer to Stellar and waits for it to be final. The facilitator pays the network fee.\n\nEvery outcome is a `200`: read `success`, never the status. `success: true` is answered once per payment. Every later call with the same payment gets `settle_exact_stellar_already_settled`, so one payment unlocks one response from the seller.\n\nWhen `success` is false, `errorReason` says what happened and `transaction` says whether anything reached the network:\n\n- `settlement_pending`: sent and not final yet, or not signed yet. Send the same request again, or look the hash up.\n- A reason with `extra.retryable: true`: nothing was sent. Send the same payment again, as it is, while the network's latest ledger is at most `extra.expirationLedger - 2`.\n- A reason with `extra.retryable: false` and `extra.expirationLedger`: the payment ended. The buyer signs a new payment only once that ledger has closed; before it, the first one could still land and charge the buyer twice.\n- `invalid_exact_stellar_*` and `invalid_network`: the checks refused the payment before anything was sent. The refusal is recorded as on `/verify`, so the same payment gets the same answer again: fix what the reason names, and the buyer signs a new payment once `extra.expirationLedger` has closed. `invalid_exact_stellar_pay_to_balance_missing` is one of them, as on `/verify`.\n\nEvery settlement counts in the account of the API key's owner, by its plan: payments in a calendar month (UTC), and fees in any 24 hours. A payment counts once the network has charged a fee for it, a failed one too, and while it is in flight. Three reasons come from the account, each with nothing sent, and with `exact` each ends the payment as above (`upto`: below):\n\n- `settle_exact_stellar_quota_exhausted`: the account has used its payments for the month. `extra.resetsAt` is the start of the next month, when they come back; the operator can raise the account's plan sooner.\n- `settle_exact_stellar_spend_limit_account`: the account's payments cost more than usual, and its fees for the last 24 hours are used up. They free up as the 24 hours roll.\n- `settle_exact_stellar_spend_limit_free`: the accounts on the free plan together have used their fees for the last 24 hours. An account on a raised plan still settles.\n\nThe buyer's payments count in the seller's account, since the seller's server calls `/settle` with its own key. `/verify` checks no quota, so past it a payment still verifies, and only `/settle` refuses it.\n\nA `503` (`no_lease` or `shutting_down`) means nothing was read or settled: send the same request again after `Retry-After`. After a `500`, send the same request again and never sign a new payment because of it, since the first one may still be settling.\n\nA settlement whose payment carries the `bazaar` extension lists the resource in the catalog that `GET /discovery/resources` serves. The answer's `EXTENSION-RESPONSES` header says whether the listing was accepted; a rejected listing never fails the settlement.\n\nA request must carry an API key as `Authorization: Bearer <key>`. For now a key from the dashboard works on testnet only.\n\nEach caller may send 120 requests a minute, counted as on `/verify`.\n\nWith `upto`, only on a network whose `GET /supported` lists it, send the same payment with `paymentRequirements.amount` set to the amount to charge. When `extra.receiverAuthorizer` is the seller's own, add its signed entry for that amount as `payload.receiverAuthorization`. `amount: \"0\"` sends nothing and answers `success: true` with an empty `transaction`. A refusal by the checks is not recorded: correct the request and send it again while the buyer's authorization is valid. When `extra.receiverAuthorizer` is the facilitator's, only a key whose owner is linked to `payTo` may settle; another owner's gets `settle_upto_stellar_caller_not_payto_owner`, and nothing is recorded.\n\nWith `upto`, an answer with `extra.retryable: true` can also follow a transaction that was sent and expired before it landed, whose hash `transaction` then holds; the quota and spend-limit reasons are retryable too. Repeat the same payment, for the same amount, while `extra.retryable` is `true`. After `settle_upto_stellar_signature_expiration_too_soon` or `settle_exact_stellar_transaction_expired`, a seller that signs its own entry first signs it again with a later expiry, no later than the buyer's.",
         "operationId": "settle",
         "security": [
           {
@@ -1035,7 +1035,7 @@
       },
       "PaymentPayload": {
         "type": "object",
-        "description": "What the buyer sent with its paid request, in the `PAYMENT-SIGNATURE` header: the requirement it chose and the transaction it signed. The seller passes it on unchanged.",
+        "description": "What the buyer sent with its paid request, in the `PAYMENT-SIGNATURE` header: the requirement it chose and what it signed. The seller passes it on unchanged, but for `upto`'s `receiverAuthorization`.",
         "required": ["x402Version", "accepted", "payload"],
         "properties": {
           "x402Version": {
@@ -1051,7 +1051,15 @@
             "$ref": "#/components/schemas/PaymentRequirements"
           },
           "payload": {
-            "$ref": "#/components/schemas/StellarExactPayload"
+            "description": "What the buyer signed, by scheme: `exact`'s transaction or `upto`'s authorization. It must be the one of the requirements' `scheme`, which this schema doesn't check.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StellarExactPayload"
+              },
+              {
+                "$ref": "#/components/schemas/StellarUptoPayload"
+              }
+            ]
           },
           "extensions": {
             "type": "object",
@@ -1072,6 +1080,23 @@
           }
         }
       },
+      "StellarUptoPayload": {
+        "type": "object",
+        "description": "The `upto` scheme's payload on Stellar. Accepted only on a network whose `GET /supported` lists it; elsewhere the payment is refused with `unsupported_scheme`.",
+        "required": ["authorization"],
+        "properties": {
+          "authorization": {
+            "type": "string",
+            "description": "The buyer's signed `SorobanAuthorizationEntry`, as base64 XDR: one call of `settle_upto` on the network's UptoProxy, for at most the maximum the offer names. Its signature and its allowance expire at the same ledger.",
+            "example": "AAAAAQAAAAAAAAAA..."
+          },
+          "receiverAuthorization": {
+            "type": "string",
+            "description": "The seller's signed `SorobanAuthorizationEntry`, as base64 XDR, for exactly the `settle_upto` call with the amount charged. The seller adds it at `/settle` when `extra.receiverAuthorizer` is its own address, for an amount of `0` too. Left out at `/verify`, and when `extra.receiverAuthorizer` is the facilitator's.",
+            "example": "AAAAAQAAAAAAAAAB..."
+          }
+        }
+      },
       "PaymentRequirements": {
         "type": "object",
         "description": "What a payment must pay: one entry of the `accepts` list in the seller's `402` answer.",
@@ -1079,7 +1104,7 @@
         "properties": {
           "scheme": {
             "type": "string",
-            "description": "The payment scheme. This facilitator settles `exact`.",
+            "description": "The payment scheme: `exact`, or `upto` only on a network whose `GET /supported` lists it.",
             "example": "exact"
           },
           "network": {
@@ -1090,7 +1115,7 @@
           "amount": {
             "type": "string",
             "pattern": "^\\d+$",
-            "description": "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC.",
+            "description": "The price in the token's smallest unit, as digits. USDC has 7 decimals on Stellar, so `10000` is 0.001 USDC. With `upto` it is the maximum at `/verify`, and at `/settle` the amount to charge: from `0`, which sends nothing, to that maximum.",
             "example": "10000"
           },
           "asset": {
@@ -1106,12 +1131,12 @@
           "maxTimeoutSeconds": {
             "type": "integer",
             "minimum": 1,
-            "description": "How long the buyer's signature may stay valid, in seconds. At most 300; a larger value is refused.",
+            "description": "How long the buyer's signature may stay valid, in seconds. With `exact`, at most 300; with `upto`, at most the time 17,280 ledgers take, about a day. A larger value is refused.",
             "example": 300
           },
           "extra": {
             "type": ["object", "null"],
-            "description": "Scheme data. `areFeesSponsored: true` says the facilitator pays the network fee, as `GET /supported` advertises.",
+            "description": "Scheme data. `areFeesSponsored: true` says the facilitator pays the network fee, as `GET /supported` advertises. With `upto`, `receiverAuthorizer` is required too: the address that authorizes the amount charged. It is the seller's own (self-managed), or the one `GET /supported` lists for `upto` (facilitator-delegated), and then the API key's owner must be linked to `payTo` (`POST /links/challenge`).",
             "additionalProperties": true,
             "example": {
               "areFeesSponsored": true
@@ -1168,7 +1193,7 @@
           },
           "invalidReason": {
             "type": "string",
-            "description": "Why the payment was refused, as a stable code: an `invalid_exact_stellar_*` reason, `invalid_network`, or a `settle_exact_stellar_breaker_open_*` reason while settlements of this payer, recipient or asset keep failing on chain. Absent when `isValid` is true."
+            "description": "Why the payment was refused, as a stable code: an `invalid_exact_stellar_*` reason, an `invalid_upto_stellar_*` one for `upto`, `unsupported_scheme`, `invalid_network`, or a `settle_exact_stellar_breaker_open_*` reason while settlements of this payer, recipient or asset keep failing on chain. Absent when `isValid` is true."
           },
           "invalidMessage": {
             "type": "string",
@@ -1225,7 +1250,7 @@
           },
           "errorReason": {
             "type": "string",
-            "description": "Why the payment did not settle, as a stable code: `settlement_pending`, a `settle_exact_stellar_*` reason, one of the checks' `invalid_exact_stellar_*` reasons, `invalid_network` or `unexpected_settle_error`. Absent on success."
+            "description": "Why the payment did not settle, as a stable code: `settlement_pending`, a `settle_exact_stellar_*` reason, one of the checks' `invalid_exact_stellar_*` reasons, for `upto` also a `settle_upto_stellar_*` or `invalid_upto_stellar_*` one, `unsupported_scheme`, `invalid_network` or `unexpected_settle_error`. Absent on success."
           },
           "errorMessage": {
             "type": "string",
@@ -1238,7 +1263,7 @@
             "properties": {
               "retryable": {
                 "type": "boolean",
-                "description": "`true`: nothing was sent, so send the same payment again as it is. `false`: this payment ended, and a new one must be signed, but only once `expirationLedger` has closed."
+                "description": "`true`: nothing was sent, so send the same payment again as it is. With `upto`, a transaction may have been sent and expired, and a seller that signs its own entry may have to sign it again first (see `/settle`). `false`: this payment ended, and a new one must be signed, but only once `expirationLedger` has closed."
               },
               "expirationLedger": {
                 "type": "integer",
@@ -1302,7 +1327,7 @@
           },
           "scheme": {
             "type": "string",
-            "description": "The payment scheme: `exact`.",
+            "description": "The payment scheme: `exact` or `upto`.",
             "example": "exact"
           },
           "network": {
@@ -1312,7 +1337,7 @@
           },
           "extra": {
             "type": "object",
-            "description": "Scheme data. `areFeesSponsored: true`: the facilitator pays the network fee.",
+            "description": "Scheme data. `areFeesSponsored: true`: the facilitator pays the network fee. With `upto`, `receiverAuthorizer`: the address a seller puts in its offer's `extra` for the facilitator to authorize the amount charged.",
             "additionalProperties": true,
             "example": {
               "areFeesSponsored": true

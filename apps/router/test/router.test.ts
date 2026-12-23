@@ -664,6 +664,25 @@ describe("10. /supported merges every network's answer", () => {
     expect(body.signers).toEqual({ [TESTNET]: ["GTESTNETSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
   });
 
+  it("keeps every kind of a network as it came, upto's receiverAuthorizer included (0015)", async () => {
+    const exact = { ...kindT, extra: { areFeesSponsored: true } };
+    const upto = {
+      ...kindT,
+      scheme: "upto",
+      extra: { areFeesSponsored: true, receiverAuthorizer: "GTESTNETSIGNER" },
+    };
+    const testnet = await startFake((_req, res) =>
+      json(res, 200, { ...supportedT, kinds: [exact, upto] }),
+    );
+    const pubnet = await startFake((_req, res) => json(res, 200, supportedP));
+    const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+
+    const body = parse(await send(router, "GET", "/supported")) as { kinds: unknown[] };
+
+    expect(body.kinds).toHaveLength(3);
+    expect(body.kinds).toEqual(expect.arrayContaining([exact, upto, kindP]));
+  });
+
   // A seller's server reads /supported once at its start and refuses to start when its network
   // is missing; a partial list would start it wrongly, so the router asks it to come back.
   function expectUnavailable(answer: Answer): void {
