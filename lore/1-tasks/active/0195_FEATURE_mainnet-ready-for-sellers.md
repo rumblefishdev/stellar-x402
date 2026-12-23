@@ -46,8 +46,8 @@ to what a seller can rely on. It can run beside 0191 and 0194.
    `global ≤ float − alarm` (75 XLM).
 3. Four more channels exist since 2026-12-18, five in all (transaction
    `819326d2fc7f2c2b957a481f767b7ce5390be413592d7e0636a99fa0facc65c7`). Five settle about 5 payments per
-   ledger, and `global` pays for about 0.5 a second on average. Left: their addresses in
-   `CHANNELS_PUBNET` on the server, at the next deploy:
+   ledger, and `global` pays for about 0.5 a second on average. All five are in
+   `CHANNELS_PUBNET` on the server since the deploy of 2026-12-23, whose start logs `channels: 5`:
    - `GBQM6KPAE66CSEGHSNTALAOHAYCQ2XPJUQMKWQ7VNXTUSILA634MWZAA`, in use since the first payment
    - `GDHPEEEGFNQWUH4JCOKKBU5LA4ORGEG7M2INXM6YGJVTEXCB3IRG4OEZ`
    - `GABXKSRQFSVE7A7CKJLSTUF4Z3ZW56UKNX2R45N64ZTB7NXMVOUGXS67`

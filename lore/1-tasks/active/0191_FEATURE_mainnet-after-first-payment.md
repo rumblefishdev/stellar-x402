@@ -57,6 +57,11 @@ mainnet before it, 0194 and 0195 are done.
 
 ### In this order
 
+Steps 1 to 4 reached production on 2026-12-23: the rules on the monitoring VM, the playbook, one
+restart of the tunnel and of the portal, then the Watch, Uptime and Alarms stacks. The alarms not yet
+fired are in the acceptance criteria. Step 5 is left, and a look at the server for the networks each
+container is on.
+
 The deploys wait until the code of 0194 and 0195 is done too, so that one promotion brings all of it
 (the owner, 2026-12-17). Until then nobody is told when mainnet stops; it has no seller yet.
 
