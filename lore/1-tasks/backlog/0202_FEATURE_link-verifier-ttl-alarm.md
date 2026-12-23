@@ -34,7 +34,7 @@ simulation restores archived entries itself, so an archived verifier still prove
 if the RPC falls back to asking for a restore by hand, which answers 503
 `link_verifier_unavailable` until someone restores it, or once state archival moves old entries
 out of the network's reach. Weigh that against the alarm's cost; folding the reading into 0109's
-check may be enough.
+alarm may be enough.
 
 ## Implementation
 
@@ -43,7 +43,8 @@ check may be enough.
 - Its section in `docs/monitoring.md`: what it means, and the renewal, the runbook's "The link
   verifier's TTL" (`stellar contract extend` by the verifier's ID, never `deploy-contract.sh`,
   whose ID follows the build: 0109, 0203).
-- Weigh folding it into 0109's off-server check, which reads the UptoProxy's TTL the same way.
+- Weigh folding it into 0109's alarm, a Prometheus rule on the facilitator's
+  `upto_proxy_ttl_ledgers` gauge, which reads the UptoProxy's TTL the same way.
 - The generated rules (`make rules` in `infra/`) and the infra tests.
 - A drill that fires it, as 0139 asks of every alarm.
 

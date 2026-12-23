@@ -105,10 +105,10 @@
   its own `web_auth_verify` contract and a server-signed entry, with a server key that can't be
   the OpenBao key (ADR 0013); standard SEP-45 wallets don't speak our flow.
 - **Nothing renews the verifier's TTL by use,** since it is only simulated. The facilitator reads
-  it daily and sets a gauge an alarm watches (task 0202); the runbook renews it by its ID. Since
-  Protocol 23 a simulation restores archived entries itself, so an archived verifier still proves;
-  one missing from the ledger, or an RPC that asks for a restore by hand, stops every C seller's
-  proof (503) until the operator fixes it. G sellers aren't affected.
+  it daily and sets a gauge (its alarm is task 0202, not built yet); the runbook renews it by its
+  ID. Since Protocol 23 a simulation restores archived entries itself, so an archived verifier
+  still proves; one missing from the ledger, or an RPC that asks for a restore by hand, stops
+  every C seller's proof (503) until the operator fixes it. G sellers aren't affected.
 - **A C seller's link rests on the RPC's answer** (reviews of task 0015 slice 5 PR 2, 2026-12-22).
   A G seller's signature is checked in the facilitator's process; a C seller's by an RPC's
   simulation, and nothing lands on chain afterwards. A success counts only with a result and the
