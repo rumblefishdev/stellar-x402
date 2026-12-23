@@ -15,10 +15,10 @@ const LATEST = 1_000_000;
 const instanceData = () =>
   xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(VERIFIER).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(
         new xdr.ScContractInstance({
           executable: xdr.ContractExecutable.contractExecutableWasm(WASM),
@@ -31,7 +31,7 @@ const instanceData = () =>
 /** A ledger read answering the instance live until `instance` and its code until `code`. */
 function ledger(instance: number | undefined, code: number | undefined) {
   return vi.fn(async (key: xdr.LedgerKey) => {
-    const until = key.switch() === xdr.LedgerEntryType.contractCode() ? code : instance;
+    const until = key.type === "contractCode" ? code : instance;
     return {
       latestLedger: LATEST,
       entries:

@@ -93,7 +93,7 @@ export function createReconciler(deps: ReconcilerDeps) {
       {
         state,
         ledger: res.ledger,
-        feeCharged: found?.feeCharged ?? res.resultXdr.feeCharged().toBigInt(),
+        feeCharged: found?.feeCharged ?? res.resultXdr.feeCharged,
         ...channel,
         ...(failure && {
           errorReason: await reasonAfterFailure(

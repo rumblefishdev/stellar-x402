@@ -64,7 +64,8 @@ export async function rpcStub(
 export function ledgerEntries(keys: string[], accounts: Record<string, StubAccount>) {
   const entries = keys.flatMap((key) => {
     if (!isAccount(key)) return [];
-    const accountId = xdr.LedgerKey.fromXDR(key, "base64").account().accountId();
+    const accountId = xdr.expectUnionVariant(xdr.LedgerKey.fromXDR(key, "base64"), "account")
+      .account.accountId;
     const account = accounts[accountOf(key)];
     if (!account) return [];
     const data = xdr.LedgerEntryData.account(accountEntry(accountId, account));
@@ -75,13 +76,14 @@ export function ledgerEntries(keys: string[], accounts: Record<string, StubAccou
 
 /** Whether a ledger key, in base64 XDR, is an account's. */
 function isAccount(key: string): boolean {
-  return xdr.LedgerKey.fromXDR(key, "base64").switch() === xdr.LedgerEntryType.account();
+  return xdr.LedgerKey.fromXDR(key, "base64").type === "account";
 }
 
 /** The address of an account's ledger key, in base64 XDR. */
 function accountOf(key: string): string {
-  const accountId = xdr.LedgerKey.fromXDR(key, "base64").account().accountId();
-  return StrKey.encodeEd25519PublicKey(accountId.ed25519());
+  const accountId = xdr.expectUnionVariant(xdr.LedgerKey.fromXDR(key, "base64"), "account").account
+    .accountId;
+  return StrKey.encodeEd25519PublicKey(accountId.ed25519.toBytes());
 }
 
 /** The ledger's entry for an account with these signers, master key weight and balance. */
@@ -103,6 +105,6 @@ export function accountEntry(accountId: xdr.PublicKey, account: StubAccount): xd
           weight: 1,
         }),
     ),
-    ext: new xdr.AccountEntryExt(0),
+    ext: xdr.AccountEntryExt.v0(),
   });
 }

@@ -11,15 +11,15 @@ function diagnostic(
   topics: xdr.ScVal[],
   data: xdr.ScVal,
   contract: Buffer | null = Buffer.alloc(32, 9),
-  type: xdr.ContractEventType = xdr.ContractEventType.diagnostic(),
+  type: xdr.ContractEventType = xdr.ContractEventType.diagnostic,
 ) {
   return new xdr.DiagnosticEvent({
     inSuccessfulContractCall: false,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
-      contractId: contract as unknown as xdr.Hash | null,
+      ext: xdr.ExtensionPoint.v0(),
+      contractId: contract && new xdr.ContractId(contract),
       type,
-      body: new xdr.ContractEventBody(0, new xdr.ContractEventV0({ topics, data })),
+      body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })),
     }),
   });
 }
@@ -78,7 +78,7 @@ describe("failureCause", () => {
 
   it("names a non-contract error by its code", () => {
     const event = diagnostic(
-      [sym("error"), error(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidAction()))],
+      [sym("error"), error(xdr.ScError.sceAuth(xdr.ScErrorCode.scecInvalidAction))],
       xdr.ScVal.scvVoid(),
     );
     expect(
@@ -106,10 +106,10 @@ describe("failureCause", () => {
   it("ignores an error event a contract published itself, before the host's", () => {
     // Any contract can publish `("error", Error(Auth, ...))`; only the host emits diagnostic ones.
     const fake = diagnostic(
-      [sym("error"), error(xdr.ScError.sceAuth(xdr.ScErrorCode.scecExistingValue()))],
+      [sym("error"), error(xdr.ScError.sceAuth(xdr.ScErrorCode.scecExistingValue))],
       xdr.ScVal.scvVoid(),
       Buffer.alloc(32, 1),
-      xdr.ContractEventType.contract(),
+      xdr.ContractEventType.contract,
     );
     const res = failed("invokeHostFunctionTrapped", { diagnosticEventsXdr: [fake, sacError()] });
     expect(failureCause(res)).toEqual({
@@ -136,15 +136,14 @@ describe("failureCause", () => {
 
   it("falls back to the diagnostic events in the transaction meta", () => {
     const sorobanMeta = new xdr.SorobanTransactionMeta({
-      ext: new xdr.SorobanTransactionMetaExt(0),
+      ext: xdr.SorobanTransactionMetaExt.v0(),
       events: [],
       returnValue: xdr.ScVal.scvVoid(),
       diagnosticEvents: [sacError()],
     });
-    const resultMetaXdr = new xdr.TransactionMeta(
-      3,
+    const resultMetaXdr = xdr.TransactionMeta.v3(
       new xdr.TransactionMetaV3({
-        ext: new xdr.ExtensionPoint(0),
+        ext: xdr.ExtensionPoint.v0(),
         txChangesBefore: [],
         operations: [],
         txChangesAfter: [],
@@ -157,10 +156,9 @@ describe("failureCause", () => {
   });
 
   it("falls back to the diagnostic events of a v4 transaction meta (protocol 23 on)", () => {
-    const resultMetaXdr = new xdr.TransactionMeta(
-      4,
+    const resultMetaXdr = xdr.TransactionMeta.v4(
       new xdr.TransactionMetaV4({
-        ext: new xdr.ExtensionPoint(0),
+        ext: xdr.ExtensionPoint.v0(),
         txChangesBefore: [],
         operations: [],
         txChangesAfter: [],

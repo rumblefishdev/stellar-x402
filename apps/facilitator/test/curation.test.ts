@@ -117,7 +117,7 @@ function accountWith(address: string, homeDomain: string) {
       homeDomain,
       thresholds: Buffer.from([1, 0, 0, 0]),
       signers: [],
-      ext: new xdr.AccountEntryExt(0),
+      ext: xdr.AccountEntryExt.v0(),
     }),
   );
 }

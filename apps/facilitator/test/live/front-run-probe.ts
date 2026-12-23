@@ -50,7 +50,7 @@ async function friendbot(): Promise<Keypair> {
 async function send(tx: Transaction, what: string) {
   const sent = await server.sendTransaction(tx);
   if (sent.status !== "PENDING") {
-    const reason = sent.errorResult?.result().switch().name ?? "no error result";
+    const reason = sent.errorResult?.result.type ?? "no error result";
     throw new Error(`${what}: send ${sent.status} (${reason})`);
   }
   return server.pollTransaction(sent.hash, { attempts: 40 });
@@ -145,18 +145,18 @@ async function carrying(source: Keypair, payment: Awaited<ReturnType<typeof wall
 /** Every diagnostic `error` event of a failed transaction: its contract and its error. */
 function errorEvents(res: rpc.Api.GetFailedTransactionResponse) {
   return (res.diagnosticEventsXdr ?? []).flatMap((diagnostic) => {
-    const event = diagnostic.event();
-    const [name, value] = event.body().v0().topics();
-    if (name?.switch().name !== "scvSymbol" || name.sym().toString() !== "error") return [];
-    const id = event.contractId();
+    const event = diagnostic.event;
+    const [name, value] = event.body.v0.topics;
+    if (name?.type !== "scvSymbol" || name.sym.toString() !== "error") return [];
+    const id = event.contractId;
     return [
       {
-        type: event.type().name,
+        type: event.type.name,
         contract: id ? Address.contract(id as unknown as Buffer).toString() : null,
-        error: value?.switch().name === "scvError" ? value.error().switch().name : null,
+        error: value?.type === "scvError" ? value.error.type : null,
         code:
-          value?.switch().name === "scvError" && value.error().switch().name !== "sceContract"
-            ? value.error().code().name
+          value?.type === "scvError" && value.error.type !== "sceContract"
+            ? value.error.code.name
             : null,
       },
     ];
@@ -177,16 +177,16 @@ async function probe(
   const ours = await carrying(us, payment);
   const theirs = await carrying(frontRunner, payment);
   const first = await send(theirs, "front-run");
-  log(`${kind}: front-run ${first.status} ${theirs.hash().toString("hex")}`);
+  log(`${kind}: front-run ${first.status} ${Buffer.from(theirs.hash()).toString("hex")}`);
   const second = await send(ours, "ours");
-  const hash = ours.hash().toString("hex");
+  const hash = Buffer.from(ours.hash()).toString("hex");
   log(`${kind}: ours ${second.status} ${hash}`);
   if (second.status !== "FAILED")
     return {
       kind,
       token,
       wallet,
-      frontRun: theirs.hash().toString("hex"),
+      frontRun: Buffer.from(theirs.hash()).toString("hex"),
       ours: { hash, status: second.status },
     };
   const failed = second as rpc.Api.GetFailedTransactionResponse;
@@ -196,7 +196,7 @@ async function probe(
     token,
     wallet,
     frontRun: {
-      hash: theirs.hash().toString("hex"),
+      hash: Buffer.from(theirs.hash()).toString("hex"),
       status: first.status,
       ledger: first.status === "SUCCESS" ? first.ledger : undefined,
     },
@@ -204,7 +204,7 @@ async function probe(
       hash,
       status: second.status,
       ledger: failed.ledger,
-      feeCharged: failed.resultXdr.feeCharged().toString(),
+      feeCharged: failed.resultXdr.feeCharged.toString(),
       failureCause: cause,
       errorEvents: errorEvents(failed),
       faults: attribute(cause, { kind, tier: "other", payer: wallet, payTo, asset: token }),

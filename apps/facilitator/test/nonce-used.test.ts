@@ -20,7 +20,7 @@ describe("createNonceLookup", () => {
     new xdr.LedgerKeyContractData({
       contract: new Address(payer).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: xdr.Int64.fromString("7") })),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   );
   const logger = { warn: vi.fn() };

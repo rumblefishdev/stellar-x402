@@ -84,7 +84,7 @@ rpc.Server.prototype.sendTransaction = async function (this: rpc.Server, tx) {
     const sent = await send.call(this, frontRun);
     const landed = await server.pollTransaction(sent.hash, { attempts: 40 });
     log(`front-run ${landed.status} ${sent.hash}, now ours`);
-    const hash = tx.hash().toString("hex");
+    const hash = Buffer.from(tx.hash()).toString("hex");
     if (stripNext) stripped.add(hash);
     ours = { hash, strip: stripNext, frontRun: sent.hash };
   }
@@ -110,7 +110,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,

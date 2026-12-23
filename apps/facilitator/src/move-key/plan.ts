@@ -53,35 +53,35 @@ export interface AccountView {
 
 /** Reads an account entry into the plan's terms. */
 export function viewOf(entry: xdr.AccountEntry): AccountView {
-  const [masterWeight = 0, low = 0, medium = 0, high = 0] = entry.thresholds();
+  const [masterWeight = 0, low = 0, medium = 0, high = 0] = entry.thresholds.toBytes();
   let numSponsoring = 0;
   let numSponsored = 0;
   let sellingLiabilities = 0n;
-  const ext = entry.ext();
-  if (ext.switch() === 1) {
-    const v1 = ext.v1();
-    sellingLiabilities = BigInt(v1.liabilities().selling().toString());
-    const v1ext = v1.ext();
-    if (v1ext.switch() === 2) {
-      numSponsoring = v1ext.v2().numSponsoring();
-      numSponsored = v1ext.v2().numSponsored();
+  const ext = entry.ext;
+  if (ext.type === "v1") {
+    const v1 = ext.v1;
+    sellingLiabilities = BigInt(v1.liabilities.selling.toString());
+    const v1ext = v1.ext;
+    if (v1ext.type === "v2") {
+      numSponsoring = v1ext.v2.numSponsoring;
+      numSponsored = v1ext.v2.numSponsored;
     }
   }
   const signers = new Map<string, number>();
-  for (const s of entry.signers()) signers.set(signerKey(s.key()), s.weight());
-  const entries = 2 + entry.numSubEntries() + numSponsoring - numSponsored;
+  for (const s of entry.signers) signers.set(signerKey(s.key), s.weight);
+  const entries = 2 + entry.numSubEntries + numSponsoring - numSponsored;
   return {
-    address: StrKey.encodeEd25519PublicKey(entry.accountId().ed25519()),
-    sequence: entry.seqNum().toString(),
-    balance: BigInt(entry.balance().toString()),
+    address: StrKey.encodeEd25519PublicKey(entry.accountId.ed25519.toBytes()),
+    sequence: entry.seqNum.toString(),
+    balance: BigInt(entry.balance.toString()),
     minBalance: BigInt(entries) * BASE_RESERVE_STROOPS,
     sellingLiabilities,
     masterWeight,
     thresholds: { low, medium, high },
     signers,
-    subEntries: entry.numSubEntries(),
+    subEntries: entry.numSubEntries,
     sponsoring: numSponsoring,
-    flags: entry.flags(),
+    flags: entry.flags,
   };
 }
 
@@ -106,15 +106,15 @@ export function mergeBlocker(account: AccountView, latestLedger: number): string
 }
 
 function signerKey(key: xdr.SignerKey): string {
-  switch (key.switch().name) {
+  switch (key.type) {
     case "signerKeyTypeEd25519":
-      return StrKey.encodeEd25519PublicKey(key.ed25519());
+      return StrKey.encodeEd25519PublicKey(key.ed25519.toBytes());
     case "signerKeyTypePreAuthTx":
-      return StrKey.encodePreAuthTx(key.preAuthTx());
+      return StrKey.encodePreAuthTx(key.preAuthTx.toBytes());
     case "signerKeyTypeHashX":
-      return StrKey.encodeSha256Hash(key.hashX());
+      return StrKey.encodeSha256Hash(key.hashX.toBytes());
     default:
-      return StrKey.encodeSignedPayload(key.ed25519SignedPayload().toXDR());
+      return StrKey.encodeSignedPayload(key.ed25519SignedPayload.toXDR());
   }
 }
 

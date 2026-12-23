@@ -154,7 +154,7 @@ for (let i = 0; i < fresh.length; i += MAX_CHANNELS_PER_TX) {
   const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
   if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
   const setupTx = buildCreateChannelsTx({
-    funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+    funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
     signer: facilitator.publicKey(),
     channels: batch,
     networkPassphrase: passphrase,
@@ -209,7 +209,7 @@ let sends = 0;
 const send = server.sendTransaction;
 server.sendTransaction = (tx) => {
   sends++;
-  const hash = tx.hash().toString("hex");
+  const hash = Buffer.from(tx.hash()).toString("hex");
   if (!stored.has(hash)) sentUnstored.push(hash);
   const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
   if (inner.ledgerBounds?.maxLedger !== expLedger + 1) sentUnbounded.push(hash);
@@ -276,12 +276,12 @@ for (let start = first; ledgers.length && start <= last;) {
   for (const l of page.ledgers) {
     if (l.sequence > last) break;
     const meta = l.metadataXdr;
-    const body = meta.switch() === 2 ? meta.v2() : meta.v1();
+    const body = meta.type === "v2" ? meta.v2 : xdr.expectUnionVariant(meta, "v1").v1;
     let soroban = 0;
     let bytes = 0;
-    for (const phase of body.txSet().v1TxSet().phases()) {
-      if (phase.switch() !== 1) continue; // phase 0 holds classic transactions
-      for (const stage of phase.parallelTxsComponent().executionStages())
+    for (const phase of body.txSet.v1TxSet.phases) {
+      if (phase.type !== "parallelTxsComponent") continue; // phase 0 holds classic transactions
+      for (const stage of phase.parallelTxsComponent.executionStages)
         for (const cluster of stage)
           for (const env of cluster) {
             soroban++;

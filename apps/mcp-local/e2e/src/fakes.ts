@@ -13,6 +13,7 @@ import {
   scValToNative,
   type Transaction,
   TransactionBuilder,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 /**
@@ -37,14 +38,19 @@ export interface Signed {
 function signedTransfer(transactionXdr: string): Signed {
   const tx = TransactionBuilder.fromXDR(transactionXdr, Networks.TESTNET) as Transaction;
   const op = tx.operations[0] as Operation.InvokeHostFunction;
-  const call = op.func.invokeContract();
-  const [from, to, amount] = call.args().map((arg) => scValToNative(arg) as unknown);
+  const call = xdr.expectUnionVariant(op.func, "hostFunctionTypeInvokeContract").invokeContract;
+  const { credentials } = op.auth![0]!;
+  const signed =
+    credentials.type === "sorobanCredentialsAddressV2"
+      ? credentials.addressV2
+      : xdr.expectUnionVariant(credentials, "sorobanCredentialsAddress").address;
+  const [from, to, amount] = call.args.map((arg) => scValToNative(arg) as unknown);
   return {
-    asset: Address.fromScAddress(call.contractAddress()).toString(),
+    asset: Address.fromScAddress(call.contractAddress).toString(),
     from: String(from),
     to: String(to),
     amount: String(amount),
-    expirationLedger: op.auth![0]!.credentials().address().signatureExpirationLedger(),
+    expirationLedger: signed.signatureExpirationLedger,
   };
 }
 

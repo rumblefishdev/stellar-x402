@@ -162,7 +162,7 @@ function account(
       ([signer, weight]) =>
         new xdr.Signer({ key: xdr.SignerKey.signerKeyTypeEd25519(signer.rawPublicKey()), weight }),
     ),
-    ext: new xdr.AccountEntryExt(0),
+    ext: xdr.AccountEntryExt.v0(),
   });
 }
 
@@ -828,7 +828,7 @@ describe("checkUpto at /settle (0015 slices 3 and 4)", () => {
         "source-account credentials",
         new xdr.SorobanAuthorizationEntry({
           credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
-          rootInvocation: receiver(t, 300n).rootInvocation(),
+          rootInvocation: receiver(t, 300n).rootInvocation,
         }),
       ],
     ];

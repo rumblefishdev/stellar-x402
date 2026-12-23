@@ -421,20 +421,18 @@ describe("viewOf", () => {
           weight: 5,
         }),
       ],
-      ext: new xdr.AccountEntryExt(
-        1,
+      ext: xdr.AccountEntryExt.v1(
         new xdr.AccountEntryExtensionV1({
           liabilities: new xdr.Liabilities({
             buying: xdr.Int64.fromString("0"),
             selling: xdr.Int64.fromString("700"),
           }),
-          ext: new xdr.AccountEntryExtensionV1Ext(
-            2,
+          ext: xdr.AccountEntryExtensionV1Ext.v2(
             new xdr.AccountEntryExtensionV2({
               numSponsored: 1,
               numSponsoring: 2,
-              signerSponsoringIDs: [null as unknown as xdr.SponsorshipDescriptor],
-              ext: new xdr.AccountEntryExtensionV2Ext(0),
+              signerSponsoringIDs: [null],
+              ext: xdr.AccountEntryExtensionV2Ext.v0(),
             }),
           ),
         }),

@@ -52,7 +52,7 @@ export function createProxyTtl(deps: {
     new xdr.LedgerKeyContractData({
       contract: new Address(proxy).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
     }),
   );
   /** The last good read: the ledgers left then, and when it landed. */
@@ -67,9 +67,16 @@ export function createProxyTtl(deps: {
     const instance = await rpc.getLedgerEntries(instanceKey);
     const entry = instance.entries[0];
     if (entry?.liveUntilLedgerSeq === undefined) return 0;
-    const executable = entry.val.contractData().val().instance().executable();
+    const executable = xdr.expectUnionVariant(
+      xdr.expectUnionVariant(entry.val, "contractData").contractData.val,
+      "scvContractInstance",
+    ).instance.executable;
     const code = await rpc.getLedgerEntries(
-      xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: executable.wasmHash() })),
+      xdr.LedgerKey.contractCode(
+        new xdr.LedgerKeyContractCode({
+          hash: xdr.expectUnionVariant(executable, "contractExecutableWasm").wasmHash,
+        }),
+      ),
     );
     const codeUntil = code.entries[0]?.liveUntilLedgerSeq;
     if (codeUntil === undefined) return 0;

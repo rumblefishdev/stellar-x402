@@ -1,6 +1,6 @@
 import { Address, TransactionBuilder } from "@stellar/stellar-sdk";
 import type { Network } from "@x402/core/types";
-import { getNetworkPassphrase } from "@x402/stellar";
+import { getAddressCredentials, getNetworkPassphrase } from "@x402/stellar";
 
 /**
  * A payment that left this process, with what the chain needs to find it: the payer's nonce, the
@@ -50,12 +50,12 @@ export function readAuthorization(
     if (op?.type !== "invokeHostFunction") return undefined;
     const [entry, ...others] = op.auth ?? [];
     if (!entry || others.length > 0) return undefined;
-    // Throws for any other kind of credentials.
-    const credentials = entry.credentials().address();
+    const credentials = getAddressCredentials(entry.credentials);
+    if (!credentials) return undefined;
     return {
-      payer: Address.fromScAddress(credentials.address()).toString(),
-      nonce: credentials.nonce().toString(),
-      expirationLedger: credentials.signatureExpirationLedger(),
+      payer: Address.fromScAddress(credentials.address).toString(),
+      nonce: credentials.nonce.toString(),
+      expirationLedger: credentials.signatureExpirationLedger,
     };
   } catch {
     return undefined;

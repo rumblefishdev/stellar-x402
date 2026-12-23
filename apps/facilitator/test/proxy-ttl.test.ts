@@ -1,4 +1,4 @@
-import type { xdr } from "@stellar/stellar-sdk";
+import { xdr } from "@stellar/stellar-sdk";
 import { describe, expect, test } from "vitest";
 import {
   createProxyTtl,
@@ -45,7 +45,9 @@ describe("upto_proxy_ttl_ledgers", () => {
     await reader.runOnce();
     expect(reader.ledgersLeft()).toBe(200_000);
     // The code's key is the one the instance names.
-    expect(rpc.keys[1]!.contractCode().hash()).toEqual(PROXY_WASM_HASH);
+    expect(
+      xdr.expectUnionVariant(rpc.keys[1]!, "contractCode").contractCode.hash.toBytes(),
+    ).toEqual(PROXY_WASM_HASH);
   });
 
   test("counts down 1 ledger per 5 s between reads", async () => {

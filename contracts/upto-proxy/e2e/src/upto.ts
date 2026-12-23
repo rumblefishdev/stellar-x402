@@ -113,12 +113,12 @@ export function expectedClientInvocation(t: UptoTerms): xdr.SorobanAuthorizedInv
 }
 
 const entryAddress = (entry: xdr.SorobanAuthorizationEntry): string | undefined => {
-  const creds = entry.credentials();
-  switch (creds.switch().name) {
+  const creds = entry.credentials;
+  switch (creds.type) {
     case "sorobanCredentialsAddress":
-      return Address.fromScAddress(creds.address().address()).toString();
+      return Address.fromScAddress(creds.address.address).toString();
     case "sorobanCredentialsAddressV2":
-      return Address.fromScAddress(creds.addressV2().address()).toString();
+      return Address.fromScAddress(creds.addressV2.address).toString();
     default:
       return undefined;
   }
@@ -164,7 +164,7 @@ export async function signSimulatedEntry(
   client: Keypair,
 ): Promise<xdr.SorobanAuthorizationEntry> {
   if (entryAddress(entry) !== t.from) throw new Error("simulated entry is not for the payer");
-  if (entry.rootInvocation().toXDR("base64") !== expectedClientInvocation(t).toXDR("base64")) {
+  if (entry.rootInvocation.toXDR("base64") !== expectedClientInvocation(t).toXDR("base64")) {
     throw new Error("simulated auth tree does not match the payment terms; not signing");
   }
   return authorizeEntry(entry, client, t.allowanceExpirationLedger, PASSPHRASE);
@@ -214,14 +214,16 @@ export function checkClientAuth(
   window?: { latestLedger: number; maxLedgers: number; minLedger: number },
 ): void {
   if (entryAddress(entry) !== t.from) throw new Error("auth entry is not from the payer");
-  const signed = entry.rootInvocation().toXDR("base64");
+  const signed = entry.rootInvocation.toXDR("base64");
   if (signed !== expectedClientInvocation(t).toXDR("base64")) {
     throw new Error("client auth tree does not match the payment terms");
   }
-  const creds = entry.credentials();
+  const creds = entry.credentials;
   const address =
-    creds.switch().name === "sorobanCredentialsAddressV2" ? creds.addressV2() : creds.address();
-  if (address.signatureExpirationLedger() !== t.allowanceExpirationLedger) {
+    creds.type === "sorobanCredentialsAddressV2"
+      ? creds.addressV2
+      : xdr.expectUnionVariant(creds, "sorobanCredentialsAddress").address;
+  if (address.signatureExpirationLedger !== t.allowanceExpirationLedger) {
     throw new Error("signature expiry differs from allowance_expiration_ledger");
   }
   if (window && t.allowanceExpirationLedger > window.latestLedger + window.maxLedgers) {

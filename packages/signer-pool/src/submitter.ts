@@ -417,13 +417,7 @@ export class SettlementSubmitter {
       throw new RangeError(`maxLedger must be a ledger sequence, got ${maxLedger}`);
     if (opts.maxTime !== undefined && !(Number.isSafeInteger(opts.maxTime) && opts.maxTime > 0))
       throw new RangeError(`maxTime must be Unix seconds, got ${opts.maxTime}`);
-    if (
-      call.auth.some(
-        (entry) =>
-          entry.credentials().switch() ===
-          xdr.SorobanCredentialsType.sorobanCredentialsSourceAccount(),
-      )
-    ) {
+    if (call.auth.some((entry) => entry.credentials.type === "sorobanCredentialsSourceAccount")) {
       const error = new SourceAccountAuthError(
         "an auth entry has source-account credentials, which would authorize as the channel",
       );
@@ -620,7 +614,7 @@ export class SettlementSubmitter {
       } catch (error) {
         failure = error;
       }
-      if (account) return account.seqNum().toBigInt();
+      if (account) return account.seqNum;
       // No entry and no failure: the RPC answered that the channel does not exist.
       const missing = failure === undefined;
       noEntry ||= missing;
@@ -766,8 +760,8 @@ export class SettlementSubmitter {
     );
     return {
       bump,
-      hash: bump.hash().toString("hex"),
-      innerHash: inner.hash().toString("hex"),
+      hash: Buffer.from(bump.hash()).toString("hex"),
+      innerHash: Buffer.from(inner.hash()).toString("hex"),
       txSequence,
       maxTime,
       maxLedger,
@@ -1049,7 +1043,7 @@ export function landedOutcome(
   res: rpc.Api.GetSuccessfulTransactionResponse | rpc.Api.GetFailedTransactionResponse,
   hash: string,
 ): Omit<Outcome, "channel"> {
-  const found = { hash, ledger: res.ledger, feeCharged: res.resultXdr.feeCharged().toBigInt() };
+  const found = { hash, ledger: res.ledger, feeCharged: res.resultXdr.feeCharged };
   if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) return { status: "success", ...found };
   return {
     status: "failed",
@@ -1074,10 +1068,10 @@ export function rewrappedOutcome(
   const ours = landedOutcome(res, hash);
   const envelope = res.envelopeXdr;
   const tx =
-    envelope.switch() === xdr.EnvelopeType.envelopeTypeTxFeeBump()
+    envelope.type === "envelopeTypeTxFeeBump"
       ? new FeeBumpTransaction(envelope, passphrase)
       : new Transaction(envelope, passphrase);
-  const landed = tx.hash().toString("hex");
+  const landed = Buffer.from(tx.hash()).toString("hex");
   if (landed === hash) return ours;
   const bumped = tx instanceof FeeBumpTransaction;
   return {
@@ -1114,10 +1108,10 @@ function refusalReason(error: unknown): RefusalReason {
 /** The result code name, looking inside a failed fee bump's inner result. */
 function resultCode(result: xdr.TransactionResult | undefined): string | undefined {
   if (!result) return undefined;
-  const outer = result.result();
-  const name = outer.switch().name;
+  const outer = result.result;
+  const name = outer.type;
   if (name === "txFeeBumpInnerFailed" || name === "txFeeBumpInnerSuccess") {
-    const innerName = outer.innerResultPair().result().result().switch().name;
+    const innerName = outer.innerResultPair.result.result.type;
     return name === "txFeeBumpInnerFailed" ? innerName : name;
   }
   return name;

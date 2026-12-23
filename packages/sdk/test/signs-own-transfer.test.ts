@@ -16,7 +16,12 @@ import {
   encodePaymentResponseHeader,
 } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
-import { createEd25519Signer, USDC_PUBNET_ADDRESS, USDC_TESTNET_ADDRESS } from "@x402/stellar";
+import {
+  createEd25519Signer,
+  getAddressCredentials,
+  USDC_PUBNET_ADDRESS,
+  USDC_TESTNET_ADDRESS,
+} from "@x402/stellar";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPayingFetch,
@@ -24,6 +29,7 @@ import {
   PaymentError,
   type PayingFetchConfig,
 } from "../src/buyer/index.js";
+import { asksForTransfer } from "../src/buyer/guard.js";
 import {
   authEntriesOf,
   fakeNetwork,
@@ -157,11 +163,14 @@ function expectNothingLeft(network: FakeNetwork, shop: ReturnType<typeof seller>
 }
 
 function expectTransferOf(entry: xdr.SorobanAuthorizationEntry, terms: Offer, payer: string) {
-  expect(entry.rootInvocation().subInvocations()).toEqual([]);
-  const call = entry.rootInvocation().function().contractFn();
-  expect(Address.fromScAddress(call.contractAddress()).toString()).toBe(terms.asset);
-  expect(call.functionName().toString()).toBe("transfer");
-  expect(call.args().map((arg) => scValToNative(arg))).toEqual([
+  expect(entry.rootInvocation.subInvocations).toEqual([]);
+  const call = xdr.expectUnionVariant(
+    entry.rootInvocation.function,
+    "sorobanAuthorizedFunctionTypeContractFn",
+  ).contractFn;
+  expect(Address.fromScAddress(call.contractAddress).toString()).toBe(terms.asset);
+  expect(call.functionName.toString()).toBe("transfer");
+  expect(call.args.map((arg) => scValToNative(arg))).toEqual([
     payer,
     terms.payTo,
     BigInt(terms.amount),
@@ -176,12 +185,12 @@ function expectSignedTransfer(payment: PaymentPayload, terms: Offer, passphrase:
   const entry = entries[0]!;
   expectTransferOf(entry, terms, BUYER.publicKey());
 
-  const credentials = entry.credentials().address();
-  expect(Address.fromScAddress(credentials.address()).toString()).toBe(BUYER.publicKey());
-  const expiry = credentials.signatureExpirationLedger();
+  const credentials = getAddressCredentials(entry.credentials)!;
+  expect(Address.fromScAddress(credentials.address).toString()).toBe(BUYER.publicKey());
+  const expiry = credentials.signatureExpirationLedger;
   const preimage = buildAuthorizationEntryPreimage(entry, expiry, passphrase);
-  const [{ public_key, signature }] = scValToNative(credentials.signature());
-  expect(Buffer.from(public_key)).toEqual(BUYER.rawPublicKey());
+  const [{ public_key, signature }] = scValToNative(credentials.signature);
+  expect(public_key).toEqual(BUYER.rawPublicKey());
   expect(BUYER.verify(hash(preimage.toXDR()), Buffer.from(signature))).toBe(true);
 }
 
@@ -193,9 +202,9 @@ function changedCall(
   return new xdr.InvokeContractArgs({
     contractAddress: change.contract
       ? new Address(change.contract).toScAddress()
-      : call.contractAddress(),
-    functionName: change.functionName ?? call.functionName(),
-    args: change.args ?? call.args(),
+      : call.contractAddress,
+    functionName: change.functionName ?? call.functionName,
+    args: change.args ?? call.args,
   });
 }
 
@@ -205,18 +214,18 @@ const amount = (units: bigint) => nativeToScVal(units, { type: "i128" });
 /** What a lying RPC asks the buyer to sign in place of the transfer it was asked to simulate. */
 const FOREIGN: Record<string, (call: xdr.InvokeContractArgs) => xdr.SorobanAuthorizedInvocation> = {
   "another recipient": (call) => {
-    const [from, , units] = call.args();
+    const [from, , units] = call.args;
     return invocationOf(changedCall(call, { args: [from!, address(STRANGER), units!] }));
   },
   "a higher amount": (call) => {
-    const [from, to] = call.args();
+    const [from, to] = call.args;
     return invocationOf(changedCall(call, { args: [from!, to!, amount(10_001n)] }));
   },
   "another asset contract": (call) =>
     invocationOf(changedCall(call, { contract: USDC_PUBNET_ADDRESS })),
   "another function": (call) => invocationOf(changedCall(call, { functionName: "burn" })),
   "another account to take from": (call) => {
-    const [, to, units] = call.args();
+    const [, to, units] = call.args;
     return invocationOf(changedCall(call, { args: [address(STRANGER), to!, units!] }));
   },
   "the right transfer with another call under it": (call) => {
@@ -228,9 +237,12 @@ const FOREIGN: Record<string, (call: xdr.InvokeContractArgs) => xdr.SorobanAutho
 };
 
 describe("a buyer whose RPC answers with another entry", () => {
-  it.each(Object.entries(FOREIGN))("never asks the signer for %s", async (_, foreign) => {
+  const foreignOfEachKind = Object.entries(FOREIGN).flatMap(([name, foreign]) =>
+    (["address", "addressV2"] as const).map((kind) => [name, kind, foreign] as const),
+  );
+  it.each(foreignOfEachKind)("never asks the signer for %s, as %s", async (_, kind, foreign) => {
     const network = connect({
-      authEntries: (call, nonce) => [unsignedEntry(BUYER.publicKey(), nonce, foreign(call))],
+      authEntries: (call, nonce) => [unsignedEntry(BUYER.publicKey(), nonce, foreign(call), kind)],
     });
     const shop = seller();
     const signer = buyerSigner();
@@ -240,22 +252,38 @@ describe("a buyer whose RPC answers with another entry", () => {
     expectNothingLeft(network, shop);
   });
 
-  it("never asks the signer for the right transfer under the newer address credentials", async () => {
-    // They sign another envelope; the buyer signs the first kind only, as the Rust crate's does.
-    const network = connect({
-      authEntries: (call, nonce) => {
-        const [entry] = honestEntries(call, nonce);
-        const address = entry!.credentials().address();
-        entry!.credentials(xdr.SorobanCredentials.sorobanCredentialsAddressV2(address));
-        return [entry!];
-      },
+  it.each(["address", "addressV2"] as const)(
+    "signs the transfer under the credentials the RPC names: %s",
+    async (kind) => {
+      connect({ authEntries: (call, nonce) => honestEntries(call, nonce, kind) });
+      const shop = seller();
+      expect((await createPayingFetch(config(shop, buyerSigner()))(SHOP)).payment).toBeDefined();
+      expect(shop.payments).toHaveLength(1);
+      expectSignedTransfer(shop.payments[0]!, offer(), Networks.TESTNET);
+    },
+  );
+
+  it("refuses the newer credentials of another account over the buyer's transfer", () => {
+    const transfer = {
+      network: "stellar:testnet" as const,
+      asset: USDC_TESTNET_ADDRESS,
+      payer: BUYER.publicKey(),
+      payTo: SELLER,
+      amount: BigInt(PRICE),
+    };
+    const call = new xdr.InvokeContractArgs({
+      contractAddress: new Address(transfer.asset).toScAddress(),
+      functionName: "transfer",
+      args: [address(transfer.payer), address(transfer.payTo), amount(transfer.amount)],
     });
-    const shop = seller();
-    const signer = buyerSigner();
-    const error = await failure(createPayingFetch(config(shop, signer))(SHOP));
-    expect([error.code, error.paid]).toEqual(["unexpected_authorization", "none"]);
-    expect(signer.signAuthEntry).not.toHaveBeenCalled();
-    expectNothingLeft(network, shop);
+    const asked = (account: string) =>
+      buildAuthorizationEntryPreimage(
+        unsignedEntry(account, 7n, invocationOf(call)),
+        1012,
+        Networks.TESTNET,
+      ).toXDR("base64");
+    expect(asksForTransfer(asked(transfer.payer), transfer)).toBe(true);
+    expect(asksForTransfer(asked(STRANGER), transfer)).toBe(false);
   });
 
   // The signer is never asked about these, so the signed payment is checked again before it is sent.
@@ -270,14 +298,14 @@ describe("a buyer whose RPC answers with another entry", () => {
     ],
     [
       "that came already signed",
-      (call) => {
-        const entry = unsignedEntry(STRANGER, 100n, invocationOf(call));
-        entry
-          .credentials()
-          .address()
-          .signature(xdr.ScVal.scvVec([xdr.ScVal.scvVoid()]));
-        return entry;
-      },
+      (call) =>
+        unsignedEntry(
+          STRANGER,
+          100n,
+          invocationOf(call),
+          undefined,
+          xdr.ScVal.scvVec([xdr.ScVal.scvVoid()]),
+        ),
     ],
   ])("does not pay with a second entry %s", async (_, extra) => {
     connect({ authEntries: (call, nonce) => [...honestEntries(call, nonce), extra(call)] });

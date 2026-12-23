@@ -88,14 +88,14 @@ export async function checkChannel(
   const entry = await readAccountEntry(rpc, channel);
   if (!entry) return "missing";
   const isFacilitator = (s: xdr.Signer) =>
-    s.key().switch().name === "signerKeyTypeEd25519" &&
-    StrKey.encodeEd25519PublicKey(s.key().ed25519()) === facilitator;
-  const signer = entry.signers().find(isFacilitator);
+    s.key.type === "signerKeyTypeEd25519" &&
+    StrKey.encodeEd25519PublicKey(s.key.ed25519.toBytes()) === facilitator;
+  const signer = entry.signers.find(isFacilitator);
   if (!signer) return "facilitator-not-signer";
   // Thresholds are [master weight, low, medium, high]. Most operations need medium.
-  const [masterWeight = 0, , medium = 0] = entry.thresholds();
-  if (signer.weight() < Math.max(1, medium)) return "thresholds-too-high";
+  const [masterWeight = 0, , medium = 0] = entry.thresholds.toBytes();
+  if (signer.weight < Math.max(1, medium)) return "thresholds-too-high";
   if (masterWeight > 0) return "master-key-active";
-  if (entry.signers().some((s) => !isFacilitator(s) && s.weight() > 0)) return "extra-signer";
+  if (entry.signers.some((s) => !isFacilitator(s) && s.weight > 0)) return "extra-signer";
   return undefined;
 }

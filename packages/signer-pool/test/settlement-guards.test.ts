@@ -608,7 +608,8 @@ describe("maxLedger", () => {
     fake.getTransaction = async (hash) => {
       const res = await getTransaction(hash);
       // Our fee bump's reads only: one by the inner hash follows the last (0087).
-      if (hash === fake.sent[0]?.hash().toString("hex")) reads.push(res.latestLedger);
+      const first = fake.sent[0];
+      if (first && hash === Buffer.from(first.hash()).toString("hex")) reads.push(res.latestLedger);
       return res;
     };
     const res = await submitter.submit(call(), { maxLedger: start + 3 });
@@ -892,7 +893,7 @@ describe("our inner transaction under another envelope (0087)", () => {
     fake.getTransaction = async (hash) => {
       reads.push(hash);
       const ours = fake.sent.at(-1) as FeeBumpTransaction | undefined;
-      if (!ours || hash !== ours.innerTransaction.hash().toString("hex"))
+      if (!ours || hash !== Buffer.from(ours.innerTransaction.hash()).toString("hex"))
         return getTransaction(hash);
       if (throws-- > 0) throw new Error("fetch failed");
       const tx = landed(ours);
@@ -910,7 +911,7 @@ describe("our inner transaction under another envelope (0087)", () => {
             result: failed
               ? xdr.TransactionResultResult.txFailed([])
               : xdr.TransactionResultResult.txSuccess([]),
-            ext: new xdr.TransactionResultExt(0),
+            ext: xdr.TransactionResultExt.v0(),
           }).toXDR(),
         ),
       } as rpc.Api.GetTransactionResponse;
@@ -935,22 +936,22 @@ describe("our inner transaction under another envelope (0087)", () => {
     const given: (string | undefined)[] = [];
     await submitter.submit(call(), { onSigned: (_, __, inner) => void given.push(inner) });
     const sent = fake.sent[0] as FeeBumpTransaction;
-    expect(given).toEqual([sent.innerTransaction.hash().toString("hex")]);
+    expect(given).toEqual([Buffer.from(sent.innerTransaction.hash()).toString("hex")]);
   });
 
   it("ends success under the hash that landed, charged nothing, when another fee bump carried it", async () => {
     const { fake, submitter } = stalledWith(rewrap);
     const res = await submitter.submit(call(), { maxLedger: fake.ledger + 3 });
     const ours = fake.sent[0] as FeeBumpTransaction;
-    const theirs = rewrap(ours).hash().toString("hex");
+    const theirs = Buffer.from(rewrap(ours).hash()).toString("hex");
     expect(res).toMatchObject({
       status: "success",
       hash: theirs,
       feeCharged: 0n,
-      rewrap: { of: ours.hash().toString("hex"), feeSource: rival.publicKey() },
+      rewrap: { of: Buffer.from(ours.hash()).toString("hex"), feeSource: rival.publicKey() },
     });
     // Our own envelope stays the attempt: it is what `onSigned` stored.
-    expect(res.attempts.at(-1)?.hash).toBe(ours.hash().toString("hex"));
+    expect(res.attempts.at(-1)?.hash).toBe(Buffer.from(ours.hash()).toString("hex"));
   });
 
   // Without `channel.sequence = txSequence` in confirm()'s rewrap branch, the next call builds on
@@ -976,7 +977,7 @@ describe("our inner transaction under another envelope (0087)", () => {
     const res = await submitter.submit(call(), { maxLedger: fake.ledger + 3 });
     expect(res.status).toBe("expired");
     const ours = fake.sent[0] as FeeBumpTransaction;
-    const inner = ours.innerTransaction.hash().toString("hex");
+    const inner = Buffer.from(ours.innerTransaction.hash()).toString("hex");
     // Every read before the last pair asked for our fee bump; the inner hash only at the end.
     expect(reads.filter((h) => h === inner)).toHaveLength(1);
     expect(reads.at(-1)).toBe(inner);
@@ -995,7 +996,7 @@ describe("our inner transaction under another envelope (0087)", () => {
     const ours = fake.sent[0] as FeeBumpTransaction;
     expect(res).toMatchObject({
       status: "success",
-      hash: ours.hash().toString("hex"),
+      hash: Buffer.from(ours.hash()).toString("hex"),
       feeCharged: 410000n,
     });
     expect(res.rewrap).toBeUndefined();
@@ -1010,7 +1011,7 @@ describe("our inner transaction under another envelope (0087)", () => {
     fake.getTransaction = async (hash) => {
       const ours = fake.sent.at(-1) as FeeBumpTransaction | undefined;
       const res = await getTransaction(hash);
-      if (!ours || hash !== ours.innerTransaction.hash().toString("hex")) return res;
+      if (!ours || hash !== Buffer.from(ours.innerTransaction.hash()).toString("hex")) return res;
       if (behind) {
         behind = false;
         // A node that hasn't reached the bound yet: its NOT_FOUND says nothing.
@@ -1025,7 +1026,7 @@ describe("our inner transaction under another envelope (0087)", () => {
         resultXdr: new xdr.TransactionResult({
           feeCharged: xdr.Int64.fromString("410000"),
           result: xdr.TransactionResultResult.txSuccess([]),
-          ext: new xdr.TransactionResultExt(0),
+          ext: xdr.TransactionResultExt.v0(),
         }),
       } as rpc.Api.GetTransactionResponse;
     };
@@ -1049,7 +1050,7 @@ describe("our inner transaction under another envelope (0087)", () => {
     fake.getTransaction = async (hash) => {
       const ours = fake.sent.at(-1) as FeeBumpTransaction | undefined;
       const res = await getTransaction(hash);
-      if (!ours || hash !== ours.innerTransaction.hash().toString("hex")) return res;
+      if (!ours || hash !== Buffer.from(ours.innerTransaction.hash()).toString("hex")) return res;
       innerReads += 1;
       // Another node than the first read's (a `FallbackRpc` switch): past the bound, but its
       // history starts after the envelope was built, so its NOT_FOUND can't rule a rewrap out.
@@ -1067,10 +1068,10 @@ describe("our inner transaction under another envelope (0087)", () => {
     const ours = fake.sent[0] as FeeBumpTransaction;
     expect(res).toMatchObject({
       status: "failed",
-      hash: rewrap(ours).hash().toString("hex"),
+      hash: Buffer.from(rewrap(ours).hash()).toString("hex"),
       feeCharged: 0n,
       errorCode: "txFailed",
-      rewrap: { of: ours.hash().toString("hex"), feeSource: rival.publicKey() },
+      rewrap: { of: Buffer.from(ours.hash()).toString("hex"), feeSource: rival.publicKey() },
     });
   });
 
@@ -1080,9 +1081,12 @@ describe("our inner transaction under another envelope (0087)", () => {
     const ours = fake.sent[0] as FeeBumpTransaction;
     expect(res).toMatchObject({
       status: "success",
-      hash: ours.innerTransaction.hash().toString("hex"),
+      hash: Buffer.from(ours.innerTransaction.hash()).toString("hex"),
       feeCharged: 410000n,
-      rewrap: { of: ours.hash().toString("hex"), feeSource: ours.innerTransaction.source },
+      rewrap: {
+        of: Buffer.from(ours.hash()).toString("hex"),
+        feeSource: ours.innerTransaction.source,
+      },
     });
   });
 });

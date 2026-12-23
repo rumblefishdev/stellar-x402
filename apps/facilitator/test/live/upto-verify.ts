@@ -12,7 +12,7 @@
  *
  * 1. A facilitator-delegated payment: valid, and the simulation passes.
  * 2. A self-managed payment, the seller as receiver authorizer: valid.
- * 3. `/settle` on the first: `unsupported_scheme`, nothing recorded.
+ * 3. `/settle` is `upto-settle.ts`'s.
  * 4. A multisig payer (master key weight 0, signers of weight 2 and 1, medium threshold 3): both
  *    signers → valid, and the simulation passes; one signer → refused, and the simulation fails.
  * 5. An entry signed by an unrelated key: refused, and the simulation fails.
@@ -46,7 +46,7 @@ import {
 import { buildCreateChannelsTx, readAccountEntry } from "@stellar-x402/signer-pool";
 import type { PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { Agent, fetch } from "undici";
-import { main } from "../../src/main.js";
+import { keysMain, main } from "../../src/main.js";
 import {
   UPTO_PROXY,
   clientInvocation,
@@ -111,7 +111,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,
@@ -139,7 +139,13 @@ const facilitatorServer = await main(
   },
   { write },
 );
-const apiKey = await registeredKey(facilitatorServer.stores, `operator:live-${Date.now()}`);
+const keyName = `live-${Date.now()}`;
+const apiKey = await registeredKey(facilitatorServer.stores, `operator:${keyName}`);
+/** Runs the operator's `keys` commands on the same database. */
+const keys = (...argv: string[]) =>
+  keysMain(argv, { DATABASE_URL: process.env.DATABASE_URL, NETWORK: network }, () => {});
+// `/verify` takes a facilitator-delegated payment only for a payTo its owner is linked to.
+await keys("link", keyName, seller.publicKey());
 
 const requirementsFor = (receiverAuthorizer: string): PaymentRequirements => ({
   scheme: "upto",
@@ -194,21 +200,24 @@ const signedBy = (t: UptoTerms, key: Keypair, expiration = t.allowanceExpiration
 /** The client's entry signed by several keys, in the ascending order the host wants. */
 function signedByAll(t: UptoTerms, keys: Keypair[]): xdr.SorobanAuthorizationEntry {
   const entry = unsigned(t.from, clientInvocation(proxy, t));
-  const credentials = entry.credentials().address();
-  credentials.signatureExpirationLedger(t.allowanceExpirationLedger);
+  const credentials = xdr.expectUnionVariant(
+    entry.credentials,
+    "sorobanCredentialsAddress",
+  ).address;
+  Object.assign(credentials, { signatureExpirationLedger: t.allowanceExpirationLedger });
   const payload = hash(
     xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
       new xdr.HashIdPreimageSorobanAuthorization({
         networkId: hash(Buffer.from(Networks.TESTNET)),
-        nonce: credentials.nonce(),
+        nonce: credentials.nonce,
         signatureExpirationLedger: t.allowanceExpirationLedger,
-        invocation: entry.rootInvocation(),
+        invocation: entry.rootInvocation,
       }),
     ).toXDR(),
   );
   const sorted = [...keys].sort((a, b) => Buffer.compare(a.rawPublicKey(), b.rawPublicKey()));
-  credentials.signature(
-    xdr.ScVal.scvVec(
+  Object.assign(credentials, {
+    signature: xdr.ScVal.scvVec(
       sorted.map((key) =>
         nativeToScVal(
           { public_key: key.rawPublicKey(), signature: key.sign(payload) },
@@ -216,7 +225,7 @@ function signedByAll(t: UptoTerms, keys: Keypair[]): xdr.SorobanAuthorizationEnt
         ),
       ),
     ),
-  );
+  });
   return entry;
 }
 
@@ -260,7 +269,7 @@ async function chainVerdict(t: UptoTerms, clientEntry: xdr.SorobanAuthorizationE
   );
   const call = new Contract(proxy).call("settle_upto", ...args);
   const operation = Operation.invokeHostFunction({
-    func: call.body().invokeHostFunctionOp().hostFunction(),
+    func: xdr.expectUnionVariant(call.body, "invokeHostFunction").invokeHostFunctionOp.hostFunction,
     auth: [clientEntry, own],
   });
   const tx = new TransactionBuilder(await server.getAccount(channelKeys[0]!.publicKey()), {
@@ -433,6 +442,7 @@ try {
   log(`${passed} of ${cases.length} passed`);
   if (passed !== cases.length) process.exitCode = 1;
 } finally {
+  await keys("unlink", seller.publicKey());
   await facilitatorServer.close();
   await searchModel.stop();
   openbao.close();

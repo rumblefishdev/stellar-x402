@@ -16,10 +16,10 @@ export interface ProxyEntries {
 function instanceEntry(liveUntilLedgerSeq: number) {
   const val = xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contract: new Address(PROXY).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
+      durability: xdr.ContractDataDurability.persistent,
       val: xdr.ScVal.scvContractInstance(
         new xdr.ScContractInstance({
           executable: xdr.ContractExecutable.contractExecutableWasm(PROXY_WASM_HASH),
@@ -33,7 +33,7 @@ function instanceEntry(liveUntilLedgerSeq: number) {
 
 /** The answer to a read of the proxy's instance (a contract data key) or its code. */
 export function proxyAnswer(key: xdr.LedgerKey, state: ProxyEntries) {
-  const isCode = key.switch().name === "contractCode";
+  const isCode = key.type === "contractCode";
   const until = isCode ? state.code : state.instance;
   const entries =
     until === undefined ? [] : [isCode ? { liveUntilLedgerSeq: until } : instanceEntry(until)];

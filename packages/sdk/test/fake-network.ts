@@ -108,26 +108,37 @@ export function fakeNetwork(settings: Partial<FakeNetworkSettings> = {}): FakeNe
 export function honestEntries(
   call: xdr.InvokeContractArgs,
   nonce: bigint,
+  kind?: CredentialKind,
 ): xdr.SorobanAuthorizationEntry[] {
-  const from = Address.fromScVal(call.args()[0]!).toString();
-  return [unsignedEntry(from, nonce, invocationOf(call))];
+  const from = Address.fromScVal(call.args[0]!).toString();
+  return [unsignedEntry(from, nonce, invocationOf(call), kind)];
 }
+
+/**
+ * The two kinds of address credentials (CAP-71). An RPC records `addressV2` when it is asked to,
+ * as stellar-sdk 17 does, and `address` when it doesn't know the question.
+ */
+export type CredentialKind = "address" | "addressV2";
 
 /** An entry as a recording simulation answers it: the signature and its expiry left empty. */
 export function unsignedEntry(
   account: string,
   nonce: bigint,
   rootInvocation: xdr.SorobanAuthorizedInvocation,
+  kind: CredentialKind = "addressV2",
+  signature: xdr.ScVal = xdr.ScVal.scvVoid(),
 ): xdr.SorobanAuthorizationEntry {
+  const credentials = new xdr.SorobanAddressCredentials({
+    address: new Address(account).toScAddress(),
+    nonce,
+    signatureExpirationLedger: 0,
+    signature,
+  });
   return new xdr.SorobanAuthorizationEntry({
-    credentials: xdr.SorobanCredentials.sorobanCredentialsAddress(
-      new xdr.SorobanAddressCredentials({
-        address: new Address(account).toScAddress(),
-        nonce: xdr.Int64.fromString(nonce.toString()),
-        signatureExpirationLedger: 0,
-        signature: xdr.ScVal.scvVoid(),
-      }),
-    ),
+    credentials:
+      kind === "addressV2"
+        ? xdr.SorobanCredentials.sorobanCredentialsAddressV2(credentials)
+        : xdr.SorobanCredentials.sorobanCredentialsAddress(credentials),
     rootInvocation,
   });
 }
@@ -168,7 +179,11 @@ function simulation(state: FakeNetwork, transaction: Transaction, nonce: bigint)
   const entries =
     given.length > 0
       ? given
-      : state.authEntries(contractCall(transaction).func.invokeContract(), nonce);
+      : state.authEntries(
+          xdr.expectUnionVariant(contractCall(transaction).func, "hostFunctionTypeInvokeContract")
+            .invokeContract,
+          nonce,
+        );
   return {
     latestLedger: state.latestLedger,
     minResourceFee: "100",
@@ -187,11 +202,10 @@ function diagnosticError(data: xdr.ScVal[]): xdr.DiagnosticEvent {
   return new xdr.DiagnosticEvent({
     inSuccessfulContractCall: false,
     event: new xdr.ContractEvent({
-      ext: new xdr.ExtensionPoint(0),
+      ext: xdr.ExtensionPoint.v0(),
       contractId: null,
-      type: xdr.ContractEventType.diagnostic(),
-      body: new xdr.ContractEventBody(
-        0,
+      type: xdr.ContractEventType.diagnostic,
+      body: xdr.ContractEventBody.v0(
         new xdr.ContractEventV0({
           topics: [xdr.ScVal.scvSymbol("error")],
           data: xdr.ScVal.scvVec(data),

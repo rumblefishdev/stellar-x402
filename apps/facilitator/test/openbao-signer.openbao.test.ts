@@ -119,7 +119,7 @@ describe.skipIf(!ADDR || !ROOT)("openBaoSigner against OpenBao", () => {
       });
       const signed = TransactionBuilder.fromXDR(signedTxXdr, Networks.TESTNET);
       expect(
-        Keypair.fromPublicKey(address).verify(tx.hash(), signed.signatures[0]!.signature()),
+        Keypair.fromPublicKey(address).verify(tx.hash(), signed.signatures[0]!.signature),
       ).toBe(true);
       await new Promise((resolve) => setTimeout(resolve, 1_100));
     }

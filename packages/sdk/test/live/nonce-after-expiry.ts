@@ -74,12 +74,15 @@ async function sign() {
   const op = tx.operations[0] as Operation.InvokeHostFunction;
   const auth = op.auth ?? [];
   if (auth.length !== 1) throw new Error(`expected one auth entry, got ${auth.length}`);
-  const credentials = auth[0]!.credentials().address();
+  const credentials = xdr.expectUnionVariant(
+    auth[0]!.credentials,
+    "sorobanCredentialsAddress",
+  ).address;
   return {
     op,
     signedAt,
-    nonce: credentials.nonce().toString(),
-    expiration: credentials.signatureExpirationLedger(),
+    nonce: credentials.nonce.toString(),
+    expiration: credentials.signatureExpirationLedger,
   };
 }
 type Signed = Awaited<ReturnType<typeof sign>>;
@@ -113,7 +116,7 @@ async function readNonce(nonce: string) {
     new xdr.LedgerKeyContractData({
       contract: new Address(payer.publicKey()).toScAddress(),
       key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce: xdr.Int64.fromString(nonce) })),
-      durability: xdr.ContractDataDurability.temporary(),
+      durability: xdr.ContractDataDurability.temporary,
     }),
   );
   const { entries, latestLedger } = await server.getLedgerEntries(key);

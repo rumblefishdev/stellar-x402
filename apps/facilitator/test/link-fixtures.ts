@@ -12,6 +12,6 @@ export function accountEntry(address: string, master: number, medium: number): x
     homeDomain: "",
     thresholds: Buffer.from([master, 0, medium, 0]),
     signers: [],
-    ext: new xdr.AccountEntryExt(0),
+    ext: xdr.AccountEntryExt.v0(),
   });
 }

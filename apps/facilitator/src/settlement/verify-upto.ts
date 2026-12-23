@@ -187,12 +187,12 @@ export function uptoIdentityOf(
   const credentials = entry && addressCredentials(entry);
   if (!credentials) return undefined;
   try {
-    const payer = Address.fromScAddress(credentials.address()).toString();
+    const payer = Address.fromScAddress(credentials.address).toString();
     const deadline = readTerms(entry, payer)?.deadline;
     return {
       payer,
-      nonce: credentials.nonce().toString(),
-      expiration: credentials.signatureExpirationLedger(),
+      nonce: credentials.nonce.toString(),
+      expiration: credentials.signatureExpirationLedger,
       ...(deadline !== undefined && { deadline }),
     };
   } catch {
@@ -282,12 +282,12 @@ export async function checkUpto(
       "the credentials must be Address or AddressV2",
     );
   }
-  const payer = Address.fromScAddress(credentials.address()).toString();
-  const root = entry.rootInvocation().function();
+  const payer = Address.fromScAddress(credentials.address).toString();
+  const root = entry.rootInvocation.function;
   if (
-    root.switch() !== xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn() ||
-    Address.fromScAddress(root.contractFn().contractAddress()).toString() !== upto.proxy ||
-    root.contractFn().functionName().toString() !== "settle_upto"
+    root.type !== "sorobanAuthorizedFunctionTypeContractFn" ||
+    Address.fromScAddress(root.contractFn.contractAddress).toString() !== upto.proxy ||
+    root.contractFn.functionName.toString() !== "settle_upto"
   ) {
     return refuse(
       UPTO_REASONS.wrongContract,
@@ -309,7 +309,7 @@ export async function checkUpto(
   };
   // Byte for byte: the tree from the requirements and the entry's own values must be the one signed.
   const expected = clientInvocation(upto.proxy, terms).toXDR("base64");
-  if (entry.rootInvocation().toXDR("base64") !== expected) {
+  if (entry.rootInvocation.toXDR("base64") !== expected) {
     return refuse(
       UPTO_REASONS.authMismatch,
       payer,
@@ -340,11 +340,11 @@ export async function checkUpto(
 
   // §3 Time bounds. The equality bounds the host's nonce entry, whose rent the facilitator pays.
   const allowance = terms.allowanceExpirationLedger;
-  if (credentials.signatureExpirationLedger() !== allowance) {
+  if (credentials.signatureExpirationLedger !== allowance) {
     return refuse(
       UPTO_REASONS.tooFar,
       payer,
-      `signatureExpirationLedger ${credentials.signatureExpirationLedger()} differs from ` +
+      `signatureExpirationLedger ${credentials.signatureExpirationLedger} differs from ` +
         `allowance_expiration_ledger ${allowance}`,
     );
   }
@@ -425,7 +425,7 @@ export async function checkUpto(
   }
 
   // §4 Single use, on chain. The settlement record's half is `/settle`'s.
-  const nonce = credentials.nonce().toString();
+  const nonce = credentials.nonce.toString();
   if (await upto.nonceUsed(payer, nonce)) {
     return refuse(UPTO_REASONS.nonceUsed, payer, "the entry's nonce is already used on chain");
   }
@@ -464,8 +464,8 @@ export async function checkUpto(
     if (
       !receiver ||
       !receiverCredentials ||
-      Address.fromScAddress(receiverCredentials.address()).toString() !== receiverAuthorizer ||
-      receiver.rootInvocation().toXDR("base64") !== expected.toXDR("base64")
+      Address.fromScAddress(receiverCredentials.address).toString() !== receiverAuthorizer ||
+      receiver.rootInvocation.toXDR("base64") !== expected.toXDR("base64")
     ) {
       return refuse(
         UPTO_REASONS.receiverAuthorization,
@@ -474,7 +474,7 @@ export async function checkUpto(
           "exactly settle_upto with the actual amount, with no sub-invocations",
       );
     }
-    const receiverExpiry = receiverCredentials.signatureExpirationLedger();
+    const receiverExpiry = receiverCredentials.signatureExpirationLedger;
     if (receiverExpiry > allowance) {
       return refuse(
         UPTO_REASONS.receiverAuthorization,
@@ -566,13 +566,16 @@ export function createCloseTimeReader(
     if (cached && now() - cached.at < ttlMs) return cached.seconds;
     const key = xdr.LedgerKey.configSetting(
       new xdr.LedgerKeyConfigSetting({
-        configSettingId: xdr.ConfigSettingId.configSettingScpTiming(),
+        configSettingId: xdr.ConfigSettingId.configSettingScpTiming,
       }),
     );
     const { entries } = await rpc.getLedgerEntries(key);
     const entry = entries[0];
     if (!entry) throw new Error("the network's SCP timing setting wasn't found");
-    const ms = entry.val.configSetting().contractScpTiming().ledgerTargetCloseTimeMilliseconds();
+    const ms = xdr.expectUnionVariant(
+      xdr.expectUnionVariant(entry.val, "configSetting").configSetting,
+      "configSettingScpTiming",
+    ).contractScpTiming.ledgerTargetCloseTimeMilliseconds;
     const seconds = ms / 1000;
     if (!(seconds > 0)) throw new Error(`the network's ledger close time is ${ms} ms`);
     cached = { seconds, at: now() };
@@ -595,12 +598,12 @@ function decodeEntry(value: unknown): xdr.SorobanAuthorizationEntry | undefined 
 export function addressCredentials(
   entry: xdr.SorobanAuthorizationEntry,
 ): xdr.SorobanAddressCredentials | undefined {
-  const credentials = entry.credentials();
-  switch (credentials.switch()) {
-    case xdr.SorobanCredentialsType.sorobanCredentialsAddress():
-      return credentials.address();
-    case xdr.SorobanCredentialsType.sorobanCredentialsAddressV2():
-      return credentials.addressV2();
+  const credentials = entry.credentials;
+  switch (credentials.type) {
+    case "sorobanCredentialsAddress":
+      return credentials.address;
+    case "sorobanCredentialsAddressV2":
+      return credentials.addressV2;
     default:
       return undefined;
   }
@@ -622,38 +625,37 @@ function readTerms(
     >
   | undefined {
   try {
-    const root = entry.rootInvocation();
-    const args = root.function().contractFn().args();
-    const subs = root.subInvocations();
+    const root = entry.rootInvocation;
+    const args = xdr.expectUnionVariant(root.function, "sorobanAuthorizedFunctionTypeContractFn")
+      .contractFn.args;
+    const subs = root.subInvocations;
     if (args.length !== 7 || subs.length !== 1) return undefined;
-    const sub = subs[0]!.function();
-    if (
-      sub.switch() !== xdr.SorobanAuthorizedFunctionType.sorobanAuthorizedFunctionTypeContractFn()
-    ) {
+    const sub = subs[0]!.function;
+    if (sub.type !== "sorobanAuthorizedFunctionTypeContractFn") {
       return undefined;
     }
-    const approve = sub.contractFn().args();
+    const approve = sub.contractFn.args;
     if (approve.length !== 4) return undefined;
     const id = args[4]!;
     const max = args[3]!;
     const [validAfter, deadline, allowance] = [args[5]!, args[6]!, approve[3]!];
     if (
-      max.switch() !== xdr.ScValType.scvI128() ||
-      id.switch() !== xdr.ScValType.scvBytes() ||
-      id.bytes().length !== 32 ||
-      validAfter.switch() !== xdr.ScValType.scvU64() ||
-      deadline.switch() !== xdr.ScValType.scvU64() ||
-      allowance.switch() !== xdr.ScValType.scvU32()
+      max.type !== "scvI128" ||
+      id.type !== "scvBytes" ||
+      id.bytes.toBytes().length !== 32 ||
+      validAfter.type !== "scvU64" ||
+      deadline.type !== "scvU64" ||
+      allowance.type !== "scvU32"
     ) {
       return undefined;
     }
     return {
       from,
       maxAmount: scValToNative(max) as bigint,
-      paymentId: Buffer.from(id.bytes()),
+      paymentId: Buffer.from(id.bytes.toBytes()),
       validAfter: scValToNative(validAfter) as bigint,
       deadline: scValToNative(deadline) as bigint,
-      allowanceExpirationLedger: allowance.u32(),
+      allowanceExpirationLedger: allowance.u32,
     };
   } catch {
     return undefined;
@@ -678,45 +680,47 @@ function accountSigned(
 ): boolean {
   try {
     const networkId = hash(Buffer.from(getNetworkPassphrase(network)));
-    const v2 =
-      entry.credentials().switch() === xdr.SorobanCredentialsType.sorobanCredentialsAddressV2();
+    const v2 = entry.credentials.type === "sorobanCredentialsAddressV2";
     const preimage = v2
       ? xdr.HashIdPreimage.envelopeTypeSorobanAuthorizationWithAddress(
           new xdr.HashIdPreimageSorobanAuthorizationWithAddress({
             networkId,
-            nonce: credentials.nonce(),
-            signatureExpirationLedger: credentials.signatureExpirationLedger(),
-            address: credentials.address(),
-            invocation: entry.rootInvocation(),
+            nonce: credentials.nonce,
+            signatureExpirationLedger: credentials.signatureExpirationLedger,
+            address: credentials.address,
+            invocation: entry.rootInvocation,
           }),
         )
       : xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
           new xdr.HashIdPreimageSorobanAuthorization({
             networkId,
-            nonce: credentials.nonce(),
-            signatureExpirationLedger: credentials.signatureExpirationLedger(),
-            invocation: entry.rootInvocation(),
+            nonce: credentials.nonce,
+            signatureExpirationLedger: credentials.signatureExpirationLedger,
+            invocation: entry.rootInvocation,
           }),
         );
     const payload = hash(preimage.toXDR());
-    const signature = credentials.signature();
-    if (signature.switch() !== xdr.ScValType.scvVec()) return false;
-    const signatures = signature.vec() ?? [];
+    const signature = credentials.signature;
+    if (signature.type !== "scvVec") return false;
+    const signatures = signature.vec ?? [];
     if (signatures.length === 0 || signatures.length > MAX_ACCOUNT_SIGNATURES) return false;
-    const thresholds = account.thresholds();
-    const master = Buffer.from(account.accountId().ed25519());
+    const thresholds = account.thresholds.toBytes();
+    const master = Buffer.from(account.accountId.ed25519.toBytes());
     const weights = new Map<string, number>([[master.toString("hex"), thresholds[0]!]]);
-    for (const signer of account.signers()) {
-      const key = signer.key();
-      if (key.switch() === xdr.SignerKeyType.signerKeyTypeEd25519()) {
-        weights.set(Buffer.from(key.ed25519()).toString("hex"), signer.weight());
+    for (const signer of account.signers) {
+      const key = signer.key;
+      if (key.type === "signerKeyTypeEd25519") {
+        weights.set(Buffer.from(key.ed25519.toBytes()).toString("hex"), signer.weight);
       }
     }
     let previous: Buffer | undefined;
     let weight = 0;
     for (const item of signatures) {
       const fields = new Map(
-        (item.map() ?? []).map((field) => [field.key().sym().toString(), field.val().bytes()]),
+        (xdr.expectUnionVariant(item, "scvMap").map ?? []).map((field) => [
+          xdr.expectUnionVariant(field.key, "scvSymbol").sym.toString(),
+          xdr.expectUnionVariant(field.val, "scvBytes").bytes.toBytes(),
+        ]),
       );
       const publicKey = fields.get("public_key");
       const bytes = fields.get("signature");

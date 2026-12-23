@@ -80,7 +80,7 @@ async function funded(): Promise<Keypair> {
 async function balanceOf(address: string): Promise<bigint> {
   const entry = await readAccountEntry(server, address);
   if (!entry) throw new Error(`${address} does not exist`);
-  return BigInt(entry.balance().toString());
+  return BigInt(entry.balance.toString());
 }
 
 const facilitator = await funded();
@@ -92,7 +92,7 @@ const channelKeys = [Keypair.random(), Keypair.random()];
 const facilitatorEntry = await readAccountEntry(server, facilitator.publicKey());
 if (!facilitatorEntry) throw new Error("the facilitator account does not exist");
 const setup = buildCreateChannelsTx({
-  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum().toString()),
+  funder: new Account(facilitator.publicKey(), facilitatorEntry.seqNum.toString()),
   signer: facilitator.publicKey(),
   channels: channelKeys,
   networkPassphrase: Networks.TESTNET,
