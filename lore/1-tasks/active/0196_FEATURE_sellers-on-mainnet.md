@@ -139,7 +139,8 @@ Moved from 0171:
   raises none for an account at its own limit, by design (`budget-nearing` in `docs/monitoring.md`).
 - Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
   one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
-  the facilitator can still send the payment. And the sellers' account has a plan: on `free` its
+  the facilitator can still send the payment. And the sellers' account is on `basic`, 10,000
+  payments a month (the owner, 2026-12-23): on `free` its
   sales stop after 1,000 payments a month, which a buyer can use up for 1 USDC (ADR 0007).
 - Pay each route once after its release, since the catalog lists a route only after a payment.
 - Still open: the repo skill for the next seller's move, and the Prices API's three listings in
