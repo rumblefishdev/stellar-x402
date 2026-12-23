@@ -67,7 +67,7 @@ describe("search_resources: the tool", () => {
     expect(tool!.annotations?.openWorldHint).toBe(true);
     expect(tool!.description).toContain("stellar:testnet");
     expect(tool!.description).toContain("call_paid_http");
-    expect(tool!.description).toContain("MCP");
+    expect(tool!.description).toContain("call_paid_mcp_tool");
   });
 });
 
