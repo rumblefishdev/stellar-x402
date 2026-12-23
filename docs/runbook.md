@@ -1700,8 +1700,10 @@ fee account again and `create-channels.ts` its channels ([OpenBao](#openbao), st
 same address); `deploy/scripts/deploy-contract.sh` returns our contracts under the same IDs, as
 long as the deployer key and the stellar-cli build are the same (task 0203). Check that the link
 verifier it prints is `LINK_VERIFIER` in `apps/facilitator/src/links/c-proof.ts`: until a release
-names a new one, contract payTos get 503 `link_verifier_unavailable`, and `LINK_VERIFIER_CONTRACT_ID`
-bridges the gap. The
+names a new one, contract payTos get 503 `link_verifier_unavailable`. To bridge the gap, set
+`LINK_VERIFIER_CONTRACT_ID` to the printed ID in `/srv/x402/testnet/.env` (its line alone, as
+[channel-quarantined](monitoring.md#channel-quarantined) edits `CHANNELS_TESTNET`) and restart
+`x402@testnet`; remove the line once the release is out. The
 whole drill, as one tested procedure, is still to be written (Not here yet, below).
 
 **The catalog's sellers.** The MCP CLI's README promises its reader two sellers in the testnet
