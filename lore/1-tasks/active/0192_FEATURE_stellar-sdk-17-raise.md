@@ -2,7 +2,8 @@
 id: "0192"
 title: "Raise @stellar/stellar-sdk to 17, so the @x402/* 2.34 update in #329 can land"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 related_adr: []
 related_tasks: ["0145", "0147"]
 tags: [dependencies, upstream, payments, priority-medium, effort-medium]
@@ -15,6 +16,12 @@ history:
     note: >
       Created after CI failed on Dependabot PR #329 (@x402/* 2.31 → 2.34). The work is done on
       #329's branch, as 0147's row 3 says, not on a branch of its own.
+  - date: "2026-12-23"
+    status: active
+    who: akot
+    note: >
+      Started, on #329's branch. The target is 2.35, npm's latest, not 2.34. 0163's npm release
+      waits for this, so that its peer dependencies are the versions npm installs by default.
 ---
 
 # Raise @stellar/stellar-sdk to 17, so the @x402/* 2.34 update in #329 can land
