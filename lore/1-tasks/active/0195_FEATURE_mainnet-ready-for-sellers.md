@@ -6,7 +6,7 @@ status: active
 owner: karolkow
 milestone: 3
 related_adr: ["0007", "0011", "0012", "0013"]
-related_tasks: ["0191", "0171", "0038", "0099", "0126", "0169", "0196"]
+related_tasks: ["0191", "0171", "0038", "0099", "0126", "0169", "0196", "0213"]
 tags: [facilitator, mainnet, deploy, runbook, priority-high, effort-large, platform]
 links: []
 history:
@@ -90,6 +90,10 @@ to what a seller can rely on. It can run beside 0191 and 0194.
   `spend_limit_reached`, filtered to `@logStream = "facilitator-pubnet"`, and its `keys plan`
   command in mainnet's `facilitator` container ("Account plans"): testnet has issued keys but
   never reads one, so neither shows anything there (from 0126).
+- After the next promotion, run the playbook: a deploy alone doesn't install
+  `/etc/needrestart/conf.d/x402.conf` (0213), and until it is there an Ubuntu update can still
+  restart every x402 unit, databases first. Then check that needrestart reads it (runbook, "Reboots
+  and Docker upgrades").
 - Check the edge's limits and the registry's pool of 3 on mainnet's traffic.
 
 ## Acceptance Criteria
@@ -97,3 +101,5 @@ to what a seller can rely on. It can run beside 0191 and 0194.
 - [ ] Mainnet has each operational piece testnet has — WAL push, daily backup, stamps and their
       alarms per network, watchdog, snapshot — each shown working once, and a restore drill
 - [ ] Stopping testnet's facilitator doesn't stop a mainnet settle, and the other way round
+- [ ] An Ubuntu update that touches a library our units use leaves every `x402*` unit running:
+      after the playbook run, needrestart's log lists them as deferred (from 0213)

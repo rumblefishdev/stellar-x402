@@ -2,10 +2,10 @@
 id: "0213"
 title: "Ubuntu's automatic updates restart our services and stop Postgres before the facilitator drains"
 type: BUG
-status: active
+status: completed
 owner: karolkow
 related_adr: ["0011"]
-related_tasks: ["0026", "0139", "0166"]
+related_tasks: ["0026", "0139", "0166", "0195"]
 tags: [facilitator, deploy, operations, priority-high, effort-small, platform]
 links:
   - ../../../docs/runbook.md
@@ -31,6 +31,12 @@ history:
     status: active
     who: karolkow
     note: "Activated."
+  - date: "2026-12-28"
+    status: completed
+    who: karolkow
+    note: >
+      #436 merged: needrestart leaves every x402 unit alone. The file reaches the server with the
+      next promotion and a playbook run; that run and its check on the server moved to 0195.
 ---
 
 # Automatic updates restart our services and stop Postgres before the facilitator drains
@@ -142,8 +148,45 @@ Merging protects nothing yet: the file reaches the server with the playbook, whi
 - [x] needrestart's part is confirmed on the server.
 - [ ] An automatic update that touches a library our units use leaves every `x402*` unit running.
       Checked on the server after the first such update that follows the playbook run: needrestart's
-      log lists them as deferred.
+      log lists them as deferred. (deferred to 0195: it needs a promotion and a playbook run)
 - [x] The runbook and ADR 0011 name this case.
+
+## Implementation Notes
+
+- #436: `deploy/needrestart/x402.conf`, its copy task in the playbook,
+  `deploy/test/needrestart.test.ts` (2 tests), the runbook and ADR 0011.
+- In an Ubuntu 24.04 container, needrestart with the file left stand-ins for our units running.
+- Real payments on testnet, 2026-12-28, through a facilitator run locally and interrupted after the
+  send. In every case the buyer paid once:
+
+  | Interrupted by | First answer | The same `/settle` again |
+  | --- | --- | --- |
+  | SIGTERM, database up (a deploy) | success | `…_already_settled` |
+  | database stopped first, then SIGTERM (this bug) | success | success a second time, then `…_already_settled` |
+  | SIGKILL | none | success after 42 s, then `…_already_settled` |
+
+  The second row is ADR 0006's known exception: the mark that the success was answered can't be
+  stored, and the process that remembers it stops. This bug made both happen at once.
+
+## Issues Encountered
+
+- **A containerd restart, which needrestart still does:** Launchpad bug 2139422 reports containers
+  losing their network after it. Not reproduced: containers kept port, names, internet and `exec`
+  through 6 restarts of containerd 2.2.3.
+
+## Design Decisions
+
+### From Plan
+
+1. **needrestart leaves `x402*` alone**, rather than `Requires=` on the database, which would only
+   order the stop: each update would still stop payments.
+
+### Emerged
+
+2. **No second database and no change to the answers.** With this file, only a failure or an
+   operator's mistake stops the database before the facilitator; ADR 0006 already covers that case.
+3. **No alarm and no automatic restart for a waiting library.** Only the units' `docker compose`
+   processes wait for it; the containers carry their own libraries.
 
 ## Notes
 
