@@ -664,8 +664,8 @@ describe("10. /supported merges every network's answer", () => {
     expect(body.signers).toEqual({ [TESTNET]: ["GTESTNETSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
   });
 
-  // A seller's server reads /supported once and keeps it, so a list short of a network would stand
-  // there as the truth. A network that has never answered is a 503, which the seller asks again.
+  // A seller's server reads /supported once at its start and refuses to start when its network
+  // is missing; a partial list would start it wrongly, so the router asks it to come back.
   function expectUnavailable(answer: Answer): void {
     expect(answer.status).toBe(503);
     expect(answer.headers["retry-after"]).toBe("5");
