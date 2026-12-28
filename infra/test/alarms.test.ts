@@ -273,7 +273,7 @@ describe("the Alarms template", () => {
     });
     const d = p["AlarmDescription"] as string;
     for (const part of [
-      "prices, sorobanscan",
+      "(sorobanscan)",
       "/aws/lambda/x402-production-sellers-probe",
       "the step (seller, catalog, horizon or contract)",
     ])

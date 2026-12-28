@@ -93,19 +93,16 @@ Connectors. A desktop app does not see the `PATH` of your shell or nvm, so give 
 `node`'s absolute path (`command -v node`).
 
 `https://x402-facilitator.sorobanscan.com` is this project's public catalog; any server with the
-two discovery routes works in its place. On testnet it lists, among others, two services that sell
-real data per request: the Prices API (`prices-api.sorobanscan.com`: an asset's price for 0.001
-USDC, its OHLCV candles and a batch of prices for 0.005) and SorobanScan
-(`api-testnet.sorobanscan.com`: a transaction, a contract's events and its interface, 0.001 each).
-With the limits above, ask the agent for something like "search the catalog for the price of a
-Stellar asset and buy XLM's": it finds `…/x402/v1/assets/:/price`, calls `…/assets/native/price`
-and pays 0.001 USDC. The 0.005 routes need `STELLAR_X402_MAX_PER_CALL` of at least `50000`.
+two discovery routes works in its place. Two services we run sell real data per request:
 
-On testnet the Prices API sells a sandbox: XLM (`native`) and USDC
-(`USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN`) only, candles of `1h` or `24h`
-without `start` or `end`, and a batch of at most 5 of those two. Its 402 comes before that check,
-so for a request outside the sandbox the payment is sent, the seller refuses it with `403` and
-nothing settles; the call still ends as `payment_unknown`, counted against the daily budget.
+- On testnet, SorobanScan (`api-testnet.sorobanscan.com`): a transaction, a contract's events and
+  its interface, 0.001 USDC each. With the limits above, ask the agent for something like "search
+  the catalog for a contract's interface and buy the one of `CDPHI4JYNSWNAQFXUAZAWTBUBYLZZRWFU6F6EJIHLSTAL6MJWXOVEA2X`": it finds
+  `…/x402/v1/contracts/:/interface`, calls it with that contract and pays 0.001 USDC.
+- On mainnet, for real money, the Prices API (`prices-api.sorobanscan.com`): an asset's price for
+  0.001 USDC, its OHLCV candles and a batch of prices for 0.005. The 0.005 routes need
+  `STELLAR_X402_MAX_PER_CALL` of at least `50000`. The catalog lists each route after its first
+  payment on mainnet; until then, give the agent the address.
 
 Without `STELLAR_X402_SECRET_KEY` the server only lists and previews, and its log says so at the
 start; the payment settings are then not used.
