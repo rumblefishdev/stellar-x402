@@ -45,8 +45,18 @@ before mainnet carries payments.
 - From a laptop on 2026-12-28, 40 `getLatestLedger` reads each: no hang on any provider; median
   0.33 s for the first and the second, 1.14 s for Ankr. A short measurement from elsewhere does
   not show the problem.
-- Why the first provider hangs is not known. A limit on requests from the server's address is one
-  hypothesis.
+- Why the first provider hangs is not known. What the logs add (2026-12-28):
+  - Only one method fails. From 2026-12-23 23:00 UTC, 384 of 385 failovers were `getLatestLedger`,
+    1 was `getLedgerEntries`, which the balance read sends to the same provider about as often. So
+    a limit on the number of requests is unlikely.
+  - `getLatestLedger` also returns the ledger's whole metadata: from about 0.5 MB to 2.2 MB of JSON
+    in our samples. `getHealth` returns the same sequence and close time in 207 bytes, on all three
+    mainnet providers.
+  - Failovers grow with the ledger's size, from 1.8 an hour in the smallest fifth of hours to 5.6
+    in the largest. Size is a part of the cause, not proven to be all of it: they began on
+    2026-12-20 with no change on our side.
+  - `@x402/stellar` calls `getLatestLedger` itself in every `exact` verify, so a change in our own
+    reads leaves that call. The order of the list still matters for it.
 
 **What 0049 does and does not do.** Its open branch gives up on a ledger read after 5 s instead of
 10 s, and leaves a provider whose ledger is stale. It keeps the list's order and the return to the
@@ -57,8 +67,9 @@ and a deploy.
 
 ## Implementation Plan
 
-1. Measure the three providers from the server, `getLatestLedger` and `getLedgerEntries`, at the
-   facilitator's own rate and long enough to catch the hangs (a day at the current rate).
+1. Measure the three providers from the server, `getLatestLedger`, `getHealth` and
+   `getLedgerEntries`, at the facilitator's own rate and long enough to catch the hangs (a day at
+   the current rate).
 2. Choose the order from the result. If none is good enough, that is the input 0038 needs for a
    keyed provider.
 3. Change `deploy/pubnet/rpc-urls.pubnet`, deploy, and count `rpc_failover` for a week.

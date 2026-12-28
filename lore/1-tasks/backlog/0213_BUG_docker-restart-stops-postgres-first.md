@@ -94,7 +94,11 @@ No alarm fired on 2026-12-25: the outage was shorter than their thresholds.
 ```sh
 sudo journalctl --no-pager --since "2026-12-25 07:00:10 UTC" --until "2026-12-25 07:00:25 UTC" | grep -E "systemd\[1\].*x402"
 dpkg -l needrestart | tail -1
+sudo grep -A3 'Restarting services' /var/log/unattended-upgrades/unattended-upgrades-dpkg.log
 ```
+
+needrestart prints its `systemctl restart …` line into that last file. A line that names
+`containerd.service` and the `x402` units confirms it.
 
 ### Step 2: Choose the fix (open)
 
@@ -103,6 +107,7 @@ restart itself and leaves ADR 0011 as it is.
 
 - Tell needrestart to leave `x402*` units alone: one file in `/etc/needrestart/conf.d/`, installed
   by this repository's playbook. An update then waits for the next deploy or reboot.
+  The file's one line: `$nrconf{override_rc}{qr(^x402)} = 0;`
 - Or make a restart of the database also stop the facilitator first (`Requires=` in place of
   `Wants=`). ADR 0011 chose `Wants=` on purpose, and each update would still stop payments.
 
