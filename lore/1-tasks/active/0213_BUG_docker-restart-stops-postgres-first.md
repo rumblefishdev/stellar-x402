@@ -115,10 +115,9 @@ upgrade of 2026-12-25 07:00:11 UTC its log holds one `systemctl restart` that na
 `x402-router@`, `x402-tunnel@` and both `x402@`. The journal shows the databases and OpenBao
 stopping first and the tunnel last, after both facilitators.
 
-### Step 2: Choose the fix (open)
+### Step 2: Choose the fix (decided 2026-12-28: the first)
 
-The owner decides when the task starts. The first option is the recommended one: it removes the
-restart itself and leaves ADR 0011 as it is.
+The first option removes the restart itself and leaves ADR 0011's `Wants=` as it is.
 
 - Tell needrestart to leave `x402*` units alone: one file in `/etc/needrestart/conf.d/`, installed
   by this repository's playbook. An update then waits for the next deploy or reboot.
@@ -135,9 +134,9 @@ and neither names this third case.
 
 - [x] What restarted the containers is named, with its journal lines.
 - [x] needrestart's part is confirmed on the server.
-- [ ] An automatic update that touches a library our units use either leaves them running, or each
-      facilitator logs `shutdown_drained` before its Postgres logs the shutdown request.
-- [ ] The runbook and ADR 0011 name this case.
+- [ ] An automatic update that touches a library our units use leaves every `x402*` unit running.
+      Checked on the server after the playbook run: needrestart's log lists them as deferred.
+- [x] The runbook and ADR 0011 name this case.
 
 ## Notes
 
