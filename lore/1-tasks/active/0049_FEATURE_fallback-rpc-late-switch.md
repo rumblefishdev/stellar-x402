@@ -186,6 +186,12 @@ Replaces the `STALE_AFTER_MS` item above and the hedged reads below.
 4. An accepted envelope that stays `NOT_FOUND` is sent again, the same one, every 5 ledgers until its
    bound. A node drops a queued transaction after 4 ledgers and then refuses it for 10
    (stellar-core `HerderImpl.cpp:64-65`), so one that aged out is taken again at the third resend.
+5. The latest ledger is read from `getHealth`, not `getLatestLedger`: the same ledger and close time
+   without all that the ledger holds, 207 bytes against up to 2.2 MB on mainnet. From 2026-12-23 to
+   2026-12-28, 384 of mainnet's 385 switches were `getLatestLedger` (0214). `@x402/stellar` still
+   calls it itself in every `exact` verify, so this doesn't cover that call.
+6. The logged `reason` of a failed call names the HTTP status (`http:429`) or the JSON-RPC error code
+   (`rpc:-32603`), so a rate limit and a broken RPC no longer look the same.
 
 ## Hedged reads (2026-11-10, dropped on 2026-12-22)
 

@@ -299,7 +299,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   `unexpected_verify_error`, which moves nothing, but the shared client's next read (the AD-22
   ledger read, a pool read) fails there and moves every caller (0045 decision 21). Keeping
   traffic there needs only to keep `RPC_URLS[0]` failing.
-- **Mitigation:** Calls return to `RPC_URLS[0]` only when a probe (`getLatestLedger`, no client
+- **Mitigation:** Calls return to `RPC_URLS[0]` only when a probe (`getHealth`, no client
   payload) finds it healthy and at most 2 ledgers behind, so no payload can bring it back early or
   keep traffic away once it answers. A failure of a fallback doesn't bring it back either: calls go
   to the next fallback, or stay and probe at once (0045 decision 26). A verify call never moves the

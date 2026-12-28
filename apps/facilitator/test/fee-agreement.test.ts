@@ -31,7 +31,7 @@ import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import { createVerifier, type VerifyTrace } from "../src/settlement/verify.js";
 import { signerEnv } from "./fake-openbao.js";
-import { latestLedger as freshLedger } from "./rpc-stub.js";
+import { health, latestLedger as freshLedger } from "./rpc-stub.js";
 import realTrustlineMissing from "./fixtures/trustline-missing.json" with { type: "json" };
 
 const MAX_FEE = 250_000;
@@ -84,6 +84,7 @@ beforeAll(async () => {
       const { events, error, instance, latestLedger: ledger } = realTrustlineMissing;
       const answers: Record<string, unknown> = {
         getLatestLedger: freshLedger(),
+        getHealth: health(),
         simulateTransaction: trustlineMissing
           ? { id: "1", latestLedger: ledger, events, error }
           : simulation(),

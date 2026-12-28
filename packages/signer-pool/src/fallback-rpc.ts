@@ -1,4 +1,4 @@
-import { rpc } from "@stellar/stellar-sdk";
+import { rpcServer } from "./rpc-server.js";
 import type { SorobanRpc } from "./types.js";
 
 /** A probe started at once, after a failure, waits this long after the last one began. */
@@ -121,13 +121,10 @@ export class FallbackRpc implements SorobanRpc {
     this.now = opts.now ?? Date.now;
   }
 
-  /** One endpoint per URL, using `rpc.Server` (http URLs allowed for local nodes). */
+  /** One endpoint per URL, using {@link rpcServer}. */
   static fromUrls(urls: readonly string[], opts?: FallbackRpcOptions): FallbackRpc {
     return new FallbackRpc(
-      urls.map((url) => ({
-        name: url,
-        rpc: new rpc.Server(url, { allowHttp: url.startsWith("http:") }),
-      })),
+      urls.map((url) => ({ name: url, rpc: rpcServer(url) })),
       opts,
     );
   }
@@ -182,7 +179,7 @@ export class FallbackRpc implements SorobanRpc {
   };
 
   /** The endpoint's latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */
-  private async freshLedger(r: SorobanRpc): Promise<rpc.Api.GetLatestLedgerResponse> {
+  private async freshLedger(r: SorobanRpc): ReturnType<SorobanRpc["getLatestLedger"]> {
     const latest = await r.getLatestLedger();
     const { maxLedgerAgeSeconds } = this.opts;
     if (maxLedgerAgeSeconds === undefined) return latest;

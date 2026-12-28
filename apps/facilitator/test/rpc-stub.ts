@@ -23,7 +23,8 @@ export const hardened = (facilitator: string): StubAccount => ({
  * key not an account's, such as the UptoProxy's or the link verifier's, doesn't exist), and every
  * other method with a 503. `reads` lists each account read, in order.
  *
- * `getLatestLedger` answers too, with a ledger closed now (0049).
+ * `getHealth`, our own read of the latest ledger, and `getLatestLedger`, upstream's, answer too,
+ * with a ledger closed now (0049).
  */
 export async function rpcStub(
   accounts: Record<string, StubAccount>,
@@ -50,6 +51,10 @@ export async function rpcStub(
         res.end(JSON.stringify({ jsonrpc: "2.0", id, result: latestLedger() }));
         return;
       }
+      if (method === "getHealth") {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result: health() }));
+        return;
+      }
       if (method !== "getLedgerEntries") {
         res.writeHead(503).end();
         return;
@@ -74,6 +79,15 @@ export const latestLedger = () => ({
   closeTime: String(Math.floor(Date.now() / 1000)),
   headerXdr: Buffer.alloc(324).toString("base64"),
   metadataXdr: Buffer.alloc(412).toString("base64"),
+});
+
+/** A `getHealth` result: the latest ledger is 100, closed now. */
+export const health = () => ({
+  status: "healthy",
+  latestLedger: 100,
+  latestLedgerCloseTime: String(Math.floor(Date.now() / 1000)),
+  oldestLedger: 1,
+  ledgerRetentionWindow: 100,
 });
 
 /** A `getLedgerEntries` result for these keys: an entry for each of `accounts`, none for others. */

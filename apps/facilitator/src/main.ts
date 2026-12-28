@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Keypair, StrKey, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -16,6 +16,7 @@ import { SEARCH_MODEL_ID } from "@stellar-x402/config";
 import {
   FallbackRpc,
   SettlementSubmitter,
+  rpcServer,
   type SorobanRpc,
   type TransactionSigner,
 } from "@stellar-x402/signer-pool";
@@ -142,8 +143,7 @@ export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
 export function buildRpc(
   config: Config,
   logger: Pick<Logger, "warn" | "info">,
-  makeRpc: (url: string) => SorobanRpc = (url) =>
-    new stellarRpc.Server(url, { allowHttp: url.startsWith("http:") }),
+  makeRpc: (url: string) => SorobanRpc = rpcServer,
   timeoutMs = UPSTREAM_TIMEOUT_MS,
 ): FallbackRpc {
   const fields = { component: "rpc", network: config.network };

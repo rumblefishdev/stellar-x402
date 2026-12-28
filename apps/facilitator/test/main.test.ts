@@ -26,7 +26,7 @@ import { start, type Started } from "../src/start.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { registeredKey } from "./api-key.js";
 import { testDatabase } from "./database.js";
-import { hardened, latestLedger, ledgerEntries, rpcStub } from "./rpc-stub.js";
+import { hardened, health, latestLedger, ledgerEntries, rpcStub } from "./rpc-stub.js";
 import { fakeOpenBao, signerEnv } from "./fake-openbao.js";
 import { noSearchModel } from "./vectors.js";
 
@@ -1084,6 +1084,9 @@ describe("upstream's console.error in main()", () => {
         // Read before upstream's checks (0049): without it upstream wouldn't run.
         if (method === "getLatestLedger") {
           return void res.end(JSON.stringify({ jsonrpc: "2.0", id, result: latestLedger() }));
+        }
+        if (method === "getHealth") {
+          return void res.end(JSON.stringify({ jsonrpc: "2.0", id, result: health() }));
         }
         if (request < 2 || !req.url?.includes("0TH3R")) return void res.writeHead(503).end();
         res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { latestLedger: 1, error: "boom" } }));

@@ -7,12 +7,11 @@ import type { FailureCause } from "./failure-cause.js";
  */
 export type SorobanRpc = Pick<
   rpc.Server,
-  | "getLedgerEntries"
-  | "simulateTransaction"
-  | "sendTransaction"
-  | "getTransaction"
-  | "getLatestLedger"
->;
+  "getLedgerEntries" | "simulateTransaction" | "sendTransaction" | "getTransaction"
+> & {
+  /** The latest closed ledger, and when it closed in Unix seconds. */
+  getLatestLedger(): Promise<Pick<rpc.Api.GetLatestLedgerResponse, "sequence" | "closeTime">>;
+};
 
 /**
  * Signs whole transactions as the facilitator (SEP-43 `signTransaction` shape, the same as
