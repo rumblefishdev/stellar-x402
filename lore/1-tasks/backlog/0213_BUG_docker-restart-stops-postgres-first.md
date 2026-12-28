@@ -22,6 +22,11 @@ history:
     note: >
       The server's journal names the daily apt upgrade as the start of it. Docker itself was not
       restarted. The same happened on 2026-12-09.
+  - date: "2026-12-28"
+    status: backlog
+    who: karolkow
+    note: >
+      The update was libc6, from apt's history. The choice of the fix is left to this task.
 ---
 
 # Automatic updates restart our services and stop Postgres before the facilitator drains
@@ -56,6 +61,7 @@ What the logs in `/x402/production/app` show, all UTC:
 | Time | Line |
 | --- | --- |
 | 06:59:57 | `Starting apt-daily-upgrade.service` |
+| 07:00:11 to 07:00:15 | apt's history: `libc6` 2.39-0ubuntu8.13 to 2.39-0ubuntu8.14 |
 | 07:00:15 | `Stopping containerd.service`, then started again |
 | 07:00:16 | containers begin to exit |
 | 07:00:20 | `Finished apt-daily-upgrade.service` |
@@ -86,12 +92,14 @@ No alarm fired on 2026-12-25: the outage was shorter than their thresholds.
 ### Step 1: Confirm needrestart, on the server, read only
 
 ```sh
-sudo grep -h -A6 "2026-12-25" /var/log/apt/history.log
-sudo journalctl --no-pager -o cat -t systemd --since "2026-12-25 07:00:10 UTC" --until "2026-12-25 07:00:25 UTC" | grep -E "x402|containerd.service - "
+sudo journalctl --no-pager --since "2026-12-25 07:00:10 UTC" --until "2026-12-25 07:00:25 UTC" | grep -E "systemd\[1\].*x402"
 dpkg -l needrestart | tail -1
 ```
 
-### Step 2: Choose the fix
+### Step 2: Choose the fix (open)
+
+The owner decides when the task starts. The first option is the recommended one: it removes the
+restart itself and leaves ADR 0011 as it is.
 
 - Tell needrestart to leave `x402*` units alone: one file in `/etc/needrestart/conf.d/`, installed
   by this repository's playbook. An update then waits for the next deploy or reboot.
