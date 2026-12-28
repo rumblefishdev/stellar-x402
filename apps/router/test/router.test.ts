@@ -664,8 +664,8 @@ describe("10. /supported merges every network's answer", () => {
     expect(body.signers).toEqual({ [TESTNET]: ["GTESTNETSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
   });
 
-  // A seller's server reads /supported once at its start and refuses to start when its network
-  // is missing; a partial list would start it wrongly, so the router asks it to come back.
+  // A seller's server reads /supported once and keeps it, so a list short of a network would stand
+  // there as the truth. A network that has never answered is a 503, which the seller asks again.
   function expectUnavailable(answer: Answer): void {
     expect(answer.status).toBe(503);
     expect(answer.headers["retry-after"]).toBe("5");
@@ -679,29 +679,48 @@ describe("10. /supported merges every network's answer", () => {
     expectUnavailable(await send(router, "GET", "/supported"));
   });
 
-  // No memory: every answer reflects the facilitators as they are now.
-  it("keeps no earlier answer: 200, then 503 while a network is down, then 200 once it is back", async () => {
+  // What a network supports doesn't change while it is down, so a seller on the other one starts.
+  it("answers a silent network's last answer, and its new one once it is back", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, supportedT));
     const pubnet = await startFake((_req, res) => json(res, 200, supportedP));
     const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+    const before = await send(router, "GET", "/supported");
 
-    expect((await send(router, "GET", "/supported")).status).toBe(200);
+    await testnet.stop();
+    const during = await send(router, "GET", "/supported");
 
-    await pubnet.stop();
-    expectUnavailable(await send(router, "GET", "/supported"));
+    expect(before.status).toBe(200);
+    expect(during.status).toBe(200);
+    expect(parse(during)).toEqual(parse(before));
 
-    // The facilitator comes back on the same address.
-    const back = http.createServer((_req, res) => json(res, 200, supportedP));
+    // The facilitator comes back on the same address, with another fee account.
+    const back = http.createServer((_req, res) =>
+      json(res, 200, { ...supportedT, signers: { "stellar:*": ["GNEWSIGNER"] } }),
+    );
     servers.push(back);
     await new Promise<void>((resolve) =>
-      back.listen(Number(new URL(pubnet.url).port), "127.0.0.1", () => resolve()),
+      back.listen(Number(new URL(testnet.url).port), "127.0.0.1", () => resolve()),
     );
-    const answer = await send(router, "GET", "/supported");
-    const body = parse(answer) as { kinds: unknown[]; signers: Record<string, unknown> };
+    const after = parse(await send(router, "GET", "/supported")) as { signers: unknown };
 
-    expect(answer.status).toBe(200);
-    expect(body.kinds).toEqual(expect.arrayContaining([kindT, kindP]));
-    expect(body.signers[PUBNET]).toEqual(["GPUBNETSIGNER"]);
+    expect(after.signers).toEqual({ [TESTNET]: ["GNEWSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
+  });
+
+  it("knows each network from the read at its start, before any seller asks", async () => {
+    const testnet = await startFake((_req, res) => json(res, 200, supportedT));
+    const pubnet = await startFake((_req, res) => json(res, 200, supportedP));
+    const { createRouter } = await import("../src/router.js");
+    const router = createRouter({
+      networks: { [TESTNET]: testnet.url, [PUBNET]: pubnet.url },
+      defaultNetwork: TESTNET,
+      openapi: OPENAPI,
+    });
+    const url = await listen(router.server);
+
+    await router.readSupported();
+    await testnet.stop();
+
+    expect((await send(url, "GET", "/supported")).status).toBe(200);
   });
 
   for (const status of [500, 503]) {

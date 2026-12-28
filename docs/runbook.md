@@ -2676,9 +2676,10 @@ sudo tail -F /var/log/x402/production/router.log
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
 holds that network's own fields on top (`ready`, `commit`, …) and each network's answer under
-`networks`, where the uptime probe reads it. While one network's facilitator doesn't answer,
-`/supported` is a 503 for both, so a network joins the router's table only once its facilitator is
-ready. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
+`networks`, where the uptime probe reads it. `/supported` gives a network that doesn't answer its
+last answer, but it is a 503 for both until each has answered once since the router's start. So a
+network joins the router's table only once its facilitator is ready, and the router is not
+restarted while one is down. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
 answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
 
 ### Before its first deploy
