@@ -39,12 +39,11 @@ history:
 
 On 2026-12-25 at 07:00:16 UTC the x402 containers on the server stopped and started again. The
 databases got their stop signal before the facilitators did, so the drain ran without a store. No
-payment was in flight. With one in flight, its seller could have gone without an answer; the
-outcome itself is safe, since a hash is stored before its transaction is sent and the next process
-reads its result from the chain (`settle.ts`, `reconcile.ts`). `/settle` was down for 28 s on
-mainnet. It came from Ubuntu's daily security upgrade, and it had happened on 2026-11-13 and
-2026-12-09 too. Keep that
-upgrade from restarting our services, or make the stop order hold when it does.
+payment was in flight. With one in flight, its seller could have gone without an answer; the outcome
+itself is safe, since a hash is stored before its transaction is sent and the next process reads its
+result from the chain (`settle.ts`, `reconcile.ts`). `/settle` was down for 28 s on mainnet. It came
+from Ubuntu's daily security upgrade, and it had happened on 2026-11-13 and 2026-12-09 too. Keep
+that upgrade from restarting our services, or make the stop order hold when it does.
 
 ## Context
 
@@ -130,6 +129,12 @@ The first option removes the restart itself and leaves ADR 0011's `Wants=` as it
 
 The runbook's "Reboots and Docker upgrades" and ADR 0011 describe a reboot and a Docker upgrade,
 and neither names this third case.
+
+### Step 4: Put it on the server
+
+Merging protects nothing yet: the file reaches the server with the playbook, which runs from
+`deploy/production`. The owner promotes and runs it, then checks that needrestart reads the file
+(runbook, "Reboots and Docker upgrades").
 
 ## Acceptance Criteria
 
