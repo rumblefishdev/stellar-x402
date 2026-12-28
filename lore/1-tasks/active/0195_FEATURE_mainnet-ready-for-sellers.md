@@ -15,6 +15,12 @@ history:
     who: karolkow
     note: >
       Split from 0191. Started with the restore drill's steps in the runbook.
+  - date: "2026-12-28"
+    status: active
+    who: karolkow
+    note: >
+      The facilitator checks its signer every minute, and the uptime probe needs `signer` ok, so
+      AWS tells of a broken signer while the monitoring VM is down.
 ---
 
 # Make mainnet ready for its first seller: funds, channels, backups and the runbook

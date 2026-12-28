@@ -81,6 +81,7 @@ describe("readReady", () => {
 
 describe("readReady on one network's part of the router's /health", () => {
   const PUBNET = "stellar:pubnet";
+  const SETTLES = { ready: true, signer: "ok" };
   // The router's body while testnet is the default network: its own fields on top.
   const health = (testnet: boolean, pubnet: unknown) =>
     JSON.stringify({
@@ -89,9 +90,15 @@ describe("readReady on one network's part of the router's /health", () => {
       networks: { "stellar:testnet": { ready: testnet }, [PUBNET]: pubnet },
     });
   test.each<[string, Fetch, 0 | 1, RegExp]>([
-    ["both ready", answer(200, health(true, { ready: true })), 1, /ready/],
+    ["both ready", answer(200, health(true, SETTLES)), 1, /ready/],
     ["its own down, the default up", answer(200, health(true, { ready: false })), 0, /is false/],
-    ["its own up, the default down", answer(503, health(false, { ready: true })), 1, /ready/],
+    ["its own up, the default down", answer(503, health(false, SETTLES)), 1, /ready/],
+    [
+      "its own up but unable to sign",
+      answer(200, health(true, { ready: true, signer: "failed" })),
+      0,
+      /signer is "failed"/,
+    ],
     [
       "its process not answering the router",
       answer(200, health(true, { ready: false, error: "unreachable" })),
@@ -104,7 +111,7 @@ describe("readReady on one network's part of the router's /health", () => {
     ["a redirect", answer(302, ""), 0, /status 302/],
     ["a 503 that isn't the router's", answer(503, "<html>"), 0, /SyntaxError/],
   ])("reads %s", async (_, fetch, ready, reason) => {
-    const r = await readReady({ url: URL, expect: READY, network: PUBNET, fetch });
+    const r = await readReady({ url: URL, expect: SETTLES, network: PUBNET, fetch });
     expect(r.ready).toBe(ready);
     expect(r.reason).toMatch(reason);
   });

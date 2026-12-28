@@ -24,7 +24,7 @@ function addUptimeAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwor
     // A missing point counts as down (decision 5): a broken probe alarms rather than going quiet.
     missing: "breaching",
     description: {
-      what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
+      what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, it can't sign, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
       next: `Open the URL: its body names each network's state under networks. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${suffix} (/var/log/x402/${suffix}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",

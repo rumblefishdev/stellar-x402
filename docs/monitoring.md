@@ -157,20 +157,21 @@ that changed, fix it.
 
 The uptime probe, a Lambda in the Uptime stack for each network, reads
 `https://x402-facilitator.sorobanscan.com/health` through Cloudflare every minute and publishes
-that network's `ready` (1 or 0) to `x402-watch`. The router answers with each network's state under
-`networks`, and the probe reads its own there, with a 200 or a 503: the status follows the default
-network. Its log is `/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line
-says what it read (`reason`).
+that network's `ready` (1 or 0) to `x402-watch`: 1 when it is ready and its last signature or
+check passed. The router answers with each network's state under `networks`, and the probe reads
+its own there, with a 200 or a 503: the status follows the default network. Its log is
+`/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line says what it read
+(`reason`).
 
 The same code runs twice more, a function and a schedule each, so that one probe failing can't
 silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
 target answers when it can serve (a network's own, also in the router's 503):
 
-| Function                                          | Reads                                                                                         | Ready when                        | Metric                | Alarm, group                          |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------- | --------------------- | ------------------------------------- |
-| `x402-production-uptime-probe-testnet`, `-pubnet` | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true` under its network | `ready`, by `network` | `uptime`, `uptime-flapping`           |
-| `x402-production-portal-uptime-probe`             | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`                   | `portal_ready`        | `portal-uptime`, `portalUptime` (off) |
-| `x402-production-hub-uptime-probe`                | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false`          | `hub_ready`           | `hub-uptime`, `hubUptime` (off)       |
+| Function                                          | Reads                                                                                         | Ready when                                             | Metric                | Alarm, group                          |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ | --------------------- | ------------------------------------- |
+| `x402-production-uptime-probe-testnet`, `-pubnet` | `https://x402-facilitator.sorobanscan.com/health`                                             | `"ready": true` and `"signer": "ok"` under its network | `ready`, by `network` | `uptime`, `uptime-flapping`           |
+| `x402-production-portal-uptime-probe`             | `https://x402-portal.sorobanscan.com/health`, the portal's backend                            | `"ready": true`                                        | `portal_ready`        | `portal-uptime`, `portalUptime` (off) |
+| `x402-production-hub-uptime-probe`                | `https://sorobanscan.com/api/hub/me`, the API hub's backend through the explorer's CloudFront | `"authenticated": false`                               | `hub_ready`           | `hub-uptime`, `hubUptime` (off)       |
 
 The hub's probe reads the whole path a member's browser takes, the distribution included. A
 status proves nothing there: the distribution answers a path it doesn't route with a redirect
@@ -214,10 +215,11 @@ aws logs tail /aws/lambda/x402-production-sellers-probe --since 30m --profile st
 ### The uptime figure
 
 A minute counts as up only when the probe read `ready` (decision 5; a missing point counts as
-down). From `uptime`'s start, 2026-11-06 11:16 UTC, to 2026-11-09 15:33 UTC: 4,557 of 4,577
-minutes, **99.56%**. All 20 down minutes are the drill's planned stop (13:27 to 13:46 on
-2026-11-09); without it, 100%: the 2026-11-06 13:09 deploy lost no minute. To read it again
-(`Minimum` of `ready` per minute; count the minutes at 1 over all minutes in the window):
+down). Since lore 0195 a minute in which the facilitator can't sign counts as down too. From
+`uptime`'s start, 2026-11-06 11:16 UTC, to 2026-11-09 15:33 UTC: 4,557 of 4,577 minutes,
+**99.56%**. All 20 down minutes are the drill's planned stop (13:27 to 13:46 on 2026-11-09);
+without it, 100%: the 2026-11-06 13:09 deploy lost no minute. To read it again (`Minimum` of
+`ready` per minute; count the minutes at 1 over all minutes in the window):
 
 ```sh
 aws cloudwatch get-metric-statistics --region eu-central-1 --namespace x402-watch \
@@ -237,8 +239,8 @@ deploy's usual downtime stays under that. Missing points count as down, so a pro
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
    `"ready": false` under the network points at its facilitator (down, shutting down or without its
-   lease), and a body without the network at a router that doesn't list it. A signer that fails
-   doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
+   lease), and a body without the network at a router that doesn't list it. `"signer": "failed"`
+   points at OpenBao: [signer-failures](#signer-failures) says what to read.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
    `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
    `pubnet`'s, without its metric lines (The logs, above) and `facilitator.err.log`.
@@ -727,7 +729,8 @@ A settlement failed for a reason put down to us, not to the payer, the seller or
 ### signer-failures
 
 OpenBao didn't give a usable signature (sealed, denied, or a wrong key): settlement fails. The
-check after start counts each retry, and this sends one message for them.
+facilitator also signs a fixed value every minute, so this fires without a payment. Each failed
+check counts, and this sends one message for them.
 
 1. The `signer_failed` event has the reason and the step.
 2. OpenBao's state: [openbao-down](#openbao-down), then its audit log

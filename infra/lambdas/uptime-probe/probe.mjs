@@ -7,7 +7,7 @@
 // missing point as down, so a probe that fails to publish alarms too.
 //
 // One function per target, each with its own target (0106 decision 21): each network's facilitator
-// (`ready`, `{"ready":true}` under that network in the router's `/health`), the portal backend's
+// (`ready`, `{"ready":true,"signer":"ok"}` under it in the router's `/health`), the portal backend's
 // `/health` (`portal_ready`, `{"ready":true}`), and the API hub's backend through the explorer's
 // CloudFront (`hub_ready`, `{"authenticated":false}`: that distribution answers other paths 200
 // with the explorer's HTML, so a status proves nothing).

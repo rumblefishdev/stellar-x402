@@ -35,7 +35,7 @@ async function started(): Promise<FakeOpenBao> {
   return fake;
 }
 
-function setup(fake: FakeOpenBao, clock = { now: 0 }, checkRetryMs?: number, uptoProxy?: string) {
+function setup(fake: FakeOpenBao, clock = { now: 0 }, checkEveryMs?: number, uptoProxy?: string) {
   const metrics = memoryMetrics();
   const logs: { event: string; fields?: Record<string, unknown> }[] = [];
   const log = (event: string, fields?: Record<string, unknown>) => logs.push({ event, fields });
@@ -50,7 +50,7 @@ function setup(fake: FakeOpenBao, clock = { now: 0 }, checkRetryMs?: number, upt
     logger: { info: log, error: log },
     metrics,
     now: () => clock.now,
-    ...(checkRetryMs !== undefined && { checkRetryMs }),
+    ...(checkEveryMs !== undefined && { checkEveryMs }),
     ...(uptoProxy !== undefined && { uptoProxy }),
   });
   return { signer, metrics, logs, clock };
@@ -220,31 +220,66 @@ describe("openBaoSigner", () => {
     );
   });
 
-  it("checks again while the check fails, and stops once it passes (decision 4)", async () => {
+  it("keeps checking after a pass, so a break shows without a payment", async () => {
     const fake = await started();
     const { signer } = setup(fake, undefined, 5);
-    fake.status = 503;
     await signer.check();
+    expect(signer.state()).toBe("ok");
+
+    fake.status = 503;
+    await vi.waitFor(() => expect(signer.state()).toBe("failed"));
+    signer.close();
+  });
+
+  it("clears a failed signature at the next check, without another payment", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, 50);
+    await signer.check();
+    fake.status = 503;
+    await failure(sign(signer));
     expect(signer.state()).toBe("failed");
 
     fake.status = undefined;
     await vi.waitFor(() => expect(signer.state()).toBe("ok"));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(fake.signs).toHaveLength(1);
+    signer.close();
   });
 
   it.each([
+    ["a sealed OpenBao", (fake: FakeOpenBao) => (fake.status = 503), "sealed"],
     ["a refused login", (fake: FakeOpenBao) => (fake.loginStatus = 400), "refused"],
     ["a denied signature", (fake: FakeOpenBao) => (fake.status = 403), "denied"],
     ["another key's signature", (fake: FakeOpenBao) => (fake.key = OTHER), "address_mismatch"],
-  ])("doesn't check again after %s, which time won't fix", async (_name, broken, reason) => {
+  ])("counts every failed check after %s", async (_name, broken, reason) => {
     const fake = await started();
     const { signer, metrics } = setup(fake, undefined, 5);
     broken(fake);
     await signer.check();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await vi.waitFor(() =>
+      expect(
+        metrics.value("signer_failures_total", { reason, step: "check" }),
+      ).toBeGreaterThanOrEqual(3),
+    );
     expect(signer.state()).toBe("failed");
-    expect(metrics.value("signer_failures_total", { reason, step: "check" })).toBe(1);
+    signer.close();
+  });
+
+  it("logs a passed check only when the state changes", async () => {
+    const fake = await started();
+    const { signer, logs } = setup(fake, undefined, 5);
+    await signer.check();
+    await vi.waitFor(() => expect(fake.signs.length).toBeGreaterThanOrEqual(3));
+    signer.close();
+    expect(logs.filter(({ event }) => event === "signer_checked")).toHaveLength(1);
+  });
+
+  it("starts no new check when it is closed during one", async () => {
+    const fake = await started();
+    const { signer } = setup(fake, undefined, 5);
+    const checking = signer.check();
+    signer.close();
+    await checking;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(fake.signs).toHaveLength(1);
   });
 
   it("stops checking again on close", async () => {

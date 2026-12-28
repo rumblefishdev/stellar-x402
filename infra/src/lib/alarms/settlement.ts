@@ -320,7 +320,7 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       network,
       signal: { catalog: "signer_failures_total", dims: on },
       description: {
-        what: `OpenBao did not give a usable signature on ${network} (sealed, denied or a wrong key): settlement fails. The check after start counts each retry; this sends one message for them.`,
+        what: `OpenBao did not give a usable signature on ${network} (sealed, denied or a wrong key): settlement fails. The facilitator also checks this every minute without a payment; each failed check counts, and this sends one message for them.`,
         next: "Read signer_failed in the app logs for the reason and step, then OpenBao's status and audit log (docs/runbook.md, OpenBao).",
         noData: SILENT_EVENT,
       },

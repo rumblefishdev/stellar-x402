@@ -16,8 +16,20 @@ const HUB_URL = "https://sorobanscan.com/api/hub/me";
 
 /** Each probe's function name, URL, metric, the fields a ready answer holds, and its network. */
 const PROBES = [
-  ["x402-production-uptime-probe-testnet", URL, "ready", { ready: true }, "stellar:testnet"],
-  ["x402-production-uptime-probe-pubnet", URL, "ready", { ready: true }, "stellar:pubnet"],
+  [
+    "x402-production-uptime-probe-testnet",
+    URL,
+    "ready",
+    { ready: true, signer: "ok" },
+    "stellar:testnet",
+  ],
+  [
+    "x402-production-uptime-probe-pubnet",
+    URL,
+    "ready",
+    { ready: true, signer: "ok" },
+    "stellar:pubnet",
+  ],
   ["x402-production-portal-uptime-probe", PORTAL_URL, "portal_ready", { ready: true }, undefined],
   ["x402-production-hub-uptime-probe", HUB_URL, "hub_ready", { authenticated: false }, undefined],
 ] as const;

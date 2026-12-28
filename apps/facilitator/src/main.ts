@@ -827,7 +827,7 @@ export async function main(
     // hangs or fails, a crash loop of them included, writes none.
     metrics.markStarted();
     // Not awaited: the service starts and `/verify` answers without OpenBao; the outcome goes to
-    // the log and `/health`'s `signer`, and a failed check tries again (0036 decision 4).
+    // the log and `/health`'s `signer`, and the check runs again every minute.
     void signer.check();
     // Every budget sums the one window (0024 S-design §5); where a key is required, an account's
     // payments are counted from the start of its month too (0107).

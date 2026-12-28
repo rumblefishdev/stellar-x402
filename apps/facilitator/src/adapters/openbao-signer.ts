@@ -9,12 +9,7 @@ import {
   receiverEntryProblem,
   type AuthEntrySigner,
 } from "../settlement/receiver-entry.js";
-import {
-  openBaoClient,
-  SignerError,
-  transitSignature,
-  type SignerFailure,
-} from "./openbao-transit.js";
+import { openBaoClient, SignerError, transitSignature } from "./openbao-transit.js";
 
 /**
  * The facilitator key held in OpenBao's Transit engine (ADR 0013, task 0036): the signer sends a
@@ -29,20 +24,18 @@ import {
  */
 const RELOGIN_MARGIN_MS = 5 * 60_000;
 /**
- * How soon a failed check after start tries again (an assumption): OpenBao opens seconds after its
- * unit starts (ADR 0013), and `/health` shouldn't need a payment to show that it did. It stops at
- * the first pass: later, only a signature changes `signer`.
+ * How often the check runs, from the start on. Payments can be days apart, so without it `/health`
+ * would keep one failed signature for days, and an OpenBao that breaks would show only at the next
+ * payment. The uptime probe reads `/health` every minute.
  */
-const CHECK_RETRY_MS = 30_000;
-/** What the check tries again after: an OpenBao that may yet open. A wrong secret ID or key stays wrong. */
-const CHECK_RETRIES_ON: readonly SignerFailure[] = ["sealed", "unreachable", "timeout", "error"];
-/** What the check after start signs: the hash of a text, which no transaction has. */
+const CHECK_EVERY_MS = 60_000;
+/** What the check signs: the hash of a text, which no transaction has. */
 const CHECK_HASH = createHash("sha256").update("stellar-x402 signer check").digest();
 
-/** `/health`'s `signer`: the outcome of the latest signature, or of the check after start. */
+/** `/health`'s `signer`: the outcome of the latest signature or check. */
 export type SignerState = "unchecked" | "ok" | "failed";
 
-/** Where a failure happened: signing, or the start-up check of the key. */
+/** Where a failure happened: signing, or the check of the key. */
 export type SignerStep = "sign" | "check";
 
 interface OpenBaoSignerOptions {
@@ -65,8 +58,8 @@ interface OpenBaoSignerOptions {
   metrics: NetworkMetrics;
   /** Test seam: the clock tokens expire by. */
   now?: () => number;
-  /** Test seam: {@link CHECK_RETRY_MS}. */
-  checkRetryMs?: number;
+  /** Test seam: {@link CHECK_EVERY_MS}. */
+  checkEveryMs?: number;
 }
 
 export { AuthEntryRefusedError };
@@ -74,12 +67,12 @@ export { AuthEntryRefusedError };
 export interface OpenBaoSigner extends TransactionSigner, AuthEntrySigner {
   state(): SignerState;
   /**
-   * Signs a fixed value and checks it against `address`, and again while OpenBao may yet open; the
-   * outcome goes to {@link state}. The retry's timer keeps no process alive.
+   * Signs a fixed value and checks it against `address`, then again every minute; each outcome goes
+   * to {@link state}. The timer keeps no process alive.
    */
   check(): Promise<void>;
   /**
-   * Stops the check's retries. The connection to OpenBao stays open: settlements still in flight
+   * Stops the checks. The connection to OpenBao stays open: settlements still in flight
    * at shutdown sign through it while the service drains.
    */
   close(): void;
@@ -95,7 +88,7 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
   let token: { value: string; expiresAt: number } | undefined;
   let login: Promise<void> | undefined;
   let state: SignerState = "unchecked";
-  let retry: NodeJS.Timeout | undefined;
+  let nextCheck: NodeJS.Timeout | undefined;
   let closed = false;
 
   async function logIn(): Promise<void> {
@@ -137,15 +130,12 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
   async function check(): Promise<void> {
     try {
       await signatureOf(CHECK_HASH);
+      if (state !== "ok") logger.info("signer_checked", { network, address });
+      state = "ok";
     } catch (error) {
       failed("check", error);
-      const reason = error instanceof SignerError ? error.reason : "error";
-      if (!closed && CHECK_RETRIES_ON.includes(reason))
-        retry = setTimeout(check, opts.checkRetryMs ?? CHECK_RETRY_MS).unref();
-      return;
     }
-    state = "ok";
-    logger.info("signer_checked", { network, address });
+    if (!closed) nextCheck = setTimeout(check, opts.checkEveryMs ?? CHECK_EVERY_MS).unref();
   }
 
   return {
@@ -197,7 +187,7 @@ export function openBaoSigner(opts: OpenBaoSignerOptions): OpenBaoSigner {
     check,
     close() {
       closed = true;
-      clearTimeout(retry);
+      clearTimeout(nextCheck);
     },
   };
 }

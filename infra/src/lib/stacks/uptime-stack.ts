@@ -43,11 +43,12 @@ export interface ProbeTarget {
 }
 
 /**
- * The targets. The portal backend's `/health` and each network's part of the router's answer
- * `{"ready": true}` when they can serve. The API hub's backend is read end to end through the
- * explorer's CloudFront distribution, at `/api/hub/me`: unauthenticated, it answers 200 with
- * `{"authenticated": false}`, while that distribution answers a path it doesn't route with a
- * redirect, or 200 or 403 with the explorer's HTML, so the status alone proves nothing.
+ * The targets. The portal backend's `/health` answers `{"ready": true}` when it can serve. Each
+ * network's part of the router's answers `{"ready": true, "signer": "ok"}`: a facilitator that
+ * can't sign can't settle, although its process is up. The API hub's backend is read end to end
+ * through the explorer's CloudFront distribution, at `/api/hub/me`: unauthenticated, it answers
+ * 200 with `{"authenticated": false}`, while that distribution answers a path it doesn't route
+ * with a redirect, or 200 or 403 with the explorer's HTML, so the status alone proves nothing.
  */
 export function probeTargets(config: EnvironmentConfig): readonly ProbeTarget[] {
   const n = names(config.envName);
@@ -57,7 +58,7 @@ export function probeTargets(config: EnvironmentConfig): readonly ProbeTarget[] 
       functionName: `${n.uptimeProbe}-${networkSuffix(network)}`,
       url: config.uptime.url,
       metric: "ready" as const,
-      expect: { ready: true },
+      expect: { ready: true, signer: "ok" },
       network,
       task: "0171",
     })),
