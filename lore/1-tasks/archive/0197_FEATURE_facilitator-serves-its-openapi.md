@@ -2,7 +2,7 @@
 id: "0197"
 title: "Let the API hub read the facilitator's OpenAPI document, and drop its hand copy"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 3
 related_adr: ["0016"]
@@ -23,6 +23,13 @@ history:
     note: >
       Started. The hub reads the document from this repository's `deploy/production` branch, so the
       facilitator and the router don't serve it.
+  - date: "2026-12-28"
+    status: completed
+    who: karolkow
+    note: >
+      The router serves the document (#409, #423, #424, live since the fourteenth deploy, #426), and
+      the hub's page reads it there (sorobanscan-api-portal#19, uploaded). Checked on production: the
+      page draws the document's six routes, and its download is byte for byte what the router answers.
 ---
 
 # Let the API hub read the facilitator's OpenAPI document, and drop its hand copy
@@ -62,8 +69,19 @@ hub reads it there.
 - [x] The document describes every public route, and a route added to the facilitator and left out of
       the document fails a test
 - [x] The router answers `GET /openapi.json` from its image, readable from any origin there only
-- [ ] The hub's reference page for x402 renders the document the public address serves, and nobody
+- [x] The hub's reference page for x402 renders the document the public address serves, and nobody
       copies it by hand
+
+## Design Decisions
+
+### Emerged
+
+1. **The hub's old address isn't redirected.** `/api/docs/x402/openapi.json` held the copy. The
+   redirect (soroban-block-explorer#851) was reverted before any release (#863): the address was a
+   month old and no program fetched it regularly. The file was deleted from the hub's bucket, so the
+   address opens the site's HTML page.
+2. **The hub's tests use a short fixture, not a copy of the document.** The test that held the quick
+   start's paths against the copy went with it: it compared them with an old document.
 
 ## Out of scope
 
