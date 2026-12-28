@@ -396,11 +396,11 @@ One request or one stop must never outlast the layer in front of it:
     `ExecStop`, so the facilitator drains with its full grace instead of `dockerd`'s 15 s, and
     starts them again afterwards.
   - **Ubuntu's automatic updates restart none of our units** (task 0213). After an upgrade,
-    `needrestart` restarts each service that still uses an old library, one `systemctl` job per
-    unit in name order, so Postgres and OpenBao stopped before the facilitator: `After=` orders
-    only units whose jobs exist together, as at a reboot. The playbook's
+    `needrestart` restarts the services that still use an old library (Docker is not among them),
+    one `systemctl` job per unit in name order, so Postgres and OpenBao stopped before the
+    facilitator: `After=` orders only units whose jobs exist together, as at a reboot. The playbook's
     `/etc/needrestart/conf.d/x402.conf` takes `x402*` out, so the library reaches the units'
-    `docker compose` processes at their next restart. `Requires=` on the database would order that
+    `docker compose` processes at their next restart. `Requires=` on the database would order its
     stop, but each such update would still stop payments, and a database's crash would restart
     the facilitator.
   - Production deploys on a push to `deploy/production` unless only `lore/**`, `docs/**`,

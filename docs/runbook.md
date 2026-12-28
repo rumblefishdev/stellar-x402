@@ -31,6 +31,7 @@ portal's backend, below).
 | `/run/x402/openbao/`                       | the decrypted seal key; the recovery key for a moment (tmpfs)                                              |
 | `/usr/local/libexec/x402/`                 | the units' scripts (`deploy/libexec`)                                                                      |
 | `/etc/systemd/system/x402*`                | the units (`deploy/systemd`)                                                                               |
+| `/etc/needrestart/conf.d/x402.conf`        | keeps Ubuntu's updates from restarting the units (Reboots and Docker upgrades)                             |
 | `/etc/x402/`                               | the CloudWatch agent's config, the rotation's, the helper's ARNs, the Storage Box's pinned host key        |
 | `/srv/x402/backup/creds/*.cred`            | the backup jobs' credentials, decrypted by the snapshot script on the host, not for a container            |
 | `/run/x402/backup/`                        | the snapshot job's decrypted files (tmpfs), removed when it ends, or by the next run after a kill          |
@@ -598,13 +599,13 @@ static and every `/settle` fails.
 cd /srv/x402/openbao && sudo docker compose exec -T openbao bao status
 ```
 
-**Ubuntu's automatic updates** restart no `x402*` unit. After an upgrade, `needrestart` restarts
-the services that still use an old library; `/etc/needrestart/conf.d/x402.conf`, from the
-playbook, takes ours out. Before it, such an update stopped every unit at once, Postgres and
-OpenBao ahead of the facilitator (task 0213). Our units' `docker compose` processes keep the old
-library until their next restart; the containers have libraries of their own. containerd still
-restarts, and containers run on through it. What an update left alone is under `Service restarts
-being deferred` in `/var/log/unattended-upgrades/unattended-upgrades-dpkg.log`.
+**Ubuntu's automatic updates** restart no `x402*` unit. After an upgrade, `needrestart` restarts the
+services that still use an old library; `/etc/needrestart/conf.d/x402.conf`, from the playbook,
+takes ours out. Before it, the update of 2026-12-25 stopped every unit at once, Postgres and OpenBao
+ahead of the facilitator (task 0213). Our units' `docker compose` processes keep the old library
+until their next restart; the containers have libraries of their own. containerd still restarts, and
+containers run on through it. What an update left alone is under `Service restarts being deferred`
+in `/var/log/unattended-upgrades/unattended-upgrades-dpkg.log`.
 
 ## The watchdog
 

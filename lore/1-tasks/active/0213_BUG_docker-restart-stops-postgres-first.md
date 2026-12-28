@@ -92,7 +92,7 @@ order in `After=` holds at a reboot, where all the jobs are made together.
 Postgres gets its shutdown request at .310, the facilitator logs `shutdown_started` at .318 and
 then `lease_release_failed`. These are the only two days with `lease_release_failed` in the 45
 days before 2026-12-28. needrestart's log names a third restart of our units, on 2026-11-13 at
-06:35 UTC.
+06:35 UTC; in what order they stopped then was not checked.
 
 No alarm fired on 2026-12-25: the outage was shorter than their thresholds.
 
@@ -120,7 +120,8 @@ stopping first and the tunnel last, after both facilitators.
 The first option removes the restart itself and leaves ADR 0011's `Wants=` as it is.
 
 - Tell needrestart to leave `x402*` units alone: one file in `/etc/needrestart/conf.d/`, installed
-  by this repository's playbook. An update then waits for the next deploy or reboot.
+  by this repository's playbook. An update then waits for each unit's next restart:
+  a deploy for the facilitator, the router and the portal, a reboot for the others.
   The file's one line: `$nrconf{override_rc}{qr(^x402)} = 0;`
 - Or make a restart of the database also stop the facilitator first (`Requires=` in place of
   `Wants=`). ADR 0011 chose `Wants=` on purpose, and each update would still stop payments.
@@ -135,7 +136,8 @@ and neither names this third case.
 - [x] What restarted the containers is named, with its journal lines.
 - [x] needrestart's part is confirmed on the server.
 - [ ] An automatic update that touches a library our units use leaves every `x402*` unit running.
-      Checked on the server after the playbook run: needrestart's log lists them as deferred.
+      Checked on the server after the first such update that follows the playbook run: needrestart's
+      log lists them as deferred.
 - [x] The runbook and ADR 0011 name this case.
 
 ## Notes
