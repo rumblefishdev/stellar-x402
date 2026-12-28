@@ -51,7 +51,11 @@ export function failureReason(failure: EndpointFailure | { error: unknown }): st
   if ("answer" in failure) return UNEXPECTED_VERIFY_ERROR;
   const { error } = failure;
   if (error instanceof UpstreamTimeoutError || error instanceof RpcTimeoutError) return "timeout";
-  return error instanceof Error ? `error:${error.name}` : "error";
+  // What the SDK throws: an HTTP failure carries its response, a JSON-RPC error is a plain object.
+  const { response, code } = (error ?? {}) as { response?: { status: number }; code?: unknown };
+  if (response) return `http:${response.status}`;
+  if (error instanceof Error) return `error:${error.name}`;
+  return typeof code === "number" ? `rpc:${code}` : "error";
 }
 
 /**
