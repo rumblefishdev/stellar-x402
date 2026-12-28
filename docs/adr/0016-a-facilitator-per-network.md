@@ -84,7 +84,7 @@ path only.
   - It stops as a facilitator stops (ADR 0011): from the signal a new `/settle` gets a 503
     `shutting_down`, the settles in flight get their answers, and then it closes.
   - It refuses to start when the default network isn't in its table.
-  - It holds no key and no state.
+  - It holds no key and stores nothing: each network's last `/supported` answer is only in memory.
   - It answers `GET /openapi.json` itself, with `apps/router/openapi.json` from its image, to
     any origin, so the API hub's page can read it (task 0197).
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,

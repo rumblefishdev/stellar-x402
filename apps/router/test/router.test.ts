@@ -706,6 +706,37 @@ describe("10. /supported merges every network's answer", () => {
     expect(after.signers).toEqual({ [TESTNET]: ["GNEWSIGNER"], [PUBNET]: ["GPUBNETSIGNER"] });
   });
 
+  // Each way a facilitator can be silent, on each network, and for more than one seller.
+  const silences: Record<string, (res: http.ServerResponse) => void> = {
+    "a 500": (res) => json(res, 500, { error: "internal_error" }),
+    "a 503": (res) => json(res, 503, { error: "not_ready" }),
+    "a page that isn't JSON": (res) => res.writeHead(200).end("<html></html>"),
+    "a cut connection": (res) => res.destroy(),
+  };
+  for (const [silence, answerSilence] of Object.entries(silences)) {
+    for (const silent of [TESTNET, PUBNET]) {
+      it(`answers the last answer of ${silent} to every seller while it gives ${silence}`, async () => {
+        let isSilent = false;
+        const start = (network: string, supported: unknown) =>
+          startFake((_req, res) =>
+            isSilent && network === silent ? answerSilence(res) : json(res, 200, supported),
+          );
+        const testnet = await start(TESTNET, supportedT);
+        const pubnet = await start(PUBNET, supportedP);
+        const router = await startRouter({ [TESTNET]: testnet.url, [PUBNET]: pubnet.url });
+        const before = parse(await send(router, "GET", "/supported"));
+
+        isSilent = true;
+        const first = await send(router, "GET", "/supported");
+        const second = await send(router, "GET", "/supported");
+
+        expect([first.status, second.status]).toEqual([200, 200]);
+        expect(parse(first)).toEqual(before);
+        expect(parse(second)).toEqual(before);
+      });
+    }
+  }
+
   it("knows each network from the read at its start, before any seller asks", async () => {
     const testnet = await startFake((_req, res) => json(res, 200, supportedT));
     const pubnet = await startFake((_req, res) => json(res, 200, supportedP));

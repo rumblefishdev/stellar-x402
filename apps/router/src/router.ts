@@ -53,7 +53,7 @@ export interface Router {
    */
   stop(): Promise<void>;
   /**
-   * Asks every network what it supports and keeps each answer. Called once at the start, so a
+   * Asks every network what it supports and keeps each answer. Also called at the start, so a
    * network that goes down before any seller asked is known too.
    */
   readSupported(): Promise<void>;
