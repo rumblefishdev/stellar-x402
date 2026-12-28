@@ -80,8 +80,8 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 
 4. **Fixes to Node 22 only, no new major.** Dependabot takes the highest tag, so it would offer
    `node:26-slim` and never the fixes to 22. Node 22 ends on 2027-04-30, so 0216 moves to 24 before.
-5. **One pull request for each image we run, majors included.** They restart different services, so a
-   hard one must not hold back a fix to another. cloudflared numbers its versions by year, so without
+5. **One pull request for each image we run, majors included.** A hard one, the database's for
+   example, must not hold back a fix to another. cloudflared numbers its versions by year, so without
    majors its updates would stop each January.
 6. **`develop` as the default branch, for the team to decide.** Dependabot reads its file only from
    the default branch, `main`, which gets code only at a milestone. 0026 left the same setting open.

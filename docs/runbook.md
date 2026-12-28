@@ -456,9 +456,17 @@ request to `develop` for each. Merging it restarts nothing.
 1. Read the release notes between the two versions.
 2. Dependabot raises the compose files only. On its branch, raise the same version and digest where
    else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. CI then tests the new one.
-3. After the merge it reaches the server as any change under `deploy/` (The playbook): the playbook
-   copies the compose file, and the image changes at that unit's next restart, a reboot's included.
-   So plan the restart with the playbook's run.
+   Not so for Prometheus: `ci.yml` checks the rules with the monitoring VM's version, so raise it
+   there, and in the rule tests, only together with the VM's.
+3. After the merge it reaches the server as any change under `deploy/` (The playbook). The playbook
+   itself restarts the metrics agent, so Prometheus and node-exporter change during its run. The
+   other three change at their unit's next restart, a reboot's included: plan that restart with the
+   playbook's run.
+4. After OpenBao's: raise `openbao_version` in the backup secret, which the restore drill compares,
+   and run the drill (OpenBao snapshots).
+
+How OpenBao's and the database's own upgrades go, and what `/settle` does meanwhile, isn't written
+yet (the end of this runbook): settle that before merging one of theirs.
 
 ### A refused image
 

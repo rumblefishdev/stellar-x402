@@ -35,8 +35,8 @@ updates:
       prefix: build(deps)
 
   # The images we only run (task 0215): Postgres with pgvector, OpenBao, cloudflared, Prometheus and
-  # node-exporter. One pull request for each image, in every compose file that names it, since each
-  # restarts a service of its own. Majors too. How to finish and deploy one: runbook, "A new version
+  # node-exporter. One pull request for each image, in every compose file that names it, so a hard
+  # one doesn't hold back a fix to another. Majors too. How to finish and deploy one: runbook, "A new version
   # of an image we run".
   - package-ecosystem: docker-compose
     directories:
