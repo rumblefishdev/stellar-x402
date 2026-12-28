@@ -10,6 +10,7 @@ import { copied } from "./rendered-playbook.js";
 const DEPLOY = fileURLToPath(new URL("..", import.meta.url));
 
 const NEEDRESTART = `
+  use strict;
   our %nrconf = (override_rc => { qr(^docker) => 0 });
   my $conf = shift;
   eval do { local (@ARGV, $/) = $conf; <> };
