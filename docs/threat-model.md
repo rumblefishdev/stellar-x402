@@ -863,8 +863,9 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
 Scope: the router on the facilitator's one address ([ADR 0016](adr/0016-a-facilitator-per-network.md),
 `apps/router`). It reads the network from each `/verify`, `/settle`, `/links/challenge` and
 `/links/proof` body and forwards the request to that network's facilitator, and it answers
-`/supported` and `/health` for every network. It holds no signing key, no database and no state,
-but every request to both networks passes through it in plaintext.
+`/supported` and `/health` for every network. It holds no signing key and no database, and in memory
+only each network's last `/supported` answer, which is public, but every request to both networks
+passes through it in plaintext.
 
 ### Threats
 

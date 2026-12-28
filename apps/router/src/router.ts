@@ -7,7 +7,7 @@ import { createProxyServer } from "httpxy";
  * `/settle` to the facilitator of the network their payment requirements name, and `/discovery/*`
  * to the network the query names, or the default one. `/links/challenge` and `/links/proof` go to
  * the network their body's `network` names (task 0015 slice 5). `/health` and `/supported` answer for every
- * network at once. It holds no key and no state, settles nothing and never retries: a payment
+ * network at once. It holds no key, settles nothing and never retries: a payment
  * reaches at most one facilitator, once. A payment it can't read a network from goes to the default network's
  * facilitator, which answers it as it answers any malformed request.
  */
@@ -52,6 +52,11 @@ export interface Router {
    * `shutting_down`, the settles in flight get their answers, and then the server closes.
    */
   stop(): Promise<void>;
+  /**
+   * Asks every network what it supports and keeps each answer. Also called at the start, so a
+   * network that goes down before any seller asked is known too.
+   */
+  readSupported(): Promise<void>;
 }
 
 export function createRouter({ networks, defaultNetwork, openapi }: RouterOptions): Router {
@@ -172,27 +177,35 @@ export function createRouter({ networks, defaultNetwork, openapi }: RouterOption
     sendJson(res, own?.ready === true ? 200 : 503, body);
   }
 
-  async function mergedSupported(res: http.ServerResponse): Promise<void> {
-    const supported = new Map<string, Supported>();
+  // Each network's last answer to `/supported`. What a network settles doesn't change while it is
+  // down, and a seller on the other network needs the list to start.
+  const lastSupported = new Map<string, Supported>();
+
+  async function readSupported(): Promise<void> {
     await Promise.all(
       Object.entries(networks).map(async ([network, base]) => {
         try {
-          supported.set(network, (await ask(`${base}/supported`)) as Supported);
+          lastSupported.set(network, (await ask(`${base}/supported`)) as Supported);
         } catch (error) {
           log("warn", "supported_unavailable", { network, error: withCause(error) });
         }
       }),
     );
-    if (supported.size < Object.keys(networks).length) {
-      // A seller's server asks once, at its start, and refuses to start without a network it sells
-      // on: a list short of one network would stand there as the truth, an error is asked again.
+  }
+
+  async function mergedSupported(res: http.ServerResponse): Promise<void> {
+    await readSupported();
+    if (lastSupported.size < Object.keys(networks).length) {
+      // A network that has not answered since the router started. A seller's server asks once, at
+      // its start: a list short of one network would stand there as the truth, an error is asked
+      // again.
       res.setHeader("Retry-After", `${RETRY_AFTER_S}`);
       return sendJson(res, 503, { error: "facilitator_unavailable" });
     }
     const kinds: unknown[] = [];
     const extensions = new Set<string>();
     const signers: Record<string, string[]> = {};
-    for (const [network, answer] of supported) {
+    for (const [network, answer] of lastSupported) {
       kinds.push(...(answer.kinds ?? []));
       for (const extension of answer.extensions ?? []) extensions.add(extension);
       // Each network's own fee account under its own id, not the facilitator's `stellar:*`.
@@ -210,7 +223,7 @@ export function createRouter({ networks, defaultNetwork, openapi }: RouterOption
     clearTimeout(cut);
   }
 
-  return { server, stop };
+  return { server, stop, readSupported };
 }
 
 /** A facilitator's refusal of a network it doesn't serve (`invalid_network`), per route. */

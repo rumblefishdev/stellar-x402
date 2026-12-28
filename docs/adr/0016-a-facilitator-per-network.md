@@ -53,12 +53,14 @@ path only.
   - It passes `CF-Connecting-IP` on unchanged, so the IP limiter keys on the client, not on the
     router (task 0023).
   - `GET /supported` asks every network on each request and merges the answers into one list,
-    with each network's fee account under its own key (`stellar:testnet`, `stellar:pubnet`). It
-    keeps no earlier answer: while any network's facilitator doesn't answer, it is a 503 with
-    `Retry-After`, never a list short of a network. A seller's server reads the list once and
-    would keep a short one as the truth; an error it asks again. The cost: while one network is
-    down, a seller's server that starts answers its paid routes with an error, whichever
-    network it sells on, until both answer.
+    with each network's fee account under its own key (`stellar:testnet`, `stellar:pubnet`). For a
+    network that doesn't answer it gives that network's last answer, kept in memory (amended
+    2026-12-28, task 0195). The list says what a network settles, not whether it is up, which is
+    `/health`'s. Until then the router kept none and answered 503: with testnet stopped, the
+    explorer's API on mainnet answered 500 on its paid routes, as each new process of it reads the
+    list first. The router also reads the list at its own start. Until every network has answered
+    once since then, it is a 503 with `Retry-After`, never a list short of a network: a seller's
+    server reads the list once and would keep a short one as the truth; an error it asks again.
   - `/links/challenge` and `/links/proof` (added 2026-12-21, task 0015 slice 5) go to the
     facilitator of the network their body's `network` names, where that network's links live
     (ADR 0018). A body naming none goes to the default network's facilitator, which refuses it;
@@ -82,7 +84,7 @@ path only.
   - It stops as a facilitator stops (ADR 0011): from the signal a new `/settle` gets a 503
     `shutting_down`, the settles in flight get their answers, and then it closes.
   - It refuses to start when the default network isn't in its table.
-  - It holds no key and no state.
+  - It holds no key and stores nothing: each network's last `/supported` answer is only in memory.
   - It answers `GET /openapi.json` itself, with `apps/router/openapi.json` from its image, to
     any origin, so the API hub's page can read it (task 0197).
 - **A PostgreSQL server per network.** Each network has its own Postgres container, volume,

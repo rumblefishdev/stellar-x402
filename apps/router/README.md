@@ -21,9 +21,10 @@ the router sends each request to the right one:
   `/health` under `networks`; 200 when the default network is ready, 503 otherwise. A network
   that doesn't answer shows `ready: false` and `error: "unreachable"`; the cause is in the log.
 - `GET /supported`: every network's answer merged into one, each network's fee account under its
-  own id. The router keeps no earlier answer: while any network's facilitator doesn't answer, 503
-  `facilitator_unavailable` with `Retry-After: 5`, never a list short of a network, which a
-  seller's server would take as the truth at its start.
+  own id. A network that doesn't answer keeps its last answer in the list, so a seller on the other
+  network starts. The router reads them once at its start too. Until every network has answered
+  once since then, 503 `facilitator_unavailable` with `Retry-After: 5`, never a list short of a
+  network, which a seller's server would take as the truth at its start.
 - `GET /openapi.json`: the API's description ([`openapi.json`](openapi.json), copied into the
   router's image), readable from any origin, with no facilitator asked. The API hub's reference page
   reads it (task 0197).
