@@ -246,11 +246,12 @@ describe("the workflows", () => {
     expect(facilitators).toContain("secrets: inherit\n");
   });
 
-  test("both images start from the same pinned base", () => {
+  test("the three images start from the same pinned base", () => {
     const base = (path: string) =>
-      read(path).match(/^ARG NODE_IMAGE=(.*@sha256:[0-9a-f]{64})$/m)?.[1];
+      read(path).match(/^FROM (node:.*@sha256:[0-9a-f]{64}) AS base$/m)?.[1];
     expect(base("../apps/portal/Dockerfile")).toBeDefined();
     expect(base("../apps/portal/Dockerfile")).toBe(base("../apps/facilitator/Dockerfile"));
+    expect(base("../apps/router/Dockerfile")).toBe(base("../apps/facilitator/Dockerfile"));
   });
 });
 
