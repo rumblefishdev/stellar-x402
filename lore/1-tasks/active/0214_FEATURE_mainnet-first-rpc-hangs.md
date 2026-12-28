@@ -2,8 +2,8 @@
 id: "0214"
 title: "Mainnet's first RPC provider hangs dozens of times a day: choose which one goes first"
 type: FEATURE
-status: backlog
-owner:
+status: active
+owner: karolkow
 related_adr: ["0011"]
 related_tasks: ["0049", "0117", "0038", "0171"]
 tags: [facilitator, mainnet, rpc, priority-medium, effort-small, payments]
@@ -16,6 +16,10 @@ history:
     note: >
       Raised from the review of the alarms of 2026-12-24 to 2026-12-28. Checked against 0049 first:
       it shortens the wait on a hung provider and leaves the list's order as it is.
+  - date: "2026-12-28"
+    status: active
+    who: karolkow
+    note: "Started: the measurement on the server comes first, without waiting for 0049's pull request."
 ---
 
 # Mainnet's first RPC provider hangs dozens of times a day
