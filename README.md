@@ -6,17 +6,17 @@ package.
 
 Status: live on Stellar testnet at `https://x402-facilitator.sorobanscan.com`: `/verify` and
 `/settle` for the `exact` scheme with fees sponsored, and the Bazaar catalog under
-`/discovery/*`. Mainnet and the `upto` scheme are not live yet.
+`/discovery/*`. Mainnet settles for our own sellers only; the `upto` scheme is not live yet.
 
 ## Pay per request
 
 Two services we run sell data through this facilitator, one request at a time, to a caller with
-no API key and no account: the key this facilitator asks for is the seller's. It is a testnet preview: they take testnet USDC.
+no API key and no account: the key this facilitator asks for is the seller's.
 
 - **Prices API** (`prices-api.sorobanscan.com/x402/v1/…`): an asset's price for 0.001 USDC, its
-  candles or a batch of prices for 0.005; XLM and USDC only.
+  candles or a batch of prices for 0.005. It takes mainnet USDC: real money.
 - **SorobanScan** (`api-testnet.sorobanscan.com/x402/v1/…`): a transaction, a contract's events or
-  its interface, 0.001 each, from the explorer's testnet index.
+  its interface, 0.001 each, from the explorer's testnet index. It takes testnet USDC.
 
 To buy from them: [`examples/pay-per-request`](examples/pay-per-request) pays from a script, and
 [`apps/mcp-local`](apps/mcp-local) lets an agent (Claude Desktop, for one) find them in the

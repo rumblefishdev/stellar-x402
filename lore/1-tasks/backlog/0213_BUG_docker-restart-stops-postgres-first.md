@@ -1,0 +1,131 @@
+---
+id: "0213"
+title: "Ubuntu's automatic updates restart our services and stop Postgres before the facilitator drains"
+type: BUG
+status: backlog
+owner:
+related_adr: ["0011"]
+related_tasks: ["0026", "0139", "0166"]
+tags: [facilitator, deploy, operations, priority-high, effort-small, platform]
+links:
+  - ../../../docs/runbook.md
+history:
+  - date: "2026-12-28"
+    status: backlog
+    who: karolkow
+    note: >
+      Raised from the review of the alarms of 2026-12-24 to 2026-12-28: every x402 container
+      stopped at once on 2026-12-25 07:00:16 UTC, with no deploy, no reboot and no alarm.
+  - date: "2026-12-28"
+    status: backlog
+    who: karolkow
+    note: >
+      The server's journal names the daily apt upgrade as the start of it. Docker itself was not
+      restarted. The same happened on 2026-12-09.
+  - date: "2026-12-28"
+    status: backlog
+    who: karolkow
+    note: >
+      The update was libc6, from apt's history. The choice of the fix is left to this task.
+---
+
+# Automatic updates restart our services and stop Postgres before the facilitator drains
+
+## Summary
+
+On 2026-12-25 at 07:00:16 UTC the x402 containers on the server stopped and started again. The
+databases got their stop signal before the facilitators did, so the drain ran without a store. No
+payment was in flight. With one in flight, the facilitator could not have written its outcome.
+It came from Ubuntu's daily security upgrade, and it had happened on 2026-12-09 too. Keep that
+upgrade from restarting our services, or make the stop order hold when it does.
+
+## Context
+
+What the runbook promises ("Reboots and Docker upgrades"): the facilitator stops first and drains
+for up to 180 s while Postgres, the tunnel and OpenBao are still up.
+
+What the logs in `/x402/production/app` show, all UTC:
+
+| Time | What happened |
+| --- | --- |
+| 07:00:16.061 and .067 | both Postgres containers receive a fast shutdown request |
+| 07:00:16.063 and .070 | both facilitators log `store_connection_error` |
+| 07:00:16.105 | OpenBao is sealed |
+| 07:00:16.177 | both facilitators log `shutdown_started`, about 0.1 s after the databases |
+| 07:00:16.213 and .441 | `lease_release_failed` on mainnet and testnet: the store is gone |
+| 07:00:21.007 and 24.465 | testnet, then mainnet, listens again |
+| 07:00:44.470 | mainnet acquires its channel lease, 28 s after the stop |
+
+**What started it.** The server's journal for 2026-12-25, UTC:
+
+| Time | Line |
+| --- | --- |
+| 06:59:57 | `Starting apt-daily-upgrade.service` |
+| 07:00:11 to 07:00:15 | apt's history: `libc6` 2.39-0ubuntu8.13 to 2.39-0ubuntu8.14 |
+| 07:00:15 | `Stopping containerd.service`, then started again |
+| 07:00:16 | containers begin to exit |
+| 07:00:20 | `Finished apt-daily-upgrade.service` |
+
+- `dockerd` kept its process id through the whole window, so Docker did not restart, and
+  `PartOf=docker.service` played no part. Not a reboot (`node_boot_time_seconds` did not change)
+  and not a deploy.
+- A restart of containerd alone does not stop containers. Something restarted our units.
+- Derived, not yet confirmed on the server: `needrestart`, which Ubuntu runs after an upgrade,
+  restarts the services that still use an old library. Its default configuration leaves out
+  `docker` and leaves in containerd and every `x402*` unit, which is what happened.
+
+**Why the order did not hold** (derived from the sources of needrestart 3.6 and systemd 255).
+needrestart sorts the units by name and passes them to one `systemctl restart`. `systemctl` asks
+for each unit in its own call, and `x402-db-*` sorts before `x402@*`. A stop waits only for units
+that already have a job, so the database's stop starts before the facilitator's job exists. The
+order in `After=` holds at a reboot, where all the jobs are made together.
+
+**It is not the first time.** On 2026-12-09 at 06:46:51 UTC testnet shows the same picture:
+Postgres gets its shutdown request at .310, the facilitator logs `shutdown_started` at .318 and
+then `lease_release_failed`. These are the only two days with `lease_release_failed` in the 45
+days before 2026-12-28.
+
+No alarm fired on 2026-12-25: the outage was shorter than their thresholds.
+
+## Implementation Plan
+
+### Step 1: Confirm needrestart, on the server, read only
+
+```sh
+sudo journalctl --no-pager --since "2026-12-25 07:00:10 UTC" --until "2026-12-25 07:00:25 UTC" | grep -E "systemd\[1\].*x402"
+dpkg -l needrestart | tail -1
+sudo grep -A3 'Restarting services' /var/log/unattended-upgrades/unattended-upgrades-dpkg.log
+```
+
+needrestart prints its `systemctl restart …` line into that last file. A line that names
+`containerd.service` and the `x402` units confirms it.
+
+### Step 2: Choose the fix (open)
+
+The owner decides when the task starts. The first option is the recommended one: it removes the
+restart itself and leaves ADR 0011 as it is.
+
+- Tell needrestart to leave `x402*` units alone: one file in `/etc/needrestart/conf.d/`, installed
+  by this repository's playbook. An update then waits for the next deploy or reboot.
+  The file's one line: `$nrconf{override_rc}{qr(^x402)} = 0;`
+- Or make a restart of the database also stop the facilitator first (`Requires=` in place of
+  `Wants=`). ADR 0011 chose `Wants=` on purpose, and each update would still stop payments.
+
+### Step 3: Correct the docs
+
+The runbook's "Reboots and Docker upgrades" and ADR 0011 describe a reboot and a Docker upgrade,
+and neither names this third case.
+
+## Acceptance Criteria
+
+- [x] What restarted the containers is named, with its journal lines.
+- [ ] needrestart's part is confirmed on the server.
+- [ ] An automatic update that touches a library our units use either leaves them running, or each
+      facilitator logs `shutdown_drained` before its Postgres logs the shutdown request.
+- [ ] The runbook and ADR 0011 name this case.
+
+## Notes
+
+- 0166 covers a pending reboot, not a restart of services by an update.
+- With `x402*` left alone, an updated library reaches our units' `docker compose` process only at
+  their next restart. The containers carry their own libraries.

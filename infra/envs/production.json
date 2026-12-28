@@ -28,11 +28,6 @@
       },
       "targets": [
         {
-          "name": "prices",
-          "url": "https://prices-api.sorobanscan.com/x402/v1/assets/native/price",
-          "payTo": "GCH5WHIRNCHA2J23YDM2O2SYDBCAHUJ6YKTLM74FEI7DV4IOJR4N5WEN"
-        },
-        {
           "name": "sorobanscan",
           "url": "https://api-testnet.sorobanscan.com/x402/v1/transactions/0000000000000000000000000000000000000000000000000000000000000000",
           "payTo": "GAE63ENKLHRYHJP4V3PYYSPIAKW7DLZ3JOYGS6TQSSJGDH5MGQFVZFVC"
