@@ -2,8 +2,8 @@
 id: "0213"
 title: "Ubuntu's automatic updates restart our services and stop Postgres before the facilitator drains"
 type: BUG
-status: backlog
-owner:
+status: active
+owner: karolkow
 related_adr: ["0011"]
 related_tasks: ["0026", "0139", "0166"]
 tags: [facilitator, deploy, operations, priority-high, effort-small, platform]
@@ -27,6 +27,10 @@ history:
     who: karolkow
     note: >
       The update was libc6, from apt's history. The choice of the fix is left to this task.
+  - date: "2026-12-28"
+    status: active
+    who: karolkow
+    note: "Activated."
 ---
 
 # Automatic updates restart our services and stop Postgres before the facilitator drains
