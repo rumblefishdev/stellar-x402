@@ -1510,7 +1510,7 @@
           "signer": {
             "type": "string",
             "enum": ["unchecked", "ok", "failed"],
-            "description": "Whether the instance's signing key works, from its last signature.",
+            "description": "Whether the instance's signing key works, from its last signature or check.",
             "example": "ok"
           },
           "listed": {
@@ -1543,7 +1543,7 @@
           "signer": {
             "type": "string",
             "enum": ["unchecked", "ok", "failed"],
-            "description": "Whether the instance's signing key works, from its last signature.",
+            "description": "Whether the instance's signing key works, from its last signature or check.",
             "example": "ok"
           },
           "listed": {

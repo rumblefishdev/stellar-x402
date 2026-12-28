@@ -238,8 +238,8 @@ of the probe per network (lore 0171), when `ready` got its network; from then on
 ### uptime
 
 One network's facilitator was not ready to settle for 7 minutes in a row; the alarm's name ends in
-the network. Both at once point at what they share: the router, the tunnel or Cloudflare. A
-deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
+the network. Both at once point at what they share: OpenBao, the router, the tunnel or
+Cloudflare. A deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
    `"ready": false` under the network points at its facilitator (down, shutting down or without its
@@ -257,12 +257,13 @@ deploy's usual downtime stays under that. Missing points count as down, so a pro
 
 One network's facilitator was not ready in 10 of the last 30 minutes without a 7-minute run of
 downtime: it keeps going down and coming back. Usually a crash loop that restarts fast enough to pass the
-probe now and then, a lease that moves, or a tunnel that drops.
+probe now and then, a lease that moves, a signer that fails now and then, or a tunnel that drops.
 
-1. The restarts and how each ended: the `facilitator_failures_total` and `watchdog_restarts_total`
+1. `signer_failed` in the facilitator's log points at OpenBao: [signer-failures](#signer-failures).
+2. The restarts and how each ended: the `facilitator_failures_total` and `watchdog_restarts_total`
    lines in `/var/log/x402/host/metrics.log`; the [watchdog](runbook.md#the-watchdog) section
    says where the reason is logged.
-2. Then `/var/log/x402/production/cloudflared.log`.
+3. Then `/var/log/x402/production/cloudflared.log`.
 
 ### portal-uptime
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -207,7 +208,9 @@ describe("openBaoSigner", () => {
     expect(signer.state()).toBe("unchecked");
     await signer.check();
     expect(signer.state()).toBe("ok");
-    expect(fake.signs).toHaveLength(1);
+    // The theft procedure in docs/runbook.md finds these signatures in the audit log by this text.
+    const text = createHash("sha256").update("stellar-x402 signer check").digest();
+    expect(fake.signs.map(({ input }) => input)).toEqual([text]);
 
     fake.key = OTHER;
     await signer.check();
@@ -251,6 +254,31 @@ describe("openBaoSigner", () => {
 
     fake.status = undefined;
     await vi.waitFor(() => expect(signer.state()).toBe("ok"));
+    signer.close();
+  });
+
+  it("logs when signing works again after a failed check", async () => {
+    const fake = await started();
+    const { signer, logs } = setup(fake, undefined, 5);
+    await signer.check();
+    fake.status = 503;
+    await vi.waitFor(() => expect(signer.state()).toBe("failed"));
+    fake.status = undefined;
+    await vi.waitFor(() => expect(signer.state()).toBe("ok"));
+    signer.close();
+    expect(logs.filter(({ event }) => event === "signer_checked")).toHaveLength(2);
+  });
+
+  it("checks again while OpenBao's socket is missing", async () => {
+    const fake = await started();
+    const socketPath = join(tmpdir(), "no-such-openbao.sock");
+    const { signer, metrics } = setup({ ...fake, socketPath }, undefined, 5);
+    await signer.check();
+    await vi.waitFor(() =>
+      expect(
+        metrics.value("signer_failures_total", { reason: "unreachable", step: "check" }),
+      ).toBeGreaterThanOrEqual(3),
+    );
     signer.close();
   });
 

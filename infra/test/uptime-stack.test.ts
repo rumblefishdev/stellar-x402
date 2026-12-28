@@ -14,22 +14,12 @@ const URL = "https://x402-facilitator.sorobanscan.com/health";
 const PORTAL_URL = "https://x402-portal.sorobanscan.com/health";
 const HUB_URL = "https://sorobanscan.com/api/hub/me";
 
+const SETTLES = { ready: true, signer: "ok" };
+
 /** Each probe's function name, URL, metric, the fields a ready answer holds, and its network. */
 const PROBES = [
-  [
-    "x402-production-uptime-probe-testnet",
-    URL,
-    "ready",
-    { ready: true, signer: "ok" },
-    "stellar:testnet",
-  ],
-  [
-    "x402-production-uptime-probe-pubnet",
-    URL,
-    "ready",
-    { ready: true, signer: "ok" },
-    "stellar:pubnet",
-  ],
+  ["x402-production-uptime-probe-testnet", URL, "ready", SETTLES, "stellar:testnet"],
+  ["x402-production-uptime-probe-pubnet", URL, "ready", SETTLES, "stellar:pubnet"],
   ["x402-production-portal-uptime-probe", PORTAL_URL, "portal_ready", { ready: true }, undefined],
   ["x402-production-hub-uptime-probe", HUB_URL, "hub_ready", { authenticated: false }, undefined],
 ] as const;

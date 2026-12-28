@@ -166,7 +166,7 @@ export function createRouter({ networks, defaultNetwork, openapi }: RouterOption
     const networksBody = Object.fromEntries(answers);
     const own = networksBody[defaultNetwork] as Record<string, unknown> | undefined;
     // The default network's own fields on top, as one facilitator answers. Every network's answer
-    // under `networks`, where the uptime probes read `ready` and the conformance gate testnet's
+    // under `networks`, where the uptime probes read `ready` and `signer`, and the conformance gate testnet's
     // `commit`.
     const body = { ...own, network: defaultNetwork, networks: networksBody };
     sendJson(res, own?.ready === true ? 200 : 503, body);

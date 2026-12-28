@@ -25,7 +25,7 @@ function addUptimeAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwor
     missing: "breaching",
     description: {
       what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, it can't sign, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
-      next: `Open the URL: its body names each network's state under networks. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${suffix} (/var/log/x402/${suffix}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
+      next: `Open the URL: its body names each network's state; signer failed points at OpenBao. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${suffix} (/var/log/x402/${suffix}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",
     },
@@ -45,8 +45,8 @@ function addUptimeAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwor
     threshold: 1,
     missing: "breaching",
     description: {
-      what: `${network}'s facilitator was not ready to settle in ${t.uptimeFlapFailingMinutes} of the last ${t.uptimeFlapWindowMinutes} minutes, as the uptime probe reads ${c.uptime.url}: it keeps going down and coming back, a crash loop, a lease that moves, or a tunnel that drops. One deploy stays under this count.`,
-      next: `On the server: the restarts and how each ended in /var/log/x402/host/metrics.log (facilitator_failures_total, watchdog_restarts_total) and facilitator-failed's messages; then /var/log/x402/${c.envName}/cloudflared.log.`,
+      what: `${network}'s facilitator was not ready to settle in ${t.uptimeFlapFailingMinutes} of the last ${t.uptimeFlapWindowMinutes} minutes, as the uptime probe reads ${c.uptime.url}: it keeps going down and coming back, a crash loop, a lease that moves, a signer that fails now and then, or a tunnel that drops. One deploy stays under this count.`,
+      next: `Read signer in the URL's body: failed points at OpenBao. On the server: the restarts and how each ended in /var/log/x402/host/metrics.log (facilitator_failures_total, watchdog_restarts_total) and facilitator-failed's messages; then /var/log/x402/${c.envName}/cloudflared.log.`,
       noData:
         "A missing point counts as down, as for uptime, which fires too when the probe stops.",
     },

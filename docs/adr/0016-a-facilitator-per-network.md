@@ -69,7 +69,7 @@ path only.
     later change of its own (task 0171).
   - `GET /health` asks every network's facilitator and answers one body: the default network's
     own fields on top, as one facilitator answers them, and each network's state under `networks`,
-    where the uptime probe reads each network's `ready` (changed 2026-12-16, lore 0171); it is
+    where the uptime probe reads each network's `ready` (changed 2026-12-16, lore 0171) and `signer` (lore 0195); it is
     200 when the default network is ready and 503 otherwise.
   - A `/verify` or `/settle` body it can't read a network from (not JSON, compressed, naming
     none) goes unchanged to the default network's facilitator, which answers it as it answers

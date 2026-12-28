@@ -514,8 +514,9 @@ order:
   ```
 
   The server refuses a digest our workflow didn't sign, so one from before the check too (A refused
-  image, above). The older image's migrations are already applied, and every migration is
-  expand/contract, so it runs on the newer schema.
+  image, above). An image from before the repeated signer check (lore 0195) keeps a failed signature
+  until the next payment, and the uptime probe reads that as down. The older image's migrations are
+  already applied, and every migration is expand/contract, so it runs on the newer schema.
 
   `gh workflow run` and **Run workflow** need the workflow on the default branch, `main`, so `main`
   holds a stub of `deploy-production.yml` for that alone (#126). The form opens on `main`: choose
@@ -1393,8 +1394,10 @@ payment's deadline.
    | OpenBao's disk, with no break-in, and the restore failed                                                                                          | The server stays. OpenBao starts over with new volumes, as its "Setting it up" says (stop `x402-openbao`, `compose down`, the two volumes removed and made again): the failed restore's Raft data makes `init` refuse, and a running OpenBao keeps the old seal key, so the next restart can't unseal. Then OpenBao's steps 1–5 make a new `stellar-testnet` at version 1, with the two changes below; skip step 3.                                                                                                                                                                                     |
 
    The facilitator also signs a fixed value every minute, to check its key. In the audit log every
-   such signature has the same `input`. This prints that `input`, with an admin token in the
-   container (OpenBao, above); any other one outside the settle times isn't the facilitator's:
+   such signature has the same `input` and no `batch_input`; a line with `batch_input` isn't the
+   facilitator's, whatever its `input`, since OpenBao then signs only the batch. This prints that
+   `input`, with an admin token in the container (OpenBao, above); any other one outside the settle
+   times isn't the facilitator's:
 
    ```sh
    bao write -field=hash sys/audit-hash/file \
@@ -3438,7 +3441,8 @@ logged before, and a rollback to the old layout reads them again.
 
 ```sh
 # OpenBao, on the config with mainnet's listener: here, since `/settle` is down anyway, and before
-# the facilitator, whose start signs once, so its `signer` ok below shows that OpenBao signs.
+# the facilitator, which checks its signer from its start, so its `signer` ok below shows that
+# OpenBao signs.
 sudo systemctl restart x402-openbao
 sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao bao status'   # Sealed false, a few seconds after the start
 sudo sh -c 'cd /srv/x402/openbao && docker compose exec -T openbao test -S /run/openbao/pubnet/bao.sock' && echo ok
