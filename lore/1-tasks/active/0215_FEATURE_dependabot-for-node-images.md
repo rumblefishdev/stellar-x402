@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 owner: karolkow
 related_adr: ["0011"]
-related_tasks: ["0026", "0147", "0213"]
+related_tasks: ["0026", "0147", "0213", "0216"]
 tags: [facilitator, deploy, security, priority-medium, effort-small, platform]
 links:
   - ../../../.github/dependabot.yml
@@ -16,6 +16,12 @@ history:
     note: >
       Raised while closing 0213: Ubuntu's updates reach the server, not the inside of the
       containers, and nothing proposes a newer Node image for the ones we build.
+  - date: "2026-12-28"
+    status: active
+    who: karolkow
+    note: >
+      Decided: stay on Node 22 with fixes only (0216 moves to 24), watch the five images we only run
+      too, build all three images in CI, and propose develop as the default branch to the team.
 ---
 
 # Learn of a new Node base image through a Dependabot pull request
@@ -53,6 +59,41 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 
 ## Acceptance Criteria
 
-- [ ] A newer `node:22-slim` leads to one pull request to `develop` that raises all three Dockerfiles
+- [ ] (after Dependabot reads the file, decision 6) A newer `node:22-slim` leads to one pull request to `develop` that raises all three Dockerfiles
 - [ ] The three images still build in CI, and each still pins its base by digest
-- [ ] Whether the images we don't build are watched too is decided and recorded here
+- [x] Whether the images we don't build are watched too is decided and recorded here (decision 3)
+
+## Design Decisions
+
+### From Plan
+
+1. **The pin moves from an `ARG` into `FROM`.** 0026 was right: Dependabot reads an `ARG` only behind
+   its `docker_global_args` flag, added on 2026-12-22 (dependabot-core #17235), and the log of our run
+   that day doesn't list it.
+2. **One pull request for the three Dockerfiles:** one entry with three `directories` and
+   `group-by: dependency-name`, as GitHub's options reference says.
+3. **The five images we only run are watched too:** Postgres with pgvector, OpenBao, cloudflared,
+   Prometheus and node-exporter. On 2026-12-28 each was behind its newest release, OpenBao by two that
+   carry security fixes. A pull request restarts nothing; its deploy does.
+
+### Emerged
+
+4. **Fixes to Node 22 only, no new major.** Dependabot takes the highest tag, so it would offer
+   `node:26-slim` and never the fixes to 22. Node 22 ends on 2027-04-30, so 0216 moves to 24 before.
+5. **One pull request for each image we run, majors included.** They restart different services, so a
+   hard one must not hold back a fix to another. cloudflared numbers its versions by year, so without
+   majors its updates would stop each January.
+6. **`develop` as the default branch, for the team to decide.** Dependabot reads its file only from
+   the default branch, `main`, which gets code only at a milestone. 0026 left the same setting open.
+   Until it changes, or this file reaches `main`, these entries do nothing.
+7. **The Node pin stays old here,** so that Dependabot's first pull request raises it and shows that
+   the entry works.
+8. **CI builds the router's and the portal's images on every pull request.** Before, only the
+   facilitator's was built there, so a base that broke another one would have failed at its deploy.
+
+## Known limits
+
+- Dependabot raises only compose files and Dockerfiles. The same versions in `ci.yml` and in
+  `deploy/metrics/rules/*.test.yml` are raised by hand on its branch (runbook, "A new version of an
+  image we run").
+- Dependabot waits 3 days after a release and runs once a week, so a fix takes up to about 10 days.
