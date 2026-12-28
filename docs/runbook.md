@@ -598,6 +598,14 @@ static and every `/settle` fails.
 cd /srv/x402/openbao && sudo docker compose exec -T openbao bao status
 ```
 
+**Ubuntu's automatic updates** restart no `x402*` unit. After an upgrade, `needrestart` restarts
+the services that still use an old library; `/etc/needrestart/conf.d/x402.conf`, from the
+playbook, takes ours out. Before it, such an update stopped every unit at once, Postgres and
+OpenBao ahead of the facilitator (task 0213). Our units' `docker compose` processes keep the old
+library until their next restart; the containers have libraries of their own. containerd still
+restarts, and containers run on through it. What an update left alone is under `Service restarts
+being deferred` in `/var/log/unattended-upgrades/unattended-upgrades-dpkg.log`.
+
 ## The watchdog
 
 Every 30 s, while `x402@testnet` is active, it stops an `unhealthy` facilitator with a 10 s
