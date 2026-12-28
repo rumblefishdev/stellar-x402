@@ -442,6 +442,24 @@ at its start plus the budget, each with its own process's budget. Those buyers g
 it. Expect one round of such answers. No money moves for a closed claim: the store refuses its
 hash.
 
+### A new Node base
+
+Dependabot opens one pull request to `develop` that raises `node:22-slim` in the facilitator's, the
+router's and the portal's Dockerfile (`.github/dependabot.yml`). CI builds the three images. Merge
+it: the next promotion builds and deploys all three, so the router restarts too.
+
+### A new version of an image we run
+
+Postgres with pgvector, OpenBao, cloudflared, Prometheus and node-exporter: Dependabot opens a pull
+request to `develop` for each. Merging it restarts nothing.
+
+1. Read the release notes between the two versions.
+2. Dependabot raises the compose files only. On its branch, raise the same version and digest where
+   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. CI then tests the new one.
+3. After the merge it reaches the server as any change under `deploy/` (The playbook): the playbook
+   copies the compose file, and the image changes at that unit's next restart, a reboot's included.
+   So plan the restart with the playbook's run.
+
 ### A refused image
 
 This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
