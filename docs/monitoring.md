@@ -163,6 +163,10 @@ its own there, with a 200 or a 503: the status follows the default network. Its 
 `/aws/lambda/x402-production-uptime-probe-testnet`, or `-pubnet`, and each line says what it read
 (`reason`).
 
+The facilitator that checks its signer every minute (lore 0195) goes on both networks before the
+probe that reads `signer`: an older one keeps a failed signature until the next payment, and the
+probe would read that as down.
+
 The same code runs twice more, a function and a schedule each, so that one probe failing can't
 silence another (0106 decision 21). Each publishes 1 only for a 200 whose JSON holds what its
 target answers when it can serve (a network's own, also in the router's 503):

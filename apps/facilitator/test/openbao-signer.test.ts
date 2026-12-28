@@ -220,6 +220,16 @@ describe("openBaoSigner", () => {
     );
   });
 
+  it("checks every minute by default", async () => {
+    const fake = await started();
+    const { signer } = setup(fake);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await signer.check();
+    expect(timers.mock.calls.map(([, ms]) => ms)).toContain(60_000);
+    timers.mockRestore();
+    signer.close();
+  });
+
   it("keeps checking after a pass, so a break shows without a payment", async () => {
     const fake = await started();
     const { signer } = setup(fake, undefined, 5);

@@ -31,7 +31,8 @@
   [ADR 0017](0017-facilitator-upto-authorization.md)); 2026-12-14 (task 0100: whether the server can
   have a TPM, and mainnet starting without one); 2026-12-15 (task 0100 canceled: the upgrade path
   says when a TPM comes back); 2026-12-18 (task 0195: the team lead makes mainnet's top-ups, and
-  anyone on the team who can when they are away)
+  anyone on the team who can when they are away); 2026-12-28 (task 0195: the signer's check runs
+  every minute)
 - Supersedes: the key custody part of [ADR 0011](0011-facilitator-hosting.md) ("Keys, secrets and
   access": the SSM parameter for `FACILITATOR_SECRET` and the mainnet KMS key)
 
@@ -80,9 +81,9 @@
   rotated Transit key can't then sign in place of the key that is on chain.
 - **The signer's address is the fee account's, from config.** The pool pays fee bumps from it and
   uses it as the channels' signer, so the fee account is always the OpenBao key's own account.
-  Every signature is checked against that address. After start, a
-  signature of a fixed value, repeated every 30 s while OpenBao is closed or unreachable, reports the check in `/health`'s
-  `signer` without holding up the start, so the facilitator starts without OpenBao (0036).
+  Every signature is checked against that address. At start and every minute after, a signature of
+  a fixed value reports the check in `/health`'s `signer`, so a broken signer shows without a
+  payment (0195). It doesn't hold up the start, so the facilitator starts without OpenBao (0036).
 - **The OpenBao key signs settlements only.** An ordinary wallet funds the fee account and creates
   the channels, writing the OpenBao key in as each channel's only signer; the channels' own fresh
   keys sign that, so no tool signs other transactions through OpenBao (0036). OpenBao doesn't

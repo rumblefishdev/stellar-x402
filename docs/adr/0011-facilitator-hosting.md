@@ -819,7 +819,7 @@ One request or one stop must never outlast the layer in front of it:
     - the five AD-18 conditions; the low-balance one fires below 25 XLM of spendable balance, and
       again below 10 XLM (ADR 0013);
     - not ready to settle: `/health`'s status is 200 whatever the lease says, so the uptime probe
-      reads `ready` from its body (below);
+      reads `ready` and `signer` from its body (below);
     - no sweep listing the records within the alarm window: since the deploy checks `listed` only
       once, this is the net for sweeps that start failing later (0019 decision 36);
     - from ADR 0013: OpenBao sealed, down or failing to sign; theft and reads of the backup
@@ -850,8 +850,9 @@ One request or one stop must never outlast the layer in front of it:
     (Consequences). A failed deploy that rolls back can take longer and should alarm; it also
     fails the workflow.
   - `/supported` answers an object fixed at startup, so its 200 can't show readiness, and `/health`
-    answers 200 whatever `ready` says. The probe therefore reads the body.
-  - The 99% figure is this metric: a minute counts as up only when `ready` is true.
+    answers 200 whatever `ready` and `signer` say. The probe therefore reads the body.
+  - The 99% figure is this metric: a minute counts as up only when `ready` is true and, since lore
+    0195, `signer` is `ok`.
   - `/health` answers 502 until the first deploy, so the probe may run before it, but the alarm's
     actions go on, and the 99% starts counting, at the first good deploy.
   - It's one vantage point, in the region of the other alarms: a fault between AWS and Cloudflare
