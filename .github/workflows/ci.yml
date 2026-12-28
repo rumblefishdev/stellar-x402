@@ -75,6 +75,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: deploy/scripts/check-search-model-image.sh
 
+  # The router's and the portal's images, built for the server's amd64: a new Node base that breaks
+  # one fails its pull request, not the deploy. The facilitator's is built by search-model-image.
+  app-image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [router, portal]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -f apps/${{ matrix.app }}/Dockerfile .
+
   # pgBackRest's image (task 0026), built for the server's amd64 and checked as the image workflow
   # checks it before a push: on every pull request, since a job a paths filter skips can't be required.
   pgbackrest-image:
