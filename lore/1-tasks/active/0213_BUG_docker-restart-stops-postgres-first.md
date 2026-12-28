@@ -39,8 +39,11 @@ history:
 
 On 2026-12-25 at 07:00:16 UTC the x402 containers on the server stopped and started again. The
 databases got their stop signal before the facilitators did, so the drain ran without a store. No
-payment was in flight. With one in flight, the facilitator could not have written its outcome.
-It came from Ubuntu's daily security upgrade, and it had happened on 2026-12-09 too. Keep that
+payment was in flight. With one in flight, its seller could have gone without an answer; the
+outcome itself is safe, since a hash is stored before its transaction is sent and the next process
+reads its result from the chain (`settle.ts`, `reconcile.ts`). `/settle` was down for 28 s on
+mainnet. It came from Ubuntu's daily security upgrade, and it had happened on 2026-11-13 and
+2026-12-09 too. Keep that
 upgrade from restarting our services, or make the stop order hold when it does.
 
 ## Context
@@ -73,9 +76,10 @@ What the logs in `/x402/production/app` show, all UTC:
 - `dockerd` kept its process id through the whole window, so Docker did not restart, and
   `PartOf=docker.service` played no part. Not a reboot (`node_boot_time_seconds` did not change)
   and not a deploy.
-- A restart of containerd alone does not stop containers. Something restarted our units.
-- Derived, not yet confirmed on the server: `needrestart`, which Ubuntu runs after an upgrade,
-  restarts the services that still use an old library. Its default configuration leaves out
+- A restart of containerd alone does not stop containers: ClickHouse's, started on 2026-12-07, ran
+  through those of 2026-12-09 and 2026-12-25. Something restarted our units.
+- Confirmed on the server on 2026-12-28 (Step 1): `needrestart`, which Ubuntu runs after an
+  upgrade, restarts the services that still use an old library. Its default configuration leaves out
   `docker` and leaves in containerd and every `x402*` unit, which is what happened.
 
 **Why the order did not hold** (derived from the sources of needrestart 3.6 and systemd 255).
@@ -87,7 +91,8 @@ order in `After=` holds at a reboot, where all the jobs are made together.
 **It is not the first time.** On 2026-12-09 at 06:46:51 UTC testnet shows the same picture:
 Postgres gets its shutdown request at .310, the facilitator logs `shutdown_started` at .318 and
 then `lease_release_failed`. These are the only two days with `lease_release_failed` in the 45
-days before 2026-12-28.
+days before 2026-12-28. needrestart's log names a third restart of our units, on 2026-11-13 at
+06:35 UTC.
 
 No alarm fired on 2026-12-25: the outage was shorter than their thresholds.
 
@@ -103,6 +108,12 @@ sudo grep -A3 'Restarting services' /var/log/unattended-upgrades/unattended-upgr
 
 needrestart prints its `systemctl restart …` line into that last file. A line that names
 `containerd.service` and the `x402` units confirms it.
+
+Result, 2026-12-28: needrestart 3.6-7ubuntu4.6, no file of ours in `conf.d`. After the libc6
+upgrade of 2026-12-25 07:00:11 UTC its log holds one `systemctl restart` that names
+`containerd.service`, both `x402-db-*`, `x402-metrics`, `x402-openbao`, `x402-portal@`,
+`x402-router@`, `x402-tunnel@` and both `x402@`. The journal shows the databases and OpenBao
+stopping first and the tunnel last, after both facilitators.
 
 ### Step 2: Choose the fix (open)
 
@@ -123,7 +134,7 @@ and neither names this third case.
 ## Acceptance Criteria
 
 - [x] What restarted the containers is named, with its journal lines.
-- [ ] needrestart's part is confirmed on the server.
+- [x] needrestart's part is confirmed on the server.
 - [ ] An automatic update that touches a library our units use either leaves them running, or each
       facilitator logs `shutdown_drained` before its Postgres logs the shutdown request.
 - [ ] The runbook and ADR 0011 name this case.
