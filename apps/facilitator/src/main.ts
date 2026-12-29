@@ -725,6 +725,7 @@ export function compose(
       supported: supportedResponse(config.network, checks.facilitator),
       reconciliation,
       lease,
+      rpcAnswering: rpcStall.answering,
       floor,
       drain,
       signerState: signer.state,

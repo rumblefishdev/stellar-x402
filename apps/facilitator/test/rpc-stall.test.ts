@@ -149,6 +149,26 @@ describe("createRpcStallTracker", () => {
     tracker.stop();
   });
 
+  test("answering: whether the last read succeeded, false until the first one does", async () => {
+    const { rpc, tracker, step } = setup();
+    expect(tracker.answering()).toBe(false);
+    rpc.fail = true;
+    tracker.start();
+    await settle();
+    expect(tracker.answering()).toBe(false);
+
+    rpc.fail = false;
+    await step();
+    expect(tracker.answering()).toBe(true);
+    rpc.fail = true;
+    await step();
+    expect(tracker.answering()).toBe(false);
+    rpc.fail = false;
+    await step();
+    expect(tracker.answering()).toBe(true);
+    tracker.stop();
+  });
+
   test("a read still pending skips the next tick, so reads never stack", async () => {
     const { rpc, timers, tracker, step } = setup();
     let release!: () => void;

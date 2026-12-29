@@ -17,6 +17,8 @@ export interface RpcStallTracker {
   stop(): void;
   /** Seconds since the sequence last changed, taken at the call (0027 AD-5). */
   stalledSeconds(): number;
+  /** Whether the last read succeeded; false before the first one ends. */
+  answering(): boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export function createRpcStallTracker(deps: {
   /** The last good read's sequence and the endpoint that served it. */
   let last: { sequence: number; endpoint: string } | undefined;
   let lastChangeAt = now();
+  let answering = false;
   let reading = false;
   let running = false;
   let timer: unknown;
@@ -47,10 +50,12 @@ export function createRpcStallTracker(deps: {
     try {
       ({ sequence } = await rpc.getLatestLedger());
     } catch {
-      // `FallbackRpc` logs the failover; the age keeps rising.
+      // No RPC gave a fresh ledger; the age keeps rising.
+      answering = false;
       return;
     }
     if (!running) return;
+    answering = true;
     // Read after the call, which may have moved it: the endpoint that answered.
     const endpoint = rpc.active;
     if (last === undefined || endpoint !== last.endpoint || sequence !== last.sequence) {
@@ -75,6 +80,7 @@ export function createRpcStallTracker(deps: {
       running = true;
       last = undefined;
       lastChangeAt = now();
+      answering = false;
       tick();
     },
     stop() {
@@ -83,5 +89,6 @@ export function createRpcStallTracker(deps: {
       timer = undefined;
     },
     stalledSeconds: () => Math.max(0, (now() - lastChangeAt) / 1000),
+    answering: () => answering,
   };
 }

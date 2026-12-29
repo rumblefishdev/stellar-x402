@@ -412,6 +412,7 @@ describe("POST /settle without the channel lease (0025)", () => {
   it("answers 503 at once, settles again once the lease is held, and starts and stops it", async () => {
     const settle = vi.fn<Settle>(async () => ({ response: success }));
     let holds = false;
+    let answering = true;
     const lease = {
       held: () => holds,
       current: () => (holds ? { name: "test:channels", token: "t" } : undefined),
@@ -442,6 +443,7 @@ describe("POST /settle without the channel lease (0025)", () => {
       supported: supportedResponse(config.network, Keypair.random().publicKey()),
       metrics: memoryMetrics(),
       lease,
+      rpcAnswering: () => answering,
     });
     const authorization = await registeredKey(db.stores());
     const post = (path: string) =>
@@ -471,6 +473,10 @@ describe("POST /settle without the channel lease (0025)", () => {
       expect(await health()).toEqual([200, { ready: false, listed: true }]);
       holds = true;
       expect(await health()).toEqual([200, { ready: true, listed: true }]);
+      // The lease alone isn't enough: with no RPC answering, no payment can be checked or sent.
+      answering = false;
+      expect(await health()).toEqual([200, { ready: false, listed: true }]);
+      answering = true;
       expect((await post("/settle")).status).toBe(200);
       expect(settle).toHaveBeenCalledTimes(1);
     } finally {
