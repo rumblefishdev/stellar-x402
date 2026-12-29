@@ -17,6 +17,8 @@ const dashboards = readdirSync(DIR).map((f) => ({
 // Series that aren't the catalog's: node_exporter's, the agent's own, and the liveness series.
 const OTHER = /^(node_|prometheus_remote_storage_|up$|facilitator_started_timestamp_seconds$)/;
 const KNOWN = new Set<string>(CATALOG.map((m) => m.name));
+// The server's own, with no network: OpenBao's snapshot holds both networks' keys.
+const SERVER = new Set(["snapshot_age_seconds", "reboot_required"]);
 
 test.each(dashboards)(
   "$file reads only series that exist, from the provisioned datasource",
@@ -41,7 +43,6 @@ test.each(dashboards)("$file reads each network's series through the network men
   const targets = json.panels.flatMap((p) => p.targets ?? []);
   for (const { expr } of targets)
     for (const [, name, labels] of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\{([^}]*)\}/g))
-      // OpenBao's snapshot holds both networks' keys.
-      if (KNOWN.has(name!) && name !== "snapshot_age_seconds")
+      if (KNOWN.has(name!) && !SERVER.has(name!))
         expect(labels, expr).toContain('network=~"$network"');
 });

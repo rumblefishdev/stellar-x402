@@ -77,6 +77,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-disk-root`                  | `disk`              | Not fired: no scenario or live fill of the root disk yet; CloudWatch's `disk` on the same node_exporter-side reading fired on 2026-11-09                           |
 | `x402-memory`                     | `memory`            | Not fired live: a fake point can't hold a minimum over 5 minutes against the real ones                                                                             |
 | `x402-agent-certificate`          | `server`            | Not fired: every probe run writes the real days left                                                                                                               |
+| `x402-reboot-required`            | `host`              | Not fired yet: on with the next rules deploy                                                                                                                       |
 | `Watchdog`, `NotificationsFailed` | the VM's own        | 2026-11-24: the heartbeat ([Drills](#2026-11-25-the-heartbeat-again)) and a broken credential (soroban-infrastructure#19)                                          |
 
 `search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
@@ -1196,6 +1197,16 @@ timeout the VM or the way to it; then Caddy's log on the VM.
 The metrics agent's client certificate has under 30 days left. Renew it as the
 [runbook](runbook.md#the-metrics-agent) says.
 
+### reboot-required
+
+An Ubuntu update on ch-prod-01 is installed and waits for a reboot: the file
+`/var/run/reboot-required` is there. A kernel or `libc6` update makes it, and the reboot clears it.
+One message when it appears, with no repeat and no resolved; **Reboot** on the dashboard is red
+until the reboot. A break of the metric's series for 15 minutes or more sends the message once more
+when it is back. `cat /var/run/reboot-required.pkgs` names the packages. The reboot stops every
+project on the server, so agree it first: Planned reboot in soroban-block-explorer's
+`infra-hetzner/README.md`.
+
 ## Every metric
 
 Every metric in [`@stellar-x402/metrics-catalog`](../packages/metrics-catalog/src/index.ts), then
@@ -1272,6 +1283,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [snapshot-age](#snapshot-age)                                                                                 |
 | `certificate_days_left`                     | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
 | `host_probe_heartbeat`                      | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
+| `reboot_required`                           | `x402-host`        | gauge, None    | none                                                     | [reboot-required](#reboot-required)                                                                           |
 | `credentials_age_seconds`                   | `x402-host`        | gauge, Seconds | none                                                     | [credentials-stale](#credentials-stale)                                                                       |
 | `watchdog_restarts_total`                   | `x402-host`        | counter, Count | none                                                     | [watchdog-restart](#watchdog-restart)                                                                         |
 | `facilitator_failures_total`                | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |

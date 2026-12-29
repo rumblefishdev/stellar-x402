@@ -329,6 +329,19 @@
           "annotations": {
             "description": "The metrics agent's client certificate has under 30 days left, or its check fails. When it expires, the VM refuses the agent's writes and server-silent fires with no cause shown. Next: Renew it as docs/runbook.md, The metrics agent, says. No data: textfile-stale covers a stopped probe. Runbook: docs/monitoring.md, agent-certificate."
           }
+        },
+        {
+          "alert": "x402-reboot-required",
+          "expr": "reboot_required{project=\"x402\"} == 1 unless reboot_required{project=\"x402\"} offset 15m == 1",
+          "labels": {
+            "check": "reboot-required",
+            "severity": "warning",
+            "shape": "event",
+            "project": "x402"
+          },
+          "annotations": {
+            "description": "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect. This is the only message; the dashboard's Reboot stays red until the reboot. Next: See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. No data: textfile-stale covers a stopped probe. Runbook: docs/monitoring.md, reboot-required."
+          }
         }
       ]
     }

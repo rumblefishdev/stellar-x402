@@ -367,13 +367,14 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     d: Description,
     wait?: number,
     severity: Severity = "warning",
+    shape: Shape | "server" = "server",
   ): void => {
     if (!on[group]) return;
     rules.push({
       alert: `x402-${check}`,
       expr,
       ...(wait && { for: minutes(wait) }),
-      labels: { check, severity, shape: "server", project: PROJECT_NAME },
+      labels: { check, severity, shape, project: PROJECT_NAME },
       annotations: { description: describe(check, d) },
     });
   };
@@ -490,6 +491,23 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
       next: "Renew it as docs/runbook.md, The metrics agent, says.",
       noData: "textfile-stale covers a stopped probe.",
     },
+  );
+
+  // One message when an update starts waiting: it fires for the 15 minutes after the 0 turns to 1,
+  // and as an Event it neither repeats nor posts a resolved. The dashboard shows it until the reboot.
+  const reboot = `reboot_required{${PROJECT}}`;
+  rule(
+    "reboot-required",
+    "host",
+    `${reboot} == 1 unless ${reboot} offset 15m == 1`,
+    {
+      what: "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect. This is the only message; the dashboard's Reboot stays red until the reboot.",
+      next: "See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md.",
+      noData: "textfile-stale covers a stopped probe.",
+    },
+    undefined,
+    "warning",
+    "event",
   );
 
   return rules;
