@@ -444,7 +444,7 @@ hash.
 
 ### A refused image
 
-This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
+On the server since 2026-12-23, shown on 2026-12-28 (task 0191). Every deploy, from GitHub
 or by hand, of a facilitator, the router or the portal, first checks on the server that the image
 carries the signature of the workflow that builds it, on `deploy/production` (`x402-verify-image`,
 which runs cosign from its pinned image). Without it the deploy fails before the pull: nothing

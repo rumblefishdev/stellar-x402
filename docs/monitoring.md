@@ -54,7 +54,8 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 
 | Rule                              | Group               | Fired on purpose                                                                                                                                                   |
 | --------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `x402-event`                      | `facilitator, host` | 2026-11-25, the drill textfile ([Drills](#2026-11-25-the-switchs-drill)): all 19 checks, 14:22:00 to 14:41:15 UTC, seen in Slack                                   |
+| `x402-event`                      | `facilitator, host` | 2026-11-25, the drill textfile ([Drills](#2026-11-25-the-switchs-drill)): all 19 checks, 14:22:00 to 14:41:15 UTC, seen in Slack; mainnet's 2026-12-28             |
+| `x402-search-model-down`          | `facilitator`       | 2026-12-28, each network's model stopped ([Drills](#2026-12-28-each-network-on-its-own))                                                                           |
 | `x402-rpc-stalled`                | `facilitator`       | 2026-11-25, the drill textfile: 14:25:15 to 14:42:00 UTC                                                                                                           |
 | `x402-balance-stale`              | `facilitator`       | 2026-11-25, the drill textfile: 14:21:15 to 14:42:00 UTC                                                                                                           |
 | `x402-pending`                    | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
@@ -64,9 +65,9 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                                                         |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                                                        |
-| `x402-wal-failing`                | `backups`           | 2026-12-03, the push stopped ([Drills](#2026-12-03-the-backups-alarms)): firing 10:20, resolved 10:25 UTC, seen in Slack                                           |
-| `x402-wal-stale`                  | `backups`           | 2026-12-03, the push stopped: firing 10:20, resolved 10:25 UTC, seen in Slack                                                                                      |
-| `x402-backup-age`                 | `backups`           | 2026-12-03, the stamp set 27 h back ([Drills](#2026-12-03-the-backups-alarms)): firing 10:12, resolved 10:17 UTC, seen in Slack                                    |
+| `x402-wal-failing`                | `backups`           | 2026-12-03, the push stopped ([Drills](#2026-12-03-the-backups-alarms)): firing 10:20, resolved 10:25 UTC, seen in Slack; mainnet's 2026-12-28                     |
+| `x402-wal-stale`                  | `backups`           | 2026-12-03, the push stopped: firing 10:20, resolved 10:25 UTC, seen in Slack; mainnet's 2026-12-28                                                                |
+| `x402-backup-age`                 | `backups`           | 2026-12-03, the stamp set 27 h back ([Drills](#2026-12-03-the-backups-alarms)): firing 10:12, resolved 10:17 UTC, seen in Slack; mainnet's 2026-12-28              |
 | `x402-facilitator-silent`         | `facilitator`       | 2026-11-25, the stop window: 14:39:15 to 14:39:45 UTC (10 minutes after the stop); mainnet's 2026-12-23 ([Drills](#2026-12-23-mainnets-stop-window)): 12:22:55 UTC |
 | `x402-gauge-stale`                | `facilitator`       | 2026-11-25, a stale stamp in the drill textfile while the process ran: 14:46:45 to 14:54:30 UTC                                                                    |
 | `x402-target-down`                | `server`            | 2026-11-25, the stop window (`job` facilitator): 14:34:15 to 14:39:45 UTC; mainnet's 2026-12-23 ([Drills](#2026-12-23-mainnets-stop-window)): 12:17:55 UTC         |
@@ -1548,3 +1549,40 @@ VM's `ALERTS{alertstate="firing"}`, UTC.
 - **Not fired live for mainnet:** the rules that read a gauge or a counter (`x402-pending`,
   `x402-balance-stale` and the like). They read both networks in one expression, fired on
   2026-11-25 with a drill network, and mainnet sends the same 61 series as testnet.
+
+### 2026-12-28: each network on its own
+
+Four drills on the server and one on another machine (tasks 0191 and 0195). Times are UTC, read from
+Prometheus every 10 to 30 s; no message was checked in Slack. Both networks ran `d8486f38`, and no
+settlement was open. Each drill fired only the alarms of the network it touched.
+
+- **An image our workflow didn't sign,** 15:03: mainnet's `deploy.sh` with the digest of an image from
+  before #381. The deploy failed with cosign's `no signatures found` and `refused`; mainnet's
+  facilitator was not restarted.
+- **Testnet stopped,** 15:10:47 to 15:22:54. `x402-target-down`, `uptime`, `x402-facilitator-silent`
+  and `uptime-flapping` fired for testnet. Mainnet's facilitator stayed ready, but the explorer's API
+  could not sell on mainnet: its new processes read the router's `/supported`, a 503 while one
+  network is down. #437 changes that; the payment is repeated once the router with it is deployed (0195).
+- **Testnet's search model and mainnet's backups,** 16:08:57 to 16:28:57: the model and
+  `x402-wal-pubnet@pubnet.path` stopped, and mainnet's backup stamp set 27 h back.
+  `x402-backup-age` fired for mainnet at 16:13:04, `x402-search-model-down` for testnet at 16:14:37,
+  `x402-wal-stale` at 16:22:49 and `x402-wal-failing` at 16:23:20 for mainnet. All resolved by
+  16:31:01.
+- **Mainnet's search model,** stopped from 16:38:13 to about 16:48: `x402-search-model-down` fired for
+  mainnet at 16:43:35 and resolved at 16:49:19. Neither model's stop touched a facilitator.
+- **Mainnet hung,** its facilitator's process stopped with `SIGSTOP` at 23:55:11. A payment on testnet
+  that started at 23:55:18 settled at 23:55:26
+  (`c3a2e3a274ce267330657878f280f9170ff83ceecab9a52a713e65474dc0466e`). The watchdog restarted mainnet,
+  ready again by 23:56:18, and `watchdog-restart` and `facilitator-failed` fired for it at 23:57:01.
+- **No testnet at all,** on another machine: the tunnel and the router from their Compose files, on
+  networks named as the playbook's, with no project of testnet's. Both started, and
+  `http://router:4021` answered on the tunnel's networks (`/health` a 503: no facilitator ran). The tunnel's token was a made-up one, so no
+  request came in through Cloudflare.
+- **Not fired live for mainnet,** accepted by the owner on 2026-12-29: `x402-rpc-stalled`,
+  `x402-balance-stale`, `x402-pending`, `x402-queue-waiting`, `x402-channel-quarantined`,
+  `x402-sweeps-stopped`, `x402-rpc-on-fallback`, `x402-gauge-stale`, and the 20 other checks of
+  `x402-event`. To fire most of them, mainnet's payments would have to break. One rule reads both networks, and
+  mainnet sends every series these rules read. All but three fired on 2026-11-25 with a drill
+  network; `search-words-only`, `search-vector-failed` and `search-slow` are newer and have no drill
+  on record.
+- **In the metrics' history:** mainnet's `backup_age_seconds` up to about 147,400 from 16:09 to 16:29.
