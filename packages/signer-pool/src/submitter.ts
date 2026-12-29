@@ -265,13 +265,6 @@ export const NOT_FOUND_MARGIN_LEDGERS = 3;
 /** The same margin past `maxTime`, at 5 s a ledger: the stall it needs is what the timeout rules out. */
 export const NOT_FOUND_MARGIN_SECONDS = NOT_FOUND_MARGIN_LEDGERS * 5;
 
-/**
- * How long after its send an envelope that isn't in a ledger yet is sent once more, through another
- * RPC: the first one may have lost it. Of 1,111 x402 payments on mainnet, 99.4% landed within 10 s
- * of being built (2026-07 to 2026-12-22).
- */
-const RESEND_AFTER_MS = 10_000;
-
 /** A signed envelope, ready to send. */
 interface Prepared {
   bump: Transaction | FeeBumpTransaction;
@@ -815,25 +808,28 @@ export class SettlementSubmitter {
 
     // Send. Resending the same signed envelope is always safe: it has the same hash, so the
     // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means the network did not
-    // take it. A thrown send is uncertain: the network may have taken it without our seeing the
-    // reply, so from then on any error may follow an applied attempt (a txBadSeq because it used
-    // the sequence, a txTooLate because the resend crossed the time bound), and only the hash
-    // can tell.
+    // take it. A send that some RPC failed, or hasn't answered yet, is uncertain: the network may
+    // have taken it without our seeing the reply, so from then on any error may follow an applied
+    // attempt (a txBadSeq because it used the sequence, a txTooLate because the resend crossed the
+    // time bound), and only the hash can tell.
     let uncertain = false;
     let accepted = false;
-    let takenBy: string | undefined;
+    let answeredBy: string | undefined;
     for (let attempt = 1; ; attempt++) {
       let sent: Awaited<ReturnType<SorobanRpc["sendTransaction"]>> | undefined;
       try {
-        sent = await this.rpc.sendTransaction(bump);
+        sent = await this.rpc.sendTransaction(bump, answeredBy);
+        answeredBy = sent.endpoint;
       } catch {
+        // No RPC answered: uncertain, below.
+      }
+      if (!sent || sent.uncertain) {
         uncertain = true;
         if (tried.sent === "no") tried.sent = "unknown";
       }
       if (sent && sent.status !== "TRY_AGAIN_LATER") tried.sent = "yes";
       if (sent?.status === "PENDING" || sent?.status === "DUPLICATE") {
         accepted = true;
-        takenBy = sent.endpoint;
         this.emit({ type: "sent", channel: channel.address, hash, attempts: attempt });
         break;
       }
@@ -880,7 +876,7 @@ export class SettlementSubmitter {
 
     // Confirm by hash, but report `pending` if there is no answer by the time bound plus grace.
     // The confirmation keeps running, and the channel is let go only when it is final.
-    const confirmation = this.confirm(channel, prepared, uncertain, takenBy);
+    const confirmation = this.confirm(channel, prepared, tried, uncertain, answeredBy);
     if (await this.settlesBy(confirmation, dueAt)) return confirmation;
     hold.late = confirmation.then((result) => {
       // A `pending` from `confirm()` ended nothing: a sweep finishes that record (0088).
@@ -962,34 +958,40 @@ export class SettlementSubmitter {
   }
 
   /**
-   * Sends the same envelope once more, through another RPC than `takenBy`. It applies at most once.
-   * The answer decides nothing: a `txBadSeq` can mean that the first send landed, so only the hash
-   * tells.
+   * Sends the same envelope again, starting with the RPC that follows `answeredBy`, and returns the
+   * one that answered. It applies at most once. The answer decides nothing: a `txBadSeq` can mean
+   * that an earlier send landed, so only the hash tells.
    */
   private async resend(
     channel: Channel,
     { bump, hash }: Prepared,
-    takenBy: string | undefined,
-  ): Promise<void> {
+    answeredBy: string | undefined,
+  ): Promise<string | undefined> {
     this.emit({ type: "send-retry", channel: channel.address, hash, reason: "not-found" });
     try {
-      await this.rpc.sendTransaction(bump, takenBy);
+      const { endpoint } = await this.rpc.sendTransaction(bump, answeredBy);
+      return endpoint;
     } catch {
       // As uncertain as any failed send; the next status check asks by hash.
+      return answeredBy;
     }
   }
 
-  /** One status check per new ledger until the transaction is final or provably never will be. */
+  /**
+   * One status check per new ledger until the transaction is final or provably never will be. A
+   * ledger without it may mean that the RPC lost it, so it is sent again through the next one.
+   */
   private async confirm(
     channel: Channel,
     prepared: Prepared,
+    tried: Attempt,
     uncertain: boolean,
-    takenBy: string | undefined,
+    answeredBy: string | undefined,
   ): Promise<Outcome> {
     const { hash, innerHash, txSequence, maxTime, maxLedger, simLedger } = prepared;
     const base = { channel: channel.address };
-    const resendAt = this.now() + RESEND_AFTER_MS;
-    let resent = false;
+    // The clock's ledger is old when nobody waited lately; the simulation's was read just now.
+    const sentAtLedger = Math.max(this.clock.current, simLedger);
     let seen = this.clock.current;
     for (;;) {
       seen = await this.clock.next(seen);
@@ -1004,10 +1006,9 @@ export class SettlementSubmitter {
           const pastBound =
             (maxTime !== undefined && res.latestLedgerCloseTime > maxTime) ||
             this.pastLedgerBound(maxLedger, res.latestLedger);
-          if (!resent && this.now() >= resendAt && !pastBound) {
-            resent = true;
-            await this.resend(channel, prepared, takenBy);
-          }
+          // The caller records an envelope no RPC took as dead, so that one must not go out again.
+          if (tried.sent !== "no" && res.latestLedger > sentAtLedger && !pastBound)
+            answeredBy = await this.resend(channel, prepared, answeredBy);
           continue;
         }
         // It can no longer be applied, but a node whose history starts after the envelope was

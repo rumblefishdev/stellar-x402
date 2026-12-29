@@ -89,9 +89,9 @@ describe("pipelining", () => {
     const [first, second] = await Promise.all([submitter.submit(call()), submitter.submit(call())]);
     expect(first?.status).toBe("expired");
     expect(second?.status).toBe("success");
-    // The first was sent again after 10 s. The prepared 1002 was never sent; the rebuild reused
-    // the expired 1001.
-    expect(innerSeqs(fake)).toEqual(["1001", "1001", "1001"]);
+    // The first was sent again after each ledger without it. The prepared 1002 was never sent; the
+    // rebuild reused the expired 1001.
+    expect(new Set(innerSeqs(fake))).toEqual(new Set(["1001"]));
     expect(ahead).toEqual([false, true, false]);
     expect(submitter.stats().preparedAhead).toEqual({ used: 0, rebuilt: 1 });
   });
@@ -156,8 +156,8 @@ describe("pipelining", () => {
       submitter.submit(call(), { maxLedger }),
     ]);
     expect(results.map((r) => r.status)).toEqual(["success", "success"]);
-    // The first was not found for 10 s, so it is sent again (0049).
-    expect(innerSeqs(fake)).toEqual(["1001", "1001", "1002"]);
+    // The first was sent again after each ledger without it (0049).
+    expect([...new Set(innerSeqs(fake))]).toEqual(["1001", "1002"]);
     expect(submitter.stats().preparedAhead).toEqual({ used: 1, rebuilt: 0 });
   });
 
@@ -174,8 +174,8 @@ describe("pipelining", () => {
     });
     const results = await Promise.all([submitter.submit(call()), submitter.submit(call())]);
     expect(results.map((r) => r.status)).toEqual(["success", "success"]);
-    // The first was not found for 10 s, so it is sent again (0049).
-    expect(innerSeqs(fake)).toEqual(["1001", "1001", "1002"]);
+    // The first was sent again after each ledger without it (0049).
+    expect([...new Set(innerSeqs(fake))]).toEqual(["1001", "1002"]);
     expect(submitter.stats().preparedAhead).toEqual({ used: 0, rebuilt: 1 });
   });
 

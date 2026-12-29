@@ -191,16 +191,19 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 2. A payment check reads the latest ledger and upstream's answer from the same RPC, and the expiry is
    judged against that ledger. A ledger that closed over 15 s ago is a failed answer: healthy
    endpoints answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). Upstream's
-   `unexpected_verify_error` is a failed answer too. Any other read or simulation counts from the
-   next RPC only with such a fresh ledger, asked at the same time. Over 9046 pairs measured from the
-   server on 2026-12-28 and 2026-12-29, that adds 0 s in the median and 0.06 s at p99 (derived from
-   reads made one after another).
+   `unexpected_verify_error` is a failed answer too. Any other read or simulation, from whichever
+   RPC, counts only when the ledger it names is at most 3 behind the newest one any RPC named. That
+   costs no request.
 3. A plain read gets 5 s on each RPC, stellar-rpc's own limit for them; a simulation, a send and a
    payment check get 10 s. When every RPC fails the call fails with `RpcUnavailableError`: the
    payment isn't judged and can be sent again.
-4. A send goes to one RPC. An accepted envelope that isn't in a ledger after 10 s is sent once more,
-   the same one, through another RPC. stellar-core drops a queued transaction after 4 ledgers and
-   then refuses it for 10 (`HerderImpl.cpp:64-65`), so a later resend to the same node is refused.
+4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
+   on a failure. It moves no calls. After each new ledger without the envelope it is sent again,
+   starting with the RPC after the one that answered last, until it lands or can't any more.
+   stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
+   (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
+   three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed
+   the first new ledger, so about a third of payments are sent twice (2026-12-29).
 5. Every 30 s each RPC is asked for its latest ledger, also the ones calls don't go to, and no calls
    move because of it. `/health` is `ready` only while at least one gave a fresh ledger. The alarm
    `rpc-endpoint-down` fires when one or more gave none for 15 minutes. It replaces
@@ -255,11 +258,14 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] Given an active endpoint whose latest ledger closed over 15 s ago, when it is read, then calls
       move to the next endpoint and the switch is logged (2026-12-22)
 - [x] Given a frozen RPC that isn't in use, when the one in use is late or fails, then the frozen
-      one's answer to a simulation, an account read or a status check doesn't count (2026-12-29)
+      one's answer to a simulation, an account read or a status check doesn't count; nor does one
+      from the RPC in use once another named a ledger over 3 newer (2026-12-29)
 - [x] A read that hangs is given up after 5 s, and a payment's expiry is judged against the ledger of
       the RPC that checked it (2026-12-29)
-- [x] An accepted envelope that isn't in a ledger after 10 s is sent once more, the same one, through
-      another RPC, and never past its bound (2026-12-29)
+- [x] An envelope that isn't in the next ledger is sent again after each ledger, the same one, through
+      the next RPC, and never past its bound (2026-12-29)
+- [x] Given an RPC that hangs or fails on a send, then the next one gets the same envelope after 0.5 s
+      or at once, and a refusal by one of them alone doesn't end the payment (2026-12-29)
 - [x] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
       closed because of it (2026-12-29)
 - [x] Given one RPC of the list that gives no fresh ledger, then `rpc_endpoint_down` names it once and

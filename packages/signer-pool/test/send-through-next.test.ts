@@ -1,0 +1,165 @@
+import {
+  Address,
+  StrKey,
+  xdr,
+  type FeeBumpTransaction,
+  type Transaction,
+} from "@stellar/stellar-sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FallbackRpc, SettlementSubmitter, type SorobanRpc } from "../src/index.js";
+import { keypairSigner } from "./testing.js";
+import { FakeRpc, channels, facilitator } from "./fake-rpc.js";
+
+const PASSPHRASE = "Test SDF Network ; September 2015";
+const LIMITS = { askNextAfterMs: 500, timeoutMs: 10_000, readTimeoutMs: 5_000 };
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe("a send over several RPCs", () => {
+  /** An answer after so many ms, an error at once, or silence. */
+  type Behaviour = number | "fails" | "silent";
+
+  /** Sends one envelope over a, b and c: who answered first, and who got what when. */
+  async function send(behaviours: Behaviour[]) {
+    const envelope = { signed: "envelope" } as unknown as Transaction;
+    const began = Date.now();
+    const asked: string[] = [];
+    const envelopes: unknown[] = [];
+    const rpc = new FallbackRpc(
+      behaviours.map((behaviour, i) => {
+        const name = "abc"[i]!;
+        const sendTransaction = async (tx: unknown) => {
+          asked.push(`${name} at ${Date.now() - began}`);
+          envelopes.push(tx);
+          if (behaviour === "fails") throw new Error(`${name} failed`);
+          if (behaviour === "silent") return new Promise<never>(() => {});
+          await new Promise((resolve) => setTimeout(resolve, behaviour));
+          return { status: "PENDING", hash: `from ${name}`, latestLedger: 100 };
+        };
+        return { name, rpc: { sendTransaction } as unknown as SorobanRpc };
+      }),
+      LIMITS,
+    );
+    const answer = rpc.sendTransaction(envelope).then(
+      ({ hash }) => hash,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    // The network includes one envelope once, however many RPCs it came through.
+    for (const sent of envelopes) expect(sent).toBe(envelope);
+    return { answer: await answer, asked };
+  }
+
+  it("goes to one RPC when that one answers in time", async () => {
+    expect(await send([499, 0, 0])).toEqual({ answer: "from a", asked: ["a at 0"] });
+  });
+
+  it("goes to one more RPC per threshold of silence", async () => {
+    expect(await send(["silent", "silent", 70])).toEqual({
+      answer: "from c",
+      asked: ["a at 0", "b at 500", "c at 1000"],
+    });
+  });
+
+  it("goes to the next RPC at once after an error", async () => {
+    expect(await send(["fails", "fails", 70])).toEqual({
+      answer: "from c",
+      asked: ["a at 0", "b at 0", "c at 0"],
+    });
+  });
+
+  it("returns the first answer, also when it is the slow first RPC's", async () => {
+    expect(await send([520, 70, 0])).toEqual({ answer: "from a", asked: ["a at 0", "b at 500"] });
+  });
+});
+
+describe("a payment one RPC refused while another may have taken it", () => {
+  /**
+   * Submits one payment through a and b, two RPCs of one network that closes a ledger every 5 s.
+   * The network answers sends by `script`, in the order they come.
+   */
+  async function submit(
+    script: FakeRpc["sendScript"],
+    { aStaysSilent = false, landsBeforeB = false } = {},
+  ) {
+    const network = new FakeRpc({ [facilitator.publicKey()]: 500n, [channels[0]!]: 1000n });
+    network.sendScript = script;
+    setInterval(() => void network.getLatestLedger(), 5_000);
+    const sends: string[] = [];
+    const endpoint = (name: string) => {
+      const sendTransaction = async (tx: Transaction | FeeBumpTransaction) => {
+        sends.push(name);
+        const first = sends.length === 1;
+        try {
+          const answer = await network.sendTransaction(tx);
+          return first && aStaysSilent ? await new Promise<never>(() => {}) : answer;
+        } finally {
+          if (first && landsBeforeB) await network.getLatestLedger();
+        }
+      };
+      const rpc: SorobanRpc = {
+        getLedgerEntries: (...keys) => network.getLedgerEntries(...keys),
+        simulateTransaction: () => network.simulateTransaction(),
+        getTransaction: (hash) => network.getTransaction(hash),
+        getLatestLedger: async () => ({
+          sequence: network.ledger,
+          closeTime: String(network.closeTime),
+        }),
+        sendTransaction,
+      };
+      return { name, rpc };
+    };
+    const submitter = new SettlementSubmitter({
+      rpc: new FallbackRpc([endpoint("a"), endpoint("b")], LIMITS),
+      networkPassphrase: PASSPHRASE,
+      signer: keypairSigner(facilitator),
+      channels: channels.slice(0, 1),
+      inclusionFee: 100,
+    });
+    const contract = Address.fromString(StrKey.encodeContract(Buffer.alloc(32, 7)));
+    const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
+      new xdr.InvokeContractArgs({
+        contractAddress: contract.toScAddress(),
+        functionName: "settle_upto",
+        args: [],
+      }),
+    );
+    const signed: string[] = [];
+    const result = submitter.submit(
+      { func, auth: [] },
+      { maxLedger: network.ledger + 20, onSigned: (hash) => void signed.push(hash) },
+    );
+    await vi.advanceTimersByTimeAsync(300_000);
+    return { result: await result, signed, sends };
+  }
+
+  it.each([
+    { first: "failed", refusal: "ERROR_INSUFFICIENT_FEE" },
+    { first: "failed", refusal: "ERROR_TOO_LATE" },
+    { first: "is silent", refusal: "ERROR_INSUFFICIENT_FEE" },
+    { first: "is silent", refusal: "ERROR_TOO_LATE" },
+  ] as const)("is settled by its hash: the first RPC $first, the next: $refusal", async (row) => {
+    const aStaysSilent = row.first === "is silent";
+    const taken = aStaysSilent ? "PENDING" : "ACCEPT_THEN_THROW";
+    const { result, signed, sends } = await submit([taken, row.refusal], { aStaysSilent });
+    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+    expect(result).toMatchObject({ status: "success", hash: signed[0] });
+    expect(signed).toHaveLength(1);
+  });
+
+  // The next RPC sees the sequence number used, by this very payment: a second envelope would pay
+  // twice.
+  it("signs no second envelope when it landed before the next RPC got it", async () => {
+    const { result, signed, sends } = await submit(["ACCEPT_THEN_THROW"], { landsBeforeB: true });
+    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+    expect(result).toMatchObject({ status: "success", hash: signed[0] });
+    expect(signed).toHaveLength(1);
+  });
+
+  it("is rejected when the only RPC that got it refused it", async () => {
+    const { result, sends } = await submit(["ERROR_INSUFFICIENT_FEE"]);
+    expect(result).toMatchObject({ status: "rejected", errorCode: "txInsufficientFee" });
+    expect(sends).toEqual(["a"]);
+  });
+});

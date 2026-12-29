@@ -10,13 +10,14 @@ export type SorobanRpc = Pick<
   "getLedgerEntries" | "simulateTransaction" | "getTransaction"
 > & {
   /**
-   * Over several endpoints, the answer names the one that took the envelope, and `avoid` names one
-   * not to send through while there is another.
+   * Over several endpoints, the answer names the one that gave it, and is `uncertain` when another
+   * one failed or is still silent, so it may have taken the envelope. The send starts with the
+   * endpoint that follows `after`.
    */
   sendTransaction(
     tx: Parameters<rpc.Server["sendTransaction"]>[0],
-    avoid?: string,
-  ): Promise<rpc.Api.SendTransactionResponse & { endpoint?: string }>;
+    after?: string,
+  ): Promise<rpc.Api.SendTransactionResponse & { endpoint?: string; uncertain?: boolean }>;
   /** The latest closed ledger, and when it closed in Unix seconds. */
   getLatestLedger(): Promise<Pick<rpc.Api.GetLatestLedgerResponse, "sequence" | "closeTime">>;
 };
@@ -71,7 +72,7 @@ export interface Attempt {
   /**
    * - `yes`: the network answered a send (accepted it, or refused it with an error);
    * - `no`: never sent, or only answered `TRY_AGAIN_LATER` (not taken);
-   * - `unknown`: a send threw and nothing answered since, so the network may have taken it.
+   * - `unknown`: an RPC failed a send or never answered it, so the network may have taken it.
    */
   sent: "yes" | "no" | "unknown";
 }

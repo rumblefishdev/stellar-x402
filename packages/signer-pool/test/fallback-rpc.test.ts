@@ -19,10 +19,10 @@ function endpoint(behaviour: "ok" | "fail" | "hang", calls: string[] = []): Soro
     return Promise.resolve(value);
   };
   return {
-    getLedgerEntries: answer("getLedgerEntries", "entries"),
-    simulateTransaction: answer("simulateTransaction", "sim"),
-    sendTransaction: answer("sendTransaction", "sent"),
-    getTransaction: answer("getTransaction", "tx"),
+    getLedgerEntries: answer("getLedgerEntries", { entries: [], latestLedger: 1 }),
+    simulateTransaction: answer("simulateTransaction", { latestLedger: 1 }),
+    sendTransaction: answer("sendTransaction", { status: "PENDING" }),
+    getTransaction: answer("getTransaction", { latestLedger: 1 }),
     getLatestLedger: answer("getLatestLedger", { sequence: 1 }),
   } as unknown as SorobanRpc;
 }
@@ -55,7 +55,7 @@ describe("FallbackRpc", () => {
       ],
       { timeoutMs: 10 },
     );
-    expect(await rpc.getLedgerEntries()).toBe("entries");
+    expect(await rpc.getLedgerEntries()).toEqual({ entries: [], latestLedger: 1 });
     expect(rpc.active).toBe("fast");
   });
 
@@ -113,19 +113,6 @@ describe("FallbackRpc", () => {
     const error = await rpc.getLedgerEntries().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(RpcUnavailableError);
     expect((error as Error).message).toContain('"code":-32603');
-  });
-
-  it("never retries sendTransaction itself, but moves on for the next call", async () => {
-    const b: string[] = [];
-    const rpc = new FallbackRpc([
-      { name: "a", rpc: endpoint("fail") },
-      { name: "b", rpc: endpoint("ok", b) },
-    ]);
-    await expect(
-      rpc.sendTransaction(undefined as unknown as Parameters<SorobanRpc["sendTransaction"]>[0]),
-    ).rejects.toThrow("sendTransaction failed");
-    expect(b).toEqual([]);
-    expect(rpc.active).toBe("b");
   });
 
   it("wraps around to the first endpoint", async () => {
@@ -187,7 +174,8 @@ describe("a slow endpoint gets company, and the winner stays", () => {
       asked.push(`${name} at ${Date.now() - started}`);
       const behaviour = behaviours[i]!;
       if (behaviour === "hang") return new Promise<never>(() => {});
-      if (typeof behaviour === "number") return after(behaviour, () => ({ from: name }));
+      if (typeof behaviour === "number")
+        return after(behaviour, () => ({ from: name, latestLedger: 1 }));
       return after(behaviour.failsAfter, () => {
         throw new Error(`${name} failed`);
       });
@@ -218,7 +206,7 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     ) => {
       const began = Date.now();
       const call = (rpc[method] as () => Promise<unknown>)().then(
-        (value) => ({ ...(value as { from: string }), ms: Date.now() - began }),
+        (value) => ({ from: (value as { from: string }).from, ms: Date.now() - began }),
         (error: unknown) => ({ error, ms: Date.now() - began }),
       );
       await vi.advanceTimersByTimeAsync(30_000);
@@ -322,18 +310,10 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     expect(switches).toHaveLength(1);
   });
 
-  it("never sends on two endpoints, however slow the first is", async () => {
-    const { rpc, asked } = setup([9_999, 10]);
-    const sent = rpc.sendTransaction({} as never);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(await sent).toMatchObject({ from: "a", endpoint: "a" });
-    expect(asked).toEqual(["a at 0"]);
-  });
-
-  it("sends through another endpoint than the one to avoid, and moves no call for it", async () => {
+  it("sends through the endpoint after the named one, and moves no call for it", async () => {
     const { rpc, asked } = setup([10, 10]);
-    const send = async (avoid?: string) => {
-      const sent = rpc.sendTransaction({} as never, avoid);
+    const send = async (after?: string) => {
+      const sent = rpc.sendTransaction({} as never, after);
       await vi.advanceTimersByTimeAsync(10);
       return (await sent).endpoint;
     };
@@ -344,7 +324,7 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     expect(asked).toHaveLength(3);
   });
 
-  it("sends through the only endpoint even when that is the one to avoid", async () => {
+  it("sends through the only endpoint again when that is the one named", async () => {
     const { rpc } = setup([10]);
     const sent = rpc.sendTransaction({} as never, "a");
     await vi.advanceTimersByTimeAsync(10);

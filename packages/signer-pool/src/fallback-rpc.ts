@@ -22,9 +22,8 @@ export interface FallbackRpcOptions {
   askNextAfterMs?: number;
   /**
    * A `getLatestLedger` answer whose ledger closed longer ago than this counts as a failure of that
-   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Any answer from an
-   * endpoint other than the one calls start on is checked the same way. Compared with this
-   * machine's clock. Unset, no answer is checked.
+   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Compared with this
+   * machine's clock. Unset, the age is not checked.
    */
   maxLedgerAgeSeconds?: number;
   /**
@@ -44,11 +43,17 @@ export interface EndpointFailure {
   error: unknown;
 }
 
+/**
+ * How many ledgers behind the newest one seen an answer may be: 15 s at 5 s a ledger. Healthy
+ * endpoints trailed by at most one (129 samples of each public RPC, 2026-11-23).
+ */
+const MAX_LEDGERS_BEHIND = 3;
+
 export class RpcTimeoutError extends Error {
   override readonly name = "RpcTimeoutError";
 }
 
-/** An endpoint answered with a latest ledger older than `maxLedgerAgeSeconds`: it is frozen. */
+/** An endpoint answered from a ledger too old to count: it is frozen or far behind. */
 export class StaleLedgerError extends Error {
   override readonly name = "StaleLedgerError";
 }
@@ -74,19 +79,30 @@ export class RpcUnavailableError extends Error {
 /** What one asked endpoint ended with. */
 type Outcome<T> = { index: number; answer: T } | { index: number; error: unknown };
 
+/** The first answer, and what the other asked endpoints had done by then. */
+interface First<T> {
+  index: number;
+  answer: T;
+  failures: (EndpointFailure & { index: number })[];
+  /** How many had not answered yet. */
+  silent: number;
+}
+
 /**
- * A {@link SorobanRpc} over several endpoints. It remembers one thing: the endpoint calls start on,
- * the first one to begin with. A read goes there; when that endpoint takes longer than
- * `askNextAfterMs`, the next one is asked too, and when it fails, at once. The first answer is the
- * result, and later calls start on the endpoint that gave it. With `maxLedgerAgeSeconds`, the next
- * one's answer counts only while its latest ledger is fresh. So a hung, slow or frozen endpoint
- * costs one call `askNextAfterMs`, and the next calls nothing. If every endpoint fails, calls stay
- * where they were and an {@link RpcUnavailableError} is thrown. An account that doesn't exist is an
- * answer, not a failure: `getLedgerEntries` returns no entry (see `readAccountEntry`).
+ * A {@link SorobanRpc} over several endpoints. A call goes to one of them; when that one takes
+ * longer than `askNextAfterMs`, the next one is asked too, and when it fails, at once. The first
+ * answer is the result. If every endpoint fails, an {@link RpcUnavailableError} is thrown.
  *
- * `sendTransaction` goes to one endpoint only, because a failed send may still have reached the
- * network. It moves later calls and rethrows, and the submitter decides how to resend (it resends
- * the same envelope and settles uncertainty by hash).
+ * It remembers two things. One is the endpoint calls start on, the first one to begin with: a read
+ * moves it to the endpoint that answered first, so a hung, slow or frozen endpoint costs one read
+ * `askNextAfterMs`, and the next reads nothing. The other is the newest ledger any endpoint named:
+ * an answer read from a ledger over `MAX_LEDGERS_BEHIND` older is a failure of its endpoint, since
+ * old state can refuse a good payment. An account that doesn't exist is an answer, not a failure:
+ * `getLedgerEntries` returns no entry (see `readAccountEntry`).
+ *
+ * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
+ * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. A
+ * send says nothing about an endpoint's reads, so it moves no calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too
@@ -96,6 +112,8 @@ type Outcome<T> = { index: number; answer: T } | { index: number; error: unknown
 export class FallbackRpc implements SorobanRpc {
   /** The endpoint calls start on. */
   private current = 0;
+  /** The newest ledger any endpoint named. */
+  private newest = 0;
   private readonly timeoutMs: number;
   private readonly readTimeoutMs: number;
   private readonly now: () => number;
@@ -124,39 +142,38 @@ export class FallbackRpc implements SorobanRpc {
   }
 
   getLedgerEntries: SorobanRpc["getLedgerEntries"] = (...a) =>
-    this.firstAnswer("getLedgerEntries", this.readTimeoutMs, (i) =>
-      this.endpoints[i]!.rpc.getLedgerEntries(...a),
+    this.firstAnswer("getLedgerEntries", this.readTimeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.getLedgerEntries(...a)),
     );
   simulateTransaction: SorobanRpc["simulateTransaction"] = (...a) =>
-    this.firstAnswer("simulateTransaction", this.timeoutMs, (i) =>
-      this.endpoints[i]!.rpc.simulateTransaction(...a),
+    this.firstAnswer("simulateTransaction", this.timeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.simulateTransaction(...a)),
     );
   getTransaction: SorobanRpc["getTransaction"] = (...a) =>
-    this.firstAnswer("getTransaction", this.readTimeoutMs, (i) =>
-      this.endpoints[i]!.rpc.getTransaction(...a),
+    this.firstAnswer("getTransaction", this.readTimeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.getTransaction(...a)),
     );
   getLatestLedger: SorobanRpc["getLatestLedger"] = () =>
     this.firstAnswer("getLatestLedger", this.readTimeoutMs, (i) => this.freshLedger(i));
 
-  sendTransaction: SorobanRpc["sendTransaction"] = async (tx, avoid) => {
-    const after = (index: number) => (index + 1) % this.endpoints.length;
-    const start = this.current;
-    const to = this.endpoints[start]!.name === avoid ? after(start) : start;
-    const { name, rpc } = this.endpoints[to]!;
-    try {
-      const answer = await withTimeout(rpc.sendTransaction(tx), this.timeoutMs);
-      return { ...answer, endpoint: name };
-    } catch (error) {
-      if (this.current === to) this.switchTo(after(to), error, "sendTransaction");
-      throw error;
-    }
+  sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
+    const previous = this.endpoints.findIndex(({ name }) => name === after);
+    const start = previous === -1 ? this.current : previous + 1;
+    const { index, answer, failures, silent } = await this.askInTurn(start, this.timeoutMs, (i) =>
+      this.endpoints[i]!.rpc.sendTransaction(tx),
+    );
+    return {
+      ...answer,
+      endpoint: this.endpoints[index]!.name,
+      uncertain: failures.length > 0 || silent > 0,
+    };
   };
 
   /**
-   * Asks the endpoints for one answer as the class describes: `ask` gets an endpoint's index and
-   * must be safe to run on several at once. `timeoutMs` bounds each endpoint, not the whole call.
-   * `by` names the call in `onSwitch`. A caller that reaches the endpoints another way, in the same
-   * order, asks through this too, so one outage moves every call.
+   * One read: `ask` gets an endpoint's index and must be safe to run on several at once. Later calls
+   * start on the endpoint that answered. `by` names the call in `onSwitch`. A caller that reaches
+   * the endpoints another way, in the same order, asks through this too, so one outage moves every
+   * call.
    */
   async firstAnswer<T>(
     by: string,
@@ -164,16 +181,34 @@ export class FallbackRpc implements SorobanRpc {
     ask: (index: number) => Promise<T>,
   ): Promise<T> {
     const start = this.current;
+    const { index, answer, failures } = await this.askInTurn(start, timeoutMs, ask);
+    // Not when another call moved calls meanwhile: its answer is as good, and newer.
+    if (this.current === start) {
+      const failure = failures.find((f) => f.index === start);
+      this.switchTo(index, failure?.error, by);
+    }
+    return answer;
+  }
+
+  /**
+   * Asks the endpoints one after another from `start`, as the class describes, until one answers.
+   * `timeoutMs` bounds each endpoint, not the whole call.
+   */
+  private async askInTurn<T>(
+    start: number,
+    timeoutMs: number,
+    ask: (index: number) => Promise<T>,
+  ): Promise<First<T>> {
     const toAsk = this.endpoints.map((_, i) => (start + i) % this.endpoints.length);
     const asked = new Map<number, Promise<Outcome<T>>>();
-    const failures: (EndpointFailure & { index: number })[] = [];
+    const failures: First<T>["failures"] = [];
 
     while (toAsk.length > 0 || asked.size > 0) {
       const next = toAsk.shift();
       if (next !== undefined) {
         asked.set(
           next,
-          withTimeout(next === start ? ask(next) : this.askSpare(next, ask), timeoutMs).then(
+          withTimeout(ask(next), timeoutMs).then(
             (answer) => ({ index: next, answer }),
             (error: unknown) => ({ index: next, error }),
           ),
@@ -183,17 +218,12 @@ export class FallbackRpc implements SorobanRpc {
       const outcome =
         toAsk.length > 0 ? await within(first, this.opts.askNextAfterMs ?? timeoutMs) : await first;
       if (outcome === "late") continue;
+      asked.delete(outcome.index);
       if ("error" in outcome) {
-        asked.delete(outcome.index);
         failures.push({ ...outcome, name: this.endpoints[outcome.index]!.name });
         continue;
       }
-      // Not when another call moved calls meanwhile: its answer is as good, and newer.
-      if (this.current === start) {
-        const failure = failures.find(({ index }) => index === start);
-        this.switchTo(outcome.index, failure?.error, by);
-      }
-      return outcome.answer;
+      return { ...outcome, failures, silent: asked.size };
     }
 
     const cause = failures[0]!.error;
@@ -205,13 +235,15 @@ export class FallbackRpc implements SorobanRpc {
     });
   }
 
-  /**
-   * `ask`'s answer from an endpoint calls don't start on. It counts only with a fresh latest ledger,
-   * read at the same time: a frozen endpoint answers from an old one.
-   */
-  private async askSpare<T>(index: number, ask: (index: number) => Promise<T>): Promise<T> {
-    if (this.opts.maxLedgerAgeSeconds === undefined) return ask(index);
-    const [answer] = await Promise.all([ask(index), this.freshLedger(index)]);
+  /** `answer`, unless it was read from a ledger too far behind the newest one seen. */
+  private notOld<T extends { latestLedger: number }>(answer: T): T {
+    const { latestLedger } = answer;
+    // Not `<`: an answer that names no ledger is refused too.
+    if (!(latestLedger >= this.newest - MAX_LEDGERS_BEHIND))
+      throw new StaleLedgerError(
+        `answered from ledger ${latestLedger} when ${this.newest} was known`,
+      );
+    this.newest = Math.max(this.newest, latestLedger);
     return answer;
   }
 
@@ -232,9 +264,10 @@ export class FallbackRpc implements SorobanRpc {
     );
   }
 
-  /** Endpoint `index`'s latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */
+  /** Endpoint `index`'s latest ledger; throws when it is too old to count. */
   async freshLedger(index: number): ReturnType<SorobanRpc["getLatestLedger"]> {
     const latest = await this.endpoints[index]!.rpc.getLatestLedger();
+    this.notOld({ latestLedger: latest.sequence });
     const { maxLedgerAgeSeconds } = this.opts;
     if (maxLedgerAgeSeconds === undefined) return latest;
     const age = this.now() / 1000 - Number(latest.closeTime);

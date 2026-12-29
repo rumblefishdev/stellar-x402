@@ -24,7 +24,7 @@ interface EndpointState {
 }
 
 const fresh = (): EndpointState => ({ mode: "ok", ageSeconds: 3, ledger: 100, calls: [] });
-const frozen = (): EndpointState => ({ ...fresh(), ageSeconds: 60 });
+const frozen = (): EndpointState => ({ ...fresh(), ageSeconds: 60, ledger: 88 });
 
 function endpoint(name: string, state: EndpointState) {
   const method = (method: string, value: () => unknown) => async () => {
@@ -43,10 +43,13 @@ function endpoint(name: string, state: EndpointState) {
         closeTime: String(NOW_SECONDS - state.ageSeconds),
       }),
     })),
-    getLedgerEntries: method("getLedgerEntries", () => `entries from ${name}`),
-    getTransaction: method("getTransaction", () => `transaction from ${name}`),
-    simulateTransaction: method("simulateTransaction", () => `simulation from ${name}`),
-    sendTransaction: method("sendTransaction", () => `sent by ${name}`),
+    getLedgerEntries: method("getLedgerEntries", () => ({ id: name, latestLedger: state.ledger })),
+    getTransaction: method("getTransaction", () => ({ id: name, latestLedger: state.ledger })),
+    simulateTransaction: method("simulateTransaction", () => ({
+      id: name,
+      latestLedger: state.ledger,
+    })),
+    sendTransaction: method("sendTransaction", () => ({ id: name })),
   } as unknown as SorobanRpc;
   return { name, rpc };
 }
@@ -79,7 +82,7 @@ describe("maxLedgerAgeSeconds", () => {
       ]);
 
       // Later calls start on `b`, whatever they read.
-      expect(await rpc.getLedgerEntries()).toBe("entries from b");
+      expect(await rpc.getLedgerEntries()).toMatchObject({ id: "b" });
       expect(await rpc.getLatestLedger()).toMatchObject({ id: "b" });
       expect(states[0]!.calls).toEqual(["getLatestLedger"]);
     },
@@ -154,7 +157,7 @@ describe("maxLedgerAgeSeconds", () => {
     Object.assign(a, fresh());
     b.ageSeconds = 60;
     expect(await rpc.getLatestLedger()).toMatchObject({ id: "a" });
-    expect(await rpc.getLedgerEntries()).toBe("entries from a");
+    expect(await rpc.getLedgerEntries()).toMatchObject({ id: "a" });
   });
 });
 
@@ -170,44 +173,33 @@ describe("an answer from another endpoint than the one in use", () => {
   it.each(READS)("%s: a frozen one never wins over a slow healthy one", async (method) => {
     const states = [fresh(), frozen()];
     const { rpc, switches } = setup(states, OPTS);
+    await rpc.getLatestLedger();
     const healthy = states[0]!;
     healthy.delayMs = 700;
     const answer = read(rpc, method);
     await vi.advanceTimersByTimeAsync(700);
-    expect(await answer).toMatch(/ from a$/);
+    expect(await answer).toMatchObject({ id: "a" });
     expect(states[1]!.calls).toContain(method);
     expect(rpc.active).toBe("a");
     expect(switches).toEqual([]);
   });
 
   it.each(READS)("%s: a frozen one is passed for the third after a failure", async (method) => {
-    const { rpc } = setup([{ ...fresh(), mode: "fail" }, frozen(), fresh()], OPTS);
-    expect(await read(rpc, method)).toMatch(/ from c$/);
+    const states = [fresh(), frozen(), fresh()];
+    const { rpc } = setup(states, OPTS);
+    await rpc.getLatestLedger();
+    states[0]!.mode = "fail";
+    expect(await read(rpc, method)).toMatchObject({ id: "c" });
     expect(rpc.active).toBe("c");
   });
 
   it.each(READS)("%s: no answer at all when the only other one is frozen", async (method) => {
-    const { rpc } = setup([{ ...fresh(), mode: "fail" }, frozen()], OPTS);
+    const states = [fresh(), frozen()];
+    const { rpc } = setup(states, OPTS);
+    await rpc.getLatestLedger();
+    states[0]!.mode = "fail";
     await expect(read(rpc, method)).rejects.toBeInstanceOf(RpcUnavailableError);
     expect(rpc.active).toBe("a");
-  });
-
-  it("asks for its ledger at the same time as the question, so neither waits for the other", async () => {
-    const states = [
-      { ...fresh(), mode: "fail" as const },
-      { ...fresh(), delayMs: 100 },
-    ];
-    const { rpc } = setup(states, OPTS);
-    const answer = rpc.simulateTransaction("argument" as never);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await answer).toBe("simulation from b");
-  });
-
-  it("asks the one in use for no ledger", async () => {
-    const states = [fresh(), fresh()];
-    const { rpc } = setup(states, OPTS);
-    await rpc.simulateTransaction("argument" as never);
-    expect(states.map(({ calls }) => calls)).toEqual([["simulateTransaction"], []]);
   });
 });
 
@@ -253,27 +245,15 @@ describe("readTimeoutMs", () => {
     await vi.advanceTimersByTimeAsync(9_999);
     expect(outcome).toEqual({});
     await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.value).toBe("simulation from b");
+    expect(outcome.value).toMatchObject({ id: "b" });
   });
 
-  it("leaves sendTransaction to timeoutMs, and never sends on another endpoint", async () => {
-    const { outcome, states } = hang("sendTransaction", {
-      readTimeoutMs: 2_000,
-      timeoutMs: 10_000,
-    });
+  it("leaves sendTransaction to timeoutMs", async () => {
+    const { outcome } = hang("sendTransaction", { readTimeoutMs: 2_000, timeoutMs: 10_000 });
     await vi.advanceTimersByTimeAsync(9_999);
     expect(outcome).toEqual({});
     await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.error).toBeInstanceOf(RpcTimeoutError);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(states.map((s) => s.calls)).toEqual([["sendTransaction"], []]);
-  });
-
-  it("never sends on another endpoint after a send that failed", async () => {
-    const states = [{ ...fresh(), mode: "fail" as const }, fresh(), fresh()];
-    const { rpc } = setup(states, { readTimeoutMs: 2_000, timeoutMs: 10_000 });
-    await expect(rpc.sendTransaction({} as never)).rejects.toThrow("a is down");
-    expect(states.map((s) => s.calls)).toEqual([["sendTransaction"], [], []]);
+    expect(outcome.value).toMatchObject({ id: "b", endpoint: "b", uncertain: true });
   });
 });
 
