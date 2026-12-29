@@ -2,7 +2,7 @@
 id: "0191"
 title: "Switch on mainnet's alarms, with the tunnel and the portal on networks of their own"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 milestone: 3
 related_adr: ["0011", "0016"]
@@ -30,6 +30,12 @@ history:
       Split into four, so each part closes alone: this task keeps the alarms and the tunnel's
       networks; testnet's API key is 0194, what mainnet needs before a seller 0195, the sellers
       themselves 0196.
+  - date: "2026-12-29"
+    status: completed
+    who: karolkow
+    note: >
+      All five criteria met, four of them by the drills of 2026-12-28 (docs/monitoring.md, Drills).
+      28 of mainnet's alarms were not fired live, accepted by the owner. Two open notes moved to 0195.
 ---
 
 # Switch on mainnet's alarms, with the tunnel and the portal on networks of their own
@@ -59,7 +65,7 @@ mainnet before it, 0194 and 0195 are done.
 
 Steps 1 to 4 reached production on 2026-12-23: the rules on the monitoring VM, the playbook, one
 restart of the tunnel and of the portal, then the Watch, Uptime and Alarms stacks. The alarms not yet
-fired are in the acceptance criteria. Step 5 is left.
+fired are in the acceptance criteria. Step 5 was done on 2026-12-28.
 
 The deploys wait until the code of 0194 and 0195 is done too, so that one promotion brings all of it
 (the owner, 2026-12-17). Until then nobody is told when mainnet stops; it has no seller yet.
@@ -108,11 +114,9 @@ client IP").
 ### Notes, moved from 0171
 
 - infra's mainnet RPC endpoints and the sellers' uptime check, where they name testnet only.
-- On the server, check that a container on one facilitator's network can't reach the router's
-  other addresses: the rehearsal shows it on another machine's Docker only.
-- Mainnet's logs ship into testnet's group, `/x402/production/app`, as streams with a `-pubnet`
-  suffix, and it writes none while it is off. Decide with its alarms whether it gets a group of
-  its own: access and retention are per group.
+- Moved to 0195: on the server, check that a container on one facilitator's network can't reach the
+  router's other addresses.
+- Moved to 0195: whether mainnet's logs get a group of their own.
 - The host probe's `openbao_up` and `wal_copy_failing` read testnet's socket and database alone.
 - The balance alarms keep one pair of thresholds for both networks, 25 and 10 XLM
   (`infra/envs/production.json`; decided 2026-12-15): raise mainnet's if they prove too low.
@@ -122,15 +126,46 @@ client IP").
 
 ## Acceptance Criteria
 
-- [ ] On a server where testnet's project never started, the tunnel starts and reaches the router
+- [x] On a server where testnet's project never started, the tunnel starts and reaches the router
+      (2026-12-28, on another machine with the server's Compose files; no request through Cloudflare)
 - [x] The tunnel shares no network with testnet's facilitator, the portal shares only `db` with it, and
       the portal can't reach the router (read on the server on 2026-12-23 with `docker network inspect`:
       the portal and the router have no network in common)
-- [ ] Mainnet's alarms were each fired once (2026-12-23: both `uptime` alarms, `facilitator-silent` and
+- [x] Mainnet's alarms were each fired once (2026-12-23: both `uptime` alarms, `facilitator-silent` and
       `target-down` by a stop of mainnet; `balance-low`, `balance-critical` and `watch-silent` by
-      set-alarm-state; docs/monitoring.md, Drills. Left: the rules on a gauge or a counter, fired on
-      2026-11-25 with a drill network only)
-- [ ] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
+      set-alarm-state; 2026-12-28: `backup-age`, `wal-stale`, `wal-failing`, `search-model-down`,
+      `watchdog-restart` and `facilitator-failed`; docs/monitoring.md, Drills. The other 28 were not
+      fired live, accepted by the owner on 2026-12-29: decision 3 below)
+- [x] With both networks scraped, a restart of one fires no alert of the other's, and a stopped
       facilitator or search model of either fires its own (2026-12-23: a stopped mainnet fired its own
-      alarms and none of testnet's; testnet's stop and the search models are left)
-- [ ] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
+      alarms and none of testnet's; 2026-12-28: testnet's stop, both search models and a hung mainnet,
+      each only its own)
+- [x] Mainnet's deploy refuses an image our workflow didn't build, shown once with such an image
+      (2026-12-28: an image from before the signing, refused before the pull)
+
+## Implementation Notes
+
+Production has it since 2026-12-23. The drills of 2026-12-28 closed the criteria; their times and
+results are in docs/monitoring.md, Drills.
+
+## Issues Encountered
+
+- **A stopped testnet stopped new sales on mainnet:** the router's `/supported` was a 503 while one
+  network was down, so the explorer's new processes could not sell. Fixed in #437 (0195); the payment
+  is repeated after the router's next deploy.
+
+## Design Decisions
+
+### From Plan
+
+1. **Networks of their own for the tunnel and the portal**, made by the playbook, so neither waits for
+   testnet's Compose project.
+2. **The image check runs on the server**, so a deploy by hand can't pass it by.
+
+### Emerged
+
+3. **28 of mainnet's alarms are not fired live** (the owner, 2026-12-29). To fire most of them, mainnet's
+   payments would have to break. One rule reads both networks, and mainnet sends every series they read.
+   `search-words-only`, `search-vector-failed` and `search-slow` have no drill on record, on either network.
+4. **The tunnel without testnet was shown on another machine**, not on the server: there testnet's
+   project already exists, and the real token would take real traffic.
