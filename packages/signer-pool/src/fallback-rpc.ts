@@ -112,6 +112,8 @@ interface First<T> {
 export class FallbackRpc implements SorobanRpc {
   /** The endpoint calls start on. */
   private current = 0;
+  /** How many times calls moved. */
+  private moves = 0;
   /** The newest ledger any endpoint named. */
   private newest = 0;
   private readonly timeoutMs: number;
@@ -183,9 +185,10 @@ export class FallbackRpc implements SorobanRpc {
     ask: (index: number) => Promise<T>,
   ): Promise<T> {
     const start = this.current;
+    const moves = this.moves;
     const { index, answer, failures } = await this.askInTurn(start, timeoutMs, ask);
     // Not when another call moved calls meanwhile: its answer is as good, and newer.
-    if (this.current === start) {
+    if (this.moves === moves) {
       const failure = failures.find((f) => f.index === start);
       this.switchTo(index, failure?.error, by);
     }
@@ -289,6 +292,7 @@ export class FallbackRpc implements SorobanRpc {
     if (index === this.current) return;
     const from = this.active;
     this.current = index;
+    this.moves += 1;
     try {
       this.opts.onSwitch?.(from, this.active, error, by);
     } catch {

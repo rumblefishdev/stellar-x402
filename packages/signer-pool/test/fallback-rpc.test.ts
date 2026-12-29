@@ -296,6 +296,24 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     expect(rpc.active).toBe("b");
   });
 
+  it("leaves calls alone when they moved away and back while this one waited", async () => {
+    const { rpc, switches, behaviours } = setup(["hang", 5_000]);
+    const first = rpc.getLedgerEntries(); // b, asked after 0.5 s, answers it at 5.5 s
+    await vi.advanceTimersByTimeAsync(1_000);
+    behaviours[0] = { failsAfter: 1 };
+    behaviours[1] = 10;
+    await Promise.all([rpc.getTransaction("hash"), vi.advanceTimersByTimeAsync(100)]);
+    expect(rpc.active).toBe("b");
+    behaviours[0] = 10;
+    behaviours[1] = { failsAfter: 1 };
+    await Promise.all([rpc.getTransaction("hash"), vi.advanceTimersByTimeAsync(100)]);
+    expect(rpc.active).toBe("a");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await first).toMatchObject({ from: "b" });
+    expect(rpc.active).toBe("a");
+    expect(switches).toHaveLength(2);
+  });
+
   it("leaves calls where another call moved them while this one waited", async () => {
     const { rpc, switches, behaviours } = setup([4_000, "hang", 70]);
     // The first read waits for a's late answer; the second finds a failing and moves calls to c.
