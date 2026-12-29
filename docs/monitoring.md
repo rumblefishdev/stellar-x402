@@ -1200,12 +1200,13 @@ The metrics agent's client certificate has under 30 days left. Renew it as the
 ### reboot-required
 
 An Ubuntu update on ch-prod-01 is installed and waits for a reboot: the file
-`/var/run/reboot-required` is there. A kernel or `libc6` update makes it, and the reboot clears it.
-One message when it appears, with no repeat and no resolved; **Reboot** on the dashboard is red
-until the reboot. A break of the metric's series for 15 minutes or more sends the message once more
-when it is back. `cat /var/run/reboot-required.pkgs` names the packages. The reboot stops every
-project on the server, so agree it first: Planned reboot in soroban-block-explorer's
-`infra-hetzner/README.md`.
+`/var/run/reboot-required` is there. A kernel, `libc6` or `dbus` update makes it, and the reboot
+clears it. One message when the wait begins, with no repeat and no resolved; **Reboot** on the
+dashboard is red until the reboot, also when more updates land meanwhile. A break of over 5 minutes
+in the metric's series can send the message once more. A wait that begins while the monitoring VM is
+down, or while Slack is for about 20 minutes, can go without a message: then only the dashboard
+shows it. `cat /var/run/reboot-required.pkgs` names the packages. The reboot stops every project on
+the server, so agree it first: Planned reboot in soroban-block-explorer's `infra-hetzner/README.md`.
 
 ## Every metric
 

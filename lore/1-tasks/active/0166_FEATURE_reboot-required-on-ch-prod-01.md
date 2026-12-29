@@ -1,6 +1,6 @@
 ---
 id: "0166"
-title: "A pending reboot of ch-prod-01: reboot_required in the host probe, a panel and a missed-slot rule"
+title: "A pending reboot of ch-prod-01: reboot_required in the host probe, one message and a light on the dashboard"
 type: FEATURE
 status: active
 owner: karolkow
@@ -25,14 +25,14 @@ history:
       Started: the owner of reboots, the procedure and 0115's reboot are done (explorer 0237).
 ---
 
-# A pending reboot of ch-prod-01: `reboot_required` in the host probe, a panel and a missed-slot rule
+# A pending reboot of ch-prod-01: `reboot_required` in the host probe, one message and a light on the dashboard
 
 ## Summary
 
 `unattended-upgrades` on ch-prod-01 installs security updates but doesn't reboot (the explorer's
 task 0227), so `/var/run/reboot-required` can sit for weeks unseen. The host probe reads it as
-`reboot_required`, Grafana shows it, and one rule pages only when a planned reboot slot was
-missed, not every time a kernel lands.
+`reboot_required`, a light in Grafana is red until the reboot, and one rule sends one message when
+the wait begins.
 
 ## Context
 
@@ -105,7 +105,10 @@ missed, not every time a kernel lands.
    follows with a resolved. This replaces the 24-hour repeat the task planned around.
 3. **A server rule, not a row in `host.ts`**: the change of a gauge from 0 to 1 is no shape the
    CloudWatch rows have.
-4. **No days since boot on the panel**: the light alone says whether a reboot is due.
+4. **The VM gets the rule before the server gets the probe**, the reverse of Step 3: the rule fires
+   on the metric's first 1, so an update already waiting then sends its message, which is also the
+   live proof. The other way round it would never fire for that wait.
+5. **No days since boot on the panel**: the light alone says whether a reboot is due.
 
 ## Notes
 
