@@ -277,7 +277,8 @@ async function submit(tx: Transaction, ports: MoveKeyPorts): Promise<number> {
   } catch (error) {
     throw maybeSent(`the send failed (${messageOf(error)})`);
   }
-  if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER")
+  // An uncertain refusal: another RPC may have taken it, so only the result below tells.
+  if ((sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") && !sent.uncertain)
     throw new MoveKeyError(
       `the RPC refused the transaction (${sent.status}` +
         `${sent.errorResult ? `: ${sent.errorResult.result.type}` : ""}); nothing moved`,

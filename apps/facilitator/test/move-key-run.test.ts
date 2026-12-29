@@ -398,6 +398,25 @@ describe("runMoveKey", () => {
     );
   });
 
+  // One RPC took it and failed to answer; the next one refuses what it already sees as used.
+  it.each(["ERROR", "TRY_AGAIN_LATER"])(
+    "waits for the result by hash when an RPC says %s but another may have taken it",
+    async (status) => {
+      const chain = intactChain();
+      const { ports, lines } = harness(chain);
+      const send = chain.rpc.sendTransaction;
+      chain.rpc.sendTransaction = (async (tx: Transaction) => ({
+        ...(await send(tx)),
+        status,
+        uncertain: true,
+      })) as unknown as MoveKeyPorts["rpc"]["sendTransaction"];
+
+      await runMoveKey(["--new-key", "stellar-testnet-2", "--send"], config, ports);
+
+      expect(lines.at(-1)).toContain("moved: 2 channels");
+    },
+  );
+
   it("gives up once the transaction is past its time bound without landing", async () => {
     const chain = intactChain();
     chain.drops = true;
