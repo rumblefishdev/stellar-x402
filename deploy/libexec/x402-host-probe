@@ -22,6 +22,7 @@ set -u
 : "${X402_CREDENTIALS:=/run/x402-cloudwatch/credentials}"
 : "${X402_TEXTFILE:=/var/lib/x402/textfile}"
 : "${X402_METRICS_CERT:=/srv/x402/metrics/metrics-agent.crt}"
+: "${X402_REBOOT_REQUIRED:=/var/run/reboot-required}"
 
 NAMESPACE=x402-host
 NO_AGE=1000000000 # past every age threshold: the check failed or the job never ran
@@ -45,7 +46,7 @@ word() { case $1 in *[!A-Za-z0-9_.-]*) ;; *) printf '%s' "$1" ;; esac; }
 unit_of() {
   case $1 in
     openbao_up | wal_failing | wal_copy_failing | certificate_days_left) echo None ;;
-    host_probe_heartbeat) echo None ;;
+    host_probe_heartbeat | reboot_required) echo None ;;
     wal_push_age_seconds | backup_age_seconds | snapshot_age_seconds) echo Seconds ;;
     credentials_age_seconds) echo Seconds ;;
     watchdog_restarts_total | facilitator_failures_total) echo Count ;;
@@ -205,6 +206,12 @@ certificate_days_left() { # path, the Roles Anywhere certificate's by default
   if [ "$left" -ge 0 ]; then echo $((left / 86400)); else echo $(((left - 86399) / 86400)); fi
 }
 
+# 1 while an installed update waits for a reboot: Ubuntu makes the file after a kernel or libc
+# update, and a reboot clears it with the rest of /run.
+reboot_required() {
+  if [ -e "$X402_REBOOT_REQUIRED" ]; then echo 1; else echo 0; fi
+}
+
 case ${1:-} in
   count)
     [ "$(unit_of "${2:-}")" = Count ] || { warn "count: '${2:-}' is no host counter"; exit 2; }
@@ -250,6 +257,7 @@ emit snapshot_age_seconds "$(stamp_age openbao-snapshot)" "$ts"
 cloudwatch=$(certificate_days_left)
 emit certificate_days_left "$cloudwatch" "$ts"
 emit credentials_age_seconds "$(age_of "$X402_CREDENTIALS" credentials)" "$ts"
+emit reboot_required "$(reboot_required)" "$ts"
 # Last: a run that hangs before here writes no heartbeat, and probe-silent fires.
 emit host_probe_heartbeat 1 "$ts"
 # The textfiles. Each certificate by name: in CloudWatch the Roles Anywhere one is the only one.
