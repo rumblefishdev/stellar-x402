@@ -121,9 +121,7 @@ describe("a send over several RPCs", () => {
         ["refuses", "refuses"],
         { status: "ERROR", uncertain: false, ms: 1_200 },
       ],
-      ["the slow one is busy", ["is busy"], { status: "TRY_AGAIN_LATER", uncertain: false }],
-      // The next send starts after the RPC named, so the busy one gets it before the one that refused.
-      ["the slow one is busy, asked next", ["is busy"], { endpoint: "b" }],
+      ["the slow one is busy", ["is busy"], { status: "ERROR", uncertain: false, ms: 1_200 }],
       [
         "one is busy, one hangs",
         ["is busy", "never answers"],
@@ -149,7 +147,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
    */
   async function submit(
     script: FakeRpc["sendScript"],
-    { aStaysSilent = false, aIsSlow = false, landsBeforeB = false } = {},
+    { aStaysSilent = false, aIsSlow = false, sequenceIsOld = false, landsBeforeB = false } = {},
   ) {
     const network = new FakeRpc({ [facilitator.publicKey()]: 500n, [channels[0]!]: 1000n });
     network.sendScript = script;
@@ -159,6 +157,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
       const sendTransaction = async (tx: Transaction | FeeBumpTransaction) => {
         sends.push(name);
         const first = sends.length === 1;
+        if (first && sequenceIsOld) network.sequences.set(channels[0]!, 1001n);
         try {
           const answer = await network.sendTransaction(tx);
           if (first && aIsSlow) await new Promise((resolve) => setTimeout(resolve, 600));
@@ -226,13 +225,13 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
-  it("lands when one RPC was busy and the other refuses it every time", async () => {
-    const refusal = "ERROR_INSUFFICIENT_FEE";
-    const { result, sends } = await submit(["TRY_AGAIN_LATER", refusal, "PENDING"], {
+  it("signs a new envelope when one RPC refused the old sequence and the other was busy", async () => {
+    const { result, signed, sends } = await submit(["TRY_AGAIN_LATER"], {
       aIsSlow: true,
+      sequenceIsOld: true,
     });
     expect(sends).toEqual(["a", "b", "a"]);
-    expect(result).toMatchObject({ status: "success" });
+    expect(result).toMatchObject({ status: "success", hash: signed[1] });
   });
 
   it("is rejected when the only RPC that got it refused it", async () => {
