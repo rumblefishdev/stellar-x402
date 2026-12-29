@@ -139,6 +139,13 @@ describe("maxLedgerAgeSeconds", () => {
     },
   );
 
+  it("counts a ledger without a close time as too old", async () => {
+    const { rpc } = setup([{ ...fresh(), ageSeconds: undefined }, fresh()], {
+      maxLedgerAgeSeconds: MAX_AGE,
+    });
+    expect(await rpc.getLatestLedger()).toMatchObject({ id: "b" });
+  });
+
   it.each([
     ["an old closeTime", 86_400],
     ["no closeTime", undefined],

@@ -143,7 +143,8 @@ describe("a send over several RPCs", () => {
 describe("a payment one RPC refused while another may have taken it", () => {
   /**
    * Submits one payment through a and b, two RPCs of one network that closes a ledger every 5 s.
-   * The network answers sends by `script`, in the order they come.
+   * The network answers sends by `script`, in the order they come. With `faultsStay` a silent or
+   * busy RPC stays so for the whole payment, and no RPC tells whether the payment landed.
    */
   async function submit(
     script: FakeRpc["sendScript"],
@@ -153,10 +154,12 @@ describe("a payment one RPC refused while another may have taken it", () => {
       busy = "",
       sequenceIsOld = false,
       landsBeforeB = false,
+      faultsStay = false,
     } = {},
   ) {
     const network = new FakeRpc({ [facilitator.publicKey()]: 500n, [channels[0]!]: 1000n });
     network.sendScript = script;
+    if (faultsStay) network.statusScript = Array(1_000).fill("THROW");
     setInterval(() => void network.getLatestLedger(), 5_000);
     const sends: string[] = [];
     const endpoint = (name: string) => {
@@ -165,10 +168,12 @@ describe("a payment one RPC refused while another may have taken it", () => {
         const first = sends.length === 1;
         if (first && sequenceIsOld) network.sequences.set(channels[0]!, 1001n);
         try {
-          if (sends.length <= 2 && name === busy) network.sendScript = ["TRY_AGAIN_LATER"];
+          if ((sends.length <= 2 || faultsStay) && name === busy)
+            network.sendScript = ["TRY_AGAIN_LATER"];
           const answer = await network.sendTransaction(tx);
           if (first && aIsSlow) await new Promise((resolve) => setTimeout(resolve, 600));
-          return first && aStaysSilent ? await new Promise<never>(() => {}) : answer;
+          const silent = aStaysSilent && (first || (faultsStay && name === "a"));
+          return silent ? await new Promise<never>(() => {}) : answer;
         } finally {
           if (first && landsBeforeB) await network.getLatestLedger();
         }
@@ -251,6 +256,25 @@ describe("a payment one RPC refused while another may have taken it", () => {
     // Once a answers, not after the next ledger.
     expect(signedAt[1]! - signedAt[0]!).toBeLessThan(1_000);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
+  });
+
+  // Recorded as never sent, it would count as dead, and its payer could be asked to pay again.
+  it("may have been sent when a silent RPC took it and the other one stays busy", async () => {
+    const { result, signed } = await submit([], {
+      aStaysSilent: true,
+      busy: "b",
+      faultsStay: true,
+    });
+    expect(result).toMatchObject({
+      status: "pending",
+      attempts: [{ hash: signed[0], sent: "unknown" }],
+    });
+  });
+
+  it("goes to the next RPC in the next ledger when the first one is busy", async () => {
+    const { result, sends } = await submit([], { busy: "a" });
+    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+    expect(result).toMatchObject({ status: "success" });
   });
 
   it("is rejected when the only RPC that got it refused it", async () => {

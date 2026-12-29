@@ -129,6 +129,15 @@ describe("the newest ledger any RPC has named", () => {
     expect(await ask("getLedgerEntries")).toMatchObject({ answer: "b" });
   });
 
+  it("stays the newest after an older answer that counted", async () => {
+    const { a, ask } = setup();
+    await ask("getLatestLedger");
+    a.ledger = NEWEST - 3;
+    expect(await ask("getTransaction")).toMatchObject({ answer: "a" });
+    a.ledger = NEWEST - 4;
+    expect(await ask("getTransaction")).toMatchObject({ answer: "b" });
+  });
+
   it("is learned from an answer that came too late to win", async () => {
     const { a, b, c, ask } = setup();
     b.ledger = NEWEST - 4;
