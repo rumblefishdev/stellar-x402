@@ -171,27 +171,34 @@ transport-only `RpcUnavailableError`, `fromUrls`' names (no longer used by `main
     `rpc_exhausted` for a request already answered. Stop it once the caller gives up, for example
     with an abort signal or a deadline passed in.
 
-## A frozen or hung endpoint (2026-12-22)
+## How a call chooses its RPC (2026-12-29)
 
-Replaces the `STALE_AFTER_MS` item above and the hedged reads below.
+Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 
-1. A `getLatestLedger` answer whose ledger closed over 15 s ago counts as a failed answer, so calls
-   move on as after a timeout. When every endpoint is stale the call fails with
-   `RpcUnavailableError`: the payment isn't judged and can be sent again. Healthy endpoints answered
-   with a ledger at most 9.4 s old (210 reads of 5 URLs, 2026-12-21).
-2. `exact`'s checks read the ledger before upstream verify, not after, so a payment isn't judged on
-   an endpoint that turns out hung or frozen.
-3. The latest ledger, ledger entries and a transaction's status get 5 s instead of 10 s,
-   stellar-rpc's own limit for them. Simulate, send and upstream verify keep 10 s.
-4. An accepted envelope that stays `NOT_FOUND` is sent again, the same one, every 5 ledgers until its
-   bound. A node drops a queued transaction after 4 ledgers and then refuses it for 10
-   (stellar-core `HerderImpl.cpp:64-65`), so one that aged out is taken again at the third resend.
-5. The latest ledger is read from `getHealth`, not `getLatestLedger`: the same ledger and close time
+1. Only one thing is remembered: the RPC calls start on. When it is over 0.5 s late the next one is
+   asked too, and when it fails, at once. The first good answer wins, and later calls start on the
+   RPC that gave it. Nothing returns calls to the first RPC by itself. Measured from the server on
+   2026-12-28 and 2026-12-29, one payment check (latest ledger, simulation, upstream's own ledger
+   read) took 0.28 s in the median and 0.44 s at p99, over 2303 checks.
+2. A payment check reads the latest ledger and upstream's answer from the same RPC, and the expiry is
+   judged against that ledger. A ledger that closed over 15 s ago is a failed answer: healthy
+   endpoints answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). Upstream's
+   `unexpected_verify_error` is a failed answer too.
+3. A plain read gets 5 s on each RPC, stellar-rpc's own limit for them; a simulation, a send and a
+   payment check get 10 s. When every RPC fails the call fails with `RpcUnavailableError`: the
+   payment isn't judged and can be sent again.
+4. A send goes to one RPC. An accepted envelope that isn't in a ledger after 10 s is sent once more,
+   the same one, through another RPC. stellar-core drops a queued transaction after 4 ledgers and
+   then refuses it for 10 (`HerderImpl.cpp:64-65`), so a later resend to the same node is refused.
+5. `/health` is `ready` only while the last read of the latest ledger, every 30 s, found a fresh one.
+6. The latest ledger is read from `getHealth`, not `getLatestLedger`: the same ledger and close time
    without all that the ledger holds, 207 bytes against up to 2.2 MB on mainnet. From 2026-12-23 to
    2026-12-28, 384 of mainnet's 385 switches were `getLatestLedger` (0214). `@x402/stellar` still
-   calls it itself in every `exact` verify, so this doesn't cover that call.
-6. The logged `reason` of a failed call names the HTTP status (`http:429`) or the JSON-RPC error code
-   (`rpc:-32603`), so a rate limit and a broken RPC no longer look the same.
+   calls it itself in every `exact` verify, which is why a probe of `getHealth` brought calls back to
+   an RPC that hung there.
+7. The logged `reason` of a failed call names the HTTP status (`http:429`) or the JSON-RPC error code
+   (`rpc:-32603`), so a rate limit and a broken RPC no longer look the same; `slow` is an RPC that
+   was only late.
 
 ## Hedged reads (2026-11-10, dropped on 2026-12-22)
 
@@ -229,16 +236,15 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] Given a call that began on an endpoint before another call switched away from it, when it
       answers late, then the active endpoint doesn't change and `onSwitch` isn't called (0045)
 - [x] A signer-pool test covers it, and fails with the old condition (0045)
-- [x] Given calls on a fallback, when a probe finds endpoint 0 answering within 2 ledgers, then
-      calls return to it; a probe that fails or lags keeps them on the fallback (0045)
+- [x] Given an RPC that hangs, when a call starts on it, then the next RPC is asked after 0.5 s and
+      later calls start there (2026-12-29; replaces 0045's probe back to endpoint 0)
 - [x] Given an active endpoint whose latest ledger closed over 15 s ago, when it is read, then calls
       move to the next endpoint and the switch is logged (2026-12-22)
-- [x] A read that hangs is given up after 5 s, and `exact`'s checks read the ledger before upstream
-      verify (2026-12-22)
-- [x] An accepted envelope that stays `NOT_FOUND` for 5 ledgers is sent again, the same one, and never
-      past its bound (2026-12-22)
-- [ ] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
-      closed because of it (since 2026-12-22 `/verify` and `/settle` answer `rpc_unavailable`; `ready`
-      doesn't show it)
+- [x] A read that hangs is given up after 5 s, and a payment's expiry is judged against the ledger of
+      the RPC that checked it (2026-12-29)
+- [x] An accepted envelope that isn't in a ledger after 10 s is sent once more, the same one, through
+      another RPC, and never past its bound (2026-12-29)
+- [x] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
+      closed because of it (2026-12-29)
 - [ ] No `FallbackRpc` name or log line contains an RPC URL, and each switch is logged (done for
       `main()`'s client in 0045; `fromUrls` still names by URL)

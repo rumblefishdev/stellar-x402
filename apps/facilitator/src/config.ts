@@ -17,8 +17,8 @@ import { z } from "zod";
 /** Largest delay `setTimeout` accepts; longer ones fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 /**
- * Upstream verify tries each RPC URL for 10 s, so more URLs mean a longer worst case for
- * `/verify` and for `/settle`'s check, which its budget must hold (AD-3, ADR 0011).
+ * A payment check that hangs on one RPC URL runs on the next one too, so more URLs mean more
+ * requests for one payment (AD-3, ADR 0011).
  */
 export const MAX_RPC_URLS = 3;
 
@@ -166,10 +166,9 @@ const envFields = z.object({
   /** The commit the image was built from (its Dockerfile); unset on a local run. */
   GIT_COMMIT: z.string().optional(),
   /**
-   * Required, comma-separated, tried in order, at most 3. The pool, the ledger reads and
-   * upstream verify (one scheme per URL) share one active URL: a failure moves them all to the
-   * next, and a probe that finds the first healthy brings them back (AD-3). Each URL adds 10 s
-   * to upstream verify's worst case, which `/settle`'s budget must hold (ADR 0011).
+   * Required, comma-separated, at most 3. The pool, every read and upstream verify (one scheme per
+   * URL) start on the same URL, the first at startup, then the one that last answered first; a late
+   * or failing one is followed by the next in the list (AD-3).
    */
   RPC_URLS: list.pipe(
     z

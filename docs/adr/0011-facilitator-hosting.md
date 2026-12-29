@@ -74,9 +74,8 @@ The host must:
   for testnet, not for pubnet, so the next process holds such a channel back (0090): from the
   moment it takes the lease until reconciliation marks that transaction landed or dead, or the
   network is past its bound by the `NOT_FOUND` margin, and sends on the other channels meanwhile.
-  That check runs inside the lease acquire, within a third of the TTL; a primary RPC that hangs
-  then fails the first acquire and `/settle` answers 503 for one more interval until the fallback
-  RPC takes over. Accepted: it recovers by itself;
+  That check runs inside the lease acquire, within a third of the TTL. Every RPC hanging then fails
+  the acquire, and `/settle` answers 503 until one answers. Accepted: it recovers by itself;
 - **keep the facilitator key out of the image, the logs and the facilitator's process** (AD-12);
 - **offer a durable store** for the PostgreSQL schema of ADR 0012.
 
@@ -202,7 +201,7 @@ a whole zone, to Cloudflare on the Free plan.
   hanging. The schema isn't part of it: a process starts only once every migration it knows is
   applied (0026), and a schema behind the code stops the start, as a wrong RPC or channel does,
   so a deploy that hasn't migrated gets no `ready` and rolls back. Each network's process has one
-  lease, and `ready` is that lease ([ADR 0016](0016-a-facilitator-per-network.md)).
+  lease, and `ready` needs that lease ([ADR 0016](0016-a-facilitator-per-network.md)).
   - A process without the lease keeps trying to take it.
   - A process whose lease renewal fails stops new submissions until it holds the lease again.
   - A process that froze past its TTL while another took the lease sends nothing new once it
@@ -249,21 +248,21 @@ One request or one stop must never outlast the layer in front of it:
   plus the store's 1 s grace for each of the last store calls: a repeat's last poll read, its end
   of the record and its success mark, so up to the poll interval plus 3 s past the budget (3.46 s
   measured past a 1 s budget). Still below the seller's 90 s at the 80 s cap.
-- **The checks run inside the budget.** They are upstream verify plus the AD-22 ledger read,
-  which `FallbackRpc` bounds at 5 s per RPC URL since 0049. Their worst case:
+- **The checks run inside the budget.** They are upstream verify plus the AD-22 ledger read. Since
+  0049 each RPC URL has 10 s for both, and the next one is asked 0.5 s after the last. Their worst
+  case:
 
   | `RPC_URLS`             | Upstream verify  | Ledger read  | Worst check            |
   | ---------------------- | ---------------- | ------------ | ---------------------- |
   | before 0045            | 10 s (first URL) | 10 s per URL | 20 s (1 URL), 30 s (2) |
   | 0045, 2 URLs           | 21 s             | 20 s         | 41 s                   |
   | 0045, 3 URLs (its cap) | 31 s             | 30 s         | 61 s                   |
-  | 0049, 2 URLs           | 21 s             | 10 s         | 31 s                   |
-  | 0049, 3 URLs           | 31 s             | 15 s         | 46 s                   |
+  | 0049, 2 URLs           | 10.5 s           | included     | 10.5 s                 |
+  | 0049, 3 URLs           | 11 s             | included     | 11 s                   |
 
-  Upstream verify after 0045 is 10 s per URL plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
+  Upstream verify in 0045 was 10 s per URL plus 1 s. A failed simulation of a payload with the payer's auth entry adds the
   trustline lookup, at most 3 s, on the shared client (0078). Past the budget the answer is `…_timeout` before the claim, so the same
-  payment may be sent again; a valid payment can still get it when the first URLs hang and the
-  last one answers late. These worst cases need hung RPC URLs, not slow ones.
+  payment may be sent again. These worst cases need every RPC URL to hang.
 
 - **"Nothing sent → `rejected`" reopens.** The resource is usually served before `/settle`.
   After a failure before anything was signed (no channel, the budget, the RPCs down, a restart,
@@ -542,8 +541,9 @@ One request or one stop must never outlast the layer in front of it:
   - The list lives in `deploy/<network>/`, next to that network's `compose.yaml`, and the
     playbook copies it to the server by its own task, behind the guard below. It holds one URL per line,
     each ending with a comma, so every image reads it as `RPC_URLS`'s comma list, one from before
-    the move too, and a rollback still starts. Its order is the priority, as `RPC_URLS`'s is:
-    calls start at the first URL, and the probe brings them back there (AD-3). The facilitator
+    the move too, and a rollback still starts. Its order counts, as `RPC_URLS`'s does:
+    a process starts on the first URL, and a late or failing one is followed by the next (AD-3).
+    The facilitator
     reads it through `RPC_URLS_FILE`, as it read the credential, so its code and its log
     fingerprint don't change.
   - It holds public URLs only, so it needs no secret on either network. No RPC we use takes a key:

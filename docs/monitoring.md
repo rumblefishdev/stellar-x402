@@ -236,8 +236,8 @@ the network. Both at once point at what they share: the router, the tunnel or Cl
 deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
-   `"ready": false` under the network points at its facilitator (down, shutting down or without its
-   lease), and a body without the network at a router that doesn't list it. A signer that fails
+   `"ready": false` under the network points at its facilitator (down, shutting down, without its
+   lease, or with no RPC giving a fresh ledger: [rpc-stalled](#rpc-stalled)), and a body without the network at a router that doesn't list it. A signer that fails
    doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
    `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
@@ -604,10 +604,11 @@ quiet minute ends it.
 The latest ledger read through the facilitator's RPC hasn't moved for over 120 s, for 5 minutes:
 every endpoint in `RPC_URLS` is frozen or unreachable, or the network has stopped closing ledgers.
 Calls leave a single frozen endpoint on their own (0049). Verify and settle answer
-`rpc_unavailable`. `ready` doesn't show this.
+`rpc_unavailable`. `ready` is 0 meanwhile, so [uptime](#uptime) fires too.
 
-1. The `rpc_failover` and `rpc_failback` events say which endpoint is in use; the reason
-   `error:StaleLedgerError` is a frozen one. The endpoints are
+1. The `rpc_exhausted` events name every endpoint a payment check tried, and why each failed; the
+   reason `error:StaleLedgerError` is a frozen one. The `rpc_failover` events say which endpoint
+   calls moved to. The endpoints are
    named `RPC_URLS[i]#fingerprint`, never by URL.
 2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
@@ -623,7 +624,7 @@ lags answers valid payments with rejections. Its return to OK is the recovery.
 ### balance-stale
 
 The fee account's last good balance reading is older than 300 s. The balance floor then fails
-closed: settle refuses every payment with `facilitator_underfunded`, while `ready` stays 1 and
+closed: settle refuses every payment with `facilitator_underfunded`, while `ready` can stay 1 and
 the off-server check may read the balance as fine.
 
 1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-on-fallback](#rpc-on-fallback).

@@ -276,9 +276,9 @@ sudo find /srv/x402/*/creds -name '*.cred' -perm /077 -exec chmod 600 {} +
 ## The RPC URL list
 
 Each network's RPC URLs are a file in the repo, `deploy/testnet/rpc-urls.testnet`, one public URL
-per line, each ending with a comma; the order is the priority (ADR 0011, 0117). The comma lets
-every image read the file as `RPC_URLS`'s comma list, the ones from before the move too, so a
-rollback still starts. The playbook copies it to `/srv/x402/testnet/rpc-urls.testnet`, and the
+per line, each ending with a comma. The facilitator starts on the first, and asks the next one when
+the one in use is late or fails (ADR 0011, 0117). The comma lets every image read the file as
+`RPC_URLS`'s comma list, the ones from before the move too, so a rollback still starts. The playbook copies it to `/srv/x402/testnet/rpc-urls.testnet`, and the
 facilitator reads it through `RPC_URLS_FILE` at its start only.
 
 **A change** is a pull request that edits the file: the diff shows the order, the review and the
