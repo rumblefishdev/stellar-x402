@@ -858,8 +858,9 @@ the channels' reserves, about 130 XLM at launch (a 100 XLM float plus ~30 XLM of
 Scope: the router on the facilitator's one address ([ADR 0016](adr/0016-a-facilitator-per-network.md),
 `apps/router`). It reads the network from each `/verify`, `/settle`, `/links/challenge` and
 `/links/proof` body and forwards the request to that network's facilitator, and it answers
-`/supported` and `/health` for every network. It holds no signing key, no database and no state,
-but every request to both networks passes through it in plaintext.
+`/supported` and `/health` for every network. It holds no signing key and no database, and in memory
+only each network's last `/supported` answer, which is public, but every request to both networks
+passes through it in plaintext.
 
 ### Threats
 
@@ -873,7 +874,7 @@ but every request to both networks passes through it in plaintext.
   valid on mainnet. Testnet's container is read-only, has no capabilities and doesn't run as
   root. Over Docker's networks a facilitator can't call the router or the other facilitator: no
   network holds two facilitators, and the router listens only on the tunnel's (ADR 0016; still to be
-  checked on the server itself, task 0171).
+  checked on the server itself, task 0195).
 - **Residual risk:** Accepted (2026-12-15): one key works on both networks (decided
   2026-12-21), so once they share a registry, a key read on testnet works on mainnet too. A break-in
   can also write to testnet's registry ("The registry or its backup is read"): a key added there would reach mainnet when those
@@ -896,9 +897,8 @@ but every request to both networks passes through it in plaintext.
   server checks that our workflow built the image on `deploy/production` and signed it, for the
   router, the portal and each facilitator, so neither a stolen deploy key nor a pushed image puts
   other code here (task 0171, `x402-verify-image`).
-- **Residual risk:** The check is on the server only from task 0191's playbook on; until then a deploy
-  takes any image in our registry. It trusts whoever can change `deploy/production` (ADR 0011), Sigstore
-  and GitHub, and doesn't stop root on the server. A stolen deploy key can still deploy any
+- **Residual risk:** The check (on the server since 2026-12-23) trusts whoever can change
+  `deploy/production` (ADR 0011), Sigstore and GitHub, and doesn't stop root on the server. A stolen deploy key can still deploy any
   image our workflow signed: an older one, or one whose deploy nobody has approved yet, since the
   image is signed when it is built. A key read here spends its owner's budgets until someone notices, and
   nothing shows that it was read. A forged answer goes unseen unless the seller checks the transaction on

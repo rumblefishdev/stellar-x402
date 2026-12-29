@@ -928,7 +928,7 @@
             }
           },
           "503": {
-            "description": "One network's facilitator gave no answer, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
+            "description": "One network's facilitator has not answered since the router started, so the list would be short of it. Ask again after `Retry-After` (5 seconds)",
             "content": {
               "application/json": {
                 "schema": {

@@ -31,6 +31,7 @@ portal's backend, below).
 | `/run/x402/openbao/`                       | the decrypted seal key; the recovery key for a moment (tmpfs)                                              |
 | `/usr/local/libexec/x402/`                 | the units' scripts (`deploy/libexec`)                                                                      |
 | `/etc/systemd/system/x402*`                | the units (`deploy/systemd`)                                                                               |
+| `/etc/needrestart/conf.d/x402.conf`        | keeps Ubuntu's updates from restarting the units (Reboots and Docker upgrades)                             |
 | `/etc/x402/`                               | the CloudWatch agent's config, the rotation's, the helper's ARNs, the Storage Box's pinned host key        |
 | `/srv/x402/backup/creds/*.cred`            | the backup jobs' credentials, decrypted by the snapshot script on the host, not for a container            |
 | `/run/x402/backup/`                        | the snapshot job's decrypted files (tmpfs), removed when it ends, or by the next run after a kill          |
@@ -66,7 +67,7 @@ Status at a glance:
 systemctl list-units 'x402*'
 sudo /usr/local/libexec/x402/x402-compose testnet exec -T facilitator \
   node -e "fetch('http://'+process.env.LISTEN_HOST+':4021/health').then((r) => r.text()).then(console.log)"
-curl -s https://x402-facilitator.sorobanscan.com/supported
+curl -s https://x402-facilitator.sorobanscan.com/supported   # what each network settles, also while it is down
 ```
 
 ## The playbook
@@ -443,7 +444,7 @@ hash.
 
 ### A refused image
 
-This holds once task 0191's playbook has brought the check to the server. Every deploy, from GitHub
+On the server since 2026-12-23, shown on 2026-12-28 (task 0191). Every deploy, from GitHub
 or by hand, of a facilitator, the router or the portal, first checks on the server that the image
 carries the signature of the workflow that builds it, on `deploy/production` (`x402-verify-image`,
 which runs cosign from its pinned image). Without it the deploy fails before the pull: nothing
@@ -596,6 +597,18 @@ static and every `/settle` fails.
 
 ```sh
 cd /srv/x402/openbao && sudo docker compose exec -T openbao bao status
+```
+
+**Ubuntu's automatic updates** restart no `x402*` unit (task 0213). After an upgrade, `needrestart`
+restarts the services that still use an old library; `/etc/needrestart/conf.d/x402.conf`, from the
+playbook, takes ours out. Our units' `docker compose` processes keep the old library until their
+next restart; the containers have libraries of their own. containerd still restarts, and containers
+run on through it. What an update left alone is under `Service restarts being deferred` in
+`/var/log/unattended-upgrades/unattended-upgrades-dpkg.log`. That needrestart reads the file, in
+list mode, which restarts nothing:
+
+```sh
+sudo needrestart -v -r l -l 2>&1 | grep conf.d  # [main] eval /etc/needrestart/conf.d/x402.conf
 ```
 
 ## The watchdog
@@ -1382,6 +1395,9 @@ payment's deadline.
    sudo systemctl stop x402@testnet
    ```
 
+   Tell whoever tops up the fee account to send nothing until step 7 is done: until step 6 the
+   public `/supported` names the old account, and `feeAccounts` does until step 7.
+
 2. **Decide whether this server stays.** A new key in an OpenBao that someone else can read is
    stolen the same way.
 
@@ -1582,12 +1598,18 @@ them. A copy from a wallet's or an exchange's history, or from "recent recipient
 lookalike, and XLM sent there is gone. So the address in the send form always comes from step 1,
 and is compared with it in full, every character.
 
-1. The address, read from two places. Go on only if both print the same one:
+1. The address, read from two places. Go on only if the first line prints `true` and the other two
+   print the same address:
 
    ```sh
+   curl -s https://x402-facilitator.sorobanscan.com/health | jq '.networks["stellar:pubnet"].ready'
    curl -s https://x402-facilitator.sorobanscan.com/supported | jq -r '.signers["stellar:pubnet"][]'
    jq -r '.feeAccounts["stellar:pubnet"]' infra/envs/production.json   # in the repo, on develop
    ```
+
+   Anything but `true`: send nothing. Mainnet's facilitator is down, and `/supported` then gives
+   its last answer (The router). After a key theft it is stopped on purpose, and both places still
+   name the account the thief holds.
 
    If they differ, send nothing: after a key theft `.env` names the new account before
    `feeAccounts` does, and the alarm then names the account the thief holds (Lost access to the
@@ -2663,10 +2685,14 @@ sudo tail -F /var/log/x402/production/router.log
 
 `/health` is 200 when the default network's facilitator is ready and 503 otherwise; its body
 holds that network's own fields on top (`ready`, `commit`, …) and each network's answer under
-`networks`, where the uptime probe reads it. While one network's facilitator doesn't answer,
-`/supported` is a 503 for both, so a network joins the router's table only once its facilitator is
-ready. `router.log` has one JSON line per failure: `forward_failed` (a facilitator didn't
-answer: the seller got a 502), `supported_unavailable`, `router_error`; never a body.
+`networks`, where the uptime probe reads it. `/supported` gives a network that doesn't answer its
+last answer, but it is a 503 for both until each has answered once since the router's start. So a
+network joins the router's table only once its facilitator is ready. Don't restart the router while
+one is down: it forgets the answers, and no new seller process starts on either network until that
+facilitator is back. Its watchdog, a crash or a server reboot can restart it too; then bring the
+silent facilitator back first. `router.log` has one JSON line per failure: `forward_failed` (a
+facilitator didn't answer: the seller got a 502), `supported_unavailable`, `router_error`; never a
+body.
 
 ### Before its first deploy
 

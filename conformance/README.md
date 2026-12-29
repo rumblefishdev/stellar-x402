@@ -31,8 +31,8 @@ The suite kills whatever listens on ports 4022–4060 before it starts.
 
 1. Reads testnet's signers from `GATE_FACILITATOR_URL/supported` and the commit that settles on
    testnet from its `/health`, before any payment. Behind our router (ADR 0016) both are testnet's
-   own, whichever network is the default. The router answers `/supported` with a 503 while any
-   network's facilitator is down, and the gate then stops: run it again once both answer.
+   own, whichever network is the default. While testnet's facilitator is down the router can still
+   give its last `/supported` answer, so check that `/health` shows testnet `ready` before a run.
 2. Clones the suite at the commit pinned in `src/upstream.ts` into a new folder in `/tmp`
    (not `$TMPDIR`, which on macOS names a per-user folder that stack traces in `suite.json` would
    carry), deleted when the gate exits, so no build from an earlier run is reused.

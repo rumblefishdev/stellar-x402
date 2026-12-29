@@ -3,7 +3,8 @@ import { createRouter, log } from "./router.js";
 
 /**
  * Each network's facilitator on the server's Docker network (ADR 0016). A network goes in only
- * once its facilitator answers: `/supported` is a 503 for every network while one doesn't.
+ * once its facilitator answers: `/supported` is a 503 for every network until each has answered
+ * once since the router's start.
  */
 const NETWORKS = {
   "stellar:testnet": "http://facilitator-testnet:4021",
@@ -29,12 +30,13 @@ const HOST = process.env.LISTEN_HOST;
  */
 const OPENAPI = readFileSync(new URL("../openapi.json", import.meta.url));
 
-const { server, stop } = createRouter({
+const { server, stop, readSupported } = createRouter({
   networks: NETWORKS,
   defaultNetwork: DEFAULT_NETWORK,
   openapi: OPENAPI,
 });
 server.listen(PORT, HOST, () => log("info", "listening", { port: PORT, host: HOST }));
+void readSupported();
 
 // A stop as a facilitator's: a new settle gets 503, the settles in flight get their answers.
 process.once("SIGTERM", () => void stop());
