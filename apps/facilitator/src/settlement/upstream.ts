@@ -1,20 +1,21 @@
-import { RpcTimeoutError, type FallbackRpc } from "@stellar-x402/signer-pool";
+import { RpcTimeoutError, RpcUnavailableError, type FallbackRpc } from "@stellar-x402/signer-pool";
 import type { FacilitatorStellarSigner } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/facilitator";
 import type { Config } from "../config.js";
 import { rpcEndpointName, type Logger } from "../logger.js";
 import { settlementInclusionFee, type FeeSettings } from "./fees.js";
-import { failoverUpstream, type EndpointFailure } from "./upstream-failover.js";
 import {
   UNEXPECTED_VERIFY_ERROR,
+  UnexpectedVerifyError,
   UpstreamTimeoutError,
+  type UpstreamCheck,
   type UpstreamVerifier,
-  type VerifierDeps,
 } from "./verify.js";
 
 /**
- * How long upstream `verify()` may take on one RPC URL, the same as `FallbackRpc`'s timeout, which
- * `main()` sets to it. Also the bound of each probe read and of undici's header and body waits.
+ * How long one RPC URL may take for one payment check, its latest ledger and upstream `verify()`
+ * together: `FallbackRpc`'s own `timeoutMs`, which `main()` sets to it. Also the bound of undici's
+ * header and body waits.
  */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
@@ -25,17 +26,6 @@ export const UPSTREAM_TIMEOUT_MS = 10_000;
  * this allows.
  */
 export const NO_HORIZON = "none";
-
-/** Slack on the whole upstream call's deadline, so the last URL's own deadline fires first. */
-export const UPSTREAM_DEADLINE_SLACK_MS = 1_000;
-
-/**
- * The deadline of the whole upstream call (AD-3): `timeoutMs` (10 s) for each of `urls` RPC URLs,
- * plus 1 s of slack. The AD-22 ledger read and the trustline lookup after it are not included.
- */
-export function upstreamDeadlineMs(urls: number, timeoutMs = UPSTREAM_TIMEOUT_MS): number {
-  return timeoutMs * urls + UPSTREAM_DEADLINE_SLACK_MS;
-}
 
 /** What `buildUpstream` passes to `ExactStellarScheme`, besides the facilitator's signer. */
 export type SchemeOptions = NonNullable<ConstructorParameters<typeof ExactStellarScheme>[1]>;
@@ -55,9 +45,8 @@ export interface UpstreamSeams {
 }
 
 /** A short, URL-free reason for the logs: an error's message can carry an RPC URL. */
-export function failureReason(failure: EndpointFailure | { error: unknown }): string {
-  if ("answer" in failure) return UNEXPECTED_VERIFY_ERROR;
-  const { error } = failure;
+export function failureReason({ error }: { error: unknown }): string {
+  if (error instanceof UnexpectedVerifyError) return UNEXPECTED_VERIFY_ERROR;
   if (error instanceof UpstreamTimeoutError || error instanceof RpcTimeoutError) return "timeout";
   // What the SDK throws: an HTTP failure carries its response, a JSON-RPC error is a plain object.
   const { response, code } = (error ?? {}) as { response?: { status: number }; code?: unknown };
@@ -67,50 +56,63 @@ export function failureReason(failure: EndpointFailure | { error: unknown }): st
 }
 
 /**
- * Upstream verify from the config, with its deadline (AD-3, AD-10): one `ExactStellarScheme` per
- * `RPC_URLS` entry, with the fee ceiling and the fee a settlement pays at the shared bid, behind
- * `failoverUpstream`, which starts each call on `active`'s URL (the shared
- * {@link buildRpc}) and reports a throw or a timeout there. Logs `rpc_exhausted` (warn, with
- * `component: "verify"`, the network and `RPC_URLS[i]#…` names) when every URL failed; switches
- * are `active`'s to log.
- * The two belong together: spread both into `VerifierDeps`, or the deadline falls back to 10 s and
- * cuts off the second URL.
+ * Upstream verify from the config (AD-3, AD-10): one `ExactStellarScheme` per `RPC_URLS` entry, with
+ * the fee ceiling and the fee a settlement pays at the shared bid. Each check goes through `rpc`,
+ * the shared {@link buildRpc}, so it starts on the RPC every other call starts on, and one outage
+ * moves them all. On each RPC it asks, it reads a fresh latest ledger first and upstream's answer
+ * after: a frozen RPC gives no answer from its old ledger (0049), and the caller judges the expiry
+ * against the same RPC. The first answer counts, valid or not; `unexpected_verify_error` is none,
+ * since upstream answers it for its own exceptions, such as a failed RPC call. Verifying sends
+ * nothing, so asking two RPCs at once is safe. An abandoned check keeps running: upstream's clients
+ * can't be cancelled, and undici's global timeouts bound its requests.
+ *
+ * With no answer from any RPC it throws `RpcUnavailableError`, `/verify`'s 503, and logs
+ * `rpc_exhausted` (warn, with `component: "verify"`, the network and `RPC_URLS[i]#…` names);
+ * switches are `rpc`'s to log.
  */
 export function buildUpstream(
   config: Config,
   fees: FeeSettings,
   logger: Pick<Logger, "warn">,
   facilitator: FacilitatorStellarSigner,
-  active: Pick<FallbackRpc, "begin" | "markFailed">,
+  rpc: Pick<FallbackRpc, "firstAnswer" | "freshLedger">,
   seams: UpstreamSeams = {},
-): Pick<VerifierDeps, "upstream" | "upstreamTimeoutMs"> {
+): UpstreamCheck {
   const {
     makeScheme = (signer, options) => new ExactStellarScheme([signer], options),
     timeoutMs = UPSTREAM_TIMEOUT_MS,
   } = seams;
-  // `RPC_URLS[i]#<fingerprint>`, as everywhere else in the logs (ADR 0011, 0009 decision 47).
-  const name = (i: number) => rpcEndpointName(config.rpcUrls[i]!, i);
-  // Upstream reads one RPC URL, so there is one scheme per URL, in `RPC_URLS` order: the order of
-  // `active`'s endpoints.
-  const endpoints = config.rpcUrls.map((url, i) => ({
-    name: name(i),
-    verifier: makeScheme(facilitator, {
+  // Upstream reads one RPC URL, so there is one scheme per URL, in the order of `rpc`'s endpoints.
+  const schemes = config.rpcUrls.map((url) =>
+    makeScheme(facilitator, {
       rpcConfig: { url, horizonUrl: NO_HORIZON },
       maxTransactionFeeStroops: fees.maxFeeStroops,
       inclusionFeeStroops: settlementInclusionFee(fees.inclusionFee),
     }),
-  }));
+  );
   return {
-    upstream: failoverUpstream(endpoints, {
-      timeoutMs,
-      active,
-      onExhausted: (tried) =>
-        logger.warn("rpc_exhausted", {
-          component: "verify",
-          network: config.network,
-          tried: tried.map((t) => ({ rpc: t.name, reason: failureReason(t.failure) })),
-        }),
-    }),
-    upstreamTimeoutMs: upstreamDeadlineMs(config.rpcUrls.length, timeoutMs),
+    async verify(payload, requirements, trace) {
+      try {
+        const verdict = await rpc.firstAnswer("verify", timeoutMs, async (i) => {
+          const { sequence } = await rpc.freshLedger(i);
+          const answer = await schemes[i]!.verify(payload, requirements);
+          if (answer.invalidReason === UNEXPECTED_VERIFY_ERROR)
+            throw new UnexpectedVerifyError(answer);
+          return { answer, currentLedger: sequence, rpcIndex: i };
+        });
+        // `RPC_URLS[i]#<fingerprint>`, as everywhere else in the logs (ADR 0011, 0009 decision 47).
+        if (trace) trace.rpc = rpcEndpointName(config.rpcUrls[verdict.rpcIndex]!, verdict.rpcIndex);
+        return verdict;
+      } catch (error) {
+        if (error instanceof RpcUnavailableError) {
+          logger.warn("rpc_exhausted", {
+            component: "verify",
+            network: config.network,
+            tried: error.failures.map((f) => ({ rpc: f.name, reason: failureReason(f) })),
+          });
+        }
+        throw error;
+      }
+    },
   };
 }

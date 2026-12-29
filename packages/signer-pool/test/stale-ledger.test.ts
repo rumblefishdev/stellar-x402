@@ -142,40 +142,15 @@ describe("maxLedgerAgeSeconds", () => {
     expect(switches).toEqual([]);
   });
 
-  describe("with failback", () => {
-    /** Calls have left `a`, which is healthy again, for `b`; no probe is due yet. */
-    const onFallback = (states: EndpointState[]) => {
-      const clock = { ms: NOW_SECONDS * 1000 };
-      const { rpc } = setup(states, {
-        maxLedgerAgeSeconds: MAX_AGE,
-        failback: { intervalMs: 10_000, maxLagLedgers: 2 },
-        now: () => clock.ms,
-      });
-      rpc.markFailed(0, rpc.begin().token, new Error("timeout"), "verify");
-      expect(rpc.active).toBe("b");
-      return { rpc, clock };
-    };
-
-    it("answers from a healthy first endpoint, and returns to it, when the fallback freezes", async () => {
-      const [a, b] = [fresh(), fresh()];
-      const { rpc } = onFallback([a, b]);
-      b.ageSeconds = 60;
-      b.ledger = 88; // frozen while the network went on
-      expect(await rpc.getLatestLedger()).toMatchObject({ id: "a" });
-      await vi.waitFor(() => expect(rpc.active).toBe("a"));
-      expect(await rpc.getLedgerEntries()).toBe("entries from a");
-    });
-
-    it("stays on the fallback while the first endpoint's own ledger is too old", async () => {
-      // The same sequence as `b`, so only the age tells that `a` is frozen.
-      const [a, b] = [frozen(), fresh()];
-      const { rpc, clock } = onFallback([a, b]);
-      clock.ms += 10_000;
-      rpc.begin();
-      await vi.waitFor(() => expect(a.calls).toContain("getLatestLedger"));
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      expect(rpc.active).toBe("b");
-    });
+  it("answers from a healthy first endpoint, and moves every call there, when the second freezes", async () => {
+    const [a, b] = [frozen(), fresh()];
+    const { rpc } = setup([a, b], { maxLedgerAgeSeconds: MAX_AGE });
+    await rpc.getLatestLedger();
+    expect(rpc.active).toBe("b");
+    Object.assign(a, fresh());
+    b.ageSeconds = 60;
+    expect(await rpc.getLatestLedger()).toMatchObject({ id: "a" });
+    expect(await rpc.getLedgerEntries()).toBe("entries from a");
   });
 });
 

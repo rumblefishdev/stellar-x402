@@ -264,36 +264,37 @@ describe("main()'s /settle wiring, with a hung RPC_URLS[0]", () => {
   const RPC_URLS = "https://rpc-a.example,https://rpc-b.example";
   const rpc = (i: number) => rpcEndpointName(RPC_URLS.split(",")[i]!, i);
   /** `RPC_URLS[0]` accepts the call and never answers; `RPC_URLS[1]` answers. */
-  const hungFirst = (timeoutMs: number): UpstreamSeams => ({
+  const hungFirst: UpstreamSeams = {
     makeScheme: (_signer, options) => ({
       verify: () =>
         options.rpcConfig?.url === "https://rpc-a.example"
           ? new Promise(() => {})
           : Promise.resolve({ isValid: true, payer }),
     }),
-    timeoutMs,
-  });
+  };
 
-  it("settles through RPC_URLS[1] once RPC_URLS[0]'s own timeout ends, and logs the switch", async () => {
-    const { settle, fake, upstreamLogger } = setup({ RPC_URLS }, hungFirst(50));
+  it("settles through RPC_URLS[1] while RPC_URLS[0] still hangs, and logs the switch", async () => {
+    const { settle, fake, upstreamLogger } = setup({ RPC_URLS }, hungFirst);
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
     expect(fake.sent).toHaveLength(1);
     expect(upstreamLogger.warn).toHaveBeenCalledWith(
       "rpc_failover",
-      expect.objectContaining({ from: rpc(0), to: rpc(1), reason: "timeout" }),
+      expect.objectContaining({ from: rpc(0), to: rpc(1), reason: "slow" }),
     );
   });
 
-  it("answers the retryable timeout and sends nothing when the budget ends before the failover", async () => {
-    // RPC_URLS[0]'s 2 s outlasts the 1 s budget, as 31 s of failover over three URLs outlasts 30 s.
-    const { settle, fake } = setup({ RPC_URLS, SETTLE_BUDGET_MS: "1000" }, hungFirst(2_000));
+  it("answers the retryable timeout and sends nothing when the budget ends before any RPC answers", async () => {
+    const { settle, fake } = setup(
+      { RPC_URLS, SETTLE_BUDGET_MS: "1000" },
+      { makeScheme: () => ({ verify: () => new Promise(() => {}) }), timeoutMs: 2_000 },
+    );
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
     expect(fake.sent).toHaveLength(0);
     // About the 1 s budget, not a hang: 2 s over it is room for a loaded machine, not a measure.
-    // The timeout above already shows the budget ended before the failover.
+    // The timeout above already shows the budget ended first.
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 });

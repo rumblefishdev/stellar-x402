@@ -2403,17 +2403,19 @@ describe("createSettler", () => {
       logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
-          isValid: false,
-          invalidReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
-          invalidMessage: "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
-          payer,
+          answer: {
+            isValid: false,
+            invalidReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
+            invalidMessage: "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
+            payer,
+          },
+          currentLedger: CURRENT,
         }),
       },
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "sac" },
@@ -2451,7 +2453,9 @@ describe("createSettler", () => {
     // Mainnet's own process behind the router, with its real checks: a testnet payment sent to it
     // by mistake is refused there, whatever the router did.
     const pubnet = STELLAR_NETWORKS.pubnet;
-    const upstream = { verify: vi.fn(async () => ({ isValid: true, payer })) };
+    const upstream = {
+      verify: vi.fn(async () => ({ answer: { isValid: true, payer }, currentLedger: CURRENT })),
+    };
     const check = createChecker({
       network: pubnet,
       metrics: memoryMetrics().for({ network: pubnet }),
@@ -2461,7 +2465,6 @@ describe("createSettler", () => {
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "sac" },
@@ -2552,16 +2555,18 @@ describe("createSettler", () => {
       logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
-          isValid: false,
-          invalidReason: "invalid_exact_stellar_payload_wrong_recipient",
-          payer: 5 as unknown as string,
+          answer: {
+            isValid: false,
+            invalidReason: "invalid_exact_stellar_payload_wrong_recipient",
+            payer: 5 as unknown as string,
+          },
+          currentLedger: CURRENT,
         }),
       },
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "wasm" },

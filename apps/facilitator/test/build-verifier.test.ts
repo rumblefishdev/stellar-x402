@@ -13,16 +13,16 @@ import {
 import {
   NOT_FOUND_MARGIN_LEDGERS,
   NOT_FOUND_MARGIN_SECONDS,
+  RpcTimeoutError,
   RpcUnavailableError,
   type SorobanRpc,
 } from "@stellar-x402/signer-pool";
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { describe, expect, it, vi } from "vitest";
 import { parseConfig, type Config } from "../src/config.js";
-import { createEd25519Signer } from "@x402/stellar";
 import {
-  FAILBACK_MAX_LAG_LEDGERS,
-  PRIMARY_PROBE_INTERVAL_MS,
+  ASK_NEXT_AFTER_MS,
+  MAX_LEDGER_AGE_SECONDS,
   buildChecks,
   buildRpc,
   buildVerifier,
@@ -33,18 +33,11 @@ import { rpcEndpointName } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
-import {
-  NO_HORIZON,
-  UPSTREAM_TIMEOUT_MS,
-  buildUpstream,
-  upstreamDeadlineMs,
-  type SchemeOptions,
-} from "../src/settlement/upstream.js";
+import { NO_HORIZON, UPSTREAM_TIMEOUT_MS, type SchemeOptions } from "../src/settlement/upstream.js";
 import {
   CHANNEL_ACCOUNT_REASON,
   MUXED_FACILITATOR_REASON,
   PAYER_AUTH_REASON,
-  UpstreamTimeoutError,
   type UpstreamVerifier,
   type VerifyTrace,
 } from "../src/settlement/verify.js";
@@ -138,8 +131,10 @@ function payload(
 
 interface SetupOptions {
   config?: Config;
-  /** The latest ledger per RPC URL, for the AD-22 read and the probe. */
+  /** The latest ledger per RPC URL, for the expiry check. */
   latestLedger?: (url: string) => Promise<number>;
+  /** How long ago each RPC URL's latest ledger closed; 0 s by default. */
+  ledgerAgeSeconds?: (url: string) => number;
   /** The stub RPC's answers, over the ones `setup` gives. */
   rpc?: Partial<SorobanRpc>;
 }
@@ -169,7 +164,7 @@ function setup(
       ({
         getLatestLedger: async () => ({
           sequence: await latestLedger(url),
-          closeTime: String(Date.now() / 1000),
+          closeTime: String(Date.now() / 1000 - (opts.ledgerAgeSeconds?.(url) ?? 0)),
         }),
         simulateTransaction: () => Promise.reject(new Error("no simulation here")),
         ...opts.rpc,
@@ -389,7 +384,7 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     expect(shared.active).toBe(rpc(1));
   });
 
-  it("answers from the second RPC URL on unexpected_verify_error, without moving anything", async () => {
+  it("takes unexpected_verify_error for no answer: the second RPC URL's counts, and calls move there", async () => {
     const {
       verify,
       logger,
@@ -398,9 +393,29 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     const trace: VerifyTrace = {};
     await expect(verify(payload(), requirements, trace)).resolves.toEqual({ isValid: true, payer });
     expect(trace).toEqual({ rpc: rpc(1) });
-    expect(logger.warn).not.toHaveBeenCalled();
-    expect(shared.active).toBe(rpc(0));
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      "rpc_failover",
+      expect.objectContaining({ by: "verify", reason: "unexpected_verify_error" }),
+    );
+    expect(shared.active).toBe(rpc(1));
   });
+
+  // A lagging RPC answers these for a valid payment; they are still verdicts.
+  it.each(["invalid_exact_stellar_payload", "invalid_exact_stellar_signature_expiration_too_far"])(
+    "passes on the rejection %s without asking the second RPC URL",
+    async (invalidReason) => {
+      const asked: string[] = [];
+      const { verify } = setup((url) => {
+        asked.push(url);
+        return { isValid: false, invalidReason };
+      });
+      await expect(verify(payload(), requirements)).resolves.toEqual({
+        isValid: false,
+        invalidReason,
+      });
+      expect(asked).toEqual(["https://rpc-a.example"]);
+    },
+  );
 
   it("passes the payload and the requirements on to the scheme", async () => {
     const seen: [PaymentPayload, PaymentRequirements][] = [];
@@ -414,111 +429,66 @@ describe("buildVerifier (the /verify wiring in main)", () => {
     expect(seen[0]![0]).toBe(sent);
   });
 
-  it("returns to the first RPC URL after a probe every PRIMARY_PROBE_INTERVAL_MS", async () => {
+  it("asks the second RPC URL after ASK_NEXT_AFTER_MS when the first hangs, once per outage", async () => {
     vi.useFakeTimers();
     try {
-      let firstDown = true;
+      const asked: string[] = [];
       const { verify, logger } = setup((url) => {
-        if (url === "https://rpc-a.example" && firstDown) throw new Error("connect ECONNREFUSED");
+        asked.push(url);
+        if (url === "https://rpc-a.example") return new Promise<never>(() => {});
         return { isValid: true, payer };
       });
-      await verify(payload(), requirements);
-      firstDown = false;
-      vi.advanceTimersByTime(PRIMARY_PROBE_INTERVAL_MS - 1);
-      await verify(payload(), requirements);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(logger.info).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
-      await verify(payload(), requirements);
-      await vi.waitFor(() =>
-        expect(logger.info).toHaveBeenCalledExactlyOnceWith("rpc_failback", {
-          component: "rpc",
-          network: config.network,
-          from: rpc(1),
-          to: rpc(0),
-          lagLedgers: 0,
-        }),
-      );
-      const trace: VerifyTrace = {};
-      await verify(payload(), requirements, trace);
-      expect(trace).toEqual({ rpc: rpc(0) });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it(`stays off a first RPC URL more than ${FAILBACK_MAX_LAG_LEDGERS} ledgers behind`, async () => {
-    vi.useFakeTimers();
-    try {
-      const { verify, logger } = setup(
-        (url) => {
-          if (url === "https://rpc-a.example") throw new Error("connect ECONNREFUSED");
-          return { isValid: true, payer };
-        },
-        {
-          latestLedger: async (url) =>
-            url === "https://rpc-a.example" ? CURRENT - FAILBACK_MAX_LAG_LEDGERS - 1 : CURRENT,
-        },
-      );
-      await verify(payload(), requirements);
-      vi.advanceTimersByTime(PRIMARY_PROBE_INTERVAL_MS);
-      await verify(payload(), requirements);
-      await vi.waitFor(() =>
-        expect(logger.warn).toHaveBeenCalledWith("rpc_probe_failed", {
-          component: "rpc",
-          network: config.network,
-          rpc: rpc(0),
-          reason: "lagging",
-          lagLedgers: FAILBACK_MAX_LAG_LEDGERS + 1,
-        }),
-      );
-      expect(logger.info).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("gives each RPC URL its own deadline, so a slow second URL still answers", async () => {
-    vi.useFakeTimers();
-    try {
-      const slow = UPSTREAM_TIMEOUT_MS / 2;
-      const { verify } = setup((url) =>
-        url === "https://rpc-a.example"
-          ? new Promise<never>(() => {})
-          : new Promise((resolve) => setTimeout(() => resolve({ isValid: true, payer }), slow)),
-      );
       const answer = verify(payload(), requirements);
-      await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS + slow + 1);
+      await vi.advanceTimersByTimeAsync(ASK_NEXT_AFTER_MS - 1);
+      expect(asked).toEqual(["https://rpc-a.example"]);
+      await vi.advanceTimersByTimeAsync(1);
       await expect(answer).resolves.toEqual({ isValid: true, payer });
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        "rpc_failover",
+        expect.objectContaining({ from: rpc(0), to: rpc(1), by: "verify", reason: "slow" }),
+      );
+      // The next check starts on the second one, and waits for nothing.
+      await expect(verify(payload(), requirements)).resolves.toEqual({ isValid: true, payer });
+      expect(asked.slice(2)).toEqual(["https://rpc-b.example"]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // With a fixed bid the deadline is 2 × 10 s + slack: without the slack, the overall deadline
-  // (set first) and the second URL's own (ending at the same time) would tie, and the overall one
-  // would win.
-  it("throws no verdict, caused by the first URL's timeout, when every RPC URL hangs, and logs both", async () => {
+  it("asks upstream nothing on an RPC URL with a frozen ledger, and judges the expiry by the other's", async () => {
+    const asked: string[] = [];
+    const { verify } = setup(
+      (url) => {
+        asked.push(url);
+        return { isValid: true, payer };
+      },
+      {
+        latestLedger: async (url) => (url === "https://rpc-a.example" ? CURRENT - 100 : CURRENT),
+        ledgerAgeSeconds: (url) =>
+          url === "https://rpc-a.example" ? MAX_LEDGER_AGE_SECONDS + 1 : 0,
+      },
+    );
+    // 66 ledgers ahead of the live one, the most allowed; 166 ahead of the frozen one.
+    await expect(verify(payload(undefined, CURRENT + 66), requirements)).resolves.toEqual({
+      isValid: true,
+      payer,
+    });
+    expect(asked).toEqual(["https://rpc-b.example"]);
+  });
+
+  it("throws no verdict when every RPC URL hangs, 10 s after the last was asked, and logs them all", async () => {
     vi.useFakeTimers();
     try {
-      const { verify, logger } = setup(() => new Promise<never>(() => {}));
+      const { verify, logger, rpc: shared } = setup(() => new Promise<never>(() => {}));
       const answer = verify(payload(), requirements);
       const settled = expect(answer).rejects.toMatchObject({
         name: "RpcUnavailableError",
-        cause: new UpstreamTimeoutError(
-          `${rpc(0)}: upstream verify gave no answer within ${UPSTREAM_TIMEOUT_MS} ms`,
-        ),
+        cause: new RpcTimeoutError(`no answer within ${UPSTREAM_TIMEOUT_MS} ms`),
       });
-      await vi.advanceTimersByTimeAsync(2 * UPSTREAM_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(ASK_NEXT_AFTER_MS + UPSTREAM_TIMEOUT_MS);
       await settled;
-      // [0]'s timeout moved the shared client to [1]; [1]'s keeps it there, since only the probe
-      // returns to [0].
-      expect(
-        logger.warn.mock.calls
-          .filter(([event]) => event === "rpc_failover")
-          .map(([, fields]) => [fields.from, fields.to, fields.reason]),
-      ).toEqual([[rpc(0), rpc(1), "timeout"]]);
-      expect(logger.warn).toHaveBeenCalledWith("rpc_exhausted", {
+      expect(shared.active).toBe(rpc(0));
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("rpc_exhausted", {
         component: "verify",
         network: config.network,
         tried: [
@@ -638,30 +608,5 @@ describe("buildVerifier (the /verify wiring in main)", () => {
       isValid: false,
       invalidReason: "invalid_exact_stellar_signature_expiration_too_soon",
     });
-  });
-});
-
-describe("upstreamDeadlineMs", () => {
-  it("is 10 s per RPC URL plus 1 s", () => {
-    expect(upstreamDeadlineMs(2)).toBe(21_000);
-    expect(upstreamDeadlineMs(1)).toBe(11_000);
-  });
-
-  it("scales the per-URL part with a test's timeoutMs", () => {
-    expect(upstreamDeadlineMs(2, 50)).toBe(1_100);
-  });
-
-  it("comes with the upstream from buildUpstream", () => {
-    const signer = createEd25519Signer(secret, config.network);
-    const logger = { warn: vi.fn(), info: vi.fn() };
-    const shared = buildRpc(config, logger, () => ({}) as SorobanRpc);
-    const { upstreamTimeoutMs } = buildUpstream(
-      config,
-      feeSettings(config.fees),
-      logger,
-      signer,
-      shared,
-    );
-    expect(upstreamTimeoutMs).toBe(21_000);
   });
 });

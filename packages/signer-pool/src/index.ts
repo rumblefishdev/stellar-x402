@@ -16,7 +16,7 @@ export {
   RpcTimeoutError,
   RpcUnavailableError,
   StaleLedgerError,
-  type ActiveEndpoint,
+  type EndpointFailure,
   type FallbackRpcOptions,
   type RpcEndpoint,
 } from "./fallback-rpc.js";

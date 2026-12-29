@@ -106,11 +106,13 @@ import {
   type UptoVerifyDeps,
 } from "./settlement/verify-upto.js";
 
-/** How often the shared `FallbackRpc` probes `RPC_URLS[0]` while calls are off it (AD-3). */
-export const PRIMARY_PROBE_INTERVAL_MS = 60_000;
-
-/** How many ledgers `RPC_URLS[0]` may trail the active URL by when calls return to it (AD-3). */
-export const FAILBACK_MAX_LAG_LEDGERS = 2;
+/**
+ * How long an RPC URL may take before the next one is asked too (0049). One payment check, its
+ * three RPC calls together, takes 0.28 s at the median and 0.44 s at the 99th percentile (2303
+ * checks timed from the server, 2026-12-28 and 29), so a healthy URL is rarely doubled and a hung
+ * one costs half a second.
+ */
+export const ASK_NEXT_AFTER_MS = 500;
 
 /**
  * How long a plain read (the latest ledger, ledger entries, a transaction's status) may take on one
@@ -129,42 +131,37 @@ export const MAX_LEDGER_AGE_SECONDS = 15;
 export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
 
 /**
- * The one RPC client over `RPC_URLS` (AD-3): the pool and the AD-22 ledger read go through it, and
- * upstream verify shares its active URL ({@link buildUpstream}), so one outage moves them all
- * once. Each URL is named `RPC_URLS[i]#<fingerprint>` (ADR 0011); a call
- * gives up on a URL after `UPSTREAM_TIMEOUT_MS`, a plain read after `READ_TIMEOUT_MS` or on a latest
- * ledger older than `MAX_LEDGER_AGE_SECONDS`, and calls return to `RPC_URLS[0]` after a probe
- * every `PRIMARY_PROBE_INTERVAL_MS` finds it within `FAILBACK_MAX_LAG_LEDGERS`. Logs, each with
- * `component: "rpc"` and the network: `rpc_failover` (warn) on a switch, with `by`, the method or
- * caller that saw the failure; `rpc_failback` (info) on the return; `rpc_probe_failed` (warn).
+ * The one RPC client over `RPC_URLS` (AD-3): the pool, every read and upstream verify
+ * ({@link buildUpstream}) go through it, so one outage moves them all once. Each URL is named
+ * `RPC_URLS[i]#<fingerprint>` (ADR 0011). Calls start on the URL that last answered first; after
+ * `ASK_NEXT_AFTER_MS`, or at once on a failure, the next one is asked too. A URL fails after
+ * `UPSTREAM_TIMEOUT_MS`, a plain read after `READ_TIMEOUT_MS`, or on a latest ledger older than
+ * `MAX_LEDGER_AGE_SECONDS`. Logs `rpc_failover` (warn) when calls move, with `component: "rpc"`, the
+ * network, `by`, the method or caller that saw it, and `reason`, `slow` when the URL was only late.
  * `makeRpc` and `timeoutMs` are test seams: the client of one URL, and how long a call may take on
  * it.
  */
 export function buildRpc(
   config: Config,
-  logger: Pick<Logger, "warn" | "info">,
+  logger: Pick<Logger, "warn">,
   makeRpc: (url: string) => SorobanRpc = rpcServer,
   timeoutMs = UPSTREAM_TIMEOUT_MS,
 ): FallbackRpc {
-  const fields = { component: "rpc", network: config.network };
   return new FallbackRpc(
     config.rpcUrls.map((url, i) => ({ name: rpcEndpointName(url, i), rpc: makeRpc(url) })),
     {
       timeoutMs,
       readTimeoutMs: Math.min(READ_TIMEOUT_MS, timeoutMs),
+      askNextAfterMs: ASK_NEXT_AFTER_MS,
       maxLedgerAgeSeconds: MAX_LEDGER_AGE_SECONDS,
-      failback: { intervalMs: PRIMARY_PROBE_INTERVAL_MS, maxLagLedgers: FAILBACK_MAX_LAG_LEDGERS },
       onSwitch: (from, to, error, by) =>
-        logger.warn("rpc_failover", { ...fields, by, from, to, reason: failureReason({ error }) }),
-      onFailback: (from, to, lagLedgers) =>
-        logger.info("rpc_failback", { ...fields, from, to, lagLedgers }),
-      onProbeFailed: (rpc, failure) =>
-        logger.warn("rpc_probe_failed", {
-          ...fields,
-          rpc,
-          ...("lagLedgers" in failure
-            ? { reason: "lagging", lagLedgers: failure.lagLedgers }
-            : { reason: failureReason(failure) }),
+        logger.warn("rpc_failover", {
+          component: "rpc",
+          network: config.network,
+          by,
+          from,
+          to,
+          reason: error === undefined ? "slow" : failureReason({ error }),
         }),
     },
   );
@@ -192,7 +189,7 @@ export function buildChecks(
   config: Config,
   rpc: Pick<
     FallbackRpc,
-    "getLatestLedger" | "begin" | "markFailed" | "simulateTransaction" | "getLedgerEntries"
+    "getLatestLedger" | "firstAnswer" | "freshLedger" | "simulateTransaction" | "getLedgerEntries"
   >,
   fees: FeeSettings,
   logger: Pick<Logger, "warn" | "info">,
@@ -215,12 +212,11 @@ export function buildChecks(
   });
   return {
     network: config.network,
-    ...buildUpstream(config, fees, logger, facilitator, rpc, seams),
+    upstream: buildUpstream(config, fees, logger, facilitator, rpc, seams),
     facilitator: facilitator.address,
     channels: config.channels,
     minValidityLedgers: config.settlement.minValidityLedgers,
     maxValidityLedgers: config.settlement.maxValidityLedgers,
-    latestLedger: async () => (await rpc.getLatestLedger()).sequence,
     missingTrustline: createTrustlineLookup(rpc, config.network, logger),
     nonceUsed: createNonceLookup(rpc, config.network, logger),
     metrics,
@@ -255,8 +251,8 @@ export function linkContracts(
     verifier,
     latestLedger: async () => (await rpc.getLatestLedger()).sequence,
     check: async (proof) => {
-      // The endpoint calls are on once the simulation answered: the one that answered, unless
-      // another call moved them in that instant. The logger names it by its place in RPC_URLS.
+      // The endpoint calls start on once the simulation answered: the one that answered, unless
+      // another call moved them meanwhile. The logger names it by its place in RPC_URLS.
       let endpoint: string | undefined;
       const outcome = await checkCProof(proof, {
         ...deps,
@@ -470,7 +466,7 @@ export function buildSettlement(
     ...uptoSettlement(config, deps.checks, deps),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
-    latestLedger: deps.checks.latestLedger,
+    latestLedger: async () => (await deps.rpc.getLatestLedger()).sequence,
     nonceUsed: deps.checks.nonceUsed,
     records,
     lease: deps.lease,
@@ -563,7 +559,7 @@ export function compose(
   // The model's health whether anyone searches or not (ADR 0014): each run of the vectors' loop
   // asks it, every 30 s at least. The model serves every network.
   root.registerGauge("search_model_up", () => ({ value: vectors.up() }));
-  // One client for every RPC_URLS read and send, whose active URL upstream verify shares (AD-3).
+  // One client for every RPC_URLS read, send and upstream verify (AD-3).
   // A test's `rpc` serves every URL.
   const rpc = buildRpc(config, logger, opts.rpc && (() => opts.rpc!));
   // Cataloging plugs into `/settle` through `extensionResponses` and `onSuccess` (AD-8). The
@@ -583,8 +579,8 @@ export function compose(
       limits: { timeoutMs: SELLER_TIMEOUT_MS, allowInsecureLocal: config.catalog.listLocal },
     }),
   });
-  // 1 while calls are off `RPC_URLS[0]` (0027 AD-5). `active` is a plain read; `begin()` could
-  // start a probe. The label is the endpoint's name, as `buildRpc` names it, never its URL.
+  // 1 while calls are off `RPC_URLS[0]` (0027 AD-5). The label is the endpoint's name, as
+  // `buildRpc` names it, never its URL.
   const primary = rpcEndpointName(config.rpcUrls[0]!, 0);
   metrics.registerGauge("rpc_on_fallback", () => {
     const active = rpc.active;
@@ -720,7 +716,7 @@ export function compose(
           network: config.network,
           store: stores.settlements,
           logger,
-          latestLedger: checks.latestLedger,
+          latestLedger: async () => (await rpc.getLatestLedger()).sequence,
         }),
         { policy, logger, metrics },
       ),

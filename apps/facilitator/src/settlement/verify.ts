@@ -1,6 +1,6 @@
 import { Address, MuxedAccount, StrKey, Transaction, xdr } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "@stellar-x402/config";
-import { RpcUnavailableError, type SorobanRpc } from "@stellar-x402/signer-pool";
+import type { SorobanRpc } from "@stellar-x402/signer-pool";
 import {
   DEFAULT_ESTIMATED_LEDGER_SECONDS,
   getAddressCredentials,
@@ -21,11 +21,20 @@ import {
 
 /** Upstream `ExactStellarScheme` as `/verify` uses it: only `verify()`, never `settle()` (AD-3). */
 export interface UpstreamVerifier {
+  verify(payload: PaymentPayload, requirements: PaymentRequirements): Promise<VerifyResponse>;
+}
+
+/** Upstream's answer over every RPC URL, with the latest ledger of the RPC that gave it. */
+export interface UpstreamCheck {
   verify(
     payload: PaymentPayload,
     requirements: PaymentRequirements,
     trace?: VerifyTrace,
-  ): Promise<VerifyResponse>;
+  ): Promise<{
+    answer: VerifyResponse;
+    /** Read from the same RPC, just before the answer. */
+    currentLedger: number;
+  }>;
 }
 
 /** What a verification learned besides its answer, for the `verified` log. Never sent. */
@@ -42,7 +51,7 @@ export interface VerifyTrace {
 export interface VerifierDeps {
   /** The one network this process serves. */
   network: StellarNetwork;
-  upstream: UpstreamVerifier;
+  upstream: UpstreamCheck;
   /** The facilitator's own address. Upstream checks it as a plain string, so not in muxed form. */
   facilitator: string;
   /** Channel account addresses (AD-5). */
@@ -54,8 +63,6 @@ export interface VerifierDeps {
    * long as its auth entry, so this bounds a channel's wait on one transaction.
    */
   maxValidityLedgers: number;
-  /** Sequence of the latest closed ledger. */
-  latestLedger: () => Promise<number>;
   /** Looks for a missing trustline behind upstream's `simulation_failed`. */
   missingTrustline: FindMissingTrustline;
   /** Looks, before that, for the payer's nonce used by another transaction (0141). */
@@ -71,12 +78,6 @@ export interface VerifierDeps {
   assets: Pick<AssetKinds, "kind">;
   /** Reads `payTo`'s balance entry, behind upstream's fee refusal only (0107). */
   rpc: Pick<SorobanRpc, "getLedgerEntries">;
-  /**
-   * How long the whole upstream call may take, in milliseconds, across every RPC URL it tries;
-   * 10,000 by default. Upstream's RPC client has no timeout of its own. The AD-22 ledger read
-   * comes before it, with `FallbackRpc`'s own timeout, and the trustline lookup after it, with a limit of its own.
-   */
-  upstreamTimeoutMs?: number;
   /**
    * `upto`'s own checks (task 0015), only while `UPTO_VERIFY` is on. Without them an `upto`
    * payment takes the `exact` path, which refuses it, as before.
@@ -127,6 +128,15 @@ export const UNEXPECTED_VERIFY_ERROR = "unexpected_verify_error";
 /** Upstream's code for a failed simulation, the only cause it keeps of what the RPC said. */
 const SIMULATION_FAILED_REASON = "invalid_exact_stellar_payload_simulation_failed";
 
+/** Upstream answered {@link UNEXPECTED_VERIFY_ERROR}: it judged nothing, so it is no verdict. */
+export class UnexpectedVerifyError extends Error {
+  override readonly name = "UnexpectedVerifyError";
+
+  constructor(answer: VerifyResponse) {
+    super(`upstream verify answered ${UNEXPECTED_VERIFY_ERROR}`, { cause: answer });
+  }
+}
+
 export class UpstreamTimeoutError extends Error {
   override readonly name = "UpstreamTimeoutError";
 }
@@ -154,9 +164,8 @@ export type Verify = (
  * check (AD-5, with the facilitator's muxed address), the payer's one auth entry (AD-6), then the
  * validity check (AD-22). The first rejection is the answer; upstream's fee refusal also names the
  * archived entries the payment's transaction lists (0066), or else becomes our own refusal when
- * the payment would create `payTo`'s balance (0107). Errors are thrown, not answered: ours
- * (the ledger read), upstream's, which it reports as `unexpected_verify_error`, and an upstream
- * call past `upstreamTimeoutMs`.
+ * the payment would create `payTo`'s balance (0107). No answer from any RPC is thrown, as
+ * `RpcUnavailableError`.
  */
 export function createVerifier(deps: VerifierDeps): Verify {
   const check = createChecker(deps);
@@ -172,7 +181,7 @@ export interface Verified {
   nonce: string;
   /** The payer's `signatureExpirationLedger`: its entry is the only address-credential one. */
   expirationLedger: number;
-  /** The ledger the validity check read. */
+  /** The latest ledger the validity check used. */
   currentLedger: number;
 }
 
@@ -193,7 +202,6 @@ export type Check = (
 /** {@link createVerifier}'s checks, also returning what they parsed and read when they pass. */
 export function createChecker(deps: VerifierDeps): Check {
   const accounts = new Set([...deps.channels, deps.facilitator]);
-  const timeoutMs = deps.upstreamTimeoutMs ?? 10_000;
   // The longest `maxTimeoutSeconds` the cap fits, less a tenth spare, at upstream's default 5 s a
   // ledger: 300 s at 66 ledgers. A client that reads faster ledgers signs more (75 at 4 s).
   const ceiling = Math.floor(
@@ -223,23 +231,12 @@ export function createChecker(deps: VerifierDeps): Check {
         ),
       };
     }
-    // Before upstream's checks: this read leaves a hung or frozen RPC URL, whose old ledger would
-    // make upstream refuse a valid payment as expiring too far ahead (0049).
-    const current = await deps.latestLedger();
-    const upstream = withStringPayer(
-      await withTimeout(
-        deps.upstream.verify(payload, requirements, trace),
-        timeoutMs,
-        "upstream verify (every RPC URL)",
-      ),
+    const { answer, currentLedger: current } = await deps.upstream.verify(
+      payload,
+      requirements,
+      trace,
     );
-    // Upstream catches every exception, a failed RPC call included, and answers with this code.
-    // It judged nothing, so it is no verdict: `/verify`'s 503, `/settle`'s `rpc_unavailable`.
-    if (upstream.invalidReason === UNEXPECTED_VERIFY_ERROR) {
-      throw new RpcUnavailableError(`upstream verify answered ${UNEXPECTED_VERIFY_ERROR}`, {
-        cause: upstream,
-      });
-    }
+    const upstream = withStringPayer(answer);
     if (upstream.invalidReason === SIMULATION_FAILED_REASON && upstream.payer !== undefined) {
       const transaction = new Transaction(
         (payload.payload as { transaction: string }).transaction,

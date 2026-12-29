@@ -27,11 +27,10 @@ import {
   MUXED_FACILITATOR_REASON,
   PAYER_AUTH_REASON,
   PAY_TO_BALANCE_MISSING,
-  UpstreamTimeoutError,
   createChecker,
   createVerifier,
   signedLedgers,
-  type UpstreamVerifier,
+  type UpstreamCheck,
   type VerifierDeps,
   type VerifyTrace,
 } from "../src/settlement/verify.js";
@@ -214,8 +213,12 @@ function setup(
   deps: Partial<VerifierDeps> = {},
   missing?: MissingTrustline,
 ) {
-  const upstream = { verify: vi.fn<UpstreamVerifier["verify"]>(async () => upstreamResponse) };
-  const latestLedger = vi.fn(async () => CURRENT);
+  const upstream = {
+    verify: vi.fn<UpstreamCheck["verify"]>(async () => ({
+      answer: upstreamResponse,
+      currentLedger: CURRENT,
+    })),
+  };
   const missingTrustline = vi.fn<FindMissingTrustline>(async () => missing);
   const nonceUsed = vi.fn<IsNonceUsed>(async () => false);
   const metrics = memoryMetrics();
@@ -228,7 +231,6 @@ function setup(
     channels: [channel, otherChannel],
     minValidityLedgers: MIN_VALIDITY,
     maxValidityLedgers: MAX_VALIDITY,
-    latestLedger,
     missingTrustline,
     nonceUsed,
     metrics: metrics.for({ network }),
@@ -238,7 +240,7 @@ function setup(
     rpc,
     ...deps,
   });
-  return { verify, upstream, latestLedger, missingTrustline, nonceUsed, metrics, logger, rpc };
+  return { verify, upstream, missingTrustline, nonceUsed, metrics, logger, rpc };
 }
 
 const rejected = (invalidReason: string) =>
@@ -254,21 +256,10 @@ describe("createVerifier", () => {
     expect(upstream.verify).toHaveBeenCalledWith(p, requirements, trace);
   });
 
-  it("throws no verdict on upstream's unexpected_verify_error, which judged nothing", async () => {
-    const { verify, latestLedger } = setup({
-      isValid: false,
-      invalidReason: "unexpected_verify_error",
-      payer,
-    });
-    await expect(verify(payload(), requirements)).rejects.toBeInstanceOf(RpcUnavailableError);
-    expect(latestLedger).toHaveBeenCalledTimes(1);
-  });
-
   it("returns upstream's rejection as is, without the checks of its own", async () => {
     const answer = { isValid: false, invalidReason: "invalid_exact_stellar_payload_wrong_amount" };
-    const { verify, latestLedger } = setup(answer);
+    const { verify } = setup(answer);
     await expect(verify(payload({ from: channel }), requirements)).resolves.toBe(answer);
-    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   describe("after upstream's simulation_failed", () => {
@@ -527,9 +518,8 @@ describe("createVerifier", () => {
 
   it("throws when upstream calls a payment valid without naming its payer", async () => {
     // `/settle` couldn't key such a payment, so `/verify` must not accept it.
-    const { verify, latestLedger } = setup({ isValid: true });
+    const { verify } = setup({ isValid: true });
     await expect(verify(payload(), requirements)).rejects.toThrow("upstream verify named no payer");
-    expect(latestLedger).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a source-account auth entry, which would authorize as the channel, even if upstream accepts it", async () => {
@@ -544,26 +534,6 @@ describe("createVerifier", () => {
         requirements,
       ),
     ).resolves.toEqual(rejected("invalid_exact_stellar_payload_unsupported_credential_type"));
-  });
-
-  it("throws when upstream gives no answer within upstreamTimeoutMs", async () => {
-    const verify = createVerifier({
-      network,
-      metrics: memoryMetrics().for({ network }),
-      logger: { warn: () => {} },
-      upstream: { verify: () => new Promise<never>(() => {}) },
-      facilitator,
-      channels: [channel],
-      minValidityLedgers: MIN_VALIDITY,
-      maxValidityLedgers: MAX_VALIDITY,
-      latestLedger: async () => CURRENT,
-      missingTrustline: async () => undefined,
-      nonceUsed: async () => false,
-      assets: { kind: async () => "wasm" },
-      rpc: new FakeRpc({}),
-      upstreamTimeoutMs: 20,
-    });
-    await expect(verify(payload(), requirements)).rejects.toThrow(UpstreamTimeoutError);
   });
 
   it("rejects a V0 envelope as malformed before upstream sees it", async () => {
@@ -796,12 +766,13 @@ describe("createVerifier", () => {
         network,
         metrics: memoryMetrics().for({ network }),
         logger: { warn: () => {} },
-        upstream: { verify: async () => ({ isValid: true, payer }) },
+        upstream: {
+          verify: async () => ({ answer: { isValid: true, payer }, currentLedger: CURRENT }),
+        },
         facilitator,
         channels: [channel],
         minValidityLedgers: MIN_VALIDITY,
         maxValidityLedgers: MAX_VALIDITY,
-        latestLedger: async () => CURRENT,
         missingTrustline: async () => undefined,
         nonceUsed: async () => false,
         assets: { kind: async () => "wasm" },
@@ -874,11 +845,14 @@ describe("createVerifier", () => {
     it("still refuses the same payment once its expiry comes within the cap", async () => {
       // An hour's resource: refused now, the same request stays refused after 55 minutes, when
       // the gap alone would let it through after its payer may have signed again.
-      const { verify, latestLedger } = setup();
+      const { verify, upstream } = setup();
       const hour = payload({ auth: [authEntry(payer, CURRENT + 720)] });
       const hourly = { ...requirements, maxTimeoutSeconds: 3600 };
       await expect(verify(hour, hourly)).resolves.toEqual(rejected(EXPIRATION_TOO_FAR_REASON));
-      latestLedger.mockResolvedValue(CURRENT + 660);
+      upstream.verify.mockResolvedValue({
+        answer: { isValid: true, payer },
+        currentLedger: CURRENT + 660,
+      });
       await expect(verify(hour, hourly)).resolves.toEqual(rejected(EXPIRATION_TOO_FAR_REASON));
     });
 
@@ -920,10 +894,11 @@ describe("createVerifier", () => {
       }
     });
 
-    it("throws when the current ledger can't be read", async () => {
-      const { verify, latestLedger } = setup();
-      latestLedger.mockRejectedValueOnce(new Error("rpc down"));
-      await expect(verify(payload(), requirements)).rejects.toThrow("rpc down");
+    it("throws when no RPC gives an answer", async () => {
+      const { verify, upstream } = setup();
+      const error = new RpcUnavailableError("rpc down");
+      upstream.verify.mockRejectedValueOnce(error);
+      await expect(verify(payload(), requirements)).rejects.toBe(error);
     });
   });
 });

@@ -310,7 +310,7 @@ describe("real upstream refusing a payment with no trustline (0078)", () => {
 });
 
 describe("real upstream with a down first RPC URL (AD-3)", () => {
-  it("answers from the second URL, and leaves the shared client on the first (decision 22)", async () => {
+  it("answers from the second URL, and moves every call there", async () => {
     const config = parseConfig({
       ...signerEnv(facilitator.publicKey()),
       DATABASE_URL: "postgres://db.internal/x402",
@@ -341,9 +341,12 @@ describe("real upstream with a down first RPC URL (AD-3)", () => {
       invalidReason: "invalid_exact_stellar_payload_no_transfer_events",
     });
     expect(trace).toEqual({ rpc: rpc(1) });
-    // Upstream answers a refused connection with unexpected_verify_error, which moves nothing.
-    expect(logger.warn).not.toHaveBeenCalled();
-    expect(shared.active).toBe(rpc(0));
+    // Upstream answers a refused connection with unexpected_verify_error, which is no verdict.
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      "rpc_failover",
+      expect.objectContaining({ by: "verify", reason: "unexpected_verify_error" }),
+    );
+    expect(shared.active).toBe(rpc(1));
   });
 });
 

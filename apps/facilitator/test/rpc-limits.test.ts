@@ -1,20 +1,21 @@
-import type { SorobanRpc } from "@stellar-x402/signer-pool";
+import { RpcUnavailableError, type SorobanRpc } from "@stellar-x402/signer-pool";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
 import { buildRpc } from "../src/main.js";
 
-/** The limits `main()` gives its RPC client (0049), over a first URL under test and a healthy one. */
-function client(first: Partial<SorobanRpc>) {
+/** The limits `main()` gives its RPC client (0049), over a first URL under test and a healthy one, unless `second` says else. */
+function client(first: Partial<SorobanRpc>, second: Partial<SorobanRpc> = {}) {
   const healthy = {
     getLatestLedger: async () => ({ sequence: 200, closeTime: String(Date.now() / 1000) }),
     getLedgerEntries: async () => ({ entries: [], latestLedger: 200 }),
     simulateTransaction: async () => ({ latestLedger: 200 }),
+    ...second,
   };
   const config = {
     network: "stellar:testnet",
     rpcUrls: ["https://first.test", "https://second.test"],
   } as unknown as Config;
-  const logger = { warn: vi.fn(), info: vi.fn() };
+  const logger = { warn: vi.fn() };
   const rpc = buildRpc(
     config,
     logger,
@@ -43,17 +44,35 @@ describe("the RPC limits main() sets", () => {
     );
   });
 
+  it.each(["getLatestLedger", "getLedgerEntries", "simulateTransaction"] as const)(
+    "%s that hangs is asked on the second URL after 500 ms",
+    async (method) => {
+      const { rpc, logger } = client({ [method]: hang });
+      let answered = false;
+      const call = (rpc[method] as () => Promise<unknown>)().then(() => (answered = true));
+      await vi.advanceTimersByTimeAsync(499);
+      expect(answered).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await call;
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+        "rpc_failover",
+        expect.objectContaining({ by: method, reason: "slow" }),
+      );
+    },
+  );
+
   it.each([
     ["getLedgerEntries", 5_000],
     ["simulateTransaction", 10_000],
-  ] as const)("%s that hangs is given up after %d ms", async (method, ms) => {
-    const { rpc } = client({ [method]: hang });
-    let answered = false;
-    const call = (rpc[method] as () => Promise<unknown>)().then(() => (answered = true));
-    await vi.advanceTimersByTimeAsync(ms - 1);
-    expect(answered).toBe(false);
+  ] as const)("%s that hangs on a URL is given up there after %d ms", async (method, ms) => {
+    const { rpc } = client({ [method]: hang }, { [method]: hang });
+    let error: unknown;
+    const call = (rpc[method] as () => Promise<unknown>)().catch((e: unknown) => (error = e));
+    // The second URL is asked 500 ms after the first.
+    await vi.advanceTimersByTimeAsync(ms + 499);
+    expect(error).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     await call;
-    expect(answered).toBe(true);
+    expect(error).toBeInstanceOf(RpcUnavailableError);
   });
 });
