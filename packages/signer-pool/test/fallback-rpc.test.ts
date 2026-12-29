@@ -319,9 +319,35 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     };
     expect(await send()).toBe("a");
     expect(await send("a")).toBe("b");
-    expect(await send("b")).toBe("a");
     expect(rpc.active).toBe("a");
+    expect(await send("b")).toBe("a");
     expect(asked).toHaveLength(3);
+  });
+
+  it("moves no call for a send that failed or was late", async () => {
+    const { rpc, switches } = setup([{ failsAfter: 1 }, 10]);
+    const failed = rpc.sendTransaction({} as never);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await failed).toMatchObject({ endpoint: "b", uncertain: true });
+    expect(rpc.active).toBe("a");
+    expect(switches).toEqual([]);
+  });
+
+  it("goes on to the next endpoint when a send is answered from an old ledger", async () => {
+    const node = (ledger: number) =>
+      ({
+        getLedgerEntries: async () => ({ entries: [], latestLedger: ledger }),
+        sendTransaction: async () => ({ status: "ERROR", latestLedger: ledger }),
+      }) as unknown as SorobanRpc;
+    const rpc = new FallbackRpc([
+      { name: "current", rpc: node(100) },
+      { name: "frozen", rpc: node(60) },
+    ]);
+    await rpc.getLedgerEntries();
+    expect(await rpc.sendTransaction({} as never, "current")).toMatchObject({
+      endpoint: "current",
+      uncertain: true,
+    });
   });
 
   it("sends through the only endpoint again when that is the one named", async () => {

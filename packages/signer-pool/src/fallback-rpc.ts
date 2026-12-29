@@ -159,8 +159,10 @@ export class FallbackRpc implements SorobanRpc {
   sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
     const previous = this.endpoints.findIndex(({ name }) => name === after);
     const start = previous === -1 ? this.current : previous + 1;
-    const { index, answer, failures, silent } = await this.askInTurn(start, this.timeoutMs, (i) =>
-      this.endpoints[i]!.rpc.sendTransaction(tx),
+    const { index, answer, failures, silent } = await this.askInTurn(
+      start,
+      this.timeoutMs,
+      async (i) => this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
     );
     return {
       ...answer,

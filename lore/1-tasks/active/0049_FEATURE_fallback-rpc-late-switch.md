@@ -191,8 +191,9 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 2. A payment check reads the latest ledger and upstream's answer from the same RPC, and the expiry is
    judged against that ledger. A ledger that closed over 15 s ago is a failed answer: healthy
    endpoints answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). Upstream's
-   `unexpected_verify_error` is a failed answer too. Any other read or simulation, from whichever
-   RPC, counts only when the ledger it names is at most 3 behind the newest one any RPC named. That
+   `unexpected_verify_error` is a failed answer too, and calls move when another RPC then judges the
+   payment (it replaces 0045 decision 22). Any other read, simulation or send, from whichever RPC,
+   counts only when the ledger it names is at most 3 behind the newest one any RPC named. That
    costs no request.
 3. A plain read gets 5 s on each RPC, stellar-rpc's own limit for them; a simulation, a send and a
    payment check get 10 s. When every RPC fails the call fails with `RpcUnavailableError`: the

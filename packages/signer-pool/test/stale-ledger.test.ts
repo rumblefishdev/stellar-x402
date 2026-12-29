@@ -49,7 +49,7 @@ function endpoint(name: string, state: EndpointState) {
       id: name,
       latestLedger: state.ledger,
     })),
-    sendTransaction: method("sendTransaction", () => ({ id: name })),
+    sendTransaction: method("sendTransaction", () => ({ id: name, latestLedger: state.ledger })),
   } as unknown as SorobanRpc;
   return { name, rpc };
 }
