@@ -839,12 +839,12 @@ disk come from node_exporter for the rules, and from the CloudWatch agent for `a
 failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
 rather than reading as healthy. What each network has of its own (its OpenBao socket, WAL folder,
 backup, facilitator and watchdog) carries `network` in the textfiles, and as a log field in the EMF
-lines; the snapshot, the certificates and the disk are the server's and carry none. The
+lines; the snapshot, the certificates, the pending reboot and the disk are the server's and carry none. The
 facilitator's own series get `network` from the agent's scrape target (`deploy/metrics/prometheus.yml`).
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
 (`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
-read those last values and keep their state, rather than resolving, and
+read those last values and keep their state, rather than resolving (`x402-reboot-required` still ends after its 15 minutes, and its light keeps its colour), and
 [textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
 aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
 `credentials-stale`) get no line and keep their state too: `probe-silent` became that rule at the
@@ -1122,7 +1122,7 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   `X402_NETWORKS`, the agent's scrape targets and infra's `networks` (`infra/test/rules.test.ts`
   holds them equal). `deploy/metrics/rules/two-networks.test.yml` shows one network's restart and
   faults beside the other, in `promtool`.
-- Every Event alarm is one branch of the single rule `x402-event`; its `check` label is the
+- Every Event alarm, except `x402-reboot-required`, is one branch of the single rule `x402-event`; its `check` label is the
   alarm's name. A branch fires on any increase in its window, or for a threshold above 1, on that
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
   facilitator's own counters also fires on a count above 0 in a process of the same network
@@ -1202,10 +1202,13 @@ The metrics agent's client certificate has under 30 days left. Renew it as the
 An Ubuntu update on ch-prod-01 is installed and waits for a reboot: the file
 `/var/run/reboot-required` is there. A kernel, `libc6` or `dbus` update makes it, and the reboot
 clears it. One message when the wait begins, with no repeat and no resolved; **Reboot** on the
-dashboard is red until the reboot, also when more updates land meanwhile. A break of over 5 minutes
-in the metric's series can send the message once more. A wait that begins while the monitoring VM is
+dashboard is red until the reboot, also when more updates land meanwhile. A break of over
+an hour in the metric's series can send the message once more. A wait that begins while the monitoring VM is
 down, or while Slack is for about 20 minutes, can go without a message: then only the dashboard
-shows it. `cat /var/run/reboot-required.pkgs` names the packages. The reboot stops every project on
+shows it. `cat /var/run/reboot-required.pkgs` names the packages. The light is
+also red, with one message, when `/etc/kernel/postinst.d` holds neither `unattended-upgrades` nor
+`update-notifier`: they make the file after a kernel update, and without them it would never appear.
+The probe's journal says so; reinstall `unattended-upgrades`. The reboot stops every project on
 the server, so agree it first: Planned reboot in soroban-block-explorer's `infra-hetzner/README.md`.
 
 ## Every metric

@@ -1759,7 +1759,7 @@
           "calcs": ["lastNotNull"]
         }
       },
-      "description": "Red while an installed Ubuntu update waits for a reboot of ch-prod-01 (x402-reboot-required)."
+      "description": "Red while an installed Ubuntu update waits for a reboot of ch-prod-01, or when the server has no script left that reports one (x402-reboot-required)."
     },
     {
       "type": "timeseries",

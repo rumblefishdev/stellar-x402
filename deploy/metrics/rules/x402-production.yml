@@ -273,7 +273,7 @@
             "project": "x402"
           },
           "annotations": {
-            "description": "A host probe textfile ({{ $labels.file }}) is over 5 minutes old, missing, or unreadable, so the probe's rules read stale values: OpenBao, WAL, the backups, the snapshot and the certificates. Next: On the server: the x402-host-probe timer and its journal, and the files in /var/lib/x402/textfile. No data: A stopped agent sends nothing; server-silent fires instead. Runbook: docs/monitoring.md, textfile-stale."
+            "description": "A host probe textfile ({{ $labels.file }}) is over 5 minutes old, missing, or unreadable, so the probe's rules read stale values: OpenBao, WAL, the backups, the snapshot, the certificates and the pending reboot. Next: On the server: the x402-host-probe timer and its journal, and the files in /var/lib/x402/textfile. No data: A stopped agent sends nothing; server-silent fires instead. Runbook: docs/monitoring.md, textfile-stale."
           }
         },
         {
@@ -332,7 +332,7 @@
         },
         {
           "alert": "x402-reboot-required",
-          "expr": "reboot_required{project=\"x402\"} == 1 unless reboot_required{project=\"x402\"} offset 15m == 1",
+          "expr": "reboot_required{project=\"x402\"} == 1 unless last_over_time(reboot_required{project=\"x402\"}[1h] offset 15m) == 1",
           "labels": {
             "check": "reboot-required",
             "severity": "warning",
@@ -340,7 +340,7 @@
             "project": "x402"
           },
           "annotations": {
-            "description": "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect. This is the only message; the dashboard's Reboot stays red until the reboot. Next: See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. No data: textfile-stale covers a stopped probe. Runbook: docs/monitoring.md, reboot-required."
+            "description": "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect, or the server has no script left that reports one. This is the only message; the dashboard's Reboot stays red until the reboot. Next: See which packages wait (cat /var/run/reboot-required.pkgs; with no such file, the x402-host-probe journal says what is missing) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. No data: textfile-stale covers a stopped probe. Runbook: docs/monitoring.md, reboot-required."
           }
         }
       ]

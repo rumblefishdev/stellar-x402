@@ -10,7 +10,11 @@ const dashboards = readdirSync(DIR).map((f) => ({
   file: f,
   json: JSON.parse(readFileSync(`${DIR}/${f}`, "utf8")) as {
     uid: string;
-    panels: { targets?: { expr: string; datasource: { uid: string } }[] }[];
+    panels: {
+      title?: string;
+      targets?: { expr: string; datasource: { uid: string } }[];
+      fieldConfig?: { defaults: { thresholds?: { steps: unknown } } };
+    }[];
     templating?: { list: { definition?: string }[] };
   },
 }));
@@ -45,4 +49,17 @@ test.each(dashboards)("$file reads each network's series through the network men
     for (const [, name, labels] of expr.matchAll(/([a-zA-Z_:][a-zA-Z0-9_:]*)\{([^}]*)\}/g))
       if (KNOWN.has(name!) && !SERVER.has(name!))
         expect(labels, expr).toContain('network=~"$network"');
+});
+
+// After its one message, this light is all that says a reboot waits (x402-reboot-required).
+test("the Reboot panel is red while a reboot waits, and green otherwise", () => {
+  const facilitator = dashboards.find((d) => d.file === "x402-facilitator.json")!;
+  const panel = facilitator.json.panels.find((p) => p.title === "Reboot")!;
+  expect(panel.targets!.map((t) => t.expr)).toEqual([
+    'max(reboot_required{project="x402",drill=""})',
+  ]);
+  expect(panel.fieldConfig!.defaults.thresholds!.steps).toEqual([
+    { color: "green", value: null },
+    { color: "red", value: 1 },
+  ]);
 });

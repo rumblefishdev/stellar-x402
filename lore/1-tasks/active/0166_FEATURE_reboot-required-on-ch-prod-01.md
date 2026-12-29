@@ -38,8 +38,9 @@ the wait begins.
 
 - **Where it was decided.** soroban-block-explorer ADR 0062: host facts go to Prometheus on the
   monitoring VM through x402's agent and host probe, and the explorer adds nothing of its own. Its
-  task 0237 is the explorer side: it installs `update-notifier-common` (the hook that writes the
-  flag) and fails its play when the hook is missing, so a missing hook can't read as a fresh 0.
+  task 0237 is the explorer side: it is to install `update-notifier-common` (a hook that writes the
+  flag) and fail its play when the hook is missing. It is still open, so the probe checks for itself
+  (Design Decisions, 6).
 - **The gate is on the explorer side**, and this task waits for it: an owner for reboots and
   patching on ch-prod-01 (stkrolikiewicz, closing ADR 0011's "their owner is open") and a written
   planned-reboot procedure in the explorer's `infra-hetzner/README.md`. Its first use is the
@@ -109,6 +110,15 @@ the wait begins.
    on the metric's first 1, so an update already waiting then sends its message, which is also the
    live proof. The other way round it would never fire for that wait.
 5. **No days since boot on the panel**: the light alone says whether a reboot is due.
+6. **The probe reports 1 when nothing on the server can write the flag**: `unattended-upgrades` and
+   `update-notifier-common` each bring a script to `/etc/kernel/postinst.d` that writes it after a
+   kernel update (checked in Ubuntu 24.04), so only the two missing together would hide every
+   kernel. Without `update-notifier-common`, a `libc6` or `dbus` update alone writes no flag.
+7. **A break in the metric of under an hour sends no second message**: the rule compares with the
+   last value of the hour before the 15 minutes, since one failed scrape ends the series at once.
+8. **CloudWatch gets the metric and no alarm**: the server's alarms are the VM's since 0139.
+9. **The dashboard has its own pins**: Step 3 also re-pins `x402_dashboard_commit` and
+   `x402_dashboard_sha256`, or the message names a light that isn't there. The owner runs it.
 
 ## Notes
 
