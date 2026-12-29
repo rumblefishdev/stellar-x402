@@ -775,10 +775,10 @@ export async function main(
   /** `/metrics`'s listener, for the catch: a start that failed closes it. */
   let metricsServer: Server | undefined;
   try {
-    // stellar-sdk's RPC and Horizon clients use the global fetch with no timeout of their own, and
-    // an upstream call cut off by its deadline can't be cancelled. undici's defaults would hold its
-    // socket for 300 s; these end it after 10 s without headers or body data. Process-wide: any
-    // other `fetch` in this process gets the same bounds (the facilitator makes no other).
+    // stellar-sdk's RPC client uses the global fetch with no timeout of its own, and an upstream
+    // call cut off by its deadline can't be cancelled. undici's defaults would hold its socket for
+    // 300 s; these end it after 10 s without headers or body data. Process-wide: any other `fetch`
+    // in this process gets the same bounds (the facilitator makes no other).
     setGlobalDispatcher(
       new Agent({ headersTimeout: UPSTREAM_TIMEOUT_MS, bodyTimeout: UPSTREAM_TIMEOUT_MS }),
     );

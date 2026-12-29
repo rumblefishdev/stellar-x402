@@ -18,6 +18,14 @@ import {
  */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
+/**
+ * Not a URL, so upstream reads no Horizon and counts 5 s a ledger, its own default. Horizon is one
+ * server with no fallback and no timeout: while it hung, every RPC URL timed out (0049). The network
+ * closes a ledger every 5 s; at 4 s, clients that do read Horizon would sign for more ledgers than
+ * this allows.
+ */
+export const NO_HORIZON = "none";
+
 /** Slack on the whole upstream call's deadline, so the last URL's own deadline fires first. */
 export const UPSTREAM_DEADLINE_SLACK_MS = 1_000;
 
@@ -87,7 +95,7 @@ export function buildUpstream(
   const endpoints = config.rpcUrls.map((url, i) => ({
     name: name(i),
     verifier: makeScheme(facilitator, {
-      rpcConfig: { url },
+      rpcConfig: { url, horizonUrl: NO_HORIZON },
       maxTransactionFeeStroops: fees.maxFeeStroops,
       inclusionFeeStroops: settlementInclusionFee(fees.inclusionFee),
     }),

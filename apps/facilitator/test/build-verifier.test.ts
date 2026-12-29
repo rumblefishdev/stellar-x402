@@ -34,6 +34,7 @@ import { memoryMetrics } from "../src/metrics.js";
 import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import {
+  NO_HORIZON,
   UPSTREAM_TIMEOUT_MS,
   buildUpstream,
   upstreamDeadlineMs,
@@ -265,7 +266,7 @@ describe("buildVerifier (the /verify wiring in main)", () => {
       [...urls, ...urls].map((url) => ({
         signer: Keypair.fromSecret(secret).publicKey(),
         options: {
-          rpcConfig: { url },
+          rpcConfig: { url, horizonUrl: NO_HORIZON },
           maxTransactionFeeStroops: 300_000,
           // The bid (250), paid by the inner operation and the fee bump.
           inclusionFeeStroops: 500,
