@@ -579,6 +579,13 @@ describe("pgBackRest's units", () => {
     expect(probe).toContain('stamp_age "${stamps}wal-push"');
   });
 
+  // Ubuntu's own paths: a wrong one would show no pending reboot forever.
+  test("the probe reads Ubuntu's reboot file and the folder of its kernel scripts", () => {
+    const probe = read("libexec/x402-host-probe");
+    expect(probe).toContain(': "${X402_REBOOT_REQUIRED:=/var/run/reboot-required}"');
+    expect(probe).toContain(': "${X402_KERNEL_SCRIPTS:=/etc/kernel/postinst.d}"');
+  });
+
   test("the backup is full, touches its stamp, and retries like the snapshot job", () => {
     const backup = unit("x402-backup-testnet@.service");
     expect(settings(backup, "ExecStart")[0]).toMatch(

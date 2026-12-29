@@ -23,6 +23,7 @@ set -u
 : "${X402_TEXTFILE:=/var/lib/x402/textfile}"
 : "${X402_METRICS_CERT:=/srv/x402/metrics/metrics-agent.crt}"
 : "${X402_REBOOT_REQUIRED:=/var/run/reboot-required}"
+: "${X402_KERNEL_SCRIPTS:=/etc/kernel/postinst.d}" # Ubuntu runs them after it installs a kernel
 
 NAMESPACE=x402-host
 NO_AGE=1000000000 # past every age threshold: the check failed or the job never ran
@@ -31,7 +32,7 @@ status=0
 # The run's gauges, as textfile lines, written whole at its end.
 prom=""
 # The network the values are about, testnet or pubnet: the alarms tell the two apart by it. Empty
-# for the server's own (the snapshot, the certificates) and for the router, which serves both.
+# for the server's own (the snapshot, the certificates, the reboot) and for the router, which serves both.
 network=""
 # One line per event, the series it counts: an append needs no turn, so ends at the same moment are
 # all kept, and every run counts the lines.
@@ -207,8 +208,16 @@ certificate_days_left() { # path, the Roles Anywhere certificate's by default
 }
 
 # 1 while an installed update waits for a reboot: Ubuntu makes the file after a kernel or libc
-# update, and a reboot clears it with the rest of /run.
+# update, and a reboot clears it with the rest of /run. Two packages bring a script that makes it
+# after a kernel update, and one is enough. With neither, a missing file proves nothing, so that is
+# 1 as well.
 reboot_required() {
+  if [ ! -e "$X402_KERNEL_SCRIPTS/unattended-upgrades" ] &&
+    [ ! -e "$X402_KERNEL_SCRIPTS/update-notifier" ]; then
+    warn "reboot_required: no script in $X402_KERNEL_SCRIPTS reports a pending reboot"
+    echo 1
+    return
+  fi
   if [ -e "$X402_REBOOT_REQUIRED" ]; then echo 1; else echo 0; fi
 }
 
