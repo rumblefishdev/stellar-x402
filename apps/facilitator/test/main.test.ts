@@ -1057,7 +1057,7 @@ describe("upstream's console.error in main()", () => {
   it("never writes an RPC URL's key to a log line or stderr when upstream's RPC calls fail", async () => {
     // Both URLs answer 503 to all but the latest ledger, so upstream's simulation fails and it prints the AxiosError. On the
     // second request the second URL answers a failed simulation: a verdict, from `RPC_URLS[1]`.
-    // Upstream's 503 is `unexpected_verify_error`, which moves no client (0045 decision 22).
+    // Upstream's 503 is `unexpected_verify_error`: no answer, so the next URL is asked (0049).
     let request = 0;
     const rpc = createServer((req, res) => {
       let body = "";

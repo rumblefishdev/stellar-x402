@@ -78,7 +78,8 @@ history:
 
 ## Summary
 
-**Done on 2026-12-22:** a frozen endpoint is left (section "A frozen or hung endpoint").
+**Done on 2026-12-29:** a frozen, hung or failing endpoint is left (section "How a call chooses its
+RPC").
 
 **Left to do:** wrap only transport failures in `RpcUnavailableError`,
 name `fromUrls`' endpoints without their URL, and split `Attempt.sent`. 0045 fixed the late

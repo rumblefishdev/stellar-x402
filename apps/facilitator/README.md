@@ -528,8 +528,9 @@ default).
 
 - `GET /health` is liveness: 200 while the server is up, whatever the lease or the store. The
   container healthcheck calls it (ADR 0011).
-- Its body is `{ "ready": …, "signer": …, "listed": … }`. `ready`: the process holds the lease and
-  isn't shutting down, so `/settle` serves. `listed`: a sweep has listed the open settlement records
+- Its body is `{ "ready": …, "signer": …, "listed": … }`. `ready`: the process holds the lease,
+  isn't shutting down, and at least one RPC gave a fresh ledger in the last check, every 30 s (0049),
+  so `/settle` serves. `listed`: a sweep has listed the open settlement records
   (0019). A deploy waits for both and rolls back without them. `signer`: `unchecked`, `ok` or
   `failed`, from the check after start and each signature since (0036); only a deploy waits for it.
 - The process starts only on a schema with every migration it knows applied, and names the

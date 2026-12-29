@@ -629,7 +629,7 @@ describe("parseMigrateConfig", () => {
     });
   });
 
-  it(`lists at most ${MAX_RPC_URLS} RPC URLs, as each adds 10 s to upstream verify's deadline`, () => {
+  it(`lists at most ${MAX_RPC_URLS} RPC URLs, as a payment check may run on all of them`, () => {
     const urls = (n: number) =>
       Array.from({ length: n }, (_, i) => `https://rpc-${i}.example`).join(",");
     expect(parseConfig({ ...minimal, RPC_URLS: urls(MAX_RPC_URLS) }).rpcUrls).toHaveLength(

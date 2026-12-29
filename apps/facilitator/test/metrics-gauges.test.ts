@@ -218,6 +218,22 @@ describe("rpc_endpoints_down", () => {
   });
 });
 
+describe("ready on /health", () => {
+  test("follows the check of every RPC", async () => {
+    const { deps, fake, rpcStall } = composed();
+    const down = vi.spyOn(fake, "getLatestLedger").mockRejectedValue(new Error("down"));
+    rpcStall.start();
+    await vi.waitFor(() => expect(rpcStall.endpointsDown()).toBe(URLS.length));
+    expect(deps.rpcAnswering!()).toBe(false);
+    rpcStall.stop();
+
+    down.mockRestore();
+    rpcStall.start();
+    await vi.waitFor(() => expect(deps.rpcAnswering!()).toBe(true));
+    rpcStall.stop();
+  });
+});
+
 describe("settlement_oldest_open_seconds", () => {
   const NOW = 1_000_000;
   const BOUNDS = { maxTime: 2_000, maxLedger: 4_010 };
