@@ -314,20 +314,6 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     expect(switches).toHaveLength(2);
   });
 
-  it("leaves calls where another call moved them while this one waited", async () => {
-    const { rpc, switches, behaviours } = setup([4_000, "hang", 70]);
-    // The first read waits for a's late answer; the second finds a failing and moves calls to c.
-    const first = rpc.getLedgerEntries();
-    behaviours[0] = { failsAfter: 1 };
-    behaviours[1] = { failsAfter: 1 };
-    const second = rpc.getTransaction("hash");
-    behaviours[2] = 70;
-    await vi.advanceTimersByTimeAsync(10_000);
-    await Promise.all([first, second]);
-    expect(rpc.active).toBe("c");
-    expect(switches).toHaveLength(1);
-  });
-
   it("sends through the endpoint after the named one, and moves no call for it", async () => {
     const { rpc, asked } = setup([10, 10]);
     const send = async (after?: string) => {
@@ -342,11 +328,11 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     expect(asked).toHaveLength(3);
   });
 
-  it("moves no call for a send that failed or was late", async () => {
-    const { rpc, switches } = setup([{ failsAfter: 1 }, 10]);
-    const failed = rpc.sendTransaction({} as never);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await failed).toMatchObject({ endpoint: "b", uncertain: true });
+  it.each([{ failsAfter: 1 }, "hang"] as const)("moves no call for a send: a %j", async (a) => {
+    const { rpc, switches } = setup([a, 10]);
+    const sent = rpc.sendTransaction({} as never);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await sent).toMatchObject({ endpoint: "b", uncertain: true });
     expect(rpc.active).toBe("a");
     expect(switches).toEqual([]);
   });

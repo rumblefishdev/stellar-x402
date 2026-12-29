@@ -526,7 +526,11 @@ are refused. A burst sends one message.
 2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves, and upstream's own
    calls hang: `simulateTransaction` or `getLatestLedger`, whose answer is up to 2.2 MB on mainnet.
    Time both on each URL.
-3. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
+3. If `rpc_exhausted` keeps giving `error:StaleLedgerError` for a URL while `rpc-stalled` and
+   `rpc-endpoint-down` stay quiet, an RPC once named a ledger far above the network's, or testnet
+   was reset: every true answer now looks old. Only a restart ends it, while `/settle` is idle:
+   `sudo systemctl restart x402@testnet`, or `x402@pubnet`.
+4. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### search-words-only
 

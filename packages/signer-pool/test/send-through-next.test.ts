@@ -74,7 +74,7 @@ describe("a send over several RPCs", () => {
   });
 
   describe("when the faster RPC refuses the envelope", () => {
-    type Late = "refuses" | "takes it" | "is busy" | "fails" | "never answers";
+    type Late = "refuses" | "takes it" | "had it" | "is busy" | "fails" | "never answers";
 
     /** The last RPC refuses at once; those asked before it were silent for 0.5 s, then do `late`. */
     async function refusedByLast(...late: Late[]) {
@@ -92,6 +92,7 @@ describe("a send over several RPCs", () => {
             const status = {
               refuses: "ERROR",
               "takes it": "PENDING",
+              "had it": "DUPLICATE",
               "is busy": "TRY_AGAIN_LATER",
             };
             return { status: status[answer], latestLedger: 100 };
@@ -120,7 +121,9 @@ describe("a send over several RPCs", () => {
         ["refuses", "refuses"],
         { status: "ERROR", uncertain: false, ms: 1_200 },
       ],
-      ["the slow one is busy", ["is busy"], { status: "ERROR", uncertain: false, ms: 1_200 }],
+      ["the slow one is busy", ["is busy"], { status: "TRY_AGAIN_LATER", uncertain: false }],
+      ["one took it, another is busy", ["takes it", "is busy"], { status: "PENDING" }],
+      ["the slow one had it", ["had it"], { status: "DUPLICATE", endpoint: "a" }],
       ["the slow one took it", ["takes it"], { status: "PENDING", endpoint: "a", ms: 1_200 }],
       ["the slow one fails", ["fails"], { status: "ERROR", uncertain: true, ms: 1_200 }],
       ["the slow one hangs", ["never answers"], { status: "ERROR", uncertain: true, ms: 10_000 }],
