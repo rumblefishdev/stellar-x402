@@ -526,10 +526,10 @@ are refused. A burst sends one message.
 2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves, and upstream's own
    calls hang: `simulateTransaction` or `getLatestLedger`, whose answer is up to 2.2 MB on mainnet.
    Time both on each URL.
-3. If `rpc_exhausted` keeps giving `error:StaleLedgerError` for a URL while `rpc-stalled` and
-   `rpc-endpoint-down` stay quiet, an RPC once named a ledger far above the network's, or testnet
-   was reset: every true answer now looks old. Only a restart ends it, while `/settle` is idle:
-   `sudo systemctl restart x402@testnet`, or `x402@pubnet`.
+3. If `rpc_exhausted` gives `error:StaleLedgerError` for a URL, and no `rpc_endpoint_down` line names
+   that URL within a minute, the URL isn't frozen. An RPC once named a ledger far above the
+   network's, or testnet was reset, so every true answer now looks old. Only a restart ends it,
+   while `/settle` is idle: `sudo systemctl restart x402@testnet`, or `x402@pubnet`.
 4. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### search-words-only
@@ -637,7 +637,8 @@ The fee account's last good balance reading is older than 300 s. The balance flo
 closed: settle refuses every payment with `facilitator_underfunded`, while `ready` can stay 1 and
 the off-server check may read the balance as fine.
 
-1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-endpoint-down](#rpc-endpoint-down).
+1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-endpoint-down](#rpc-endpoint-down). When
+   both are quiet, step 3 of [verify-rpc-unavailable](#verify-rpc-unavailable).
 2. The floor's failed reads are in the app logs. A floor set to anything but 300 s logs
    `balance_stale_threshold_mismatch` at startup.
 

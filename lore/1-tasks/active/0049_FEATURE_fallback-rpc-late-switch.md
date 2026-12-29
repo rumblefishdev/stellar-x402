@@ -201,8 +201,10 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
    on a failure. It moves no calls. When one RPC refuses the envelope, those asked before it are
    heard too, for at most 10 s: a refusal by all is final, so an old channel sequence is read again
-   and the payment lands in about 5 s, not refused at its bound. After each new ledger without the envelope it is sent again,
-   starting with the RPC after the one that answered last, until it lands or can't any more.
+   and the payment lands in about 5 s, not refused at its bound. When one was too busy and the others
+   refused, it is sent again after the next ledger, to the busy one before the one that refused.
+   After each new ledger without the envelope it is sent again, starting with the RPC after the one
+   that answered last, until it lands or can't any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
    (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
    three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed
@@ -268,7 +270,7 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] An envelope that isn't in the next ledger is sent again after each ledger, the same one, through
       the next RPC, and never past its bound (2026-12-29)
 - [x] Given an RPC that hangs or fails on a send, then the next one gets the same envelope after 0.5 s
-      or at once, and only a refusal by every RPC that got it ends the payment (2026-12-29)
+      or at once, and only a refusal by every RPC that send went to ends the payment (2026-12-29)
 - [x] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
       closed because of it (2026-12-29)
 - [x] Given one RPC of the list that gives no fresh ledger, then `rpc_endpoint_down` names it once and

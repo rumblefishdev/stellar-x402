@@ -97,14 +97,15 @@ interface First<T> {
  * moves it to the endpoint that answered first, so a hung, slow or frozen endpoint costs one read
  * `askNextAfterMs`, and the next reads nothing. The other is the newest ledger any answer to a call
  * named: an answer read from a ledger over `MAX_LEDGERS_BEHIND` older is a failure of its endpoint,
- * since old state can refuse a good payment. An account that doesn't exist is an answer, not a failure:
- * `getLedgerEntries` returns no entry (see `readAccountEntry`).
+ * since old state can refuse a good payment. An account that doesn't exist is an answer, not a
+ * failure: `getLedgerEntries` returns no entry (see `readAccountEntry`).
  *
  * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
  * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. When
  * the first answer is a refusal, the endpoints asked before it are heard as well: one that took the
- * envelope wins, then one that was too busy, and when all refused it, the refusal is certain. A send
- * says nothing about an endpoint's reads, so it moves no calls.
+ * envelope wins, and when all refused it, the refusal is certain. When one was too busy and nothing
+ * is uncertain, the answer is to try again later. A send says nothing about an endpoint's reads, so
+ * it moves no calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too
@@ -179,10 +180,14 @@ export class FallbackRpc implements SorobanRpc {
     const taken = answers.find(
       ({ answer }) => answer.status === "PENDING" || answer.status === "DUPLICATE",
     );
-    const busy = answers.find(({ answer }) => answer.status === "TRY_AGAIN_LATER");
-    const { index, answer } = taken ?? busy ?? first;
     const uncertain = failures.length > 0 || answers.length < late.length;
-    return { ...answer, endpoint: this.endpoints[index]!.name, uncertain };
+    if (taken) return { ...taken.answer, endpoint: this.endpoints[taken.index]!.name, uncertain };
+
+    // A busy one may still take it. The next send starts after the endpoint named here, so the one
+    // that refused is asked again last.
+    const busy = answers.find(({ answer }) => answer.status === "TRY_AGAIN_LATER");
+    const { answer } = busy && !uncertain ? busy : first;
+    return { ...answer, endpoint: this.endpoints[first.index]!.name, uncertain };
   };
 
   /**
