@@ -63,8 +63,8 @@ history:
     who: karolkow
     note: >
       Hedged reads dropped and PR #233 closed unmerged: it removed the probe, the one way off a
-      frozen fallback. Replaced by three rules that send no extra health checks (section "A frozen
-      or hung endpoint"). Mainnet's first URL hung 30 times from 2026-12-20 to 2026-12-21.
+      frozen fallback. Replaced by three rules that send no extra health checks (replaced on
+      2026-12-29). Mainnet's first URL hung 30 times from 2026-12-20 to 2026-12-21.
   - date: "2026-12-29"
     status: active
     who: karolkow

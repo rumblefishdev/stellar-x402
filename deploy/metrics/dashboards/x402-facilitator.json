@@ -380,19 +380,7 @@
               }
             ]
           },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "primary"
-                },
-                "1": {
-                  "text": "fallback"
-                }
-              }
-            }
-          ]
+          "mappings": []
         },
         "overrides": []
       },

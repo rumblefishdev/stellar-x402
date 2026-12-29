@@ -612,10 +612,9 @@ every endpoint in `RPC_URLS` is frozen or unreachable, or the network has stoppe
 Calls leave a single frozen endpoint on their own (0049). Verify and settle answer
 `rpc_unavailable`. `ready` is 0 meanwhile, so [uptime](#uptime) fires too.
 
-1. The `rpc_exhausted` events name every endpoint a payment check tried, and why each failed; the
-   reason `error:StaleLedgerError` is a frozen one. The `rpc_failover` events say which endpoint
-   calls moved to. The endpoints are
-   named `RPC_URLS[i]#fingerprint`, never by URL.
+1. The `rpc_endpoint_down` events name every endpoint that gave no fresh ledger, and why, also when
+   nobody pays; the reason `error:StaleLedgerError` is a frozen one. The endpoints are named
+   `RPC_URLS[i]#fingerprint`, never by URL.
 2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### rpc-endpoint-down
