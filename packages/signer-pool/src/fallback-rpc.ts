@@ -84,8 +84,8 @@ interface First<T> {
   index: number;
   answer: T;
   failures: (EndpointFailure & { index: number })[];
-  /** How many had not answered yet. */
-  silent: number;
+  /** What those that had not answered yet will do. */
+  silent: Promise<Outcome<T>>[];
 }
 
 /**
@@ -101,8 +101,10 @@ interface First<T> {
  * `getLedgerEntries` returns no entry (see `readAccountEntry`).
  *
  * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
- * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. A
- * send says nothing about an endpoint's reads, so it moves no calls.
+ * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. When
+ * the first answer is a refusal, the endpoints asked before it are heard as well: one that took the
+ * envelope wins, and when all refused it, the refusal is certain. A send says nothing about an
+ * endpoint's reads, so it moves no calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too
@@ -161,16 +163,24 @@ export class FallbackRpc implements SorobanRpc {
   sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
     const previous = this.endpoints.findIndex(({ name }) => name === after);
     const start = previous === -1 ? this.current : previous + 1;
-    const { index, answer, failures, silent } = await this.askInTurn(
-      start,
-      this.timeoutMs,
-      async (i) => this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
+    const first = await this.askInTurn(start, this.timeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
     );
-    return {
-      ...answer,
-      endpoint: this.endpoints[index]!.name,
-      uncertain: failures.length > 0 || silent > 0,
-    };
+    const { failures, silent } = first;
+    if (first.answer.status !== "ERROR") {
+      const uncertain = failures.length > 0 || silent.length > 0;
+      return { ...first.answer, endpoint: this.endpoints[first.index]!.name, uncertain };
+    }
+
+    // Refused, but a slower endpoint may have taken it: wait until each one says, or times out.
+    let { index, answer } = first;
+    let uncertain = failures.length > 0;
+    for (const late of await Promise.all(silent)) {
+      if ("error" in late) uncertain = true;
+      else if (late.answer.status === "PENDING" || late.answer.status === "DUPLICATE")
+        ({ index, answer } = late);
+    }
+    return { ...answer, endpoint: this.endpoints[index]!.name, uncertain };
   };
 
   /**
@@ -228,7 +238,7 @@ export class FallbackRpc implements SorobanRpc {
         failures.push({ ...outcome, name: this.endpoints[outcome.index]!.name });
         continue;
       }
-      return { ...outcome, failures, silent: asked.size };
+      return { ...outcome, failures, silent: [...asked.values()] };
     }
 
     const cause = failures[0]!.error;

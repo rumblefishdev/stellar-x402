@@ -72,6 +72,64 @@ describe("a send over several RPCs", () => {
   it("returns the first answer, also when it is the slow first RPC's", async () => {
     expect(await send([520, 70, 0])).toEqual({ answer: "from a", asked: ["a at 0", "b at 500"] });
   });
+
+  describe("when the faster RPC refuses the envelope", () => {
+    type Late = "refuses" | "takes it" | "is busy" | "fails" | "never answers";
+
+    /** The last RPC refuses at once; those asked before it were silent for 0.5 s, then do `late`. */
+    async function refusedByLast(...late: Late[]) {
+      const answers = [...late, "refuses" as const];
+      const asked: string[] = [];
+      const rpc = new FallbackRpc(
+        answers.map((answer, i) => {
+          const name = "abc"[i]!;
+          const sendTransaction = async () => {
+            asked.push(name);
+            if (answer === "never answers") return new Promise<never>(() => {});
+            const last = i === answers.length - 1;
+            await new Promise((resolve) => setTimeout(resolve, last ? 10 : 1_200 - i * 500));
+            if (answer === "fails") throw new Error(`${name} failed`);
+            const status = {
+              refuses: "ERROR",
+              "takes it": "PENDING",
+              "is busy": "TRY_AGAIN_LATER",
+            };
+            return { status: status[answer], latestLedger: 100 };
+          };
+          return { name, rpc: { sendTransaction } as unknown as SorobanRpc };
+        }),
+        LIMITS,
+      );
+      const began = Date.now();
+      const sent = rpc
+        .sendTransaction({} as unknown as Transaction)
+        .then(({ status, endpoint, uncertain }) => ({
+          status,
+          endpoint,
+          uncertain,
+          ms: Date.now() - began,
+        }));
+      await vi.advanceTimersByTimeAsync(30_000);
+      return { ...(await sent), asked: asked.join("") };
+    }
+
+    it.each<[string, Late[], object]>([
+      ["both refuse", ["refuses"], { status: "ERROR", endpoint: "b", uncertain: false, ms: 1_200 }],
+      [
+        "all three refuse",
+        ["refuses", "refuses"],
+        { status: "ERROR", uncertain: false, ms: 1_200 },
+      ],
+      ["the slow one is busy", ["is busy"], { status: "ERROR", uncertain: false, ms: 1_200 }],
+      ["the slow one took it", ["takes it"], { status: "PENDING", endpoint: "a", ms: 1_200 }],
+      ["the slow one fails", ["fails"], { status: "ERROR", uncertain: true, ms: 1_200 }],
+      ["the slow one hangs", ["never answers"], { status: "ERROR", uncertain: true, ms: 10_000 }],
+    ])("%s", async (_, late, expected) => {
+      const sent = await refusedByLast(...late);
+      expect(sent).toMatchObject(expected);
+      expect(sent.asked).toBe("abc".slice(0, late.length + 1));
+    });
+  });
 });
 
 describe("a payment one RPC refused while another may have taken it", () => {
