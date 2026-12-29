@@ -456,8 +456,8 @@ Labels come from closed sets; addresses are in log lines only.
 
 - Every store is PostgreSQL, tests included. A leftover `STORE` is refused at startup.
 - `DATABASE_URL`: a `postgres://` URL, required.
-- `RPC_URLS`: the Stellar RPC servers, comma-separated, tried in order, at most 3, required on every
-  network. For a local run on testnet: `https://soroban-testnet.stellar.org`.
+- `RPC_URLS`: the Stellar RPC servers, comma-separated, at most 3, required on every network. Calls start
+  on the first one, then on the one that answered last; the next in order is asked when it is late. For a local run on testnet: `https://soroban-testnet.stellar.org`.
 - A deploy passes `DATABASE_URL` and `RPC_URLS` as files instead: `DATABASE_URL_FILE` and
   `RPC_URLS_FILE` name Compose `file:` secrets, so the values never show in `docker inspect`
   (ADR 0011). Setting a value both ways refuses to start.
