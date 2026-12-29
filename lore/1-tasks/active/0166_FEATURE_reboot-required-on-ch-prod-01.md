@@ -83,14 +83,29 @@ missed, not every time a kernel lands.
 
 ## Acceptance Criteria
 
-- [ ] The explorer's 0237 gate is met: owner recorded, procedure written, 0115's reboot done.
+- [x] The explorer's 0237 gate is met: owner recorded, procedure written, 0115's reboot done.
 - [ ] `reboot_required` in the catalog, the probe and its test (both values); the EMF line lands
       in CloudWatch.
-- [ ] The rule is generated from a row in `host.ts`, listed by the VM at the new pin
-      (`/api/v1/rules`), and fired once into `#stellar-x402-bot` from a drill series, then
-      resolved (ADR 0062, rule 5).
-- [ ] The Grafana panel shows the flag and the days since boot.
-- [ ] `docs/monitoring.md` updated.
+- [ ] The rule is generated from `serverRules`, listed by the VM at the new pin
+      (`/api/v1/rules`), and fired once into `#stellar-x402-bot` (ADR 0062, rule 5). It posts no
+      resolved (Design Decisions, 2).
+- [ ] The Grafana panel is green or red by the flag.
+- [x] `docs/monitoring.md` updated.
+
+## Design Decisions
+
+### Emerged
+
+1. **The alarm is for an update that waits, not for a missed slot**: the plan's rule read the
+   server's uptime, not how long the update had waited, so after 10 days up it would fire the
+   moment an update landed. It also read the monitoring VM's uptime, whose own node_exporter
+   is in the same Prometheus. No weekly slot is agreed yet.
+2. **One message, and a light until the reboot**: the rule fires for 15 minutes when the flag
+   turns to 1, with `shape="event"`, which the VM's Alertmanager neither repeats within a day nor
+   follows with a resolved. This replaces the 24-hour repeat the task planned around.
+3. **A server rule, not a row in `host.ts`**: the change of a gauge from 0 to 1 is no shape the
+   CloudWatch rows have.
+4. **No days since boot on the panel**: the light alone says whether a reboot is due.
 
 ## Notes
 
