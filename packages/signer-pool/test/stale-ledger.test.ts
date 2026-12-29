@@ -17,6 +17,8 @@ interface EndpointState {
   /** How long ago its newest ledger closed; `undefined` leaves `closeTime` out of the answer. */
   ageSeconds: number | undefined;
   ledger: number;
+  /** How long each answer takes; none by default. */
+  delayMs?: number;
   /** The methods called on it, in order. */
   calls: string[];
 }
@@ -29,6 +31,8 @@ function endpoint(name: string, state: EndpointState) {
     state.calls.push(method);
     if (state.mode === "fail") throw new Error(`${name} is down`);
     if (state.mode === "hang") return new Promise<never>(() => {});
+    if (state.delayMs !== undefined)
+      await new Promise((resolve) => setTimeout(resolve, state.delayMs));
     return value();
   };
   const rpc = {
@@ -151,6 +155,59 @@ describe("maxLedgerAgeSeconds", () => {
     b.ageSeconds = 60;
     expect(await rpc.getLatestLedger()).toMatchObject({ id: "a" });
     expect(await rpc.getLedgerEntries()).toBe("entries from a");
+  });
+});
+
+describe("an answer from another endpoint than the one in use", () => {
+  beforeEach(() => void vi.useFakeTimers({ now: NOW_SECONDS * 1000 }));
+  afterEach(() => void vi.useRealTimers());
+
+  const READS = ["getLedgerEntries", "getTransaction", "simulateTransaction"] as const;
+  const read = (rpc: FallbackRpc, method: (typeof READS)[number]) =>
+    (rpc[method] as (arg: unknown) => Promise<unknown>)("argument");
+  const OPTS = { maxLedgerAgeSeconds: MAX_AGE, askNextAfterMs: 500, timeoutMs: 10_000 };
+
+  it.each(READS)("%s: a frozen one never wins over a slow healthy one", async (method) => {
+    const states = [fresh(), frozen()];
+    const { rpc, switches } = setup(states, OPTS);
+    const healthy = states[0]!;
+    healthy.delayMs = 700;
+    const answer = read(rpc, method);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await answer).toMatch(/ from a$/);
+    expect(states[1]!.calls).toContain(method);
+    expect(rpc.active).toBe("a");
+    expect(switches).toEqual([]);
+  });
+
+  it.each(READS)("%s: a frozen one is passed for the third after a failure", async (method) => {
+    const { rpc } = setup([{ ...fresh(), mode: "fail" }, frozen(), fresh()], OPTS);
+    expect(await read(rpc, method)).toMatch(/ from c$/);
+    expect(rpc.active).toBe("c");
+  });
+
+  it.each(READS)("%s: no answer at all when the only other one is frozen", async (method) => {
+    const { rpc } = setup([{ ...fresh(), mode: "fail" }, frozen()], OPTS);
+    await expect(read(rpc, method)).rejects.toBeInstanceOf(RpcUnavailableError);
+    expect(rpc.active).toBe("a");
+  });
+
+  it("asks for its ledger at the same time as the question, so neither waits for the other", async () => {
+    const states = [
+      { ...fresh(), mode: "fail" as const },
+      { ...fresh(), delayMs: 100 },
+    ];
+    const { rpc } = setup(states, OPTS);
+    const answer = rpc.simulateTransaction("argument" as never);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await answer).toBe("simulation from b");
+  });
+
+  it("asks the one in use for no ledger", async () => {
+    const states = [fresh(), fresh()];
+    const { rpc } = setup(states, OPTS);
+    await rpc.simulateTransaction("argument" as never);
+    expect(states.map(({ calls }) => calls)).toEqual([["simulateTransaction"], []]);
   });
 });
 

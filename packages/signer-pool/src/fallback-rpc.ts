@@ -22,7 +22,8 @@ export interface FallbackRpcOptions {
   askNextAfterMs?: number;
   /**
    * A `getLatestLedger` answer whose ledger closed longer ago than this counts as a failure of that
-   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Compared with this
+   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Any answer from an
+   * endpoint other than the one calls start on is checked the same way. Compared with this
    * machine's clock. Unset, no answer is checked.
    */
   maxLedgerAgeSeconds?: number;
@@ -77,7 +78,8 @@ type Outcome<T> = { index: number; answer: T } | { index: number; error: unknown
  * A {@link SorobanRpc} over several endpoints. It remembers one thing: the endpoint calls start on,
  * the first one to begin with. A read goes there; when that endpoint takes longer than
  * `askNextAfterMs`, the next one is asked too, and when it fails, at once. The first answer is the
- * result, and later calls start on the endpoint that gave it. So a hung, slow or frozen endpoint
+ * result, and later calls start on the endpoint that gave it. With `maxLedgerAgeSeconds`, the next
+ * one's answer counts only while its latest ledger is fresh. So a hung, slow or frozen endpoint
  * costs one call `askNextAfterMs`, and the next calls nothing. If every endpoint fails, calls stay
  * where they were and an {@link RpcUnavailableError} is thrown. An account that doesn't exist is an
  * answer, not a failure: `getLedgerEntries` returns no entry (see `readAccountEntry`).
@@ -171,7 +173,7 @@ export class FallbackRpc implements SorobanRpc {
       if (next !== undefined) {
         asked.set(
           next,
-          withTimeout(ask(next), timeoutMs).then(
+          withTimeout(next === start ? ask(next) : this.askSpare(next, ask), timeoutMs).then(
             (answer) => ({ index: next, answer }),
             (error: unknown) => ({ index: next, error }),
           ),
@@ -201,6 +203,16 @@ export class FallbackRpc implements SorobanRpc {
       cause,
       failures: failures.map(({ name, error }) => ({ name, error })),
     });
+  }
+
+  /**
+   * `ask`'s answer from an endpoint calls don't start on. It counts only with a fresh latest ledger,
+   * read at the same time: a frozen endpoint answers from an old one.
+   */
+  private async askSpare<T>(index: number, ask: (index: number) => Promise<T>): Promise<T> {
+    if (this.opts.maxLedgerAgeSeconds === undefined) return ask(index);
+    const [answer] = await Promise.all([ask(index), this.freshLedger(index)]);
+    return answer;
   }
 
   /**
