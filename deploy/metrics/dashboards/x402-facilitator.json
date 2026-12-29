@@ -341,7 +341,7 @@
     },
     {
       "type": "stat",
-      "title": "RPC on fallback",
+      "title": "RPCs down",
       "id": 7,
       "datasource": {
         "type": "prometheus",
@@ -360,7 +360,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(rpc_on_fallback{project=\"x402\",drill=\"\",network=~\"$network\"})",
+          "expr": "max(rpc_endpoints_down{project=\"x402\",drill=\"\",network=~\"$network\"})",
           "instant": true
         }
       ],
@@ -1300,8 +1300,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (network) (rpc_on_fallback{project=\"x402\",drill=\"\",network=~\"$network\"})",
-          "legendFormat": "on fallback {{network}}"
+          "expr": "max by (network) (rpc_endpoints_down{project=\"x402\",drill=\"\",network=~\"$network\"})",
+          "legendFormat": "RPCs down {{network}}"
         }
       ],
       "fieldConfig": {

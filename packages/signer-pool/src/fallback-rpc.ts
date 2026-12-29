@@ -34,6 +34,9 @@ export interface FallbackRpcOptions {
   now?: () => number;
 }
 
+/** What one endpoint answered when every one was asked for its latest ledger. */
+export type EndpointCheck = { name: string; sequence: number } | EndpointFailure;
+
 /** How one endpoint failed one call. */
 export interface EndpointFailure {
   name: string;
@@ -198,6 +201,23 @@ export class FallbackRpc implements SorobanRpc {
       cause,
       failures: failures.map(({ name, error }) => ({ name, error })),
     });
+  }
+
+  /**
+   * Asks every endpoint for its latest ledger at once, each within `readTimeoutMs`; a stale one is a
+   * failure. Moves no calls.
+   */
+  checkAll(): Promise<EndpointCheck[]> {
+    return Promise.all(
+      this.endpoints.map(async ({ name }, i) => {
+        try {
+          const { sequence } = await withTimeout(this.freshLedger(i), this.readTimeoutMs);
+          return { name, sequence };
+        } catch (error) {
+          return { name, error };
+        }
+      }),
+    );
   }
 
   /** Endpoint `index`'s latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */

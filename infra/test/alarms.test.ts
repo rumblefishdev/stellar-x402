@@ -515,7 +515,7 @@ const LEVEL: Record<
   "queue-waiting": [">", 0, "Minimum", 60, 3, 3],
   "channel-quarantined": [">=", 1, "Maximum", 60, 1, 1],
   "sweeps-stopped": ["<", 1, "Sum", 60, 5, 5],
-  "rpc-on-fallback": [">=", 1, "Minimum", 60, 15, 15],
+  "rpc-endpoint-down": [">=", 1, "Minimum", 60, 15, 15],
   disk: [">", t.diskUsedPercent!, "Maximum", 300, 3, 3],
   memory: [">", t.memoryUsedPercent!, "Minimum", 300, 3, 3],
   "audit-disk": [">=", t.auditDiskUsedPercent, "Maximum", 300, 3, 3],
@@ -654,7 +654,7 @@ const SIX = {
   oldest: "settlement_oldest_open_seconds",
   queued: "pool_queued",
   quarantined: "pool_quarantined",
-  fallback: "rpc_on_fallback",
+  endpointsDown: "rpc_endpoints_down",
   stalled: "rpc_stalled_seconds",
   balance: "balance_reading_age_seconds",
 };

@@ -187,7 +187,7 @@ runtime. Synth never bundles, so the tests run after `build` (`turbo.json`).
 
 Roles Anywhere was checked live on 2026-11-06 (#113's server side, after the third deploy).
 CloudWatch aggregating a gauge's `Values` array as samples, which `queue-waiting` and
-`rpc-on-fallback` rely on (`Minimum`), was checked on 2026-11-09 after the deploy that turned
+`rpc-endpoint-down` (then `rpc-on-fallback`) rely on (`Minimum`), was checked on 2026-11-09 after the deploy that turned
 `facilitator` on: each line carries 6 values of `pool_queued` and of `rpc_on_fallback`, and
 `SampleCount` read 6 for every minute from 12:11 to 12:21 UTC
 (`aws cloudwatch get-metric-statistics --statistics SampleCount Minimum`).

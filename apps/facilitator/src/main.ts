@@ -579,17 +579,14 @@ export function compose(
       limits: { timeoutMs: SELLER_TIMEOUT_MS, allowInsecureLocal: config.catalog.listLocal },
     }),
   });
-  // 1 while calls are off `RPC_URLS[0]` (0027 AD-5). The label is the endpoint's name, as
-  // `buildRpc` names it, never its URL.
-  const primary = rpcEndpointName(config.rpcUrls[0]!, 0);
-  metrics.registerGauge("rpc_on_fallback", () => {
-    const active = rpc.active;
-    return { value: active === primary ? 0 : 1, labels: { rpc: active } };
-  });
-  // The time since the ledger sequence last changed, on the client settlement uses (0027 AD-5).
-  // The poll's own reads may move `active`; that is what settlement would see.
-  const rpcStall = createRpcStallTracker({ rpc, now: Date.now });
+  // Every RPC_URLS entry's latest ledger, for `ready` and two gauges (0027 AD-5, 0049).
+  const rpcStall = createRpcStallTracker({ rpc, network: config.network, logger, now: Date.now });
   metrics.registerGauge("rpc_stalled_seconds", () => ({ value: rpcStall.stalledSeconds() }));
+  // No sample before the first check, rather than a 0 that reads as every RPC up.
+  metrics.registerGauge("rpc_endpoints_down", () => {
+    const value = rpcStall.endpointsDown();
+    return value === undefined ? undefined : { value };
+  });
   // One fee configuration: `/verify` and `/settle` check with it, and the pool pays with it, so
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);

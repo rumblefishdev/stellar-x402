@@ -140,7 +140,7 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
       threshold: t.balanceStaleSeconds,
       description: {
         what: `The fee account's last good balance reading on ${network} is older than ${t.balanceStaleSeconds} s: the balance floor fails closed and settle refuses every payment with facilitator_underfunded, while ready can stay 1 and the balance read off the server looks fine.`,
-        next: "Check the RPC (rpc-stalled, rpc-on-fallback) and the floor's failed reads in the app logs; a floor bound other than 300 s logs balance_stale_threshold_mismatch at startup.",
+        next: "Check the RPC (rpc-stalled, rpc-endpoint-down) and the floor's failed reads in the app logs; a floor bound other than 300 s logs balance_stale_threshold_mismatch at startup.",
         noData: FACILITATOR_SILENT,
       },
     });

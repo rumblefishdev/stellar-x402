@@ -65,6 +65,13 @@ history:
       Hedged reads dropped and PR #233 closed unmerged: it removed the probe, the one way off a
       frozen fallback. Replaced by three rules that send no extra health checks (section "A frozen
       or hung endpoint"). Mainnet's first URL hung 30 times from 2026-12-20 to 2026-12-21.
+  - date: "2026-12-29"
+    status: active
+    who: karolkow
+    note: >
+      The choice of the RPC written anew (section "How a call chooses its RPC"): the one that
+      answered last is asked first, and the next one after 0.5 s. The alarm on running on a fallback
+      became one on an RPC that is down.
 ---
 
 # Finish `FallbackRpc`'s switching: frozen endpoints, transport-only errors, URL-free `fromUrls` names, the `Attempt.sent` split
@@ -190,7 +197,10 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 4. A send goes to one RPC. An accepted envelope that isn't in a ledger after 10 s is sent once more,
    the same one, through another RPC. stellar-core drops a queued transaction after 4 ledgers and
    then refuses it for 10 (`HerderImpl.cpp:64-65`), so a later resend to the same node is refused.
-5. `/health` is `ready` only while the last read of the latest ledger, every 30 s, found a fresh one.
+5. Every 30 s each RPC is asked for its latest ledger, also the ones calls don't go to, and no calls
+   move because of it. `/health` is `ready` only while at least one gave a fresh ledger. The alarm
+   `rpc-endpoint-down` fires when one or more gave none for 15 minutes. It replaces
+   `rpc-on-fallback`: with no return to the first RPC, working on another one is normal.
 6. The latest ledger is read from `getHealth`, not `getLatestLedger`: the same ledger and close time
    without all that the ledger holds, 207 bytes against up to 2.2 MB on mainnet. From 2026-12-23 to
    2026-12-28, 384 of mainnet's 385 switches were `getLatestLedger` (0214). `@x402/stellar` still
@@ -246,5 +256,7 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
       another RPC, and never past its bound (2026-12-29)
 - [x] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
       closed because of it (2026-12-29)
+- [x] Given one RPC of the list that gives no fresh ledger, then `rpc_endpoint_down` names it once and
+      `rpc_endpoints_down` counts it, also when calls don't go to it (2026-12-29)
 - [ ] No `FallbackRpc` name or log line contains an RPC URL, and each switch is logged (done for
       `main()`'s client in 0045; `fromUrls` still names by URL)

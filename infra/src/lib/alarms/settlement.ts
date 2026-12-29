@@ -326,18 +326,18 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
-    f.level("rpc-on-fallback", {
+    f.level("rpc-endpoint-down", {
       group: "facilitator",
       network,
-      signal: { catalog: "rpc_on_fallback", dims: on },
+      signal: { catalog: "rpc_endpoints_down", dims: on },
       statistic: "Minimum",
       periodMinutes: 1,
       periods: 15,
       comparison: ">=",
       threshold: 1,
       description: {
-        what: `The facilitator's RPC on ${network} has run on a fallback endpoint for 15 minutes, every sample: a lagging fallback answers valid payments with rejections. Its OK is the recovery.`,
-        next: "Read rpc_failover in the app logs for why endpoint 0 failed, then fix it or reorder RPC_URLS.",
+        what: `At least one endpoint in RPC_URLS on ${network} has given no fresh ledger for 15 minutes, every sample: it is down, frozen or refusing us. Payments go on through the others, with fewer left if one more fails. Its OK is the recovery.`,
+        next: "Read rpc_endpoint_down in the app logs: it names the endpoint and why it failed. Replace it in RPC_URLS if it doesn't come back.",
         noData: SILENT_LEVEL,
       },
     });

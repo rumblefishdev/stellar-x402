@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { SignerStep } from "../src/adapters/openbao-signer.js";
 import type { SignerFailure } from "../src/adapters/openbao-transit.js";
-import { MAX_RPC_URLS } from "../src/config.js";
 import type { CatalogAttemptOutcome, CatalogAttemptStage } from "../src/ports/catalog-store.js";
 import type { SettlementHooks, SettlementOrigin } from "../src/settlement/hooks.js";
 import { SETTLE_REASONS, reopenReasonsFor } from "../src/settlement/reasons.js";
@@ -183,11 +182,5 @@ describe("the catalog's closed lists match their sources (0027)", () => {
       ),
     ].map((m) => m[1]!);
     expect(listed("store_prune_failures_total", "table")).toEqual([...new Set(tables)].sort());
-  });
-
-  it("rpc_on_fallback's rpc is an RPC_URLS index", () => {
-    expect(listed("rpc_on_fallback", "rpc")).toEqual(
-      Array.from({ length: MAX_RPC_URLS }, (_, i) => String(i)).sort(),
-    );
   });
 });

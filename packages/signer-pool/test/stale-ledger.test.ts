@@ -219,3 +219,26 @@ describe("readTimeoutMs", () => {
     expect(states.map((s) => s.calls)).toEqual([["sendTransaction"], [], []]);
   });
 });
+
+describe("checkAll", () => {
+  it("asks every endpoint, names each one's ledger or failure, and moves no calls", async () => {
+    const states = [{ ...fresh(), mode: "fail" as const }, frozen(), { ...fresh(), ledger: 102 }];
+    const { rpc, switches } = setup(states, { maxLedgerAgeSeconds: 15 });
+    expect(await rpc.checkAll()).toEqual([
+      { name: "a", error: new Error("a is down") },
+      { name: "b", error: expect.any(StaleLedgerError) },
+      { name: "c", sequence: 102 },
+    ]);
+    expect(states.map(({ calls }) => calls)).toEqual(states.map(() => ["getLatestLedger"]));
+    expect(rpc.active).toBe("a");
+    expect(switches).toEqual([]);
+  });
+
+  it("gives up on an endpoint that hangs after readTimeoutMs", async () => {
+    const { rpc } = setup([{ ...fresh(), mode: "hang" }, fresh()], { readTimeoutMs: 20 });
+    expect(await rpc.checkAll()).toEqual([
+      { name: "a", error: expect.any(RpcTimeoutError) },
+      { name: "b", sequence: 100 },
+    ]);
+  });
+});

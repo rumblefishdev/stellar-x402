@@ -1,76 +1,85 @@
+import type { FallbackRpc } from "@stellar-x402/signer-pool";
+import type { StellarNetwork } from "@stellar-x402/config";
+import type { Logger } from "./logger.js";
+import { failureReason } from "./settlement/upstream.js";
 import { unrefTimers, type Scheduler } from "./timers.js";
 
-/** How often the tracker reads the latest ledger by default. */
+/** How often the tracker asks every RPC for its latest ledger by default. */
 export const RPC_STALL_POLL_MS = 30_000;
 
-/** The shared client as the tracker reads it: `FallbackRpc` fits. */
-export interface StallRpc {
-  /** The active endpoint's name; a plain read. */
-  readonly active: string;
-  getLatestLedger(): Promise<{ sequence: number }>;
-}
-
 export interface RpcStallTracker {
-  /** Reads now, then every `RPC_STALL_POLL_MS` until `stop()`. A second call does nothing. */
+  /** Asks now, then every `RPC_STALL_POLL_MS` until `stop()`. A second call does nothing. */
   start(): void;
-  /** Ends the ticks; a read still under way lands unrecorded. */
+  /** Ends the ticks; a check still under way lands unrecorded. */
   stop(): void;
-  /** Seconds since the sequence last changed, taken at the call (0027 AD-5). */
+  /** Seconds since the newest ledger last changed, taken at the call (0027 AD-5). */
   stalledSeconds(): number;
-  /** Whether the last read succeeded; false before the first one ends. */
+  /** Whether any RPC gave a fresh ledger in the last check; false before the first one ends. */
   answering(): boolean;
+  /** How many RPCs gave no fresh ledger in the last check; `undefined` before the first one ends. */
+  endpointsDown(): number | undefined;
 }
 
 /**
- * `rpc_stalled_seconds` (0027 AD-5): the time since the ledger sequence last changed, read every
- * `RPC_STALL_POLL_MS` through the shared `FallbackRpc`, so it measures what settlement sees; a failed read
- * can move the active endpoint, which is accepted. The age is `now − lastChangeAt` at the read, so
- * a frozen endpoint, failing reads or a dead poller all show as a rising value. A different active
- * endpoint or a lower sequence (a lagging fallback, testnet's reset) starts a new baseline. Before
- * the first good read the age counts from `start()`. A tick that finds a read still under way is
- * skipped, so reads never stack. Pure at the read: `stalledSeconds()` makes no call.
+ * Asks every RPC for its latest ledger every `RPC_STALL_POLL_MS`, also the ones calls don't go to,
+ * so a dead spare shows before it is needed (0049). Three values come from it: `ready` on
+ * `/health`, `rpc_endpoints_down` and `rpc_stalled_seconds`, the time since the newest ledger last
+ * changed (0027 AD-5). That age is `now − lastChangeAt` at the read, so frozen RPCs, failing checks
+ * or a dead poller all show as a rising value; before the first fresh ledger it counts from
+ * `start()`. Logs `rpc_endpoint_down` (warn, with a URL-free `reason`) when an RPC stops giving a
+ * fresh ledger and `rpc_endpoint_up` (info) when it gives one again. A tick that finds a check still
+ * under way is skipped, so checks never stack.
  */
 export function createRpcStallTracker(deps: {
-  rpc: StallRpc;
+  rpc: Pick<FallbackRpc, "checkAll">;
+  network: StellarNetwork;
+  logger: Pick<Logger, "warn" | "info">;
   now: () => number;
   schedule?: Scheduler;
 }): RpcStallTracker {
-  const { rpc, now } = deps;
+  const { rpc, network, logger, now } = deps;
   const schedule = deps.schedule ?? unrefTimers;
-  /** The last good read's sequence and the endpoint that served it. */
-  let last: { sequence: number; endpoint: string } | undefined;
+  /** The names of the RPCs that gave no fresh ledger in the last check. */
+  const down = new Set<string>();
+  let newest: number | undefined;
   let lastChangeAt = now();
+  let checked = false;
   let answering = false;
-  let reading = false;
+  let checking = false;
   let running = false;
   let timer: unknown;
 
-  async function read() {
-    let sequence: number;
-    try {
-      ({ sequence } = await rpc.getLatestLedger());
-    } catch {
-      // No RPC gave a fresh ledger; the age keeps rising.
-      answering = false;
-      return;
-    }
+  async function check() {
+    const checks = await rpc.checkAll();
     if (!running) return;
-    answering = true;
-    // Read after the call, which may have moved it: the endpoint that answered.
-    const endpoint = rpc.active;
-    if (last === undefined || endpoint !== last.endpoint || sequence !== last.sequence) {
-      lastChangeAt = now();
+    const sequences: number[] = [];
+    for (const endpoint of checks) {
+      const fields = { component: "rpc", network, rpc: endpoint.name };
+      if ("error" in endpoint) {
+        if (!down.has(endpoint.name))
+          logger.warn("rpc_endpoint_down", { ...fields, reason: failureReason(endpoint) });
+        down.add(endpoint.name);
+      } else {
+        if (down.delete(endpoint.name)) logger.info("rpc_endpoint_up", fields);
+        sequences.push(endpoint.sequence);
+      }
     }
-    last = { sequence, endpoint };
+    checked = true;
+    answering = sequences.length > 0;
+    if (!answering) return;
+    // Any change counts, a drop too: testnet's reset starts again from a low ledger.
+    const latest = Math.max(...sequences);
+    if (latest !== newest) lastChangeAt = now();
+    newest = latest;
   }
 
   function tick() {
     if (!running) return;
     timer = schedule.setTimeout(tick, RPC_STALL_POLL_MS);
-    if (reading) return;
-    reading = true;
-    void read().finally(() => {
-      reading = false;
+    if (checking) return;
+    checking = true;
+    void check().finally(() => {
+      checking = false;
     });
   }
 
@@ -78,9 +87,7 @@ export function createRpcStallTracker(deps: {
     start() {
       if (running) return;
       running = true;
-      last = undefined;
       lastChangeAt = now();
-      answering = false;
       tick();
     },
     stop() {
@@ -90,5 +97,6 @@ export function createRpcStallTracker(deps: {
     },
     stalledSeconds: () => Math.max(0, (now() - lastChangeAt) / 1000),
     answering: () => answering,
+    endpointsDown: () => (checked ? down.size : undefined),
   };
 }

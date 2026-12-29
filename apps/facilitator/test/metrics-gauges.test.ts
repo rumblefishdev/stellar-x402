@@ -4,7 +4,7 @@ import { SettlementSubmitter } from "@stellar-x402/signer-pool";
 import { FakeRpc } from "@stellar-x402/signer-pool/testing";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
-import { jsonLogger, rpcEndpointName } from "../src/logger.js";
+import { jsonLogger } from "../src/logger.js";
 import { compose } from "../src/main.js";
 import {
   memoryMetrics,
@@ -87,7 +87,7 @@ describe("gauge registration", () => {
     for (const name of [
       "pool_queued",
       "pool_quarantined",
-      "rpc_on_fallback",
+      "rpc_endpoints_down",
       "settlement_oldest_open_seconds",
       "rpc_stalled_seconds",
       "balance_reading_age_seconds",
@@ -97,8 +97,12 @@ describe("gauge registration", () => {
         gauges.filter((g) => g.name === name),
         name,
       ).toHaveLength(1);
-      // The oldest open age and the verifier's TTL have no value before their first reading.
-      if (name !== "settlement_oldest_open_seconds" && name !== "link_verifier_ttl_ledgers")
+      // These have no value before their first reading.
+      if (
+        name !== "settlement_oldest_open_seconds" &&
+        name !== "link_verifier_ttl_ledgers" &&
+        name !== "rpc_endpoints_down"
+      )
         expect(read(name)!.labels).toMatchObject({ network });
     }
     // No sweep has listed the records yet: no sample, rather than a 0 that reads as nothing open.
@@ -201,25 +205,16 @@ describe("pool gauges", () => {
   });
 });
 
-describe("rpc_on_fallback", () => {
-  test("is 1 while calls start on another endpoint than the first, labelled with its name", async () => {
-    const { read, rpc: shared, fake } = composed();
-    const name = (i: number) => rpcEndpointName(URLS[i]!, i);
-    expect(read("rpc_on_fallback")).toEqual({ value: 0, labels: { rpc: name(0), network } });
-
-    // A failed read on one endpoint moves calls to the other.
-    const failOnce = () =>
-      vi.spyOn(fake, "getTransaction").mockRejectedValueOnce(new Error("down"));
-    failOnce();
-    await shared.getTransaction("00");
-    const off = read("rpc_on_fallback");
-    expect(off).toEqual({ value: 1, labels: { rpc: name(1), network } });
-    // The label is the endpoint's name, never its URL (ADR 0011).
-    expect(JSON.stringify(off?.labels)).not.toContain("https://");
-
-    failOnce();
-    await shared.getTransaction("00");
-    expect(read("rpc_on_fallback")).toEqual({ value: 0, labels: { rpc: name(0), network } });
+describe("rpc_endpoints_down", () => {
+  test("counts the RPC_URLS entries that gave no fresh ledger, with no sample before the first check", async () => {
+    const { read, fake, rpcStall } = composed();
+    expect(read("rpc_endpoints_down")).toBeUndefined();
+    vi.spyOn(fake, "getLatestLedger").mockRejectedValueOnce(new Error("down"));
+    rpcStall.start();
+    await vi.waitFor(() =>
+      expect(read("rpc_endpoints_down")).toEqual({ value: 1, labels: { network } }),
+    );
+    rpcStall.stop();
   });
 });
 

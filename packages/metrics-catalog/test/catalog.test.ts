@@ -269,7 +269,7 @@ describe("CATALOG", () => {
       pool_quarantined: [g, "Count", net],
       pool_channels: [g, "Count", net],
       pool_busy: [g, "Count", net],
-      rpc_on_fallback: [g, "None", net],
+      rpc_endpoints_down: [g, "Count", net],
       rpc_stalled_seconds: [g, "Seconds", net],
       balance_reading_age_seconds: [g, "Seconds", net],
       upto_proxy_ttl_ledgers: [g, "None", net],
@@ -364,7 +364,7 @@ describe("scope-split name types", () => {
       | "pool_quarantined"
       | "pool_channels"
       | "pool_busy"
-      | "rpc_on_fallback"
+      | "rpc_endpoints_down"
       | "rpc_stalled_seconds"
       | "balance_reading_age_seconds"
       | "upto_proxy_ttl_ledgers"

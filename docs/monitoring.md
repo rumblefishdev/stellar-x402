@@ -61,7 +61,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-pending`                    | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-queue-waiting`              | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-channel-quarantined`        | `facilitator`       | 2026-11-25, the drill textfile: 14:21:15 to 14:42:00 UTC                                                                                                           |
-| `x402-rpc-on-fallback`            | `facilitator`       | 2026-11-25, the drill textfile: 14:35:15 to 14:42:00 UTC                                                                                                           |
+| `x402-rpc-endpoint-down`          | `facilitator`       | Not yet: it replaces `x402-rpc-on-fallback`, fired on 2026-11-25 (0049)                                                                                            |
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                                                         |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                                                        |
@@ -396,7 +396,7 @@ meanwhile; the other section still published.
 2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
    `infra/envs/production.json`) is down or slow. Each is the
    first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
-   facilitator is probably failing over too ([rpc-on-fallback](#rpc-on-fallback)).
+   facilitator probably misses it too ([rpc-endpoint-down](#rpc-endpoint-down)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
    Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
    funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
@@ -501,7 +501,7 @@ names its network. [uptime](#uptime) reads the same process from outside, throug
 The CloudWatch alarm on a gauge with no point while the sweeps arrived, until 0139's switch. Since
 then a gauge whose read keeps throwing is [gauge-stale](#gauge-stale), which reads each gauge's
 last successful read: the gauges are `settlement_oldest_open_seconds`, `pool_queued`,
-`pool_quarantined`, `rpc_on_fallback`, `rpc_stalled_seconds` and `balance_reading_age_seconds`, and
+`pool_quarantined`, `rpc_endpoints_down`, `rpc_stalled_seconds` and `balance_reading_age_seconds`, and
 `channel_longest_hold_seconds` once the `channelHeld` group is on.
 
 ### http-500
@@ -613,14 +613,19 @@ Calls leave a single frozen endpoint on their own (0049). Verify and settle answ
    named `RPC_URLS[i]#fingerprint`, never by URL.
 2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
-### rpc-on-fallback
+### rpc-endpoint-down
 
-The facilitator has run on a fallback RPC endpoint for 15 minutes, every sample: a fallback that
-lags answers valid payments with rejections. Its return to OK is the recovery.
+At least one endpoint in `RPC_URLS` has given no fresh ledger for 15 minutes, every sample: it is
+down, frozen or refusing us. Every endpoint is asked every 30 s, also the ones calls don't go to.
+Payments go on through the others, with fewer left if one more fails. Its return to OK is the
+recovery.
 
-1. The `rpc_failover` event says why endpoint 0 failed.
-2. Fix it, or reorder the RPC URL list so a healthy one comes first
-   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
+1. The `rpc_endpoint_down` event names the endpoint and says why; `rpc_endpoint_up` is its return.
+2. If it doesn't come back, replace it in the RPC URL list
+   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)). A restart needs every endpoint to
+   answer, so a dead one also stops the next deploy.
+3. The check reads only the ledger number. An endpoint that hangs on heavier calls alone doesn't
+   fire this; `rpc_failover` with `reason: "slow"` shows it.
 
 ### balance-stale
 
@@ -628,7 +633,7 @@ The fee account's last good balance reading is older than 300 s. The balance flo
 closed: settle refuses every payment with `facilitator_underfunded`, while `ready` can stay 1 and
 the off-server check may read the balance as fine.
 
-1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-on-fallback](#rpc-on-fallback).
+1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-endpoint-down](#rpc-endpoint-down).
 2. The floor's failed reads are in the app logs. A floor set to anything but 300 s logs
    `balance_stale_threshold_mismatch` at startup.
 
@@ -1260,7 +1265,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `pool_quarantined`                          | `x402-facilitator` | gauge, Count   | `network`                                                | [channel-quarantined](#channel-quarantined), [gauges-silent](#gauges-silent)                                  |
 | `pool_channels`                             | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
 | `pool_busy`                                 | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
-| `rpc_on_fallback`                           | `x402-facilitator` | gauge, None    | `network`                                                | [gauges-silent](#gauges-silent), [rpc-on-fallback](#rpc-on-fallback)                                          |
+| `rpc_endpoints_down`                        | `x402-facilitator` | gauge, Count   | `network`                                                | [gauges-silent](#gauges-silent), [rpc-endpoint-down](#rpc-endpoint-down)                                      |
 | `rpc_stalled_seconds`                       | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [rpc-stalled](#rpc-stalled)                                                  |
 | `balance_reading_age_seconds`               | `x402-facilitator` | gauge, Seconds | `network`                                                | [balance-stale](#balance-stale), [gauges-silent](#gauges-silent)                                              |
 | `upto_proxy_ttl_ledgers`                    | `x402-facilitator` | gauge, None    | `network`                                                | [upto-proxy-ttl](#upto-proxy-ttl)                                                                             |

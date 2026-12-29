@@ -16,6 +16,7 @@ export {
   RpcTimeoutError,
   RpcUnavailableError,
   StaleLedgerError,
+  type EndpointCheck,
   type EndpointFailure,
   type FallbackRpcOptions,
   type RpcEndpoint,

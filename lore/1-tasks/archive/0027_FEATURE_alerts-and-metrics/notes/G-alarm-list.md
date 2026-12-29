@@ -109,7 +109,7 @@ the server, and their silence is read from `AWS/Lambda`.
 ### Gauges
 
 A facilitator gauge is sampled every 10 s and written as a `Values` array, so a gauge alarm's
-`Minimum` or `Maximum` is taken over the minute's samples. `queue-waiting` and `rpc-on-fallback`
+`Minimum` or `Maximum` is taken over the minute's samples. `queue-waiting` and `rpc-endpoint-down`
 depend on it most: their `Minimum` says the condition held all minute. Whether CloudWatch
 aggregates an array as samples is unverified: verify it at the first deploy.
 
@@ -217,7 +217,7 @@ in a PR once acted on, so each re-arms for the next version on its own. In the `
 | `submit-failed` | `settlement_submit_failures_total` | Event | 1 or more: an `unexpected_settle_error` with nothing sent, answered with status 200, so `http-500` doesn't see it | Not breaching: as above |
 | `hook-failures` | `settlement_hook_failures_total` | Event | 1 or more: a hook that threw, so the fee count or a breaker may have missed a settlement | Not breaching: as above |
 | `signer-failures` | `signer_failures_total` | Event | 1 or more. On a quiet server one failed payment may be all there is, and nothing else sees a signer that fails while OpenBao looks healthy (a restored snapshot, a changed key policy). The check after start counts each retry, and the alarm sends one message for them | Not breaching: as above |
-| `rpc-on-fallback` | `rpc_on_fallback` | Level, `Minimum`, 15 of 15 one-minute periods | 1 for 15 minutes; its OK reads as the recovery. Reads the sampled `Values` | Ignore: as above |
+| `rpc-endpoint-down` | `rpc_endpoints_down` | Level, `Minimum`, 15 of 15 one-minute periods | 1 for 15 minutes; its OK reads as the recovery. Reads the sampled `Values`. Until 0049: `rpc-on-fallback` | Ignore: as above |
 | `pool-health` | `pool_events_total` for `type="sequence-resync"` | Event, 5-minute periods, N = 3, at 5 or more | 5 or more in 5 minutes | Not breaching: as above |
 | `failure-ours` | `spend_failure_attributed_total` for `fault="ours"` | Event | 1 or more | Not breaching: as above |
 | `commit-unmatched` | `spend_commit_unmatched_total` | Event | 1 or more | Not breaching: as above |
