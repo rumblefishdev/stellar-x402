@@ -502,8 +502,8 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     "host",
     `${reboot} == 1 unless last_over_time(${reboot}[1h] offset 15m) == 1`,
     {
-      what: "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect, or the server has no script left that reports one. This is the only message; the dashboard's Reboot stays red until the reboot.",
-      next: "See which packages wait (cat /var/run/reboot-required.pkgs; with no such file, the x402-host-probe journal says what is missing) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md.",
+      what: "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect, or the server has no script left that reports one. This is the only message; the dashboard's Reboot stays red until that is done.",
+      next: "See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. With no such file don't reboot: the script is missing, and the runbook says how to bring it back.",
       noData: "textfile-stale covers a stopped probe.",
     },
     undefined,

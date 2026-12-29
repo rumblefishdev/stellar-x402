@@ -1200,16 +1200,21 @@ The metrics agent's client certificate has under 30 days left. Renew it as the
 ### reboot-required
 
 An Ubuntu update on ch-prod-01 is installed and waits for a reboot: the file
-`/var/run/reboot-required` is there. A kernel, `libc6` or `dbus` update makes it, and the reboot
-clears it. One message when the wait begins, with no repeat and no resolved; **Reboot** on the
-dashboard is red until the reboot, also when more updates land meanwhile. A break of over
-an hour in the metric's series can send the message once more. A wait that begins while the monitoring VM is
-down, or while Slack is for about 20 minutes, can go without a message: then only the dashboard
-shows it. `cat /var/run/reboot-required.pkgs` names the packages. The light is
-also red, with one message, when `/etc/kernel/postinst.d` holds neither `unattended-upgrades` nor
-`update-notifier`: they make the file after a kernel update, and without them it would never appear.
-The probe's journal says so; reinstall `unattended-upgrades`. The reboot stops every project on
-the server, so agree it first: Planned reboot in soroban-block-explorer's `infra-hetzner/README.md`.
+`/var/run/reboot-required` is there. A kernel update makes it, and so does a `libc6` or `dbus` one
+when `update-notifier-common` is installed; the reboot clears it. One message when the wait begins,
+with no repeat and no resolved; **Reboot** on the dashboard is red until the reboot, also when more
+updates land meanwhile. A break of over an hour in the metric's series can send the message once
+more. A wait can go without a message, and then only the dashboard shows it, when it begins while
+the monitoring VM is down, while Slack is for about 20 minutes, or in a break of under an hour that
+also held the reboot before it. `cat /var/run/reboot-required.pkgs` names the packages. The reboot
+stops every project on the server, so agree it first: Planned reboot in soroban-block-explorer's
+`infra-hetzner/README.md`.
+
+With no such file, don't reboot: it would change nothing. The light is red because
+`/etc/kernel/postinst.d` holds neither `unattended-upgrades` nor `update-notifier`, the scripts that
+make the file after a kernel update, so a pending reboot would never show; the probe's journal says
+so. Bring the first one back:
+`apt-get install --reinstall -o Dpkg::Options::=--force-confmiss unattended-upgrades`.
 
 ## Every metric
 
