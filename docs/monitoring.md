@@ -666,7 +666,9 @@ mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
 2. The `send-retry` count around that time (a count only, task 0125), and the RPC
-   ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+   ([rpc-stalled](#rpc-stalled)). About one healthy payment in three adds 1 to it, because an
+   envelope that isn't in the next ledger is sent again after each ledger (0049). Many more than the
+   payments of that time mean sends that don't land. In Prometheus on the VM
    (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
