@@ -104,7 +104,8 @@ describe("the asset", () => {
   });
 });
 
-describe("restore-pay-to.mjs, before it reaches the network", () => {
+// Longer than the script's own 20 s: on a busy CI machine its first start alone took over 5 s.
+describe("restore-pay-to.mjs, before it reaches the network", { timeout: 25_000 }, () => {
   const run = (args: string[], input: string) =>
     spawnSync(process.execPath, [SCRIPT, ...args], { input, encoding: "utf8", timeout: 20_000 });
 
