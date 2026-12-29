@@ -200,7 +200,7 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    payment isn't judged and can be sent again.
 4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
    on a failure. It moves no calls. When the first RPC to answer refuses the envelope or
-   is too busy, those asked before it are heard too, for at most 10 s: when none of them took it, a
+   is too busy, the others already asked are heard too, for at most 10 s: when none of them took it, a
    refusal is final, also when one was too busy to take it. So an old channel sequence is read again
    and the payment lands in about 5 s, not refused at its bound. After each new ledger without the
    envelope it is sent again, starting with the RPC after the one that answered last, until it lands

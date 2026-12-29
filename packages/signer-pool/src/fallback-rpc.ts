@@ -102,9 +102,9 @@ interface First<T> {
  *
  * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
  * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. When
- * the first one to answer didn't take it, the endpoints asked before it are heard as well: one that
- * took the envelope wins, then one that refused it. A send says nothing about an endpoint's reads,
- * so it moves no calls.
+ * the first one to answer didn't take it, the other endpoints already asked are heard as well: one
+ * that took the envelope wins, then one that refused it. A send says nothing about an endpoint's
+ * reads, so it moves no calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too

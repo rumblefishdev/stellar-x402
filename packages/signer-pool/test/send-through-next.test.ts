@@ -201,12 +201,16 @@ describe("a payment one RPC refused while another may have taken it", () => {
       }),
     );
     const signed: string[] = [];
+    const signedAt: number[] = [];
     const result = submitter.submit(
       { func, auth: [] },
-      { maxLedger: network.ledger + 20, onSigned: (hash) => void signed.push(hash) },
+      {
+        maxLedger: network.ledger + 20,
+        onSigned: (hash) => void (signed.push(hash), signedAt.push(Date.now())),
+      },
     );
     await vi.advanceTimersByTimeAsync(300_000);
-    return { result: await result, signed, sends };
+    return { result: await result, signed, signedAt, sends };
   }
 
   it.each([
@@ -237,13 +241,15 @@ describe("a payment one RPC refused while another may have taken it", () => {
     { first: "is busy", aIsBusy: true },
     { first: "refuses", aIsBusy: false },
   ])("signs a new envelope when the slow RPC $first", async ({ aIsBusy }) => {
-    const { result, signed, sends } = await submit([], {
+    const { result, signed, signedAt, sends } = await submit([], {
       aIsSlow: true,
       busy: aIsBusy ? "a" : "b",
       sequenceIsOld: true,
     });
     expect(sends.slice(0, 3)).toEqual(["a", "b", "a"]);
     expect(signed).toHaveLength(2);
+    // Once a answers, not after the next ledger.
+    expect(signedAt[1]! - signedAt[0]!).toBeLessThan(1_000);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
   });
 
