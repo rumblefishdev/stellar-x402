@@ -271,6 +271,15 @@ describe("checkAll", () => {
     expect(switches).toEqual([]);
   });
 
+  it("takes no calls away from a healthy endpoint when another names a far newer ledger", async () => {
+    const { rpc, switches } = setup([fresh(), { ...fresh(), ledger: 60_000_000 }], {
+      maxLedgerAgeSeconds: 15,
+    });
+    await rpc.checkAll();
+    expect(await rpc.simulateTransaction("argument" as never)).toMatchObject({ id: "a" });
+    expect(switches).toEqual([]);
+  });
+
   it("gives up on an endpoint that hangs after readTimeoutMs", async () => {
     const { rpc } = setup([{ ...fresh(), mode: "hang" }, fresh()], { readTimeoutMs: 20 });
     expect(await rpc.checkAll()).toEqual([

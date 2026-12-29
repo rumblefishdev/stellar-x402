@@ -320,8 +320,8 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   is over 15 s old, or over 3 behind the newest one any RPC named, judges nothing, and `verified` names the URL that answered, so false answers can
   be traced to it.
 - **Residual risk:** An RPC that trails by at most 3 ledgers and answers fast stays in use. An RPC
-  that names a ledger far ahead of the network makes every true answer look old: each call then gets
-  `rpc_unavailable` until the facilitator restarts. A seller that serves on `/verify`'s answer alone,
+  that answers a call from a ledger far ahead of the network makes every true answer look old: calls
+  stay on it, or get `rpc_unavailable` once it fails, until the facilitator restarts. A seller that serves on `/verify`'s answer alone,
   without `/settle`, can serve a payment that never settles. For `upto` (0015) `/verify` carries more weight, so its rules must
   not rely on a single RPC's view.
 

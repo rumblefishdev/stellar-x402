@@ -249,13 +249,13 @@ export class FallbackRpc implements SorobanRpc {
 
   /**
    * Asks every endpoint for its latest ledger at once, each within `readTimeoutMs`; a stale one is a
-   * failure. Moves no calls.
+   * failure. Moves no calls, so what it hears doesn't count as the newest ledger seen either.
    */
   checkAll(): Promise<EndpointCheck[]> {
     return Promise.all(
       this.endpoints.map(async ({ name }, i) => {
         try {
-          const { sequence } = await withTimeout(this.freshLedger(i), this.readTimeoutMs);
+          const { sequence } = await withTimeout(this.recentLedger(i), this.readTimeoutMs);
           return { name, sequence };
         } catch (error) {
           return { name, error };
@@ -266,8 +266,14 @@ export class FallbackRpc implements SorobanRpc {
 
   /** Endpoint `index`'s latest ledger; throws when it is too old to count. */
   async freshLedger(index: number): ReturnType<SorobanRpc["getLatestLedger"]> {
-    const latest = await this.endpoints[index]!.rpc.getLatestLedger();
+    const latest = await this.recentLedger(index);
     this.notOld({ latestLedger: latest.sequence });
+    return latest;
+  }
+
+  /** Endpoint `index`'s latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */
+  private async recentLedger(index: number): ReturnType<SorobanRpc["getLatestLedger"]> {
+    const latest = await this.endpoints[index]!.rpc.getLatestLedger();
     const { maxLedgerAgeSeconds } = this.opts;
     if (maxLedgerAgeSeconds === undefined) return latest;
     const age = this.now() / 1000 - Number(latest.closeTime);
