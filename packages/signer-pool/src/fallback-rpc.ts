@@ -102,9 +102,9 @@ interface First<T> {
  *
  * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
  * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too. When
- * the first answer is a refusal, the endpoints asked before it are heard as well: one that took the
- * envelope wins, and when none took it, the refusal is certain. A send says nothing about an
- * endpoint's reads, so it moves no calls.
+ * the first one to answer didn't take it, the endpoints asked before it are heard as well: one that
+ * took the envelope wins, then one that refused it. A send says nothing about an endpoint's reads,
+ * so it moves no calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too
@@ -167,20 +167,16 @@ export class FallbackRpc implements SorobanRpc {
       this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
     );
     const { failures, silent } = first;
-    if (first.answer.status !== "ERROR") {
-      const uncertain = failures.length > 0 || silent.length > 0;
-      return { ...first.answer, endpoint: this.endpoints[first.index]!.name, uncertain };
-    }
+    const tookIt = ({ answer: { status } }: { answer: { status: string } }) =>
+      status === "PENDING" || status === "DUPLICATE";
 
-    // Refused, but a slower endpoint may have taken it: wait until each one answers, or times out.
-    // One that answers TRY_AGAIN_LATER didn't take it, so the refusal stands.
-    const late = await Promise.all(silent);
-    const answers = late.filter((outcome) => "answer" in outcome);
-    const taken = answers.find(
-      ({ answer }) => answer.status === "PENDING" || answer.status === "DUPLICATE",
-    );
-    const { index, answer } = taken ?? first;
-    const uncertain = failures.length > 0 || answers.length < late.length;
+    // Not taken, but a slower endpoint may have taken it: wait until each one answers, or times out.
+    // A refusal counts before TRY_AGAIN_LATER, which only says that this endpoint didn't take it.
+    const late = tookIt(first) ? [] : await Promise.all(silent);
+    const answers = [first, ...late.filter((outcome) => "answer" in outcome)];
+    const { index, answer } =
+      answers.find(tookIt) ?? answers.find(({ answer }) => answer.status === "ERROR") ?? first;
+    const uncertain = failures.length > 0 || answers.length < 1 + silent.length;
     return { ...answer, endpoint: this.endpoints[index]!.name, uncertain };
   };
 

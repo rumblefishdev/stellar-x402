@@ -199,12 +199,12 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    payment check get 10 s. When every RPC fails the call fails with `RpcUnavailableError`: the
    payment isn't judged and can be sent again.
 4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
-   on a failure. It moves no calls. When one RPC refuses the envelope, those asked before it are
-   heard too, for at most 10 s: when none of them took it, the refusal is final, also when one was
-   too busy to take it. So an old channel sequence is read again and the payment lands in about 5 s,
-   not refused at its bound.
-   After each new ledger without the envelope it is sent again, starting with the RPC after the one
-   that answered last, until it lands or can't any more.
+   on a failure. It moves no calls. When the first RPC to answer refuses the envelope or
+   is too busy, those asked before it are heard too, for at most 10 s: when none of them took it, a
+   refusal is final, also when one was too busy to take it. So an old channel sequence is read again
+   and the payment lands in about 5 s, not refused at its bound. After each new ledger without the
+   envelope it is sent again, starting with the RPC after the one that answered last, until it lands
+   or can't any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
    (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
    three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed

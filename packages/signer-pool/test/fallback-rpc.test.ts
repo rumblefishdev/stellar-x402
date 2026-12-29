@@ -175,7 +175,7 @@ describe("a slow endpoint gets company, and the winner stays", () => {
       const behaviour = behaviours[i]!;
       if (behaviour === "hang") return new Promise<never>(() => {});
       if (typeof behaviour === "number")
-        return after(behaviour, () => ({ from: name, latestLedger: 1 }));
+        return after(behaviour, () => ({ from: name, status: "PENDING", latestLedger: 1 }));
       return after(behaviour.failsAfter, () => {
         throw new Error(`${name} failed`);
       });

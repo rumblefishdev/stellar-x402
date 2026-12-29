@@ -147,7 +147,13 @@ describe("a payment one RPC refused while another may have taken it", () => {
    */
   async function submit(
     script: FakeRpc["sendScript"],
-    { aStaysSilent = false, aIsSlow = false, sequenceIsOld = false, landsBeforeB = false } = {},
+    {
+      aStaysSilent = false,
+      aIsSlow = false,
+      busy = "",
+      sequenceIsOld = false,
+      landsBeforeB = false,
+    } = {},
   ) {
     const network = new FakeRpc({ [facilitator.publicKey()]: 500n, [channels[0]!]: 1000n });
     network.sendScript = script;
@@ -159,6 +165,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
         const first = sends.length === 1;
         if (first && sequenceIsOld) network.sequences.set(channels[0]!, 1001n);
         try {
+          if (sends.length <= 2 && name === busy) network.sendScript = ["TRY_AGAIN_LATER"];
           const answer = await network.sendTransaction(tx);
           if (first && aIsSlow) await new Promise((resolve) => setTimeout(resolve, 600));
           return first && aStaysSilent ? await new Promise<never>(() => {}) : answer;
@@ -225,12 +232,18 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
-  it("signs a new envelope when one RPC refused the old sequence and the other was busy", async () => {
-    const { result, signed, sends } = await submit(["TRY_AGAIN_LATER"], {
+  // One RPC refuses the old sequence, the other is busy: a new envelope is signed in both orders.
+  it.each([
+    { first: "is busy", aIsBusy: true },
+    { first: "refuses", aIsBusy: false },
+  ])("signs a new envelope when the slow RPC $first", async ({ aIsBusy }) => {
+    const { result, signed, sends } = await submit([], {
       aIsSlow: true,
+      busy: aIsBusy ? "a" : "b",
       sequenceIsOld: true,
     });
-    expect(sends).toEqual(["a", "b", "a"]);
+    expect(sends.slice(0, 3)).toEqual(["a", "b", "a"]);
+    expect(signed).toHaveLength(2);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
   });
 
