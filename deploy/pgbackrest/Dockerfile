@@ -8,7 +8,7 @@
 # digest is a reviewed change, which Dependabot opens weekly when Debian republishes the tag
 # (.github/dependabot.yml), so the base's security fixes reach this image. Named here, not through
 # an ARG, since Dependabot reads only a FROM's own image.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # The exact package: a new pgBackRest is a reviewed change (runbook, pgBackRest), never a rebuild.
 ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
