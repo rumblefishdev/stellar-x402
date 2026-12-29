@@ -266,11 +266,11 @@ export const NOT_FOUND_MARGIN_LEDGERS = 3;
 export const NOT_FOUND_MARGIN_SECONDS = NOT_FOUND_MARGIN_LEDGERS * 5;
 
 /**
- * How many `NOT_FOUND` answers, one a ledger, before an accepted envelope is sent again. A node
- * drops a transaction it has queued for 4 ledgers (stellar-core's
- * `TRANSACTION_QUEUE_TIMEOUT_LEDGERS`), so sooner it may still be queued.
+ * How long after its send an envelope that isn't in a ledger yet is sent once more, through another
+ * RPC: the first one may have lost it. Of 1,111 x402 payments on mainnet, 99.4% landed within 10 s
+ * of being built (2026-07 to 2026-12-22).
  */
-const RESEND_AFTER_NOT_FOUND = 5;
+const RESEND_AFTER_MS = 10_000;
 
 /** A signed envelope, ready to send. */
 interface Prepared {
@@ -821,8 +821,9 @@ export class SettlementSubmitter {
     // can tell.
     let uncertain = false;
     let accepted = false;
+    let takenBy: string | undefined;
     for (let attempt = 1; ; attempt++) {
-      let sent: rpc.Api.SendTransactionResponse | undefined;
+      let sent: Awaited<ReturnType<SorobanRpc["sendTransaction"]>> | undefined;
       try {
         sent = await this.rpc.sendTransaction(bump);
       } catch {
@@ -832,6 +833,7 @@ export class SettlementSubmitter {
       if (sent && sent.status !== "TRY_AGAIN_LATER") tried.sent = "yes";
       if (sent?.status === "PENDING" || sent?.status === "DUPLICATE") {
         accepted = true;
+        takenBy = sent.endpoint;
         this.emit({ type: "sent", channel: channel.address, hash, attempts: attempt });
         break;
       }
@@ -878,7 +880,7 @@ export class SettlementSubmitter {
 
     // Confirm by hash, but report `pending` if there is no answer by the time bound plus grace.
     // The confirmation keeps running, and the channel is let go only when it is final.
-    const confirmation = this.confirm(channel, prepared, uncertain);
+    const confirmation = this.confirm(channel, prepared, uncertain, takenBy);
     if (await this.settlesBy(confirmation, dueAt)) return confirmation;
     hold.late = confirmation.then((result) => {
       // A `pending` from `confirm()` ended nothing: a sweep finishes that record (0088).
@@ -960,14 +962,18 @@ export class SettlementSubmitter {
   }
 
   /**
-   * Sends an accepted envelope again, since the node that took it may have dropped it or never
-   * passed it on. The same envelope applies at most once. Its answer decides nothing: a
-   * `txBadSeq` can mean that the first send landed, so only the hash tells.
+   * Sends the same envelope once more, through another RPC than `takenBy`. It applies at most once.
+   * The answer decides nothing: a `txBadSeq` can mean that the first send landed, so only the hash
+   * tells.
    */
-  private async resend(channel: Channel, bump: Prepared["bump"], hash: string): Promise<void> {
+  private async resend(
+    channel: Channel,
+    { bump, hash }: Prepared,
+    takenBy: string | undefined,
+  ): Promise<void> {
     this.emit({ type: "send-retry", channel: channel.address, hash, reason: "not-found" });
     try {
-      await this.rpc.sendTransaction(bump);
+      await this.rpc.sendTransaction(bump, takenBy);
     } catch {
       // As uncertain as any failed send; the next status check asks by hash.
     }
@@ -976,12 +982,15 @@ export class SettlementSubmitter {
   /** One status check per new ledger until the transaction is final or provably never will be. */
   private async confirm(
     channel: Channel,
-    { bump, hash, innerHash, txSequence, maxTime, maxLedger, simLedger }: Prepared,
+    prepared: Prepared,
     uncertain: boolean,
+    takenBy: string | undefined,
   ): Promise<Outcome> {
+    const { hash, innerHash, txSequence, maxTime, maxLedger, simLedger } = prepared;
     const base = { channel: channel.address };
+    const resendAt = this.now() + RESEND_AFTER_MS;
+    let resent = false;
     let seen = this.clock.current;
-    let notFound = 0;
     for (;;) {
       seen = await this.clock.next(seen);
       let res: rpc.Api.GetTransactionResponse;
@@ -992,12 +1001,13 @@ export class SettlementSubmitter {
       }
       if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
         if (!cannotLand(res, { maxTime, maxLedger })) {
-          notFound++;
           const pastBound =
             (maxTime !== undefined && res.latestLedgerCloseTime > maxTime) ||
             this.pastLedgerBound(maxLedger, res.latestLedger);
-          if (notFound % RESEND_AFTER_NOT_FOUND === 0 && !pastBound)
-            await this.resend(channel, bump, hash);
+          if (!resent && this.now() >= resendAt && !pastBound) {
+            resent = true;
+            await this.resend(channel, prepared, takenBy);
+          }
           continue;
         }
         // It can no longer be applied, but a node whose history starts after the envelope was

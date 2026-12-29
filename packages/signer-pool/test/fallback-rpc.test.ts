@@ -326,8 +326,29 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     const { rpc, asked } = setup([9_999, 10]);
     const sent = rpc.sendTransaction({} as never);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(await sent).toMatchObject({ from: "a" });
+    expect(await sent).toMatchObject({ from: "a", endpoint: "a" });
     expect(asked).toEqual(["a at 0"]);
+  });
+
+  it("sends through another endpoint than the one to avoid, and moves no call for it", async () => {
+    const { rpc, asked } = setup([10, 10]);
+    const send = async (avoid?: string) => {
+      const sent = rpc.sendTransaction({} as never, avoid);
+      await vi.advanceTimersByTimeAsync(10);
+      return (await sent).endpoint;
+    };
+    expect(await send()).toBe("a");
+    expect(await send("a")).toBe("b");
+    expect(await send("b")).toBe("a");
+    expect(rpc.active).toBe("a");
+    expect(asked).toHaveLength(3);
+  });
+
+  it("sends through the only endpoint even when that is the one to avoid", async () => {
+    const { rpc } = setup([10]);
+    const sent = rpc.sendTransaction({} as never, "a");
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await sent).endpoint).toBe("a");
   });
 
   it("keeps the answer when onSwitch throws", async () => {

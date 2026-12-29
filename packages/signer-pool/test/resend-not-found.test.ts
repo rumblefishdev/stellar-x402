@@ -25,6 +25,8 @@ const call = () => ({
 interface Send {
   hash: string;
   envelope: string;
+  /** The endpoint it was asked not to go through. */
+  avoid?: string;
   /** How many status reads of this hash had answered `NOT_FOUND` when it was sent. */
   notFound: number;
   ledger: number;
@@ -48,17 +50,18 @@ class RecordingRpc extends FakeRpc {
     return super.getLatestLedger();
   }
 
-  override async sendTransaction(tx: Transaction | FeeBumpTransaction) {
+  override async sendTransaction(tx: Transaction | FeeBumpTransaction, avoid?: string) {
     const hash = Buffer.from(tx.hash()).toString("hex");
     this.sends.push({
       hash,
       envelope: tx.toXDR(),
+      avoid,
       notFound: this.notFound.get(hash)?.length ?? 0,
       ledger: this.ledger,
       closeTime: this.closeTime,
     });
     try {
-      return await super.sendTransaction(tx);
+      return { ...(await super.sendTransaction(tx)), endpoint: "a" };
     } finally {
       this.onSend(this.sends.length);
     }
@@ -104,60 +107,57 @@ function setup(opts: Partial<SubmitterOptions> = {}, n = 1) {
 const maxTimeOf = (fake: FakeRpc) =>
   Number((fake.sent[0] as FeeBumpTransaction).innerTransaction.timeBounds!.maxTime);
 
+// The fake closes a ledger every 5 s, and each one gets a status read, so 10 s are two of them.
 describe("an accepted envelope that stays NOT_FOUND", () => {
-  it("is sent again, byte for byte, on every 5th NOT_FOUND, until it lands", async () => {
+  it("is sent once more after 10 s, byte for byte, through another RPC than the one that took it", async () => {
     const { fake, submit, signed, retries } = setup();
     fake.stalled = true;
-    fake.onSend = (count) => {
-      if (count === 4) fake.stalled = false;
+    fake.onNotFound = (count) => {
+      if (count === 9) fake.stalled = false;
     };
     const res = await submit({ maxLedger: fake.ledger + 60 });
 
     expect(res).toMatchObject({ status: "success", attempts: [{ hash: res.hash, sent: "yes" }] });
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5, 10, 15]);
-    expect(new Set(fake.sends.map((s) => s.envelope)).size).toBe(1);
-    expect(new Set(fake.sends.map((s) => s.hash))).toEqual(new Set([res.hash]));
+    const [first, second] = fake.sends;
+    expect(fake.sends).toHaveLength(2);
+    expect(second!.closeTime - first!.closeTime).toBe(10);
+    expect(second).toMatchObject({ hash: first!.hash, envelope: first!.envelope, avoid: "a" });
     expect(signed).toEqual([res.hash]);
-    expect(retries()).toEqual(
-      Array(3).fill({
-        type: "send-retry",
-        reason: "not-found",
-        channel: channels[0],
-        hash: res.hash,
-      }),
-    );
+    expect(retries()).toEqual([
+      { type: "send-retry", reason: "not-found", channel: channels[0], hash: res.hash },
+    ]);
   });
 
-  it("lands by the resend when the network lost the first one", async () => {
+  it("lands by the resend when the RPC that took it lost it", async () => {
     const { fake, submit } = setup();
     const sendTransaction = fake.sendTransaction.bind(fake);
     let lost: string | undefined;
-    fake.sendTransaction = async (tx) => {
-      if (lost !== undefined) return sendTransaction(tx);
+    fake.sendTransaction = async (tx, avoid) => {
+      if (lost !== undefined) return sendTransaction(tx, avoid);
       // Accepted, then forgotten: no ledger will include it.
       lost = tx.toXDR();
       const hash = Buffer.from(tx.hash()).toString("hex");
-      return { hash, status: "PENDING", latestLedger: 0, latestLedgerCloseTime: 0 };
+      return { hash, status: "PENDING", latestLedger: 0, latestLedgerCloseTime: 0, endpoint: "a" };
     };
     const res = await submit({ maxLedger: fake.ledger + 60 });
     expect(res.status).toBe("success");
-    expect(fake.sends).toMatchObject([{ envelope: lost, hash: res.hash, notFound: 5 }]);
+    expect(fake.sends).toMatchObject([{ envelope: lost, hash: res.hash, avoid: "a" }]);
   });
 
-  it("is sent once when it lands before the 5th NOT_FOUND", async () => {
+  it("is sent once when it lands within 10 s", async () => {
     const { fake, submit, retries } = setup();
     fake.stalled = true;
-    fake.onNotFound = (count) => {
-      if (count === 4) fake.stalled = false;
+    fake.onNotFound = () => {
+      fake.stalled = false;
     };
     const res = await submit({ maxLedger: fake.ledger + 60 });
     expect(res.status).toBe("success");
-    expect(fake.notFound.get(res.hash!)).toHaveLength(4);
+    expect(fake.notFound.get(res.hash!)).toHaveLength(1);
     expect(fake.sends).toHaveLength(1);
     expect(retries()).toEqual([]);
   });
 
-  it("doesn't count a status read that failed", async () => {
+  it("waits for a NOT_FOUND: a status read that failed says nothing", async () => {
     const { fake, submit } = setup();
     fake.stalled = true;
     fake.statusScript.push("THROW", "THROW", "THROW");
@@ -165,10 +165,11 @@ describe("an accepted envelope that stays NOT_FOUND", () => {
       if (count === 2) fake.stalled = false;
     };
     expect((await submit({ maxLedger: fake.ledger + 60 })).status).toBe("success");
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5]);
+    const [first, second] = fake.sends;
+    expect(second!.closeTime - first!.closeTime).toBe(20);
   });
 
-  it("counts each channel's envelope on its own", async () => {
+  it("is sent again on its own channel only", async () => {
     const { fake, submit, retries } = setup({}, 2);
     fake.stalled = true;
     fake.onSend = (count) => {
@@ -178,7 +179,7 @@ describe("an accepted envelope that stays NOT_FOUND", () => {
     const results = await Promise.all([submit(options), submit(options)]);
     for (const { status, hash, channel } of results) {
       expect(status).toBe("success");
-      expect(fake.sends.filter((s) => s.hash === hash).map((s) => s.notFound)).toEqual([0, 5]);
+      expect(fake.sends.filter((s) => s.hash === hash)).toHaveLength(2);
       expect(retries().filter((e) => e.channel === channel)).toEqual([
         { type: "send-retry", reason: "not-found", channel, hash },
       ]);
@@ -187,57 +188,39 @@ describe("an accepted envelope that stays NOT_FOUND", () => {
 });
 
 describe("the bounds of a resend", () => {
-  /** The ledger and close time of the 5th `NOT_FOUND`: the same in every run of the fake. */
-  const fifthNotFound = async (opts: Partial<SubmitterOptions>, options: SubmitOptions) => {
+  /** The ledger and close time of the `NOT_FOUND` at 10 s: the same in every run of the fake. */
+  const resendPoint = async (opts: Partial<SubmitterOptions>, options: SubmitOptions) => {
     const { fake, submit } = setup(opts);
     fake.stalled = true;
-    const { hash } = await submit(options);
-    return { ...fake.notFound.get(hash!)![4]!, maxTime: maxTimeOf(fake) };
+    await submit(options);
+    return { ...fake.sends[1]!, maxTime: maxTimeOf(fake) };
   };
 
   it.each([
     { left: 0, sends: 1 },
     { left: 1, sends: 2 },
-  ])(
-    "sends $sends time(s) when the 5th NOT_FOUND comes $left ledger(s) before maxLedger",
-    async ({ left, sends }) => {
-      const { ledger } = await fifthNotFound({}, { maxLedger: 160 });
-      const { fake, submit, retries } = setup();
-      fake.stalled = true;
-      const res = await submit({ maxLedger: ledger + left });
-      expect(res.status).toBe("expired");
-      expect(fake.notFound.get(res.hash!)!.length).toBeGreaterThanOrEqual(5);
-      expect(fake.sends).toHaveLength(sends);
-      expect(retries()).toHaveLength(sends - 1);
-    },
-  );
+  ])("sends $sends time(s) with $left ledger(s) left at 10 s", async ({ left, sends }) => {
+    const { ledger } = await resendPoint({}, { maxLedger: 160 });
+    const { fake, submit, retries } = setup();
+    fake.stalled = true;
+    const res = await submit({ maxLedger: ledger + left });
+    expect(res.status).toBe("expired");
+    expect(fake.sends).toHaveLength(sends);
+    expect(retries()).toHaveLength(sends - 1);
+  });
 
   it.each([
-    { when: "2 s after", seconds: -2, sends: 1 },
+    { when: "2 s past", seconds: -2, sends: 1 },
     { when: "3 s before", seconds: 3, sends: 2 },
-  ])(
-    "sends $sends time(s) when the 5th NOT_FOUND comes $when the time bound",
-    async ({ seconds, sends }) => {
-      const probe = await fifthNotFound({ timeoutSeconds: 100 }, {});
-      const age = probe.closeTime - (probe.maxTime - 100);
-      const { fake, submit, retries } = setup({ timeoutSeconds: age + seconds });
-      fake.stalled = true;
-      const res = await submit();
-      expect(res.status).toBe("expired");
-      expect(fake.notFound.get(res.hash!)!.length).toBeGreaterThanOrEqual(5);
-      expect(fake.sends).toHaveLength(sends);
-      expect(retries()).toHaveLength(sends - 1);
-    },
-  );
-
-  it("keeps resending up to a far bound, and never past it", async () => {
-    const { fake, submit } = setup();
+  ])("sends $sends time(s) when 10 s is $when the time bound", async ({ seconds, sends }) => {
+    const probe = await resendPoint({ timeoutSeconds: 100 }, {});
+    const age = probe.closeTime - (probe.maxTime - 100);
+    const { fake, submit, retries } = setup({ timeoutSeconds: age + seconds });
     fake.stalled = true;
-    const maxLedger = fake.ledger + 42;
-    const res = await submit({ maxLedger });
+    const res = await submit();
     expect(res.status).toBe("expired");
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5, 10, 15, 20, 25, 30, 35, 40]);
-    for (const { ledger } of fake.sends) expect(ledger).toBeLessThan(maxLedger);
+    expect(fake.sends).toHaveLength(sends);
+    expect(retries()).toHaveLength(sends - 1);
   });
 });
 
@@ -254,24 +237,21 @@ describe("a resend that isn't accepted", () => {
     const res = await submit({ maxLedger: fake.ledger + 60 });
     expect(res).toMatchObject({ status: "success", attempts: [{ hash: res.hash, sent: "yes" }] });
     expect(res.errorCode).toBeUndefined();
-    // Nothing between the 5th NOT_FOUND and the landing: the refused resend isn't repeated early.
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5]);
+    expect(fake.sends).toHaveLength(2);
     expect(signed).toEqual([res.hash]);
-    expect(retries()).toEqual([
-      { type: "send-retry", reason: "not-found", channel: channels[0], hash: res.hash },
-    ]);
+    expect(retries()).toHaveLength(1);
   });
 
-  it.each(answers)("%s every time: it expires at its bound, not before", async (answer) => {
+  it.each(answers)("%s: it expires at its bound, not before", async (answer) => {
     const { fake, submit } = setup();
     fake.stalled = true;
-    fake.sendScript.push("PENDING", ...Array<typeof answer>(20).fill(answer));
+    fake.sendScript.push("PENDING", answer);
     const maxLedger = fake.ledger + 22;
     const res = await submit({ maxLedger });
     expect(res).toMatchObject({ status: "expired", attempts: [{ hash: res.hash, sent: "yes" }] });
     expect(res.errorCode).toBeUndefined();
     expect(fake.ledger).toBeGreaterThanOrEqual(maxLedger);
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5, 10, 15, 20]);
+    expect(fake.sends).toHaveLength(2);
   });
 
   it("txBadSeq, because it landed and the status read lags: success by the hash, no new envelope", async () => {
@@ -279,7 +259,7 @@ describe("a resend that isn't accepted", () => {
     fake.hideUntil = 6;
     const res = await submit({ maxLedger: fake.ledger + 60 });
     expect(res).toMatchObject({ status: "success", attempts: [{ hash: res.hash, sent: "yes" }] });
-    expect(fake.sends.map((s) => s.notFound)).toEqual([0, 5]);
+    expect(fake.sends).toHaveLength(2);
     expect(new Set(fake.sends.map((s) => s.hash))).toEqual(new Set([res.hash]));
     expect(signed).toEqual([res.hash]);
     expect(fake.sequences.get(channels[0]!)).toBe(1001n);

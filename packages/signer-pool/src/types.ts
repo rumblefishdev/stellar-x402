@@ -7,8 +7,16 @@ import type { FailureCause } from "./failure-cause.js";
  */
 export type SorobanRpc = Pick<
   rpc.Server,
-  "getLedgerEntries" | "simulateTransaction" | "sendTransaction" | "getTransaction"
+  "getLedgerEntries" | "simulateTransaction" | "getTransaction"
 > & {
+  /**
+   * Over several endpoints, the answer names the one that took the envelope, and `avoid` names one
+   * not to send through while there is another.
+   */
+  sendTransaction(
+    tx: Parameters<rpc.Server["sendTransaction"]>[0],
+    avoid?: string,
+  ): Promise<rpc.Api.SendTransactionResponse & { endpoint?: string }>;
   /** The latest closed ledger, and when it closed in Unix seconds. */
   getLatestLedger(): Promise<Pick<rpc.Api.GetLatestLedgerResponse, "sequence" | "closeTime">>;
 };

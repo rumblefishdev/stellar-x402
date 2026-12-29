@@ -133,13 +133,16 @@ export class FallbackRpc implements SorobanRpc {
   getLatestLedger: SorobanRpc["getLatestLedger"] = () =>
     this.firstAnswer("getLatestLedger", this.readTimeoutMs, (i) => this.freshLedger(i));
 
-  sendTransaction: SorobanRpc["sendTransaction"] = async (tx) => {
-    const to = this.current;
+  sendTransaction: SorobanRpc["sendTransaction"] = async (tx, avoid) => {
+    const after = (index: number) => (index + 1) % this.endpoints.length;
+    const start = this.current;
+    const to = this.endpoints[start]!.name === avoid ? after(start) : start;
+    const { name, rpc } = this.endpoints[to]!;
     try {
-      return await withTimeout(this.endpoints[to]!.rpc.sendTransaction(tx), this.timeoutMs);
+      const answer = await withTimeout(rpc.sendTransaction(tx), this.timeoutMs);
+      return { ...answer, endpoint: name };
     } catch (error) {
-      if (this.current === to)
-        this.switchTo((to + 1) % this.endpoints.length, error, "sendTransaction");
+      if (this.current === to) this.switchTo(after(to), error, "sendTransaction");
       throw error;
     }
   };

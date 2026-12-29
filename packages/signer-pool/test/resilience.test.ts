@@ -333,7 +333,9 @@ describe("deadline and hooks", () => {
     expect(first).toMatchObject({ status: "fulfilled", value: { status: "expired" } });
     expect(second.status === "rejected" && second.reason).toBeInstanceOf(QueueTimeoutError);
     expect(submitter.stats().refused["queue-timeout"]).toBe(1);
-    expect(fake.sent).toHaveLength(1);
+    // The first call's envelope, sent again after 10 s, and none of the second's.
+    expect(fake.sent[1]!.toXDR()).toBe(fake.sent[0]!.toXDR());
+    expect(fake.sent).toHaveLength(2);
   });
 
   it("refuses a queued call at its deadline without pipelining too", async () => {
@@ -344,7 +346,9 @@ describe("deadline and hooks", () => {
       submitter.submit(call(), { deadline: fake.closeTime * 1000 + 10_000 }),
     ]);
     expect(second.status === "rejected" && second.reason).toBeInstanceOf(QueueTimeoutError);
-    expect(fake.sent).toHaveLength(1);
+    // The first call's envelope, sent again after 10 s, and none of the second's.
+    expect(fake.sent[1]!.toXDR()).toBe(fake.sent[0]!.toXDR());
+    expect(fake.sent).toHaveLength(2);
   });
 
   it("calls onSigned with the hash before the first send, even when the send is uncertain", async () => {
