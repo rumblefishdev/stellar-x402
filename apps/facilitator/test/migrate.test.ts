@@ -576,10 +576,11 @@ describe("online migrations", () => {
       );
       await holding(on, async (client) => {
         await hold(client);
-        const killed = run(fresh, [online(backfill)]);
+        // Watched before the kill: its rejection can arrive before the terminating query answers.
+        const killed = expect(run(fresh, [online(backfill)])).rejects.toThrow();
         const pid = await waitingMigrator(fresh);
         await pool.query("SELECT pg_terminate_backend($1)", [pid]);
-        await expect(killed).rejects.toThrow();
+        await killed;
       });
       expect(await markers(on)).toEqual(
         Array.from({ length: at - 1 }, (_, i) => `0100_scope_c#${i + 1}`),

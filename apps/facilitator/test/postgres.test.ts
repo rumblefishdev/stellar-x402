@@ -665,9 +665,12 @@ describe("PostgreSQL stores", () => {
       const limits = [{ scope: "global" as const, maxStroops: 10n, windowMs: 1_000 }];
       await holding(async (client) => {
         await client.query("INSERT INTO spend_scopes (scope) VALUES ('global')");
-        const reserving = spend.reserve({ id: "a", amount: 1n, limits, now: 0 });
+        // Watched before the drop: its rejection can arrive before the terminating query answers.
+        const failing = expect(
+          spend.reserve({ id: "a", amount: 1n, limits, now: 0 }),
+        ).rejects.toThrow();
         await pool.query("SELECT pg_terminate_backend($1)", [await lockWaiter(client)]);
-        await expect(reserving).rejects.toThrow();
+        await failing;
       });
       expect(await spend.reserve({ id: "b", amount: 1n, limits, now: 0 })).toMatchObject({
         reserved: true,
