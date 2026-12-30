@@ -51,6 +51,12 @@ history:
     note: >
       Active: the Prices API's move to mainnet is in review here and in its own repository. Nothing
       is released before 0191, 0194 and 0195 are done.
+  - date: "2026-12-30"
+    status: active
+    who: karolkow
+    note: >
+      Took over the two checks on production from the Prices API's own task (stellar-prices-api 0375),
+      closed before its release: the terms name mainnet, and a payment on each route settles.
 ---
 
 # Bring the sellers to mainnet: keys from the portal, the default network, deploys from GitHub
@@ -166,6 +172,8 @@ Moved from 0171:
 - [ ] An alarm fires when the Prices API or the explorer's API stops selling on mainnet, also when the
       facilitator refuses its key, doesn't answer, or refuses because the account's limit is used up;
       each case is fired once on purpose
+- [ ] After the Prices API's next release its three paid routes answer `402` with `stellar:pubnet`, and
+      one payment on each settles on mainnet and the buyer gets the data (from stellar-prices-api 0375)
 - [ ] Every active key the hub issued before launch works on both networks, and the hub still shows it
       to its owner
 - [x] The mainnet sellers are seeded into mainnet's catalog with `pnpm seed` (0155 decision 6:
