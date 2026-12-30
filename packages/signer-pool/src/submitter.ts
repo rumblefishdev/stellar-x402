@@ -293,8 +293,6 @@ interface Hold {
   late?: Promise<unknown>;
   /** Every envelope given to `onSigned` or sent, in order. */
   attempts: Attempt[];
-  /** The RPC that refused the last envelope's sequence, for `sequence-resync`. */
-  refusedBy?: string;
 }
 
 /**
@@ -553,23 +551,10 @@ export class SettlementSubmitter {
         prepared = await this.prepare(channel.address, channel.sequence, call, opts);
       }
       const result = await this.sendAndConfirm(channel, prepared, opts, hold);
-      // A plain txBadSeq: nothing was applied and the sequence was dropped, so rebuild once.
+      // The channel's number was used already: nothing was applied, so rebuild once with the next.
       const badSeq = result.status === "rejected" && BAD_SEQ.has(result.errorCode ?? "");
       if (!badSeq || resynced) return result;
-      const { hash, txSequence } = prepared;
       prepared = undefined;
-      try {
-        channel.sequence = await this.readSequence(channel, hold, opts.deadline);
-      } finally {
-        this.emit({
-          type: "sequence-resync",
-          channel: channel.address,
-          hash,
-          rpc: hold.refusedBy,
-          sequence: txSequence,
-          accountSequence: channel.sequence,
-        });
-      }
     }
   }
 
@@ -820,8 +805,8 @@ export class SettlementSubmitter {
     }
 
     // Send. Resending the same signed envelope is always safe: it has the same hash, so the
-    // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means the network did not
-    // take it. A send that some RPC failed, or hasn't answered yet, is uncertain: the network may
+    // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means that RPC did not take
+    // it now. A send that some RPC failed, or hasn't answered yet, is uncertain: the network may
     // have taken it without our seeing the reply. From then on another RPC's answer proves nothing:
     // a refusal may follow an applied attempt, and a node answers TRY_AGAIN_LATER for ten ledgers
     // to an envelope that already landed. Only the hash can tell.
@@ -851,11 +836,25 @@ export class SettlementSubmitter {
         const errorCode = resultCode(sent.errorResult);
         // A bound passed before the send (signing and onSigned take time); nothing was applied.
         if (errorCode === "txTooLate") return { ...base, status: "expired", hash, errorCode };
-        if (errorCode !== undefined && BAD_SEQ.has(errorCode)) {
-          channel.sequence = undefined;
-          hold.refusedBy = answeredBy;
+        if (errorCode === undefined || !BAD_SEQ.has(errorCode))
+          return { ...base, status: "rejected", hash, errorCode };
+        // The envelope's number follows the last one the channel is known to have used, so it is
+        // never too high: either the number was used already, or the RPC hasn't seen the channel's
+        // last transaction yet. The account tells which. In the second case the envelope is good,
+        // and it is sent again below.
+        const accountSequence = await this.readSequence(channel, hold, opts.deadline);
+        if (accountSequence >= txSequence) {
+          channel.sequence = accountSequence;
+          this.emit({
+            type: "sequence-resync",
+            channel: channel.address,
+            hash,
+            rpc: answeredBy,
+            sequence: txSequence,
+            accountSequence,
+          });
+          return { ...base, status: "rejected", hash, errorCode };
         }
-        return { ...base, status: "rejected", hash, errorCode };
       }
       if (pastBounds()) {
         if (uncertain) break;
@@ -865,7 +864,7 @@ export class SettlementSubmitter {
         type: "send-retry",
         channel: channel.address,
         hash,
-        reason: sent ? "try-again-later" : "send-error",
+        reason: sent?.status === "TRY_AGAIN_LATER" ? "try-again-later" : "send-error",
       });
       await this.clock.following((boundAt + 1) * 1000);
       if (pastBounds()) {

@@ -84,7 +84,7 @@ describe("uncertain sends", () => {
     expect(fake.calls.getLedgerEntries).toBe(reads + 1);
   });
 
-  it("rebuilds once after a plain txBadSeq, and rejects if it repeats", async () => {
+  it("rebuilds once when the channel's number was used, and rejects if the next one was too", async () => {
     const { fake, submitter } = setup();
     fake.sequences.set(channels[0]!, 7000n);
     await submitter.submit(call()); // primes the cache, lands at 7001
@@ -93,28 +93,53 @@ describe("uncertain sends", () => {
     expect(res.status).toBe("success");
     expect(innerSeq(fake)).toBe("9001");
 
-    // A reader that keeps returning a stale sequence: the rebuild is rejected too.
-    fake.sequences.set(channels[0]!, 12_000n);
-    Object.assign(fake, {
-      getLedgerEntries: async (key: xdr.LedgerKey) => ({
-        entries: [accountEntry(xdr.expectUnionVariant(key, "account").account.accountId, 1n)],
-        latestLedger: fake.ledger,
-      }),
-    });
+    // Another sender takes each number just before the pool sends with it.
+    const send = fake.sendTransaction.bind(fake);
+    fake.sendTransaction = async (tx) => {
+      fake.sequences.set(channels[0]!, fake.sequences.get(channels[0]!)! + 1n);
+      return send(tx);
+    };
     const again = await submitter.submit(call());
     expect(again).toMatchObject({ status: "rejected", errorCode: "txBadSeq" });
-    expect(submitter.stats().sequenceResyncs).toBe(2);
+    expect(submitter.stats().sequenceResyncs).toBe(3);
   });
 
-  it("reports a refused sequence also when the channel's own can't be read", async () => {
-    const events: SubmitterEvent[] = [];
-    const { fake, submitter } = setup({ onEvent: (event) => void events.push(event) });
+  it("finds out that the number was used once an RPC that is behind catches up", async () => {
+    const { fake, submitter, events } = setup();
+    await submitter.submit(call()); // lands at 1001
+    fake.sequences.set(channels[0]!, 9000n);
+    const read = fake.getLedgerEntries.bind(fake);
+    let reads = 0;
+    Object.assign(fake, {
+      getLedgerEntries: async (key: xdr.LedgerKey) => {
+        if (reads++ > 0) return read(key);
+        const { accountId } = xdr.expectUnionVariant(key, "account").account;
+        return { entries: [accountEntry(accountId, 1001n)], latestLedger: fake.ledger };
+      },
+    });
+    const before = fake.sent.length;
+    expect((await submitter.submit(call())).status).toBe("success");
+    const numbers = fake.sent
+      .slice(before)
+      .map((tx) => (tx as FeeBumpTransaction).innerTransaction);
+    expect(numbers.map(({ sequence }) => sequence)).toEqual(["1002", "1002", "9001"]);
+    expect(events.filter(({ type }) => type === "sequence-resync")).toMatchObject([
+      { sequence: 1002n, accountSequence: 9000n },
+    ]);
+  });
+
+  it("fails with the read's error when the account can't be read, and the next payment tells", async () => {
+    const { fake, submitter, events } = setup();
     await submitter.submit(call());
     fake.sequences.set(channels[0]!, 9000n);
+    const read = fake.getLedgerEntries.bind(fake);
     Object.assign(fake, { getLedgerEntries: async () => Promise.reject(new Error("down")) });
     await expect(submitter.submit(call())).rejects.toThrow("down");
-    const resync = events.find(({ type }) => type === "sequence-resync");
-    expect(resync).toMatchObject({ sequence: 1002n, accountSequence: undefined });
+    Object.assign(fake, { getLedgerEntries: read });
+    expect((await submitter.submit(call())).status).toBe("success");
+    expect(events.filter(({ type }) => type === "sequence-resync")).toMatchObject([
+      { sequence: 1002n, accountSequence: 9000n },
+    ]);
   });
 });
 

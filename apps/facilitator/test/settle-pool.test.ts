@@ -403,6 +403,7 @@ describe("main()'s /settle wiring, with the real pool", () => {
   it("logs a channel's number that someone else used, and settles with the next one", async () => {
     const { settle, fake, lines } = setup();
     await settle(payload(fake.ledger + 30), requirements);
+    const refusedNumber = fake.sequences.get(channel)! + 1n;
     fake.sequences.set(channel, 5000n);
     const pay = payload(fake.ledger + 30, undefined, "8");
     expect((await settle(pay, requirements)).response).toMatchObject({ success: true });
@@ -414,7 +415,7 @@ describe("main()'s /settle wiring, with the real pool", () => {
         channel,
         transaction: Buffer.from(fake.sent[1]!.hash()).toString("hex"),
         rpc: expect.stringMatching(/^RPC_URLS\[0\]#/),
-        sequence: expect.stringMatching(/^\d+$/),
+        sequence: refusedNumber.toString(),
         accountSequence: "5000",
       },
     ]);

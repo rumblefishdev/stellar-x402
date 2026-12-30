@@ -375,14 +375,14 @@ export function buildSettlement(
           : { type: event.type },
       );
       if (event.type === "sequence-resync") {
-        // Someone else using the channel, so maybe holding the facilitator key, shows here first.
+        // Something else used the channel's number, maybe with a stolen facilitator key.
         logger.warn("channel_sequence_refused", {
           network,
           channel: event.channel,
           transaction: event.hash,
           rpc: event.rpc,
           sequence: event.sequence.toString(),
-          accountSequence: event.accountSequence?.toString(),
+          accountSequence: event.accountSequence.toString(),
         });
       }
       if (event.type === "resolved") {

@@ -203,10 +203,15 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    envelope, so a refusal or a busy answer from another one proves nothing: the pool asks by hash
    after each new ledger until the payment lands or can't any more. stellar-core answers "busy" for
    ten ledgers to an envelope that already landed; taken at its word, that kept a paid settlement
-   open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final. After a
-   final `txBadSeq` the sequence is read again and a new envelope is signed, once, as before this
-   task. With 20 channels, as in production, and the second RPC 2 or 4 s behind, a simulation lost
-   none of 720 and 960 payments that way (2026-12-30). After each new ledger without the envelope it
+   open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final,
+   except `txBadSeq`. A channel's number comes from its last landed transaction or from its account,
+   so it is never too high: it was used already, or the RPC is behind. The pool reads the account to
+   tell. Used: a new envelope is signed with the next number, once, `channel_sequence_refused` is
+   logged and `pool-health` fires at the first one. Behind: the same envelope is sent again after the
+   next ledger. In a simulation with 20 channels, as in production, 240 payments a minute and the
+   second RPC 1, 2 or 4 s behind, this lost none of 1200 payments, with the first RPC dying or both
+   slow in 1% or 5% of calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After
+   each new ledger without the envelope it
    is sent again, starting with the RPC after the one that answered last, until it lands or can't
    any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10

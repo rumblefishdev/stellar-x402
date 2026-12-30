@@ -247,12 +247,11 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
-  it("signs a new envelope at once when an RPC refused its number and no other got it", async () => {
-    const { result, ms, signed, events } = await submit(["ERROR_BAD_SEQ"]);
+  it("signs a new envelope at once when the channel's number was used and no other RPC got it", async () => {
+    const { result, ms, signed, events } = await submit([], { sequenceIsOld: true });
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
     expect(signed).toHaveLength(2);
     expect(ms).toBeLessThan(6_000);
-    // The account is one below the envelope's number, so it is the RPC that was behind.
     expect(events.filter(({ type }) => type === "sequence-resync")).toEqual([
       {
         type: "sequence-resync",
@@ -260,9 +259,19 @@ describe("a payment one RPC refused while another may have taken it", () => {
         hash: signed[0],
         rpc: "a",
         sequence: 1001n,
-        accountSequence: 1000n,
+        accountSequence: 1001n,
       },
     ]);
+  });
+
+  // The account is still one below the envelope's number, so it is the RPC that is behind.
+  it("sends the same envelope through the next RPC when the one that refused it is behind", async () => {
+    const { result, ms, signed, sends, events } = await submit(["ERROR_BAD_SEQ"]);
+    expect(sends).toEqual(["a", "b"]);
+    expect(signed).toHaveLength(1);
+    expect(result).toMatchObject({ status: "success", hash: signed[0] });
+    expect(ms).toBeLessThan(11_000);
+    expect(events.map(({ type }) => type)).not.toContain("sequence-resync");
   });
 
   // The slow RPC may have taken it, so no second envelope is signed: the hash decides, here only at

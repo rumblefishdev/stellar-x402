@@ -807,17 +807,21 @@ channels.
 
 ### pool-health
 
-The network refused a channel account's sequence number (`txBadSeq`): something else uses the
-channel accounts, or an RPC is behind. One is enough to fire: 0 were counted in the load runs, so
-each has a cause. The payment is signed again with the number read from the account, once.
+The network refused a channel account's sequence number (`txBadSeq`), and the account shows that
+the number was used already: something else sends from the channel accounts. One is enough to fire: 0
+were counted in the load runs, so each has a cause. The payment is signed again with the account's
+next number, once. A refusal from an RPC that is only behind doesn't count here: the same payment is
+sent again after the next ledger.
 
-1. `channel_sequence_refused` in the app logs names the `channel`, the `rpc` that refused, the
-   refused `sequence` and `accountSequence`, the last one the account used.
-2. `accountSequence` at or above `sequence`: someone else used the number. The channel's
-   transactions on Horizon show who. Make sure no other process holds the facilitator key. A use no
-   one on the team explains is a theft of the key (ADR 0013).
-3. `accountSequence` below `sequence`: that RPC was behind. If it repeats, check it as in
-   [rpc-endpoint-down](#rpc-endpoint-down).
+1. `channel_sequence_refused` in the app logs names the `channel`, the refused `sequence`,
+   `accountSequence`, the last one the account used, and the `rpc` that refused.
+2. The channel's transactions on Horizon show who used the number. Right after a start it can be the
+   facilitator's own last transaction, when the first read came from an RPC that was behind.
+3. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
+   is a theft of the key (ADR 0013).
+
+When an RPC fails or is late on that send, the payment waits for its ledger bound and ends in
+[settlement-expired](#settlement-expired) instead, with no such log line.
 
 ### breaker-opened
 

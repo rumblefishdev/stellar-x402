@@ -20,10 +20,9 @@ export type SubmitterEvent =
   /** The network accepted the transaction (`PENDING` or `DUPLICATE`). */
   | { type: "sent"; channel: string; hash: string; attempts: number }
   /**
-   * A plain `txBadSeq`: the sequence is re-read and the envelope rebuilt once. `rpc` refused the
-   * envelope with `sequence`; `accountSequence` is the last one the channel used, missing when it
-   * couldn't be read. At or above `sequence`, something else used the number; below it, `rpc` was
-   * behind.
+   * `rpc` refused the envelope with `txBadSeq`, and the channel had used `sequence` already:
+   * `accountSequence` is the last one it used. The envelope is rebuilt once with the next. A refusal
+   * from an RPC that is behind sends no event.
    */
   | {
       type: "sequence-resync";
@@ -31,7 +30,7 @@ export type SubmitterEvent =
       hash: string;
       rpc?: string;
       sequence: bigint;
-      accountSequence?: bigint;
+      accountSequence: bigint;
     }
   /**
    * The RPC still answered that a channel's account doesn't exist after `timeoutSeconds`, so the
@@ -73,7 +72,7 @@ export interface SubmitterStatsSnapshot {
   sendRetries: number;
   /** Failed reads of a channel's sequence number that were retried. */
   readRetries: number;
-  /** Plain `txBadSeq` rejections that were rebuilt with a re-read sequence. */
+  /** Envelopes refused because the channel had used their sequence number already. */
   sequenceResyncs: number;
   /** Channels taken out of the pool. */
   quarantined: number;
