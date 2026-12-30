@@ -32,8 +32,8 @@ history:
 
 ## Summary
 
-`https://mainnet.sorobanrpc.com`, first in `deploy/pubnet/rpc-urls.pubnet`, often takes over 10 s
-to answer `getLatestLedger`. Calls move to the second provider, the probe brings them back, and
+`https://mainnet.sorobanrpc.com`, first in `deploy/pubnet/rpc-urls.pubnet` until this task,
+often took over 10 s to answer `getLatestLedger`. Calls move to the second provider, the probe brings them back, and
 the first one hangs again. Decide which provider goes first, from a measurement on the server,
 before mainnet carries payments.
 
@@ -106,8 +106,8 @@ failure is an error, a stale ledger or no answer in 8 s.
 | Lightsail | 1.51% | 16 | 3.18% |
 
 The benchmark asks Gateway.fm at `soroban-rpc.mainnet.stellar.gateway.fm`, our list at
-`rpc.mainnet.stellar.gateway.fm`. Both resolve to the same addresses and run the same build on
-2026-12-30, so they are probably one service.
+`rpc.mainnet.stellar.gateway.fm`. They are one service: calls to one lower the other's limit
+counter (2026-12-30).
 
 **The orders compared,** on the code that runs today, before #422. An estimate from both: the
 outside failures, 10 s lost on each, and the server's medians. It is an upper bound: some of those
@@ -128,7 +128,9 @@ providers' failures within a day as independent.
 
 1. **Gateway.fm first, SorobanRPC second, Ankr third** (owner, 2026-12-30). Over the 113 days
    SorobanRPC failed 2.5 times as often and had 30 bad days against 11. The server's calm 43 h
-   show the two equally fast; alone they would not change the order.
+   show the two equally fast; alone they would not change the order. Gateway.fm has bad spells
+   too, the worst from Oct 31 to Nov 2 with up to 24.1% failed, on other days than SorobanRPC's.
+   So a keyed provider (0038) is not needed for the hangs: when one is bad, the next answers.
 2. **Ankr is not first** though it fails least: every `getLatestLedger` takes about 0.9 s longer.
    It is not second either: after a failover calls stay on the second provider, today for at least
    a minute.
@@ -137,8 +139,12 @@ providers' failures within a day as independent.
 
 3. **Lightsail stays out.** Its bad days are SorobanRPC's (daily failures correlate at 0.92), so it
    is no fallback for it.
-4. **The off-server balance check moves too.** `watch.rpcUrls` in `infra/envs/production.json` is
-   held by a test to the first provider of the list.
+4. **The off-server balance check takes its RPC from the list** (owner, 2026-12-30). It had a
+   copy of the first URL in `infra/envs/production.json`, from when the list was a secret on the
+   server. It follows a new order only at the Watch stack's next deploy, by hand, apart from the
+   facilitator's.
+5. **The second criterion was reworded.** It asked for the order to follow the server's
+   measurement, whose hours were too calm to judge a provider's failures.
 
 **Gateway.fm's limit** is 30 requests a second for one IP: of 40 sent at once, 8 got a 429. A read
 then goes to the next provider at once; a send is repeated there about a ledger later.
