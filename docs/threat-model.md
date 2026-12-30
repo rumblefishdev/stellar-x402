@@ -298,7 +298,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   exhausts the per-key quota of the one in use until it answers 429. The next call that fails there
   moves every caller (0045 decision 21), and they stay on the new one.
 - **Mitigation:** Reads and payment checks move calls only to an RPC that has just answered, from a
-  ledger at most 3 behind the newest one any RPC named. A send moves no calls. A payload no RPC can answer moves nothing: every URL then gives
+  ledger at most 3 behind the newest one an RPC named in an answer to a call. A send moves no calls. A payload no RPC can answer moves nothing: every URL then gives
   `unexpected_verify_error`. A client's own verdict can't be chosen this way: a rejection is never
   failed over.
 - **Residual risk:** Until the rate limit (0023), anyone can spend the quota of the RPC in use, then
@@ -317,7 +317,7 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   authorization.
 - **Mitigation:** For `exact`, `/verify` is advisory: `/settle` simulates again through
   `FallbackRpc` before it submits, and AD-6 refuses a nonce already used. An RPC whose latest ledger
-  is over 15 s old, or over 3 behind the newest one any RPC named, judges nothing, and `verified` names the URL that answered, so false answers can
+  is over 15 s old, or over 3 behind the newest one an RPC named in an answer to a call, judges nothing, and `verified` names the URL that answered, so false answers can
   be traced to it.
 - **Residual risk:** An RPC that trails by at most 3 ledgers and answers fast stays in use. An RPC
   that answers a call from a ledger far ahead of the network makes every true answer look old: calls

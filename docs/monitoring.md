@@ -825,8 +825,10 @@ behind doesn't count here: the same payment is sent again after the next ledger.
 4. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
    is a theft of the key (ADR 0013).
 
-Only a use that meets a payment of the running process shows here: one that a sweep finishes as
-expired after a restart gets no such check. A check of every transaction on our accounts is task 0127.
+Only a use that meets a payment of the running process shows here. When every RPC stays busy until the
+bound, or refuses the envelope as too late, the next payment on that channel shows it. One that a
+sweep finishes as expired after a restart gets no such check. A check of every transaction on our
+accounts is task 0127.
 
 ### breaker-opened
 

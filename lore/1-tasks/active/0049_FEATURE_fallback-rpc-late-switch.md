@@ -193,7 +193,7 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    endpoints answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). Upstream's
    `unexpected_verify_error` is a failed answer too, and calls move when another RPC then judges the
    payment (it replaces 0045 decision 22). Any other read, simulation or send, from whichever RPC,
-   counts only when the ledger it names is at most 3 behind the newest one any RPC named. That
+   counts only when the ledger it names is at most 3 behind the newest one an RPC named in an answer to a call. That
    costs no request.
 3. Every call gets 10 s on each RPC, as before. It matters only when all of them are silent, since
    the next one is asked after 0.5 s. When every RPC fails the call fails with
@@ -211,12 +211,16 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
      and `pool-health` fires at the first one, as `critical`;
    - behind: the same envelope is sent again after the next ledger.
 
-   A payment that the pool sees expire gets the same check, so a use while an RPC was in doubt is reported too; one that a sweep finishes after a restart doesn't (0127 watches the accounts). In
-   a simulation with 20 channels, as in production, 240 payments a minute and the second RPC 1, 2 or
-   4 s behind, this lost none of 1200 payments, with the first RPC dying or both slow in 1% or 5% of
-   calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After each new ledger without
-   the envelope it is sent again, starting with the RPC after the one that answered last, until it
-   lands or can't any more.
+   A payment that expires while its result is read by hash gets the same check, so a use while an RPC
+   was in doubt is reported too. When every RPC stays busy until the bound, the next payment on the
+   channel reports it; one that a sweep finishes after a restart doesn't (0127 watches the accounts).
+   In a simulation with 20 channels, as in production, 240 payments a minute and the second RPC 1, 2
+   or 4 s behind, this lost none of 1200 payments, with the first RPC dying or both slow in 1% or 5%
+   of calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After each new ledger
+   without the envelope it is sent again, starting with the RPC after the one that answered last,
+   until it lands or can't any more. `random-faults.test.ts` puts random faults on two to four
+   simulated RPCs and checks that no payment lands twice, that every answer is true, and that none is
+   lost while one RPC works.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
    (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
    three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed
