@@ -11,7 +11,7 @@ import { keypairSigner } from "./testing.js";
 import { FakeRpc, channels, facilitator } from "./fake-rpc.js";
 
 const PASSPHRASE = "Test SDF Network ; September 2015";
-const LIMITS = { askNextAfterMs: 500, timeoutMs: 10_000, readTimeoutMs: 5_000 };
+const LIMITS = { askNextAfterMs: 500, timeoutMs: 10_000 };
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());

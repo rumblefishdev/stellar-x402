@@ -46,7 +46,7 @@ function setup() {
   };
   const rpc = new FallbackRpc(
     [endpoint("a", states.a), endpoint("b", states.b), endpoint("c", states.c)],
-    { askNextAfterMs: ASK_NEXT_AFTER_MS, timeoutMs: 10_000, readTimeoutMs: 5_000 },
+    { askNextAfterMs: ASK_NEXT_AFTER_MS, timeoutMs: 10_000 },
   );
   /** Asks one question: who answered, or the error, and which RPCs were asked when. */
   const ask = async (question: Question) => {

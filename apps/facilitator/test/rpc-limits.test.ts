@@ -85,18 +85,18 @@ describe("the RPC limits main() sets", () => {
     },
   );
 
-  it.each([
-    ["getLedgerEntries", 5_000],
-    ["simulateTransaction", 10_000],
-  ] as const)("%s that hangs on a URL is given up there after %d ms", async (method, ms) => {
-    const { rpc } = client({ [method]: hang }, { [method]: hang });
-    let error: unknown;
-    const call = (rpc[method] as () => Promise<unknown>)().catch((e: unknown) => (error = e));
-    // The second URL is asked 500 ms after the first.
-    await vi.advanceTimersByTimeAsync(ms + 499);
-    expect(error).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    await call;
-    expect(error).toBeInstanceOf(RpcUnavailableError);
-  });
+  it.each(["getLedgerEntries", "simulateTransaction"] as const)(
+    "%s that hangs on a URL is given up there after 10 s",
+    async (method) => {
+      const { rpc } = client({ [method]: hang }, { [method]: hang });
+      let error: unknown;
+      const call = (rpc[method] as () => Promise<unknown>)().catch((e: unknown) => (error = e));
+      // The second URL is asked 500 ms after the first.
+      await vi.advanceTimersByTimeAsync(10_499);
+      expect(error).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await call;
+      expect(error).toBeInstanceOf(RpcUnavailableError);
+    },
+  );
 });

@@ -256,9 +256,8 @@ const LEDGER_SECONDS_ESTIMATE = 6;
  * How many ledgers past `maxLedger` a `NOT_FOUND` must be read to decide. stellar-rpc reads the
  * transaction and then the ledger range with no snapshot, so an answer can name ledgers that closed
  * after its read of the transaction. Three ledgers take about 15 s and an answer at most 10 s:
- * `FallbackRpc`'s `timeoutMs`, the facilitator's `UPSTREAM_TIMEOUT_MS`, which its 5 s for reads is
- * under. Keep this above that timeout. A
- * node catching up closes ledgers faster, so there the race stays (0088).
+ * `FallbackRpc`'s timeout, the facilitator's `UPSTREAM_TIMEOUT_MS`. Keep this above that timeout.
+ * A node catching up closes ledgers faster, so there the race stays (0088).
  */
 export const NOT_FOUND_MARGIN_LEDGERS = 3;
 

@@ -210,57 +210,30 @@ describe("an answer from another endpoint than the one in use", () => {
   });
 });
 
-describe("readTimeoutMs", () => {
+describe("timeoutMs", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  const READS = ["getLatestLedger", "getLedgerEntries", "getTransaction"] as const;
-  type Method = (typeof READS)[number] | "simulateTransaction" | "sendTransaction";
+  const CALLS = [
+    "getLatestLedger",
+    "getLedgerEntries",
+    "getTransaction",
+    "simulateTransaction",
+    "sendTransaction",
+  ] as const;
 
-  /** Calls `method` with the first endpoint hanging, and says when, and how, the call ended. */
-  const hang = (method: Method, opts: FallbackRpcOptions) => {
+  it.each(CALLS)("bounds %s, which the next endpoint then answers", async (method) => {
     const states = [{ ...fresh(), mode: "hang" as const }, fresh()];
-    const { rpc, switches } = setup(states, opts);
-    const outcome: { value?: unknown; error?: unknown } = {};
+    const { rpc } = setup(states, { timeoutMs: 10_000 });
+    let answer: unknown;
     void (rpc[method] as (arg?: unknown) => Promise<unknown>)("argument").then(
-      (value) => (outcome.value = value),
-      (error: unknown) => (outcome.error = error),
+      (value) => (answer = value),
     );
-    return { rpc, states, switches, outcome };
-  };
-
-  it.each(READS)("bounds %s, which the next endpoint then answers", async (method) => {
-    const { rpc, outcome, switches } = hang(method, { readTimeoutMs: 2_000, timeoutMs: 10_000 });
-    await vi.advanceTimersByTimeAsync(1_999);
-    expect(outcome).toEqual({});
-    await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.value).toBeDefined();
-    expect(rpc.active).toBe("b");
-    expect(switches).toMatchObject([{ error: expect.any(RpcTimeoutError), by: method }]);
-  });
-
-  it.each(READS)("leaves %s to timeoutMs when unset", async (method) => {
-    const { outcome } = hang(method, { timeoutMs: 10_000 });
     await vi.advanceTimersByTimeAsync(9_999);
-    expect(outcome).toEqual({});
+    expect(answer).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.value).toBeDefined();
-  });
-
-  it("leaves simulateTransaction to timeoutMs", async () => {
-    const { outcome } = hang("simulateTransaction", { readTimeoutMs: 2_000, timeoutMs: 10_000 });
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(outcome).toEqual({});
-    await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.value).toMatchObject({ id: "b" });
-  });
-
-  it("leaves sendTransaction to timeoutMs", async () => {
-    const { outcome } = hang("sendTransaction", { readTimeoutMs: 2_000, timeoutMs: 10_000 });
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(outcome).toEqual({});
-    await vi.advanceTimersByTimeAsync(1);
-    expect(outcome.value).toMatchObject({ id: "b", endpoint: "b", uncertain: true });
+    expect(answer).toBeDefined();
+    expect(states[1]!.calls).toHaveLength(1);
   });
 });
 
@@ -287,8 +260,8 @@ describe("checkAll", () => {
     expect(switches).toEqual([]);
   });
 
-  it("gives up on an endpoint that hangs after readTimeoutMs", async () => {
-    const { rpc } = setup([{ ...fresh(), mode: "hang" }, fresh()], { readTimeoutMs: 20 });
+  it("gives up on an endpoint that hangs after timeoutMs", async () => {
+    const { rpc } = setup([{ ...fresh(), mode: "hang" }, fresh()], { timeoutMs: 20 });
     expect(await rpc.checkAll()).toEqual([
       { name: "a", error: expect.any(RpcTimeoutError) },
       { name: "b", sequence: 100 },

@@ -91,7 +91,6 @@ function setup(opts: Partial<SubmitterOptions> = {}) {
     rpc: new FallbackRpc([endpoint("a"), endpoint("b"), endpoint("c")], {
       askNextAfterMs: 500,
       timeoutMs: 10_000,
-      readTimeoutMs: 5_000,
     }),
     networkPassphrase: PASSPHRASE,
     signer: keypairSigner(facilitator),

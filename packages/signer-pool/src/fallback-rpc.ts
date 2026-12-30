@@ -11,11 +11,6 @@ export interface FallbackRpcOptions {
   /** A call that takes longer counts as a failure of that endpoint. */
   timeoutMs?: number;
   /**
-   * The same for the plain reads: the latest ledger, ledger entries and a transaction's status.
-   * `timeoutMs` when unset.
-   */
-  readTimeoutMs?: number;
-  /**
    * How long an endpoint may take before the next one is asked too, while the first may still
    * answer. Unset, the next one is asked only once an endpoint failed.
    */
@@ -124,7 +119,6 @@ export class FallbackRpc implements SorobanRpc {
   /** The newest ledger any answer to a call named. */
   private newest = 0;
   private readonly timeoutMs: number;
-  private readonly readTimeoutMs: number;
   private readonly now: () => number;
 
   constructor(
@@ -133,7 +127,6 @@ export class FallbackRpc implements SorobanRpc {
   ) {
     if (endpoints.length === 0) throw new Error("FallbackRpc needs at least one endpoint");
     this.timeoutMs = opts.timeoutMs ?? 10_000;
-    this.readTimeoutMs = opts.readTimeoutMs ?? this.timeoutMs;
     this.now = opts.now ?? Date.now;
   }
 
@@ -151,7 +144,7 @@ export class FallbackRpc implements SorobanRpc {
   }
 
   getLedgerEntries: SorobanRpc["getLedgerEntries"] = (...a) =>
-    this.firstAnswer("getLedgerEntries", this.readTimeoutMs, async (i) =>
+    this.firstAnswer("getLedgerEntries", this.timeoutMs, async (i) =>
       this.notOld(await this.endpoints[i]!.rpc.getLedgerEntries(...a)),
     );
   simulateTransaction: SorobanRpc["simulateTransaction"] = (...a) =>
@@ -159,11 +152,11 @@ export class FallbackRpc implements SorobanRpc {
       this.notOld(await this.endpoints[i]!.rpc.simulateTransaction(...a)),
     );
   getTransaction: SorobanRpc["getTransaction"] = (...a) =>
-    this.firstAnswer("getTransaction", this.readTimeoutMs, async (i) =>
+    this.firstAnswer("getTransaction", this.timeoutMs, async (i) =>
       this.notOld(await this.endpoints[i]!.rpc.getTransaction(...a)),
     );
   getLatestLedger: SorobanRpc["getLatestLedger"] = () =>
-    this.firstAnswer("getLatestLedger", this.readTimeoutMs, (i) => this.freshLedger(i));
+    this.firstAnswer("getLatestLedger", this.timeoutMs, (i) => this.freshLedger(i));
 
   sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
     const previous = this.endpoints.findIndex(({ name }) => name === after);
@@ -277,14 +270,14 @@ export class FallbackRpc implements SorobanRpc {
   }
 
   /**
-   * Asks every endpoint for its latest ledger at once, each within `readTimeoutMs`; a stale one is a
+   * Asks every endpoint for its latest ledger at once, each within `timeoutMs`; a stale one is a
    * failure. Moves no calls, so what it hears doesn't count as the newest ledger seen either.
    */
   checkAll(): Promise<EndpointCheck[]> {
     return Promise.all(
       this.endpoints.map(async ({ name }, i) => {
         try {
-          const { sequence } = await withTimeout(this.recentLedger(i), this.readTimeoutMs);
+          const { sequence } = await withTimeout(this.recentLedger(i), this.timeoutMs);
           return { name, sequence };
         } catch (error) {
           return { name, error };

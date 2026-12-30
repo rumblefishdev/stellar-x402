@@ -194,7 +194,6 @@ describe("a slow endpoint gets company, and the winner stays", () => {
       {
         askNextAfterMs: LATE,
         timeoutMs: 10_000,
-        readTimeoutMs: 5_000,
         onSwitch: (from, to, error, by) =>
           switches.push(`${from}->${to} by ${by}: ${error === undefined ? "slow" : String(error)}`),
         ...opts,
@@ -276,7 +275,7 @@ describe("a slow endpoint gets company, and the winner stays", () => {
   it("gives each endpoint its own time limit, then throws with every failure", async () => {
     const { rpc, read, switches } = setup(["hang", { failsAfter: 10 }]);
     const { error, ms } = (await read()) as { error: RpcUnavailableError; ms: number };
-    expect(ms).toBe(5_000);
+    expect(ms).toBe(10_000);
     expect(error).toBeInstanceOf(RpcUnavailableError);
     // In the order they came: b failed while a was still awaited.
     expect(error.cause).toEqual(new Error("b failed"));
@@ -286,7 +285,6 @@ describe("a slow endpoint gets company, and the winner stays", () => {
     ]);
     expect(rpc.active).toBe("a");
     expect(switches).toEqual([]);
-    expect(await read("simulateTransaction")).toMatchObject({ ms: 10_000 });
   });
 
   it("moves calls once for calls that find the same endpoint hung", async () => {

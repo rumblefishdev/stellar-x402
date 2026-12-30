@@ -195,8 +195,8 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    payment (it replaces 0045 decision 22). Any other read, simulation or send, from whichever RPC,
    counts only when the ledger it names is at most 3 behind the newest one any RPC named. That
    costs no request.
-3. A plain read gets 5 s on each RPC, stellar-rpc's own limit for them; a simulation, a send and a
-   payment check get 10 s. When every RPC fails the call fails with `RpcUnavailableError`: the
+3. Every call gets 10 s on each RPC, as before. It matters only when all of them are silent, since
+   the next one is asked after 0.5 s. When every RPC fails the call fails with `RpcUnavailableError`: the
    payment isn't judged and can be sent again.
 4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
    on a failure. It moves no calls. When the first RPC to answer refuses the envelope or
@@ -269,7 +269,7 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] Given a frozen RPC that isn't in use, when the one in use is late or fails, then the frozen
       one's answer to a simulation, an account read or a status check doesn't count; nor does one
       from the RPC in use once another named a ledger over 3 newer (2026-12-29)
-- [x] A read that hangs is given up after 5 s, and a payment's expiry is judged against the ledger of
+- [x] A read that hangs is given up after 10 s, and a payment's expiry is judged against the ledger of
       the RPC that checked it (2026-12-29)
 - [x] An envelope that isn't in the next ledger is sent again after each ledger, the same one, through
       the next RPC, and never past its bound (2026-12-29)
