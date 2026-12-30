@@ -230,7 +230,7 @@ export class FakeRpc implements SorobanRpc {
 }
 
 /** A transaction result with the given code; `inner` wraps it as a failed fee bump. */
-function result(code: string, inner = false): xdr.TransactionResult {
+export function result(code: string, inner = false): xdr.TransactionResult {
   const fee = xdr.Int64.fromString("41000");
   const make = (c: string) =>
     (
