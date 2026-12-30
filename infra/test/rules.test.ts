@@ -169,11 +169,10 @@ test("an Event also fires on a facilitator counter above 0 in a process started 
   const expr = checksOf().rules.find((r) => r.alert === "x402-event")!.expr;
   const branch = (check: string) =>
     expr.split("label_replace(label_replace(").find((b) => b.includes(`"check", "${check}"`))!;
-  for (const check of ["history-gone", "signer-failures", "http-500"])
+  for (const check of ["history-gone", "signer-failures", "http-500", "pool-health"])
     expect(branch(check), check).toContain("facilitator_started_timestamp_seconds");
-  // The host probe's counters keep their totals across restarts, and a count since the start
-  // isn't pool-health's 5 in one period.
-  for (const check of ["watchdog-restart", "facilitator-failed", "pool-health"])
+  // The host probe's counters keep their totals across restarts.
+  for (const check of ["watchdog-restart", "facilitator-failed"])
     expect(branch(check), check).not.toContain("facilitator_started_timestamp_seconds");
 });
 

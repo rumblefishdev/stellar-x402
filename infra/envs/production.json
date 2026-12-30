@@ -89,7 +89,7 @@
     "balanceStaleSeconds": 300,
     "pendingSeconds": 900,
     "channelHeldSeconds": 300,
-    "sequenceResyncCount": 5,
+    "sequenceResyncCount": 1,
     "balanceLowStroops": 250000000,
     "balanceCriticalStroops": 100000000,
     "auditDiskUsedPercent": 90,

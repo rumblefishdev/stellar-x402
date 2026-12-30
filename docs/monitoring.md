@@ -473,9 +473,9 @@ and sends it to the monitoring VM. Its alarms are rules there
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
 `event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
-`sequence-resync`, `send-retry`) are counted in `pool_events_total`, not logged, so
-the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
-Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
+`sequence-resync`, `send-retry`) are counted in `pool_events_total`; of these only
+`sequence-resync` is also logged with its channel, as `channel_sequence_refused` (the others: task
+0125). The `type` label tells them apart, in Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 
 ```
 sum by (type) (increase(pool_events_total{project="x402"}[1h]))
@@ -807,14 +807,17 @@ channels.
 
 ### pool-health
 
-Channels resynced their sequence numbers 5 times or more in 5 minutes: something else uses the
-channel accounts, or submissions keep failing.
+The network refused a channel account's sequence number (`txBadSeq`): something else uses the
+channel accounts, or an RPC is behind. One is enough to fire: 0 were counted in the load runs, so
+each has a cause. The payment is signed again with the number read from the account, once.
 
-1. `pool_events_total` with `type` `sequence-resync` shows when they happened; the log doesn't
-   name the channels yet (task 0125). Each channel account's transactions on Horizon show who
-   else used it.
-2. Make sure no other process holds the facilitator key. A use no one on the team explains is a
-   theft of the key (ADR 0013).
+1. `channel_sequence_refused` in the app logs names the `channel`, the `rpc` that refused, the
+   refused `sequence` and `accountSequence`, the last one the account used.
+2. `accountSequence` at or above `sequence`: someone else used the number. The channel's
+   transactions on Horizon show who. Make sure no other process holds the facilitator key. A use no
+   one on the team explains is a theft of the key (ADR 0013).
+3. `accountSequence` below `sequence`: that RPC was behind. If it repeats, check it as in
+   [rpc-endpoint-down](#rpc-endpoint-down).
 
 ### breaker-opened
 
@@ -1142,9 +1145,9 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
   facilitator's own counters also fires on a count above 0 in a process of the same network
   started within the window: the process reports again at its start what the last one counted, as
-  `history-gone` does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
-  doesn't take this, nor do `facilitator-failed` and `watchdog-restart`, the host probe's
-  counters, which keep their totals across restarts.
+  `history-gone` does, and `increase()` sees no step when the value is the same. `facilitator-failed` and
+  `watchdog-restart` don't take this: they are the host probe's counters, which keep their totals
+  across restarts.
   `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
   and stays quiet, in `promtool`.
 - Every alert has `severity`: `critical` for what would page on mainnet (`pending`, the

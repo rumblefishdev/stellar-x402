@@ -350,8 +350,8 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       periods: 3,
       threshold: t.sequenceResyncCount,
       description: {
-        what: `Channels on ${network} resynced their sequence numbers ${t.sequenceResyncCount} or more times in 5 minutes: something else uses the channel accounts, or submissions keep failing.`,
-        next: "pool_events_total with type sequence-resync shows when; the log doesn't name the channels yet (task 0125), so read the channel accounts' transactions on Horizon. Make sure no other process holds the facilitator key.",
+        what: `A channel's sequence number was refused on ${network}: something else uses the channel accounts, maybe with a stolen facilitator key, or an RPC is behind. The payment is signed again once.`,
+        next: "Read channel_sequence_refused in the app logs: it names the channel, the RPC and both numbers. accountSequence at or above sequence: someone else used the number, so look up the channel's transactions on Horizon, and treat a use no one explains as a theft of the key. Below it: that RPC was behind.",
         noData: SILENT_EVENT,
       },
     });

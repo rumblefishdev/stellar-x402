@@ -215,9 +215,9 @@ export class RuleSet implements Alarms {
       // within the window means events since that start. increase() misses them when the new
       // process's first sample equals the old one's: an event the facilitator reports at every
       // start, as history-gone (Karol's point 4 on #211). Only for t = 1: a count since the start
-      // isn't t in one period, and resyncs at a pool's start would page every deploy. The host
-      // probe's counters keep their totals across restarts, so they don't take this either. The
-      // start is the same network's: the other facilitator's old count says nothing new.
+      // isn't t in one period. The host probe's counters keep their totals across restarts, so they
+      // don't take this either. The start is the same network's: the other facilitator's old count
+      // says nothing new.
       const restarted =
         t === 1 && byName((s as { catalog: MetricName }).catalog)?.namespace === FACILITATOR
           ? ` or (${agg("sum", by, inner)} > 0 and on(network) (time() - max by (network) (${STARTED}) < ${n * p * 60}))`

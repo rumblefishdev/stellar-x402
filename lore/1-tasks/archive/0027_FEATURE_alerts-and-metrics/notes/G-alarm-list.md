@@ -218,7 +218,7 @@ in a PR once acted on, so each re-arms for the next version on its own. In the `
 | `hook-failures` | `settlement_hook_failures_total` | Event | 1 or more: a hook that threw, so the fee count or a breaker may have missed a settlement | Not breaching: as above |
 | `signer-failures` | `signer_failures_total` | Event | 1 or more. On a quiet server one failed payment may be all there is, and nothing else sees a signer that fails while OpenBao looks healthy (a restored snapshot, a changed key policy). The check after start counts each retry, and the alarm sends one message for them | Not breaching: as above |
 | `rpc-endpoint-down` | `rpc_endpoints_down` | Level, `Minimum`, 15 of 15 one-minute periods | 1 for 15 minutes; its OK reads as the recovery. Reads the sampled `Values`. Until 0049: `rpc-on-fallback` | Ignore: as above |
-| `pool-health` | `pool_events_total` for `type="sequence-resync"` | Event, 5-minute periods, N = 3, at 5 or more | 5 or more in 5 minutes | Not breaching: as above |
+| `pool-health` | `pool_events_total` for `type="sequence-resync"` | Event, 5-minute periods, N = 3 | Any (0049; 5 or more in 5 minutes before) | Not breaching: as above |
 | `failure-ours` | `spend_failure_attributed_total` for `fault="ours"` | Event | 1 or more | Not breaching: as above |
 | `commit-unmatched` | `spend_commit_unmatched_total` | Event | 1 or more | Not breaching: as above |
 
