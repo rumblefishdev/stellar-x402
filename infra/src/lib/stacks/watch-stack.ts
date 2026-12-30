@@ -4,7 +4,7 @@
 // an upstream section (task 0029); the theft and secret-read
 // sections follow. The alarms that read it are in the Alarms stack and find the function and the
 // metric by name.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -16,7 +16,7 @@ import type { Construct } from "constructs";
 import { NAMESPACE } from "../../watch/metric.js";
 import { PROTOCOL_ENV, TARGETS_ENV } from "../../watch/targets.js";
 import type { EnvironmentConfig } from "../config.js";
-import { INFRA_ROOT, names } from "../names.js";
+import { INFRA_ROOT, names, networkSuffix } from "../names.js";
 
 /** The bundle `build` writes (scripts/bundle-watch.mjs): synth never bundles. */
 export const WATCH_BUNDLE_DIR = join(INFRA_ROOT, "dist", "lambdas", "watch");
@@ -33,12 +33,17 @@ export class WatchStack extends cdk.Stack {
     if (!existsSync(join(WATCH_BUNDLE_DIR, "index.mjs")))
       throw new Error(`No bundle in ${WATCH_BUNDLE_DIR}: run \`pnpm build\` in infra/ first.`);
 
-    // validateConfig refuses a served network without its fee account or RPC.
-    const watchTargets = config.networks.map((network) => ({
-      network,
-      feeAccount: config.feeAccounts[network]!,
-      rpcUrl: config.watch.rpcUrls[network]!,
-    }));
+    // The check reads each fee account through the first RPC of that network's facilitator list.
+    // validateConfig refuses a served network without its fee account.
+    const watchTargets = config.networks.map((network) => {
+      const name = networkSuffix(network);
+      const list = join(INFRA_ROOT, "..", "deploy", name, `rpc-urls.${name}`);
+      return {
+        network,
+        feeAccount: config.feeAccounts[network]!,
+        rpcUrl: readFileSync(list, "utf8").split(",")[0]!,
+      };
+    });
 
     const fn = new lambda.Function(this, "Watch", {
       functionName,

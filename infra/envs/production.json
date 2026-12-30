@@ -40,10 +40,6 @@
     "stellar:pubnet": "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK"
   },
   "watch": {
-    "rpcUrls": {
-      "stellar:testnet": "https://soroban-testnet.stellar.org",
-      "stellar:pubnet": "https://mainnet.sorobanrpc.com"
-    },
     "protocol": {
       "stellar:testnet": {
         "horizonUrl": "https://horizon-testnet.stellar.org",

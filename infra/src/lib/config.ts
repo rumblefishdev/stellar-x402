@@ -197,12 +197,6 @@ export interface EnvironmentConfig {
   readonly feeAccounts: Readonly<Partial<Record<StellarNetwork, string>>>;
   readonly watch: {
     /**
-     * The RPC the off-server check reads each network's fee account through: one per served
-     * network, https only. A provider's key never goes here (a public repo); it would come from
-     * SSM.
-     */
-    readonly rpcUrls: Readonly<Partial<Record<StellarNetwork, string>>>;
-    /**
      * The networks whose protocol the check reads, served or not, so an upgrade on mainnet is
      * seen before we serve it (decision 70): Horizon's root URL, the protocol the network runs
      * that we have checked (`expected`, `protocol-changed`'s threshold), and the highest version
@@ -368,9 +362,7 @@ const schema = z.object({
   }),
   // Each entry is checked against `networks` in crossChecks, where both are known.
   feeAccounts: z.record(z.string(), z.unknown(), { message: "must map networks to addresses" }),
-  // Each entry is checked against `networks` in crossChecks.
   watch: z.object({
-    rpcUrls: z.record(z.string(), z.unknown(), { message: "must map networks to URLs" }),
     protocol: z.record(
       z.custom<StellarNetwork>(isStellarNetwork, "is not one of STELLAR_NETWORKS"),
       z
@@ -426,13 +418,6 @@ function crossChecks(c: z.infer<typeof schema>, ctx: z.RefinementCtx): void {
     if (targets.findIndex((other) => other.name === t.name) !== i)
       fail(["uptime", "sellers", "targets", String(i), "name"], "is used twice");
   });
-
-  for (const n of c.networks)
-    if (!isHttpsUrl(c.watch.rpcUrls[n]))
-      fail(["watch", "rpcUrls", n], `${HTTPS}, the RPC the off-server check reads`);
-  for (const n of Object.keys(c.watch.rpcUrls))
-    if (!c.networks.includes(n as StellarNetwork))
-      fail(["watch", "rpcUrls", n], "is not in networks");
 
   for (const [n, p] of Object.entries(c.watch.protocol))
     if (p && p.supported < p.expected)

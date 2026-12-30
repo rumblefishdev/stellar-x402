@@ -89,8 +89,8 @@ const EXCEPTIONS: { file: string; texts: string[]; why: string }[] = [
   },
   {
     file: INFRA,
-    texts: ['"stellar:testnet": "G', '"stellar:testnet": "https://'],
-    why: "the fee account and the RPC are each network's own; infra's config check refuses a network in `networks` without them",
+    texts: ['"stellar:testnet": "G'],
+    why: "the fee account is each network's own; infra's config check refuses a network in `networks` without it",
   },
   // Missing on mainnet's side until task 0171 adds it.
   {

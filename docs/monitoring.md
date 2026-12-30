@@ -393,10 +393,10 @@ meanwhile; the other section still published.
 
 1. Read the log for `watch_section_failed`: it names the section, the network and the error.
    Endpoint URLs are left out and shown as `rpc(<network>)` or `horizon(<network>)`.
-2. `no answer in 30000 ms` or a connection error: the RPC (`watch.rpcUrls` in
-   `infra/envs/production.json`) is down or slow. Each is the
-   first in that network's facilitator list (`deploy/<network>/rpc-urls.<network>`), so the
-   facilitator probably misses it too ([rpc-endpoint-down](#rpc-endpoint-down)).
+2. `no answer in 30000 ms` or a connection error: the RPC is down or slow. It was the first in
+   that network's facilitator list (`deploy/<network>/rpc-urls.<network>`) at the Watch stack's
+   last deploy, so the facilitator probably misses it too
+   ([rpc-endpoint-down](#rpc-endpoint-down)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
    Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
    funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).

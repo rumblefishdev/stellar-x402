@@ -2,8 +2,8 @@
 id: "0166"
 title: "A pending reboot of ch-prod-01: reboot_required in the host probe, a panel and a missed-slot rule"
 type: FEATURE
-status: backlog
-owner:
+status: active
+owner: karolkow
 related_adr: ["0011"]
 related_tasks: ["0115", "0139", "0151"]
 tags: [monitoring, operations, priority-medium, effort-small, platform]
@@ -18,6 +18,11 @@ history:
       Spawned from soroban-block-explorer task 0237 under its ADR 0062 (both merged 2026-11-30,
       reviewed by Karol): a pending reboot is a fact about the shared host, which this
       repository's host probe and rules already cover. The explorer keeps what writes the flag.
+  - date: "2026-12-29"
+    status: active
+    who: karolkow
+    note: >
+      Started: the owner of reboots, the procedure and 0115's reboot are done (explorer 0237).
 ---
 
 # A pending reboot of ch-prod-01: `reboot_required` in the host probe, a panel and a missed-slot rule
