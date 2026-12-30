@@ -240,18 +240,11 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
-  it("sends the same envelope through the next RPC when one is behind and refuses its number", async () => {
-    const { result, signed, sends } = await submit(["ERROR_BAD_SEQ"]);
-    expect(sends).toEqual(["a", "b"]);
-    expect(result).toMatchObject({ status: "success", hash: signed[0] });
-    expect(signed).toHaveLength(1);
-  });
-
-  it("signs a new envelope once two sends were refused for its number", async () => {
-    const { result, signed, sends } = await submit(["ERROR_BAD_SEQ", "ERROR_BAD_SEQ"]);
-    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+  it("signs a new envelope at once when an RPC refused its number and no other got it", async () => {
+    const { result, ms, signed } = await submit(["ERROR_BAD_SEQ"]);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
     expect(signed).toHaveLength(2);
+    expect(ms).toBeLessThan(6_000);
   });
 
   // The slow RPC may have taken it, so no second envelope is signed: the hash decides, here only at

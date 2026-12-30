@@ -19,7 +19,7 @@ export type RefusalReason =
 export type SubmitterEvent =
   /** The network accepted the transaction (`PENDING` or `DUPLICATE`). */
   | { type: "sent"; channel: string; hash: string; attempts: number }
-  /** An envelope refused twice with `txBadSeq`: the sequence is re-read and it is rebuilt once. */
+  /** A plain `txBadSeq`: the sequence is re-read and the envelope rebuilt once. */
   | { type: "sequence-resync"; channel: string }
   /**
    * The RPC still answered that a channel's account doesn't exist after `timeoutSeconds`, so the
@@ -35,7 +35,7 @@ export type SubmitterEvent =
       type: "send-retry";
       channel: string;
       hash: string;
-      reason: "try-again-later" | "bad-sequence" | "send-error" | "not-found";
+      reason: "try-again-later" | "send-error" | "not-found";
     }
   /**
    * An envelope prepared while the channel's previous transaction was pending was sent (`used`)
@@ -61,7 +61,7 @@ export interface SubmitterStatsSnapshot {
   sendRetries: number;
   /** Failed reads of a channel's sequence number that were retried. */
   readRetries: number;
-  /** Envelopes refused twice with `txBadSeq` and rebuilt with a re-read sequence. */
+  /** Plain `txBadSeq` rejections that were rebuilt with a re-read sequence. */
   sequenceResyncs: number;
   /** Channels taken out of the pool. */
   quarantined: number;

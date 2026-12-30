@@ -130,9 +130,9 @@ describe("SettlementSubmitter.close() (0025)", () => {
     });
     const error = await rebuilt.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ShutdownError);
-    // The first envelope was sent twice and refused; no rebuild followed it.
+    // The first envelope was sent and refused; no rebuild followed it.
     expect(attemptsOf(error)).toEqual([{ hash: expect.any(String), sent: "yes" }]);
-    expect(fake.sent).toHaveLength(3);
+    expect(fake.sent).toHaveLength(2);
     await closing;
   });
 

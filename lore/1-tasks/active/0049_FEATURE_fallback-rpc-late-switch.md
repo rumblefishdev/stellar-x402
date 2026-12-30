@@ -203,13 +203,12 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    envelope, so a refusal or a busy answer from another one proves nothing: the pool asks by hash
    after each new ledger until the payment lands or can't any more. stellar-core answers "busy" for
    ten ledgers to an envelope that already landed; taken at its word, that kept a paid settlement
-   open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final.
-   `txBadSeq` alone is not believed at once: the RPC may not have seen the channel's last
-   transaction yet, so the same envelope goes to the next RPC after the next ledger. Refused twice,
-   the sequence is read again and a new envelope is signed, about 5 s later than before. In a
-   simulation of 600 payments with the second RPC 4 s behind, believing the first refusal lost 10 of
-   them, and this rule none (2026-12-30). After each new ledger without the envelope it is sent
-   again, starting with the RPC after the one that answered last, until it lands or can't any more.
+   open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final. After a
+   final `txBadSeq` the sequence is read again and a new envelope is signed, once, as before this
+   task. With 20 channels, as in production, and the second RPC 2 or 4 s behind, a simulation lost
+   none of 720 and 960 payments that way (2026-12-30). After each new ledger without the envelope it
+   is sent again, starting with the RPC after the one that answered last, until it lands or can't
+   any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
    (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
    three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed

@@ -551,7 +551,7 @@ export class SettlementSubmitter {
         prepared = await this.prepare(channel.address, channel.sequence, call, opts);
       }
       const result = await this.sendAndConfirm(channel, prepared, opts, hold);
-      // txBadSeq twice: nothing was applied and the sequence was dropped, so rebuild once.
+      // A plain txBadSeq: nothing was applied and the sequence was dropped, so rebuild once.
       const badSeq = result.status === "rejected" && BAD_SEQ.has(result.errorCode ?? "");
       if (!badSeq || resynced) return result;
       this.emit({ type: "sequence-resync", channel: channel.address });
@@ -813,7 +813,6 @@ export class SettlementSubmitter {
     // to an envelope that already landed. Only the hash can tell.
     let uncertain = false;
     let accepted = false;
-    let refusedSequence = false;
     let answeredBy: string | undefined;
     for (let attempt = 1; ; attempt++) {
       let sent: Awaited<ReturnType<SorobanRpc["sendTransaction"]>> | undefined;
@@ -838,22 +837,19 @@ export class SettlementSubmitter {
         const errorCode = resultCode(sent.errorResult);
         // A bound passed before the send (signing and onSigned take time); nothing was applied.
         if (errorCode === "txTooLate") return { ...base, status: "expired", hash, errorCode };
-        if (errorCode === undefined || !BAD_SEQ.has(errorCode))
-          return { ...base, status: "rejected", hash, errorCode };
-        // The RPC may not have seen the channel's last transaction yet, so the next one gets the
-        // same envelope. Refused twice, the number is wrong: it is read again.
-        channel.sequence = undefined;
-        if (refusedSequence) return { ...base, status: "rejected", hash, errorCode };
-        refusedSequence = true;
+        if (errorCode !== undefined && BAD_SEQ.has(errorCode)) channel.sequence = undefined;
+        return { ...base, status: "rejected", hash, errorCode };
       }
       if (pastBounds()) {
         if (uncertain) break;
         return { ...base, status: "expired", hash };
       }
-      let reason: "try-again-later" | "bad-sequence" | "send-error" = "send-error";
-      if (sent?.status === "TRY_AGAIN_LATER") reason = "try-again-later";
-      if (sent?.status === "ERROR") reason = "bad-sequence";
-      this.emit({ type: "send-retry", channel: channel.address, hash, reason });
+      this.emit({
+        type: "send-retry",
+        channel: channel.address,
+        hash,
+        reason: sent ? "try-again-later" : "send-error",
+      });
       await this.clock.following((boundAt + 1) * 1000);
       if (pastBounds()) {
         // A bound passed during the wait: a resend can only be txTooLate.

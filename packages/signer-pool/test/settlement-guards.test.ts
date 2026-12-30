@@ -227,7 +227,7 @@ describe("onSigned", () => {
       })
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SignedHookError);
-    expect(fake.sent.length - before).toBe(2); // the first envelope only, refused twice
+    expect(fake.sent.length - before).toBe(1); // the first envelope only, rejected as txBadSeq
     // The rejection says one envelope reached the network and the rebuild's did not.
     expect(attemptsOf(error)).toEqual([
       { hash: stored[0], sent: "yes" },
