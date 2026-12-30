@@ -375,7 +375,7 @@ export function buildSettlement(
           : { type: event.type },
       );
       if (event.type === "sequence-resync") {
-        // Something else used the channel's number, maybe with a stolen facilitator key.
+        // A transaction we don't know of used the channel's number, maybe with a stolen key.
         logger.warn("channel_sequence_refused", {
           network,
           channel: event.channel,

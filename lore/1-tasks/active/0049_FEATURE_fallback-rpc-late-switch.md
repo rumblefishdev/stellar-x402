@@ -211,7 +211,7 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
      and `pool-health` fires at the first one, as `critical`;
    - behind: the same envelope is sent again after the next ledger.
 
-   A payment that expired gets the same check, so a use while an RPC was in doubt is reported too. In
+   A payment that the pool sees expire gets the same check, so a use while an RPC was in doubt is reported too; one that a sweep finishes after a restart doesn't (0127 watches the accounts). In
    a simulation with 20 channels, as in production, 240 payments a minute and the second RPC 1, 2 or
    4 s behind, this lost none of 1200 payments, with the first RPC dying or both slow in 1% or 5% of
    calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After each new ledger without

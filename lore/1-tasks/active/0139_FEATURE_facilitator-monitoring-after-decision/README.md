@@ -128,7 +128,7 @@ losing an alarm that protects money or a payment.
    #211). `critical`: `pending`, the three `breaker-opened-*`, `budget-nearing` (ADR 0011's money
    alerts), `sweeps-stopped`, `landed-after-expired`, `commit-unmatched` (0138's D1 default),
    `facilitator-silent`, `gauge-stale` (D2's default), and since 0049 `pool-health` (a transaction
-   on our accounts that we didn't send). It is a field of the alarm row, next to
+   on our accounts that we have no record of). It is a field of the alarm row, next to
    its threshold, default `warning`, which CloudWatch ignores; on the Event rule each branch sets
    it, as `check`. The phone route (D11) then matches `severity="critical"`, not a list of checks.
 2. **Repeat intervals (2026-11-20).** `warning` 24 h, `critical` 1 h; the Watchdog's route keeps

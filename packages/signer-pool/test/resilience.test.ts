@@ -121,6 +121,10 @@ describe("uncertain sends", () => {
           },
         ]),
       );
+      // The next payment goes on from the account's number, so one use is reported once.
+      fake.stalled = false;
+      expect((await submitter.submit(call())).status).toBe("success");
+      expect(submitter.stats().sequenceResyncs).toBe(1);
     },
   );
 

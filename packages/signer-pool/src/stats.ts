@@ -20,7 +20,7 @@ export type SubmitterEvent =
   /** The network accepted the transaction (`PENDING` or `DUPLICATE`). */
   | { type: "sent"; channel: string; hash: string; attempts: number }
   /**
-   * Something else used the channel's `sequence`; `accountSequence` is the last one the account
+   * A transaction the pool doesn't know of used the channel's `sequence`; `accountSequence` is the last one the account
    * used. Either `rpc` refused the envelope with `txBadSeq`, and it is rebuilt once with the next
    * number, or the envelope expired and there is no `rpc`. A refusal from an RPC that is behind sends
    * no event.
@@ -73,7 +73,7 @@ export interface SubmitterStatsSnapshot {
   sendRetries: number;
   /** Failed reads of a channel's sequence number that were retried. */
   readRetries: number;
-  /** Envelopes whose sequence number something else used. */
+  /** Envelopes whose sequence number a transaction the pool doesn't know of used. */
   sequenceResyncs: number;
   /** Channels taken out of the pool. */
   quarantined: number;

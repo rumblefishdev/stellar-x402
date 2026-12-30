@@ -807,23 +807,26 @@ channels.
 
 ### pool-health
 
-A transaction we didn't send used a channel account's sequence number: something else sends from the
-channel accounts. The pool finds it when the network refuses the number (`txBadSeq`), and signs the
-payment again with the account's next one, once; or when a payment expired and its number is used all
-the same. One is enough to fire, as `critical`: 0 were counted in the load runs, so each has a
-cause. A refusal from an RPC that is only behind doesn't count here: the same payment is
-sent again after the next ledger.
+A transaction we have no record of used a channel account's sequence number: a payment of ours that
+landed unseen, or something else sending from the channel accounts. The pool finds it when the
+network refuses the number (`txBadSeq`), and signs the payment again with the account's next one,
+once; or when a payment expired and its number is used all the same. One is enough to fire, as
+`critical`: 0 were counted in the load runs, so each has a cause. A refusal from an RPC that is only
+behind doesn't count here: the same payment is sent again after the next ledger.
 
 1. `channel_sequence_refused` in the app logs names the `channel`, the refused `sequence`,
    `accountSequence`, the last one the account used, and the `rpc` that refused; no `rpc` when the
    payment expired, minutes after the number was used.
-2. The channel's transactions on Horizon show who used the number. Right after a start it can be the
+2. Look for `transaction`, our own hash, among the channel's transactions on Horizon. If it is there,
+   the payment settled and the seller may have been told it didn't: reconcile it with the payer, as in
+   [landed-after-expired](#landed-after-expired).
+3. Otherwise those transactions show who used the number. Right after a start it can be the
    facilitator's own last transaction, when the first read came from an RPC that was behind.
-3. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
+4. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
    is a theft of the key (ADR 0013).
 
-Only a use that meets one of our payments shows here. A check of every transaction on our accounts is
-task 0127.
+Only a use that meets a payment of the running process shows here: one that a sweep finishes as
+expired after a restart gets no such check. A check of every transaction on our accounts is task 0127.
 
 ### breaker-opened
 

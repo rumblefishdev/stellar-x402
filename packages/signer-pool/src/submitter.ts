@@ -1051,7 +1051,8 @@ export class SettlementSubmitter {
           return { ...base, status: "pending", hash };
         }
         if (!cannotLand(rewrapped, { maxTime, maxLedger })) continue;
-        // Neither landed. If the channel's number is used all the same, something else used it.
+        // Neither is found. If the channel's number is used all the same, a transaction we don't know
+        // of used it.
         let account: xdr.AccountEntry | undefined;
         try {
           account = await readAccountEntry(this.rpc, channel.address);
