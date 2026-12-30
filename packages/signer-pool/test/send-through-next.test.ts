@@ -99,69 +99,37 @@ describe("a send over several RPCs", () => {
     expect(failed).toEqual(["b: b failed", "a: no answer within 10000 ms"]);
   });
 
-  describe("when the faster RPC refuses the envelope", () => {
-    type Late = "refuses" | "takes it" | "had it" | "is busy" | "fails" | "never answers";
-
-    /** The last RPC refuses at once; those asked before it were silent for 0.5 s, then do `late`. */
-    async function refusedByLast(...late: Late[]) {
-      const answers = [...late, "refuses" as const];
-      const asked: string[] = [];
-      const rpc = new FallbackRpc(
-        answers.map((answer, i) => {
-          const name = "abc"[i]!;
-          const sendTransaction = async () => {
-            asked.push(name);
-            if (answer === "never answers") return new Promise<never>(() => {});
-            const last = i === answers.length - 1;
-            await new Promise((resolve) => setTimeout(resolve, last ? 10 : 1_200 - i * 500));
-            if (answer === "fails") throw new Error(`${name} failed`);
-            const status = {
-              refuses: "ERROR",
-              "takes it": "PENDING",
-              "had it": "DUPLICATE",
-              "is busy": "TRY_AGAIN_LATER",
-            };
-            return { status: status[answer], latestLedger: 100 };
-          };
-          return { name, rpc: { sendTransaction } as unknown as SorobanRpc };
-        }),
-        LIMITS,
-      );
-      const began = Date.now();
-      const sent = rpc
-        .sendTransaction({} as unknown as Transaction)
-        .then(({ status, endpoint, uncertain }) => ({
-          status,
-          endpoint,
-          uncertain,
-          ms: Date.now() - began,
-        }));
-      await vi.advanceTimersByTimeAsync(30_000);
-      return { ...(await sent), asked: asked.join("") };
-    }
-
-    it.each<[string, Late[], object]>([
-      ["both refuse", ["refuses"], { status: "ERROR", endpoint: "b", uncertain: false, ms: 1_200 }],
+  // Whatever the second one says, the first may have taken the envelope: the send says so at once.
+  it.each([
+    { status: "ERROR", first: "silent", ms: 510 },
+    { status: "TRY_AGAIN_LATER", first: "silent", ms: 510 },
+    { status: "ERROR", first: "fails", ms: 10 },
+  ])("is uncertain when the first RPC $first and the next answers $status", async (row) => {
+    const first = async () => {
+      if (row.first === "fails") throw new Error("a failed");
+      return new Promise<never>(() => {});
+    };
+    const second = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { status: row.status, latestLedger: 100 };
+    };
+    const rpc = new FallbackRpc(
       [
-        "all three refuse",
-        ["refuses", "refuses"],
-        { status: "ERROR", uncertain: false, ms: 1_200 },
+        { name: "a", rpc: { sendTransaction: first } as unknown as SorobanRpc },
+        { name: "b", rpc: { sendTransaction: second } as unknown as SorobanRpc },
       ],
-      ["the slow one is busy", ["is busy"], { status: "ERROR", uncertain: false, ms: 1_200 }],
-      [
-        "one is busy, one hangs",
-        ["is busy", "never answers"],
-        { status: "ERROR", uncertain: true },
-      ],
-      ["one took it, another is busy", ["takes it", "is busy"], { status: "PENDING" }],
-      ["the slow one had it", ["had it"], { status: "DUPLICATE", endpoint: "a" }],
-      ["the slow one took it", ["takes it"], { status: "PENDING", endpoint: "a", ms: 1_200 }],
-      ["the slow one fails", ["fails"], { status: "ERROR", uncertain: true, ms: 1_200 }],
-      ["the slow one hangs", ["never answers"], { status: "ERROR", uncertain: true, ms: 10_000 }],
-    ])("%s", async (_, late, expected) => {
-      const sent = await refusedByLast(...late);
-      expect(sent).toMatchObject(expected);
-      expect(sent.asked).toBe("abc".slice(0, late.length + 1));
+      LIMITS,
+    );
+    const began = Date.now();
+    const sent = rpc
+      .sendTransaction({} as unknown as Transaction)
+      .then((answer) => ({ ...answer, ms: Date.now() - began }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await sent).toMatchObject({
+      status: row.status,
+      endpoint: "b",
+      uncertain: true,
+      ms: row.ms,
     });
   });
 });
@@ -232,16 +200,18 @@ describe("a payment one RPC refused while another may have taken it", () => {
       }),
     );
     const signed: string[] = [];
-    const signedAt: number[] = [];
     const result = submitter.submit(
       { func, auth: [] },
       {
         maxLedger: network.ledger + 20,
-        onSigned: (hash) => void (signed.push(hash), signedAt.push(Date.now())),
+        onSigned: (hash) => void signed.push(hash),
       },
     );
+    const began = Date.now();
+    let ms = 0;
+    void result.then(() => (ms = Date.now() - began));
     await vi.advanceTimersByTimeAsync(300_000);
-    return { result: await result, signed, signedAt, sends };
+    return { result: await result, ms, signed, sends };
   }
 
   it.each([
@@ -258,11 +228,14 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
-  // The next RPC sees the sequence number used, by this very payment: a second envelope would pay
-  // twice.
-  it("signs no second envelope when it landed before the next RPC got it", async () => {
-    const { result, signed, sends } = await submit(["ACCEPT_THEN_THROW"], { landsBeforeB: true });
-    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+  // The next RPC answers TRY_AGAIN_LATER for ten ledgers, since the payment has landed. Taken at its
+  // word, that kept a paid settlement open for a minute.
+  it("ends at the next ledger when it landed before the next RPC got it", async () => {
+    const { result, ms, signed, sends } = await submit(["ACCEPT_THEN_THROW"], {
+      landsBeforeB: true,
+    });
+    expect(sends).toEqual(["a", "b"]);
+    expect(ms).toBeLessThan(6_000);
     expect(result).toMatchObject({ status: "success", hash: signed[0] });
     expect(signed).toHaveLength(1);
   });
@@ -281,21 +254,20 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(2);
   });
 
-  // One RPC refuses the old sequence, the other is busy: a new envelope is signed in both orders.
+  // The slow RPC may have taken it, so no second envelope is signed: the hash decides, here only at
+  // the ledger bound, since the number really is used.
   it.each([
     { first: "is busy", aIsBusy: true },
     { first: "refuses", aIsBusy: false },
-  ])("signs a new envelope when the slow RPC $first", async ({ aIsBusy }) => {
-    const { result, signed, signedAt, sends } = await submit([], {
+  ])("signs no second envelope when the slow RPC $first after the refusal", async ({ aIsBusy }) => {
+    const { result, signed, sends } = await submit([], {
       aIsSlow: true,
       busy: aIsBusy ? "a" : "b",
       sequenceIsOld: true,
     });
     expect(sends.slice(0, 2)).toEqual(["a", "b"]);
-    expect(signed).toHaveLength(2);
-    // After the second refusal, one ledger later.
-    expect(signedAt[1]! - signedAt[0]!).toBeLessThan(6_000);
-    expect(result).toMatchObject({ status: "success", hash: signed[1] });
+    expect(signed).toHaveLength(1);
+    expect(result).toMatchObject({ status: "expired", hash: signed[0] });
   });
 
   // Recorded as never sent, it would count as dead, and its payer could be asked to pay again.

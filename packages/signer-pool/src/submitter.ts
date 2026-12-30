@@ -808,9 +808,9 @@ export class SettlementSubmitter {
     // Send. Resending the same signed envelope is always safe: it has the same hash, so the
     // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means the network did not
     // take it. A send that some RPC failed, or hasn't answered yet, is uncertain: the network may
-    // have taken it without our seeing the reply, so from then on any error may follow an applied
-    // attempt (a txBadSeq because it used the sequence, a txTooLate because the resend crossed the
-    // time bound), and only the hash can tell.
+    // have taken it without our seeing the reply. From then on another RPC's answer proves nothing:
+    // a refusal may follow an applied attempt, and a node answers TRY_AGAIN_LATER for ten ledgers
+    // to an envelope that already landed. Only the hash can tell.
     let uncertain = false;
     let accepted = false;
     let refusedSequence = false;
@@ -833,8 +833,8 @@ export class SettlementSubmitter {
         this.emit({ type: "sent", channel: channel.address, hash, attempts: attempt });
         break;
       }
+      if (sent && uncertain) break; // it may have landed; confirm by hash
       if (sent?.status === "ERROR") {
-        if (uncertain) break; // an earlier attempt may have landed; confirm by hash
         const errorCode = resultCode(sent.errorResult);
         // A bound passed before the send (signing and onSigned take time); nothing was applied.
         if (errorCode === "txTooLate") return { ...base, status: "expired", hash, errorCode };

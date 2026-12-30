@@ -19,8 +19,8 @@ export const ASK_NEXT_AFTER_MS = 500;
 export const MAX_LEDGER_AGE_SECONDS = 15;
 
 /**
- * The one RPC client over `RPC_URLS` (AD-3): the pool, every read and upstream verify ({@link
- * buildUpstream}) go through it, so one outage moves them all once. Each URL is named
+ * The one RPC client over `RPC_URLS` (AD-3): the pool, every read and upstream verify
+ * ({@link buildUpstream}) go through it, so one outage moves them all once. Each URL is named
  * `RPC_URLS[i]#<fingerprint>` (ADR 0011). Calls start on the URL that last answered first; after
  * `ASK_NEXT_AFTER_MS`, or at once on a failure, the next one is asked too. A URL fails after
  * `UPSTREAM_TIMEOUT_MS`, or on a latest ledger older than `MAX_LEDGER_AGE_SECONDS`. Logs
