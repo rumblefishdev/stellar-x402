@@ -20,14 +20,20 @@ history:
     status: active
     who: karolkow
     note: "Started: the measurement on the server comes first, without waiting for 0049's pull request."
+  - date: "2026-12-30"
+    status: active
+    who: karolkow
+    note: >
+      Order chosen: Gateway.fm, SorobanRPC, Ankr, from 43 h measured on the server and 113 days
+      of an outside benchmark. Left: the deploy, then the check a week after it.
 ---
 
 # Mainnet's first RPC provider hangs dozens of times a day
 
 ## Summary
 
-`https://mainnet.sorobanrpc.com`, first in `deploy/pubnet/rpc-urls.pubnet`, often takes over 10 s
-to answer `getLatestLedger`. Calls move to the second provider, the probe brings them back, and
+`https://mainnet.sorobanrpc.com`, first in `deploy/pubnet/rpc-urls.pubnet` until this task,
+often took over 10 s to answer `getLatestLedger`. Calls move to the second provider, the probe brings them back, and
 the first one hangs again. Decide which provider goes first, from a measurement on the server,
 before mainnet carries payments.
 
@@ -56,18 +62,92 @@ before mainnet carries payments.
   - `getLatestLedger` also returns the ledger's whole metadata: from about 0.5 MB to 2.2 MB of JSON
     in our samples. `getHealth` returns the same sequence and close time in 207 bytes, on all three
     mainnet providers.
-  - Failovers grow with the ledger's size, from 1.8 an hour in the smallest fifth of hours to 5.6
-    in the largest. Size is a part of the cause, not proven to be all of it: they began on
-    2026-12-20 with no change on our side.
+  - Failovers grew with the ledger's size, from 1.8 an hour in the smallest fifth of hours to 5.6
+    in the largest. Size alone is not the cause: the ledgers of 2026-12-29 were as large, with no
+    hang.
   - `@x402/stellar` calls `getLatestLedger` itself in every `exact` verify, so a change in our own
     reads leaves that call. The order of the list still matters for it.
 
-**What 0049 does and does not do.** Its open branch gives up on a ledger read after 5 s instead of
-10 s, and leaves a provider whose ledger is stale. It keeps the list's order and the return to the
-first provider, so a hang can still cost a call 5 s. This task is the order.
+**What 0049 changes.** Its open pull request (#422, read at 2c25f383) keeps the list's order, but
+asks the next provider after 0.5 s of silence, in `@x402/stellar`'s `exact` verify too. Calls then
+stay on the provider that answered first: nothing brings them back to the first of the list. So
+once it is deployed a hang costs about 0.5 s once, and the order decides where calls start after a
+restart.
 
 **What 0117 gives.** The list is a file in the repository, so a new order is a small pull request
 and a deploy.
+
+## Measurements
+
+**From the server,** 2026-12-28 13:47 to 2026-12-30 09:09 UTC, one read of each method every 30 s,
+in a script apart from the facilitator. `getLatestLedger`:
+
+| Provider | Reads | Over 5 s | Over 10 s | Median |
+| --- | --- | --- | --- | --- |
+| SorobanRPC (`mainnet.sorobanrpc.com`) | 5200 | 0 | 0 | 0.15 s |
+| Gateway.fm (`rpc.mainnet.stellar.gateway.fm`) | 5200 | 3 (0.06%) | 2 (0.04%) | 0.14 s |
+| Ankr (`rpc.ankr.com/stellar_soroban`) | 5200 | 5 (0.10%) | 2 (0.04%) | 1.06 s |
+| Lightsail (`rpc.lightsail.network`), not in the list | 5038 | 0 | 0 | 0.15 s |
+
+- `getHealth`, `getLedgerEntries` and `simulateTransaction`: none over 5 s on any provider.
+- These hours were calm: mainnet logged no failover from 2026-12-28 09:31 to 2026-12-29 17:42 UTC,
+  where the logs were last read. So they show each provider's speed, not how often it goes bad.
+
+**From outside,** 113 days between 2026-09-01 and 2026-12-30; 8 more have no data:
+[OpenChainBench](https://huggingface.co/datasets/OpenChainBench/benchmarks) sends `getLatestLedger`
+to each provider every 60 s from 3 regions, and publishes a snapshot of the last 24 h each day. A
+failure is an error, a stale ledger or no answer in 8 s.
+
+| Provider | Failed, mean of the days | Days over 2% failed | Failed, snapshots of Dec 21 to 28 |
+| --- | --- | --- | --- |
+| SorobanRPC | 2.33% | 30 | 3.05% |
+| Gateway.fm | 0.93% | 11 | 0.00% |
+| Ankr | 0.35% | 2 | 0.02% |
+| Lightsail | 1.51% | 16 | 3.18% |
+
+The benchmark asks Gateway.fm at `soroban-rpc.mainnet.stellar.gateway.fm`, our list at
+`rpc.mainnet.stellar.gateway.fm`. They are one service: calls to one lower the other's limit
+counter (2026-12-30).
+
+**The orders compared,** on the code that runs today, before #422. An estimate from both: the
+outside failures, 10 s lost on each, and the server's medians. It is an upper bound: some of those
+failures are errors, which cost no wait, and the benchmark does not say how many. It takes two
+providers' failures within a day as independent.
+
+| Order | Mean time to an answer | Waits 10 s or more, at most |
+| --- | --- | --- |
+| Gateway.fm, SorobanRPC, Ankr | 0.24 s | 0.93% |
+| Gateway.fm, Ankr, SorobanRPC | 0.24 s | 0.93% |
+| SorobanRPC, Gateway.fm, Ankr (before) | 0.39 s | 2.33% |
+| SorobanRPC, Ankr, Gateway.fm | 0.40 s | 2.33% |
+| Ankr first, either order | 1.09 s | 0.35% |
+
+## Design Decisions
+
+### From Plan
+
+1. **Gateway.fm first, SorobanRPC second, Ankr third** (owner, 2026-12-30). Over the 113 days
+   SorobanRPC failed 2.5 times as often and had 30 bad days against 11. The server's calm 43 h
+   show the two equally fast; alone they would not change the order. Gateway.fm has bad spells
+   too, the worst from Oct 31 to Nov 2 with up to 24.1% failed, on other days than SorobanRPC's.
+   So a keyed provider (0038) is not needed for the hangs: when one is bad, the next answers.
+2. **Ankr is not first** though it fails least: every `getLatestLedger` takes about 0.9 s longer.
+   It is not second either: after a failover calls stay on the second provider, today for at least
+   a minute.
+
+### Emerged
+
+3. **Lightsail stays out.** Its bad days are SorobanRPC's (daily failures correlate at 0.92), so it
+   is no fallback for it.
+4. **The off-server balance check takes its RPC from the list** (owner, 2026-12-30). It had a
+   copy of the first URL in `infra/envs/production.json`, from when the list was a secret on the
+   server. It follows a new order only at the Watch stack's next deploy, by hand, apart from the
+   facilitator's.
+5. **The second criterion was reworded.** It asked for the order to follow the server's
+   measurement, whose hours were too calm to judge a provider's failures.
+
+**Gateway.fm's limit** is 30 requests a second for one IP: of 40 sent at once, 8 got a 429. A read
+then goes to the next provider at once; a send is repeated there about a ledger later.
 
 ## Implementation Plan
 
@@ -80,11 +160,16 @@ and a deploy.
 
 ## Acceptance Criteria
 
-- [ ] Each provider's share of reads over 5 s and over 10 s, measured from the server, is recorded
+- [x] Each provider's share of reads over 5 s and over 10 s, measured from the server, is recorded
       here.
-- [ ] The list's order follows that measurement, or this task says why it stays.
-- [ ] A week after the change, mainnet's `rpc_failover` count per day is recorded next to the table
-      above.
+- [x] The list's order follows the measurements above, the outside one for how often a provider
+      fails and the server's for its speed.
+- [ ] Seven days after the deploy (deployed: not yet; check on: the deploy's date plus 7 days),
+      mainnet's `rpc_failover` count per day is recorded next to the table above, with
+      OpenChainBench's failures of Gateway.fm and SorobanRPC for the same days. If #422 is deployed
+      by then, the count is not comparable with the table: it also counts a slow provider, and calls
+      do not return. The outside numbers judge the order: if Gateway.fm failed more than SorobanRPC,
+      the order is decided again.
 
 ## Notes
 

@@ -85,15 +85,6 @@ describe("envs/production.json", () => {
     });
   });
 
-  test("reads each fee account through the first RPC of its facilitator's list", () => {
-    const first = (list: string) =>
-      readFileSync(join(INFRA_ROOT, "../deploy", list), "utf8").split(",")[0];
-    expect(production().watch.rpcUrls).toEqual({
-      "stellar:testnet": first("testnet/rpc-urls.testnet"),
-      "stellar:pubnet": first("pubnet/rpc-urls.pubnet"),
-    });
-  });
-
   test("reads the protocol of testnet and mainnet, at the versions of 2026-11-25 (decision 70)", () => {
     expect(production().watch.protocol).toEqual({
       "stellar:testnet": {
@@ -317,23 +308,6 @@ describe("validateConfig", () => {
       /feeAccounts.stellar:pubnet is not in networks/,
     ],
     [
-      "a network with no RPC for the off-server check",
-      (c) => delete (m(c).watch.rpcUrls as Partial<Record<string, string>>)["stellar:testnet"],
-      /watch.rpcUrls.stellar:testnet must be an https/,
-    ],
-    [
-      "a plain-http RPC",
-      (c) =>
-        ((m(c).watch.rpcUrls as Record<string, string>)["stellar:testnet"] =
-          "http://soroban-testnet.stellar.org"),
-      /watch.rpcUrls.stellar:testnet/,
-    ],
-    [
-      "an RPC with no dotted host",
-      (c) => ((m(c).watch.rpcUrls as Record<string, string>)["stellar:testnet"] = "https://x"),
-      /watch.rpcUrls.stellar:testnet/,
-    ],
-    [
       "a protocol version that isn't an integer",
       (c) => ((m(c).watch.protocol["stellar:testnet"] as { expected: number }).expected = 30.5),
       /watch.protocol.stellar:testnet.expected/,
@@ -368,11 +342,6 @@ describe("validateConfig", () => {
         m(c).alarmGroups.protocol = true;
       },
       /alarmGroups.protocol needs watch.protocol/,
-    ],
-    [
-      "an RPC for a network not served",
-      (c) => (m(c).networks = ["stellar:testnet"]),
-      /watch.rpcUrls.stellar:pubnet is not in networks/,
     ],
   ])("refuses %s", (_, change, message) => {
     expect(invalid(change)).toThrow(message);

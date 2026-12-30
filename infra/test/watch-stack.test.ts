@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { INFRA_ROOT } from "../src/lib/names.js";
 import { allOn, ofType, production, synth } from "./fixtures.js";
 
 describe("the Watch stack", () => {
@@ -16,18 +19,20 @@ describe("the Watch stack", () => {
     });
   });
 
-  test("hands the Lambda each network's fee account and RPC, from the infra config", () => {
+  test("hands the Lambda each network's fee account and the first RPC of its facilitator's list", () => {
+    const firstUrl = (list: string) =>
+      readFileSync(join(INFRA_ROOT, "../deploy", list), "utf8").split(",\n")[0];
     const env = (fn?.["Environment"] as { Variables: Record<string, string> }).Variables;
     expect(JSON.parse(env["WATCH_TARGETS"]!)).toEqual([
       {
         network: "stellar:testnet",
         feeAccount: "GDV2PC2U7QGHWHOFNA34XRGIINFTZDPMJSJOTVNQ72UIBL6IY2KESBWP",
-        rpcUrl: "https://soroban-testnet.stellar.org",
+        rpcUrl: firstUrl("testnet/rpc-urls.testnet"),
       },
       {
         network: "stellar:pubnet",
         feeAccount: "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK",
-        rpcUrl: "https://mainnet.sorobanrpc.com",
+        rpcUrl: firstUrl("pubnet/rpc-urls.pubnet"),
       },
     ]);
   });

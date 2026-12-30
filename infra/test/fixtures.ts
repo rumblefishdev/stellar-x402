@@ -37,7 +37,6 @@ export function allOn(): EnvironmentConfig {
     },
     watch: {
       ...base.watch,
-      rpcUrls: { ...base.watch.rpcUrls, "stellar:pubnet": "https://rpc.example.com/pubnet" },
       // Each alarm's own threshold, apart from the other's, so a test that swaps them fails
       // whatever production holds (decision 70).
       protocol: {
