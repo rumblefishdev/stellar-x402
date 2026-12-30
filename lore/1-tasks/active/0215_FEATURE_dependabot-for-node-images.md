@@ -91,8 +91,9 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
    the pin: they wait for that pull request.
 8. **CI builds the router's and the portal's images on every pull request and loads each program in
    its image.** Before, only the facilitator's was built there, so a base that broke another one would
-   have failed at its deploy. It isn't a full start, which needs the settings and the database.
-9. **CI fails while it tests another Postgres or OpenBao than the server runs**
+   have failed at its deploy. The facilitator's program is loaded in its
+   image too. It isn't a full start, which needs the settings and the database.
+9. **CI fails while it tests another Postgres, OpenBao or agent's Prometheus than the server runs**
    (`deploy/test/ci-images.test.ts`). Dependabot raises only the compose file, so its pull request was
    green on the old version. It now stays red until someone raises `ci.yml` too.
 

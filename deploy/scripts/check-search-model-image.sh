@@ -5,7 +5,8 @@
 # server: onnxruntime's native build, the files the build fetched, the memory limit. It waits for
 # /health, asks /embed for one query's vector and checks it has 384 numbers, that a request
 # without `kind` is refused, and that a long text is read further as a listing than as a query.
-# Not covered: the facilitator's own container, the compose file itself and the server's network.
+# Before that it loads the facilitator's program in the image, without starting it.
+# Not covered: the facilitator's start, the compose file itself and the server's network.
 #
 # Usage: deploy/scripts/check-search-model-image.sh   (Docker and jq; no root needed)
 set -eu
@@ -14,6 +15,11 @@ image=x402-facilitator:ci
 name=x402-search-model-ci
 
 docker build --platform linux/amd64 -f apps/facilitator/Dockerfile -t "$image" .
+
+# Every module the facilitator imports resolves in its image.
+docker run --rm --platform linux/amd64 "$image" node -e \
+  "import('./dist/main.js').then(()=>process.exit(0),(e)=>{console.error(e);process.exit(1)})"
+echo "the facilitator's program loads"
 
 cleanup() {
   docker logs "$name" 2>&1 | tail -n 30

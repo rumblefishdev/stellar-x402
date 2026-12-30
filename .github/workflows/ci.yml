@@ -78,7 +78,7 @@ jobs:
   # The router's and the portal's images, built for the server's amd64, and each program loaded in
   # its image: a new Node base that breaks one fails its pull request, not the deploy. Not a full
   # start, which needs the settings and, for the portal, the database. The facilitator's image is
-  # built by search-model-image.
+  # built and its program loaded by search-model-image.
   app-image:
     runs-on: ubuntu-latest
     strategy:
