@@ -60,7 +60,7 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 ## Acceptance Criteria
 
 - [ ] (after Dependabot reads the file, decision 6) A newer `node:22-slim` leads to one pull request to `develop` that raises all three Dockerfiles
-- [ ] The three images still build in CI, and each still pins its base by digest
+- [x] The three images still build in CI, and each still pins its base by digest
 - [x] Whether the images we don't build are watched too is decided and recorded here (decision 3)
 
 ## Design Decisions
@@ -93,7 +93,11 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 
 ## Known limits
 
-- Dependabot raises only compose files and Dockerfiles. The same versions in `ci.yml` and in
-  `deploy/metrics/rules/*.test.yml` are raised by hand on its branch (runbook, "A new version of an
-  image we run").
+- Dependabot raises only compose files and Dockerfiles. The same versions elsewhere are raised by hand
+  (runbook, "A new version of an image we run").
+- It never offers a new PostgreSQL major: it keeps a tag's ending, `-pg18-trixie`.
+- It doesn't watch cosign, which `deploy/libexec/x402-verify-image` names: it reads no shell script.
+- Every update of `22-slim` changes only the digest. Dependabot has a flag that drops such updates,
+  `docker_digest_only_update_suppression`. Our run of 2026-12-29 doesn't list it. If GitHub turns it
+  on for us, Node's pull requests stop with no error.
 - Dependabot waits 3 days after a release and runs once a week, so a fix takes up to about 10 days.

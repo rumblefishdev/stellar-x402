@@ -446,7 +446,9 @@ hash.
 
 Dependabot opens one pull request to `develop` that raises `node:22-slim` in the facilitator's, the
 router's and the portal's Dockerfile (`.github/dependabot.yml`). CI builds the three images. Merge
-it: the next promotion builds and deploys all three, so the router restarts too.
+it: the next promotion builds all three and deploys testnet's facilitator, the router and the portal,
+so the router restarts too. Mainnet's facilitator keeps the old base until its own deploy by hand
+(Mainnet's unit).
 
 ### A new version of an image we run
 
@@ -455,15 +457,16 @@ request to `develop` for each. Merging it restarts nothing.
 
 1. Read the release notes between the two versions.
 2. Dependabot raises the compose files only. On its branch, raise the same version and digest where
-   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. CI then tests the new one.
-   Not so for Prometheus: `ci.yml` checks the rules with the monitoring VM's version, so raise it
-   there, and in the rule tests, only together with the VM's.
+   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. CI then tests the new
+   Postgres and OpenBao. Prometheus stands in `ci.yml` three times: raise the step that checks the
+   agent's config (`check config`), and leave the two that check the rules, and the rule tests, on the
+   monitoring VM's version. No CI job starts cloudflared or node-exporter.
 3. After the merge it reaches the server as any change under `deploy/` (The playbook). The playbook
    itself restarts the metrics agent, so Prometheus and node-exporter change during its run. The
    other three change at their unit's next restart, a reboot's included: plan that restart with the
    playbook's run.
 4. After OpenBao's: raise `openbao_version` in the backup secret, which the restore drill compares,
-   and run the drill (OpenBao snapshots).
+   and in this runbook's example of that secret, and run the drill (OpenBao snapshots).
 
 How OpenBao's and the database's own upgrades go, and what `/settle` does meanwhile, isn't written
 yet (the end of this runbook): settle that before merging one of theirs.
