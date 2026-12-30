@@ -2,8 +2,8 @@
 # Builds the portal backend's image and starts it from deploy/production/portal.compose.yaml as
 # x402-portal@ would (task 0106), so a change that breaks the image or its start shows here, not
 # on the server. Run by hand before a promotion that touches either: CI doesn't run it. On the
-# way it builds the facilitator's image too, the only build of either Dockerfile outside a
-# deploy, and migrates production's Postgres with it, as a deploy does.
+# way it builds the facilitator's image too and migrates production's Postgres with it, as a
+# deploy does.
 #
 # The secrets get the owners the units' x402-creds lines name, mode 0400. The database role gets
 # the runbook's own GRANT lines. Then: Docker's healthcheck, which the deploy waits for, turns

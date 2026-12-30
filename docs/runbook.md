@@ -442,6 +442,36 @@ at its start plus the budget, each with its own process's budget. Those buyers g
 it. Expect one round of such answers. No money moves for a closed claim: the store refuses its
 hash.
 
+### A new Node base
+
+Dependabot opens one pull request to `develop` that raises `node:22-slim` in the facilitator's, the
+router's and the portal's Dockerfile (`.github/dependabot.yml`). CI builds the three images. Merge
+it: the next promotion builds all three and deploys testnet's facilitator, the router and the portal,
+so the router restarts too. Mainnet's facilitator keeps the old base until its own deploy by hand
+(Mainnet's unit).
+
+### A new version of an image we run
+
+Postgres with pgvector, OpenBao, cloudflared, Prometheus and node-exporter: Dependabot opens a pull
+request to `develop` for each. Merging it restarts nothing.
+
+1. Read the release notes between the two versions.
+2. Dependabot raises the compose files only. On its branch, raise the same version and digest where
+   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. For Postgres,
+   OpenBao and Prometheus a test keeps the pull request red until `ci.yml` has the new image too.
+   Prometheus stands there three times: raise the step that checks the agent's config
+   (`check config`), and leave the two that check the rules, and the rule tests, on the monitoring
+   VM's version. No CI job starts cloudflared or node-exporter.
+3. After the merge it reaches the server as any change under `deploy/` (The playbook). The playbook
+   itself restarts the metrics agent, so Prometheus and node-exporter change during its run. The
+   other three change at their unit's next restart, a reboot's included: plan that restart with the
+   playbook's run.
+4. After OpenBao's: raise `openbao_version` in the backup secret, which the restore drill compares,
+   and in this runbook's example of that secret, and run the drill (OpenBao snapshots).
+
+How OpenBao's and the database's own upgrades go, and what `/settle` does meanwhile, isn't written
+yet (the end of this runbook): settle that before merging one of theirs.
+
 ### A refused image
 
 On the server since 2026-12-23, shown on 2026-12-28 (task 0191). Every deploy, from GitHub

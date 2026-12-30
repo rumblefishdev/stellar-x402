@@ -4,10 +4,11 @@
 #   docker build --platform linux/amd64 -f apps/portal/Dockerfile .
 # It runs no migration: the schema is the facilitator's.
 
-# The facilitator's base (apps/facilitator/Dockerfile), pinned: a new digest is a reviewed change.
-ARG NODE_IMAGE=node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+# The facilitator's base (apps/facilitator/Dockerfile), pinned: a new digest is a reviewed change,
+# which Dependabot opens.
+FROM node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS base
 
-FROM ${NODE_IMAGE} AS build
+FROM base AS build
 WORKDIR /repo
 # pnpm at the version `packageManager` names.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -19,7 +20,7 @@ RUN pnpm install --offline --frozen-lockfile --filter @stellar-x402/portal... \
   && pnpm --filter @stellar-x402/portal... build \
   && pnpm --filter @stellar-x402/portal deploy --prod /out
 
-FROM ${NODE_IMAGE}
+FROM base
 ENV NODE_ENV=production
 WORKDIR /app
 # Owned by root and read by `node`, so the process can't change its own code; the compose file

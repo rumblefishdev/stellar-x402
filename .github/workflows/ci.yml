@@ -75,6 +75,22 @@ jobs:
       - uses: actions/checkout@v4
       - run: deploy/scripts/check-search-model-image.sh
 
+  # The router's and the portal's images, built for the server's amd64, and each program loaded in
+  # its image: a new Node base that breaks one fails its pull request, not the deploy. Not a full
+  # start, which needs the settings and, for the portal, the database. The facilitator's image is
+  # built and its program loaded by search-model-image.
+  app-image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [router, portal]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --platform linux/amd64 -f apps/${{ matrix.app }}/Dockerfile -t app:ci .
+      - run: >-
+          docker run --rm --platform linux/amd64 app:ci node -e
+          "import('./dist/main.js').then(()=>process.exit(0),(e)=>{console.error(e);process.exit(1)})"
+
   # pgBackRest's image (task 0026), built for the server's amd64 and checked as the image workflow
   # checks it before a push: on every pull request, since a job a paths filter skips can't be required.
   pgbackrest-image:
@@ -91,7 +107,8 @@ jobs:
       - uses: actions/checkout@v4
       # What loads the file is the monitoring VM's Prometheus, v3.16.0 (soroban-infrastructure,
       # monitoring/ansible/playbook.yml, prometheus_version); the agent runs --agent and never
-      # evaluates rules. The digest is the agent's image of that tag: raise the two together.
+      # evaluates rules. So the two rule steps follow the VM's version, and the config step below
+      # follows the agent's (deploy/metrics/compose.yaml).
       - run: >-
           docker run --rm --entrypoint promtool
           -v "$PWD/deploy/metrics/rules:/rules:ro"

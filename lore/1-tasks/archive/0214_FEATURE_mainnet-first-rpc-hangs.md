@@ -2,7 +2,7 @@
 id: "0214"
 title: "Mainnet's first RPC provider hangs dozens of times a day: choose which one goes first"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 related_adr: ["0011"]
 related_tasks: ["0049", "0117", "0038", "0171"]
@@ -26,6 +26,13 @@ history:
     note: >
       Order chosen: Gateway.fm, SorobanRPC, Ankr, from 43 h measured on the server and 113 days
       of an outside benchmark. Left: the deploy, then the check a week after it.
+  - date: "2026-12-30"
+    status: completed
+    who: karolkow
+    note: >
+      PR #441 merged (b0009ffd): Gateway.fm first in mainnet's list, and the off-server balance
+      check reads its RPC from that list. 2 of 3 acceptance criteria met. Closed by the owner's
+      decision before the deploy: the check a week after it is not done and has no task.
 ---
 
 # Mainnet's first RPC provider hangs dozens of times a day
@@ -149,6 +156,23 @@ providers' failures within a day as independent.
 **Gateway.fm's limit** is 30 requests a second for one IP: of 40 sent at once, 8 got a 429. A read
 then goes to the next provider at once; a send is repeated there about a ledger later.
 
+## Implementation Notes
+
+- `deploy/pubnet/rpc-urls.pubnet`: Gateway.fm and SorobanRPC swapped.
+- `infra/src/lib/stacks/watch-stack.ts` reads the first URL of each network's list;
+  `watch.rpcUrls` is gone from `infra/envs/production.json` and `infra/src/lib/config.ts`.
+- Neither is deployed yet. The facilitator takes the order at its next promotion and restart, the
+  balance check at the Watch stack's next deploy.
+
+**Modified tests,** all on purpose, because the copy they checked is gone: five cases of
+`watch.rpcUrls` removed from `infra/test/config.test.ts`; `infra/test/watch-stack.test.ts` takes
+the expected URL from the list; one exception removed from `deploy/test/parity.test.ts`.
+
+## Issues Encountered
+
+- **The server's 43 h were calm:** no provider hung often enough to judge its failures, so those
+  come from the outside benchmark.
+
 ## Implementation Plan
 
 1. Measure the three providers from the server, `getLatestLedger`, `getHealth` and
@@ -164,7 +188,8 @@ then goes to the next provider at once; a send is repeated there about a ledger 
       here.
 - [x] The list's order follows the measurements above, the outside one for how often a provider
       fails and the server's for its speed.
-- [ ] Seven days after the deploy (deployed: not yet; check on: the deploy's date plus 7 days),
+- [ ] Not done: the owner closed the task before the deploy (2026-12-30), and no task carries the
+      check. What it asked for: seven days after the deploy,
       mainnet's `rpc_failover` count per day is recorded next to the table above, with
       OpenChainBench's failures of Gateway.fm and SorobanRPC for the same days. If #422 is deployed
       by then, the count is not comparable with the table: it also counts a slow provider, and calls
