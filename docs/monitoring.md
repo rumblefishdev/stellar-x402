@@ -820,8 +820,9 @@ sent again after the next ledger.
 3. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
    is a theft of the key (ADR 0013).
 
-When an RPC fails or is late on that send, the payment waits for its ledger bound and ends in
-[settlement-expired](#settlement-expired) instead, with no such log line.
+When an RPC fails or is late on that send, the payment waits for its ledger bound and expires
+instead. Nothing fires then for certain, so a quiet pool-health doesn't prove that no one else uses
+the channels.
 
 ### breaker-opened
 
