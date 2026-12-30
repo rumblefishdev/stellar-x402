@@ -400,6 +400,26 @@ describe("main()'s /settle wiring, with the real pool", () => {
     );
   });
 
+  it("logs a channel's number that someone else used, and settles with the next one", async () => {
+    const { settle, fake, lines } = setup();
+    await settle(payload(fake.ledger + 30), requirements);
+    fake.sequences.set(channel, 5000n);
+    const pay = payload(fake.ledger + 30, undefined, "8");
+    expect((await settle(pay, requirements)).response).toMatchObject({ success: true });
+    const refused = lines.map((line) => JSON.parse(line) as { event: string });
+    expect(refused.filter(({ event }) => event === "channel_sequence_refused")).toMatchObject([
+      {
+        level: "warn",
+        network: "stellar:testnet",
+        channel,
+        transaction: Buffer.from(fake.sent[1]!.hash()).toString("hex"),
+        rpc: expect.stringMatching(/^RPC_URLS\[0\]#/),
+        sequence: expect.stringMatching(/^\d+$/),
+        accountSequence: "5000",
+      },
+    ]);
+  });
+
   it("stores why an included settlement failed, from the pool's result", async () => {
     const { settle, fake, store } = setup();
     fake.failOnChain = true;

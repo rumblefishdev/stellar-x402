@@ -293,6 +293,8 @@ interface Hold {
   late?: Promise<unknown>;
   /** Every envelope given to `onSigned` or sent, in order. */
   attempts: Attempt[];
+  /** The RPC that refused the last envelope's sequence, for `sequence-resync`. */
+  refusedBy?: string;
 }
 
 /**
@@ -554,8 +556,20 @@ export class SettlementSubmitter {
       // A plain txBadSeq: nothing was applied and the sequence was dropped, so rebuild once.
       const badSeq = result.status === "rejected" && BAD_SEQ.has(result.errorCode ?? "");
       if (!badSeq || resynced) return result;
-      this.emit({ type: "sequence-resync", channel: channel.address });
+      const { hash, txSequence } = prepared;
       prepared = undefined;
+      try {
+        channel.sequence = await this.readSequence(channel, hold, opts.deadline);
+      } finally {
+        this.emit({
+          type: "sequence-resync",
+          channel: channel.address,
+          hash,
+          rpc: hold.refusedBy,
+          sequence: txSequence,
+          accountSequence: channel.sequence,
+        });
+      }
     }
   }
 
@@ -837,7 +851,10 @@ export class SettlementSubmitter {
         const errorCode = resultCode(sent.errorResult);
         // A bound passed before the send (signing and onSigned take time); nothing was applied.
         if (errorCode === "txTooLate") return { ...base, status: "expired", hash, errorCode };
-        if (errorCode !== undefined && BAD_SEQ.has(errorCode)) channel.sequence = undefined;
+        if (errorCode !== undefined && BAD_SEQ.has(errorCode)) {
+          channel.sequence = undefined;
+          hold.refusedBy = answeredBy;
+        }
         return { ...base, status: "rejected", hash, errorCode };
       }
       if (pastBounds()) {

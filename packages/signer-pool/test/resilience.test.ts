@@ -105,6 +105,17 @@ describe("uncertain sends", () => {
     expect(again).toMatchObject({ status: "rejected", errorCode: "txBadSeq" });
     expect(submitter.stats().sequenceResyncs).toBe(2);
   });
+
+  it("reports a refused sequence also when the channel's own can't be read", async () => {
+    const events: SubmitterEvent[] = [];
+    const { fake, submitter } = setup({ onEvent: (event) => void events.push(event) });
+    await submitter.submit(call());
+    fake.sequences.set(channels[0]!, 9000n);
+    Object.assign(fake, { getLedgerEntries: async () => Promise.reject(new Error("down")) });
+    await expect(submitter.submit(call())).rejects.toThrow("down");
+    const resync = events.find(({ type }) => type === "sequence-resync");
+    expect(resync).toMatchObject({ sequence: 1002n, accountSequence: undefined });
+  });
 });
 
 describe("sequence reads", () => {

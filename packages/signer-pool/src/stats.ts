@@ -19,8 +19,20 @@ export type RefusalReason =
 export type SubmitterEvent =
   /** The network accepted the transaction (`PENDING` or `DUPLICATE`). */
   | { type: "sent"; channel: string; hash: string; attempts: number }
-  /** A plain `txBadSeq`: the sequence is re-read and the envelope rebuilt once. */
-  | { type: "sequence-resync"; channel: string }
+  /**
+   * A plain `txBadSeq`: the sequence is re-read and the envelope rebuilt once. `rpc` refused the
+   * envelope with `sequence`; `accountSequence` is the last one the channel used, missing when it
+   * couldn't be read. At or above `sequence`, something else used the number; below it, `rpc` was
+   * behind.
+   */
+  | {
+      type: "sequence-resync";
+      channel: string;
+      hash: string;
+      rpc?: string;
+      sequence: bigint;
+      accountSequence?: bigint;
+    }
   /**
    * The RPC still answered that a channel's account doesn't exist after `timeoutSeconds`, so the
    * channel was taken out of the pool. A read that fails keeps the channel.

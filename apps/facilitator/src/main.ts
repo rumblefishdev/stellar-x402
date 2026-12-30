@@ -374,6 +374,17 @@ export function buildSettlement(
           ? { type: event.type, status: event.result.status }
           : { type: event.type },
       );
+      if (event.type === "sequence-resync") {
+        // Someone else using the channel, so maybe holding the facilitator key, shows here first.
+        logger.warn("channel_sequence_refused", {
+          network,
+          channel: event.channel,
+          transaction: event.hash,
+          rpc: event.rpc,
+          sequence: event.sequence.toString(),
+          accountSequence: event.accountSequence?.toString(),
+        });
+      }
       if (event.type === "resolved") {
         logger.info("settlement_resolved", {
           network,

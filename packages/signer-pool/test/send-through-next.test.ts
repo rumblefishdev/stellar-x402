@@ -6,7 +6,12 @@ import {
   type Transaction,
 } from "@stellar/stellar-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FallbackRpc, SettlementSubmitter, type SorobanRpc } from "../src/index.js";
+import {
+  FallbackRpc,
+  SettlementSubmitter,
+  type SorobanRpc,
+  type SubmitterEvent,
+} from "../src/index.js";
 import { keypairSigner } from "./testing.js";
 import { FakeRpc, channels, facilitator } from "./fake-rpc.js";
 
@@ -151,6 +156,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
       faultsStay = false,
     } = {},
   ) {
+    const events: SubmitterEvent[] = [];
     const network = new FakeRpc({ [facilitator.publicKey()]: 500n, [channels[0]!]: 1000n });
     network.sendScript = script;
     if (faultsStay) network.statusScript = Array(1_000).fill("THROW");
@@ -190,6 +196,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
       signer: keypairSigner(facilitator),
       channels: channels.slice(0, 1),
       inclusionFee: 100,
+      onEvent: (event) => void events.push(event),
     });
     const contract = Address.fromString(StrKey.encodeContract(Buffer.alloc(32, 7)));
     const func = xdr.HostFunction.hostFunctionTypeInvokeContract(
@@ -211,7 +218,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
     let ms = 0;
     void result.then(() => (ms = Date.now() - began));
     await vi.advanceTimersByTimeAsync(300_000);
-    return { result: await result, ms, signed, sends };
+    return { result: await result, ms, signed, sends, events };
   }
 
   it.each([
@@ -241,10 +248,21 @@ describe("a payment one RPC refused while another may have taken it", () => {
   });
 
   it("signs a new envelope at once when an RPC refused its number and no other got it", async () => {
-    const { result, ms, signed } = await submit(["ERROR_BAD_SEQ"]);
+    const { result, ms, signed, events } = await submit(["ERROR_BAD_SEQ"]);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
     expect(signed).toHaveLength(2);
     expect(ms).toBeLessThan(6_000);
+    // The account is one below the envelope's number, so it is the RPC that was behind.
+    expect(events.filter(({ type }) => type === "sequence-resync")).toEqual([
+      {
+        type: "sequence-resync",
+        channel: channels[0],
+        hash: signed[0],
+        rpc: "a",
+        sequence: 1001n,
+        accountSequence: 1000n,
+      },
+    ]);
   });
 
   // The slow RPC may have taken it, so no second envelope is signed: the hash decides, here only at
