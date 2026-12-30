@@ -15,6 +15,12 @@ history:
     note: >
       Spawned from 0215: Dependabot will propose only fixes within Node 22, and those end on
       2027-04-30.
+  - date: "2026-12-30"
+    status: backlog
+    who: karolkow
+    note: >
+      Took over 0215's open criterion: Dependabot's first Node pull request raises all three
+      Dockerfiles.
 ---
 
 # Move the services from Node 22 to Node 24
@@ -53,3 +59,6 @@ The deploy restarts all three services and makes a test payment on testnet.
 - [ ] The three images run Node 24, and CI builds them for amd64
 - [ ] A payment settles on testnet from the new image
 - [ ] Dependabot proposes a newer `node:24-slim`
+- [ ] (from 0215) Dependabot's first Node pull request, for 22 or 24, goes to `develop` and raises all
+      three Dockerfiles at once. It can come only when `develop` is the default branch, or when
+      `.github/dependabot.yml` from `develop` is on `main`

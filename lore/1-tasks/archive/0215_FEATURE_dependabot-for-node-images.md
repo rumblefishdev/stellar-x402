@@ -2,7 +2,7 @@
 id: "0215"
 title: "Learn of a new Node base image through a Dependabot pull request"
 type: FEATURE
-status: active
+status: completed
 owner: karolkow
 related_adr: ["0011"]
 related_tasks: ["0026", "0147", "0213", "0216"]
@@ -22,6 +22,14 @@ history:
     note: >
       Decided: stay on Node 22 with fixes only (0216 moves to 24), watch the five images we only run
       too, build all three images in CI, and propose develop as the default branch to the team.
+  - date: "2026-12-30"
+    status: completed
+    who: karolkow
+    note: >
+      PR #438 merged (3dfa91d3): Dependabot's entries for the three Dockerfiles and the five images
+      we only run, CI builds and loads all three images, and a test keeps CI on the server's
+      versions. 2 of 3 acceptance criteria met. Closed by the owner's decision before Dependabot's
+      first Node pull request, which 0216 now checks.
 ---
 
 # Learn of a new Node base image through a Dependabot pull request
@@ -59,9 +67,20 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 
 ## Acceptance Criteria
 
-- [ ] (after Dependabot reads the file, decision 6) A newer `node:22-slim` leads to one pull request to `develop` that raises all three Dockerfiles
+- [ ] (deferred to 0216: Dependabot doesn't read the file yet, decision 6) A newer `node:22-slim` leads to one pull request to `develop` that raises all three Dockerfiles
 - [x] The three images still build in CI, and each still pins its base by digest
 - [x] Whether the images we don't build are watched too is decided and recorded here (decision 3)
+
+## Implementation Notes
+
+- `.github/dependabot.yml`: one entry for the three Dockerfiles, and the compose files' images.
+- The three Dockerfiles pin Node in `FROM … AS base`.
+- `.github/workflows/ci.yml` builds the router's and the portal's images, and loads all three
+  programs in their images.
+- `deploy/test/ci-images.test.ts`: three new tests. No existing test changed.
+- The runbook says how a new version of an image we run reaches the server.
+
+Not active yet: Dependabot reads its file from `main`, which doesn't have these entries (decision 6).
 
 ## Design Decisions
 
