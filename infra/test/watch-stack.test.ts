@@ -27,7 +27,7 @@ describe("the Watch stack", () => {
       {
         network: "stellar:pubnet",
         feeAccount: "GDEBVX3RMCI7FIYNJWICZOUIMGUWX5D2OHWVEFZBUB6PWYNX7H3D3ICK",
-        rpcUrl: "https://mainnet.sorobanrpc.com",
+        rpcUrl: "https://rpc.mainnet.stellar.gateway.fm",
       },
     ]);
   });
