@@ -891,7 +891,7 @@ export class SettlementSubmitter {
 
     // Confirm by hash, but report `pending` if there is no answer by the time bound plus grace.
     // The confirmation keeps running, and the channel is let go only when it is final.
-    const confirmation = this.confirm(channel, prepared, tried, uncertain, answeredBy);
+    const confirmation = this.confirm(channel, prepared, tried, answeredBy);
     if (await this.settlesBy(confirmation, dueAt)) return confirmation;
     hold.late = confirmation.then((result) => {
       // A `pending` from `confirm()` ended nothing: a sweep finishes that record (0088).
@@ -1000,7 +1000,6 @@ export class SettlementSubmitter {
     channel: Channel,
     prepared: Prepared,
     tried: Attempt,
-    uncertain: boolean,
     answeredBy: string | undefined,
   ): Promise<Outcome> {
     const { hash, innerHash, txSequence, maxTime, maxLedger, simLedger } = prepared;
@@ -1052,8 +1051,22 @@ export class SettlementSubmitter {
           return { ...base, status: "pending", hash };
         }
         if (!cannotLand(rewrapped, { maxTime, maxLedger })) continue;
-        // After an uncertain send the cached sequence may be stale, and re-reading it is now safe.
-        if (uncertain) channel.sequence = undefined;
+        // Neither landed. If the channel's number is used all the same, something else used it.
+        let account: xdr.AccountEntry | undefined;
+        try {
+          account = await readAccountEntry(this.rpc, channel.address);
+        } catch {
+          continue; // Unread: all three reads again on the next ledger.
+        }
+        channel.sequence = account?.seqNum;
+        if (account && account.seqNum >= txSequence)
+          this.emit({
+            type: "sequence-resync",
+            channel: channel.address,
+            hash,
+            sequence: txSequence,
+            accountSequence: account.seqNum,
+          });
         return { ...base, status: "expired", hash };
       }
       channel.sequence = txSequence;

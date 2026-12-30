@@ -807,22 +807,23 @@ channels.
 
 ### pool-health
 
-The network refused a channel account's sequence number (`txBadSeq`), and the account shows that
-the number was used already: something else sends from the channel accounts. One is enough to fire: 0
-were counted in the load runs, so each has a cause. The payment is signed again with the account's
-next number, once. A refusal from an RPC that is only behind doesn't count here: the same payment is
+A transaction we didn't send used a channel account's sequence number: something else sends from the
+channel accounts. The pool finds it when the network refuses the number (`txBadSeq`), and signs the
+payment again with the account's next one, once; or when a payment expired and its number is used all
+the same. One is enough to fire, as `critical`: 0 were counted in the load runs, so each has a
+cause. A refusal from an RPC that is only behind doesn't count here: the same payment is
 sent again after the next ledger.
 
 1. `channel_sequence_refused` in the app logs names the `channel`, the refused `sequence`,
-   `accountSequence`, the last one the account used, and the `rpc` that refused.
+   `accountSequence`, the last one the account used, and the `rpc` that refused; no `rpc` when the
+   payment expired, minutes after the number was used.
 2. The channel's transactions on Horizon show who used the number. Right after a start it can be the
    facilitator's own last transaction, when the first read came from an RPC that was behind.
 3. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
    is a theft of the key (ADR 0013).
 
-When an RPC fails or is late on that send, the payment waits for its ledger bound and expires
-instead. Nothing fires then for certain, so a quiet pool-health doesn't prove that no one else uses
-the channels.
+Only a use that meets one of our payments shows here. A check of every transaction on our accounts is
+task 0127.
 
 ### breaker-opened
 
@@ -1156,7 +1157,7 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
   and stays quiet, in `promtool`.
 - Every alert has `severity`: `critical` for what would page on mainnet (`pending`, the
-  `breaker-opened-*` alarms, `budget-nearing`, `sweeps-stopped`, `landed-after-expired`,
+  `breaker-opened-*` alarms, `budget-nearing`, `sweeps-stopped`, `landed-after-expired`, `pool-health`,
   `commit-unmatched`, `facilitator-silent`, `gauge-stale`), `warning` for the rest (lore 0139,
   decision 1). Until the phone route exists, both go to Slack.
 - Without data a rule doesn't keep its state as a CloudWatch alarm does: it resolves once its

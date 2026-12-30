@@ -206,14 +206,17 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
    open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final,
    except `txBadSeq`. A channel's number comes from its last landed transaction or from its account,
    so it is never too high: it was used already, or the RPC is behind. The pool reads the account to
-   tell. Used: a new envelope is signed with the next number, once, `channel_sequence_refused` is
-   logged and `pool-health` fires at the first one. Behind: the same envelope is sent again after the
-   next ledger. In a simulation with 20 channels, as in production, 240 payments a minute and the
-   second RPC 1, 2 or 4 s behind, this lost none of 1200 payments, with the first RPC dying or both
-   slow in 1% or 5% of calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After
-   each new ledger without the envelope it
-   is sent again, starting with the RPC after the one that answered last, until it lands or can't
-   any more.
+   tell:
+   - used: a new envelope is signed with the next number, once, `channel_sequence_refused` is logged,
+     and `pool-health` fires at the first one, as `critical`;
+   - behind: the same envelope is sent again after the next ledger.
+
+   A payment that expired gets the same check, so a use while an RPC was in doubt is reported too. In
+   a simulation with 20 channels, as in production, 240 payments a minute and the second RPC 1, 2 or
+   4 s behind, this lost none of 1200 payments, with the first RPC dying or both slow in 1% or 5% of
+   calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After each new ledger without
+   the envelope it is sent again, starting with the RPC after the one that answered last, until it
+   lands or can't any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
    (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
    three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed

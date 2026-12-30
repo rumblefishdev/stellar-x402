@@ -72,17 +72,57 @@ describe("uncertain sends", () => {
     expect(innerSeq(fake)).toBe("1002");
   });
 
-  it("expires when every send fails, then re-reads the sequence", async () => {
-    const { fake, submitter } = setup({ timeoutSeconds: 20 });
+  it("expires when every send fails, and reads the sequence again", async () => {
+    const { fake, submitter, events } = setup({ timeoutSeconds: 20 });
     fake.sendScript.push(...Array<"THROW">(10).fill("THROW"));
     const res = await submitter.submit(call());
     expect(res.status).toBe("expired");
-    const reads = fake.calls.getLedgerEntries!;
+    expect(fake.calls.getLedgerEntries).toBe(2);
+    expect(events.map(({ type }) => type)).not.toContain("sequence-resync");
     fake.sendScript = [];
     const next = await submitter.submit(call());
     expect(next.status).toBe("success");
-    expect(fake.calls.getLedgerEntries).toBe(reads + 1);
+    expect(fake.calls.getLedgerEntries).toBe(2);
   });
+
+  it.each([
+    { reads: "succeeds", failures: 0, answer: "expired" },
+    // The payment stays `pending` meanwhile, so the use can't go unseen.
+    { reads: "fails twice", failures: 2, answer: "pending" },
+  ])(
+    "reports a number used after the network took ours, when the account's read $reads",
+    async (row) => {
+      const { fake, submitter, events } = setup({ timeoutSeconds: 20 });
+      fake.stalled = true; // the other transaction lands, ours never does
+      const send = fake.sendTransaction.bind(fake);
+      const read = fake.getLedgerEntries.bind(fake);
+      let failures = row.failures;
+      fake.sendTransaction = async (tx) => {
+        const answer = await send(tx);
+        fake.sequences.set(channels[0]!, 1001n);
+        Object.assign(fake, {
+          getLedgerEntries: async (key: xdr.LedgerKey) => {
+            if (failures-- > 0) throw new Error("down");
+            return read(key);
+          },
+        });
+        return answer;
+      };
+      const res = await submitter.submit(call());
+      expect(res.status).toBe(row.answer);
+      await vi.waitFor(() =>
+        expect(events.filter(({ type }) => type === "sequence-resync")).toEqual([
+          {
+            type: "sequence-resync",
+            channel: channels[0],
+            hash: res.hash,
+            sequence: 1001n,
+            accountSequence: 1001n,
+          },
+        ]),
+      );
+    },
+  );
 
   it("rebuilds once when the channel's number was used, and rejects if the next one was too", async () => {
     const { fake, submitter } = setup();

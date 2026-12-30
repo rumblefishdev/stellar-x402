@@ -280,7 +280,7 @@ describe("a payment one RPC refused while another may have taken it", () => {
     { first: "is busy", aIsBusy: true },
     { first: "refuses", aIsBusy: false },
   ])("signs no second envelope when the slow RPC $first after the refusal", async ({ aIsBusy }) => {
-    const { result, signed, sends } = await submit([], {
+    const { result, signed, sends, events } = await submit([], {
       aIsSlow: true,
       busy: aIsBusy ? "a" : "b",
       sequenceIsOld: true,
@@ -288,6 +288,15 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(sends.slice(0, 2)).toEqual(["a", "b"]);
     expect(signed).toHaveLength(1);
     expect(result).toMatchObject({ status: "expired", hash: signed[0] });
+    expect(events.filter(({ type }) => type === "sequence-resync")).toEqual([
+      {
+        type: "sequence-resync",
+        channel: channels[0],
+        hash: signed[0],
+        sequence: 1001n,
+        accountSequence: 1001n,
+      },
+    ]);
   });
 
   // Recorded as never sent, it would count as dead, and its payer could be asked to pay again.
