@@ -345,13 +345,14 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     f.event("pool-health", {
       group: "facilitator",
       network,
+      severity: "critical",
       signal: { catalog: "pool_events_total", dims: { network, type: "sequence-resync" } },
       periodMinutes: 5,
       periods: 3,
       threshold: t.sequenceResyncCount,
       description: {
-        what: `A channel's sequence number was refused on ${network}: something else uses the channel accounts, maybe with a stolen facilitator key, or an RPC is behind. The payment is signed again once.`,
-        next: "Read channel_sequence_refused in the app logs: it names the channel, the RPC and both numbers. accountSequence at or above sequence: someone else used the number, so look up the channel's transactions on Horizon, and treat a use no one explains as a theft of the key. Below it: that RPC was behind.",
+        what: `A transaction we have no record of used a channel's sequence number on ${network}: a payment of ours that landed unseen, or something else sending from the channel accounts, maybe with a stolen facilitator key.`,
+        next: "Read channel_sequence_refused in the app logs: it names the channel, our transaction and the number. Look up the channel's transactions on Horizon. If ours is there, the payment settled: reconcile it with the payer. Treat one that the facilitator didn't send and no one explains as a theft of the key. Right after a start it can be the facilitator's own last one.",
         noData: SILENT_EVENT,
       },
     });

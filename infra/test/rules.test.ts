@@ -193,7 +193,8 @@ test("the checks that would page on mainnet are critical, every other one a warn
     ))
       severity.set(m[1]!, m[2]!);
   }
-  // 0139 decision 1: ADR 0011's money alerts, then 0138's D1 and D2 defaults.
+  // 0139 decision 1: ADR 0011's money alerts, then 0138's D1 and D2 defaults. `pool-health` since
+  // 0049: a transaction on our accounts that we have no record of.
   const critical = [
     "pending",
     "breaker-opened-payer",
@@ -202,6 +203,7 @@ test("the checks that would page on mainnet are critical, every other one a warn
     "budget-nearing",
     "sweeps-stopped",
     "landed-after-expired",
+    "pool-health",
     "commit-unmatched",
     "facilitator-silent",
     "gauge-stale",
