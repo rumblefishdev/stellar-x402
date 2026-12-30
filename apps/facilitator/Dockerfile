@@ -4,10 +4,12 @@
 # The same image runs the service (`node dist/server.js`), its migrations (`node dist/migrate.js`)
 # and the search model's server (`node /search-model/dist/main.js`, ADR 0014).
 
-# node:22-slim (bookworm), pinned: a new digest is a reviewed change.
-ARG NODE_IMAGE=node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+# node:22-slim (bookworm), pinned: a new digest is a reviewed change, which Dependabot opens for the
+# three apps together (.github/dependabot.yml). Named here, not through an ARG, since Dependabot reads
+# only a FROM's own image.
+FROM node:22-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS base
 
-FROM ${NODE_IMAGE} AS build
+FROM base AS build
 WORKDIR /repo
 # pnpm at the version `packageManager` names.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -38,7 +40,7 @@ RUN case "$TARGETARCH" in \
   && mkdir "$napi/linux" \
   && mv /tmp/onnxruntime-keep "$napi/linux/$keep"
 
-FROM ${NODE_IMAGE}
+FROM base
 ENV NODE_ENV=production
 WORKDIR /app
 # Owned by root and read by `node`, so the process can't change its own code; the compose file

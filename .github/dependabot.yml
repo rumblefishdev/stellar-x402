@@ -14,6 +14,49 @@ updates:
       prefix: build(deps)
     open-pull-requests-limit: 1
 
+  # The Node base of the images we build (task 0215), pinned by digest in each Dockerfile: one pull
+  # request raises all three. No new major: Dependabot would offer the highest one instead of the
+  # fixes to ours. Node 22 gets fixes until 2027-04-30; task 0216 moves the images to 24.
+  - package-ecosystem: docker
+    directories:
+      - /apps/facilitator
+      - /apps/router
+      - /apps/portal
+    target-branch: develop
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+    groups:
+      node:
+        group-by: dependency-name
+    commit-message:
+      prefix: build(deps)
+
+  # The images we only run (task 0215): Postgres with pgvector, OpenBao, cloudflared, Prometheus and
+  # node-exporter. One pull request for each image, in every compose file that names it, so a hard
+  # one doesn't hold back a fix to another. Majors too, but never a new PostgreSQL: Dependabot keeps
+  # a tag's ending, here -pg18-trixie, so it raises only pgvector. How to finish and deploy one:
+  # runbook, "A new version of an image we run".
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deploy/metrics
+      - /deploy/openbao
+      - /deploy/production
+      - /deploy/pubnet
+      - /deploy/testnet
+      - /deploy/test/live/pgbackrest
+    target-branch: develop
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        group-by: dependency-name
+    commit-message:
+      prefix: build(deps)
+
   # The @x402 packages (task 0147): in a week when upstream has released, one pull request raising
   # every @x402 package together, since they must share one ~X.Y.Z (AD-14). Only @x402: other
   # dependencies stay raised by hand.
