@@ -87,9 +87,11 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
    the default branch, `main`, which gets code only at a milestone. 0026 left the same setting open.
    Until it changes, or this file reaches `main`, these entries do nothing.
 7. **The Node pin stays old here,** so that Dependabot's first pull request raises it and shows that
-   the entry works.
-8. **CI builds the router's and the portal's images on every pull request.** Before, only the
-   facilitator's was built there, so a base that broke another one would have failed at its deploy.
+   the entry works. Confirmed on 2026-12-30, with two security releases of Node 22 out since
+   the pin: they wait for that pull request.
+8. **CI builds the router's and the portal's images on every pull request and loads each program in
+   its image.** Before, only the facilitator's was built there, so a base that broke another one would
+   have failed at its deploy. It isn't a full start, which needs the settings and the database.
 
 ## Known limits
 
