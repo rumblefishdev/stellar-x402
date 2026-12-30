@@ -77,7 +77,8 @@ The smallest change to `.github/dependabot.yml`, and to the Dockerfiles only if 
 - The three Dockerfiles pin Node in `FROM … AS base`.
 - `.github/workflows/ci.yml` builds the router's and the portal's images, and loads all three
   programs in their images.
-- `deploy/test/ci-images.test.ts`: three new tests. No existing test changed.
+- `deploy/test/ci-images.test.ts`: three new tests.
+- Modified test, on purpose: `deploy/test/portal.test.ts` follows the pin's move from `ARG` to `FROM`.
 - The runbook says how a new version of an image we run reaches the server.
 
 Not active yet: Dependabot reads its file from `main`, which doesn't have these entries (decision 6).
