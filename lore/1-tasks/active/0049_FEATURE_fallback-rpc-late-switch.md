@@ -201,8 +201,12 @@ Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
 4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
    on a failure. It moves no calls. When the first RPC to answer refuses the envelope or
    is too busy, the others already asked are heard too, for at most 10 s: when none of them took it, a
-   refusal is final, also when one was too busy to take it. So an old channel sequence is read again
-   and the payment lands in about 5 s, not refused at its bound. After each new ledger without the
+   refusal is final, also when one was too busy to take it. `txBadSeq` alone
+   is not believed at once: the RPC may not have seen the channel's last transaction yet, so the
+   same envelope goes to the next RPC after the next ledger. Refused twice, the sequence is read
+   again and a new envelope is signed, about 5 s later than before. In a simulation of 600 payments
+   with the second RPC 4 s behind, believing the first refusal lost 10 of them, and this rule none
+   (2026-12-30). After each new ledger without the
    envelope it is sent again, starting with the RPC after the one that answered last, until it lands
    or can't any more.
    stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10

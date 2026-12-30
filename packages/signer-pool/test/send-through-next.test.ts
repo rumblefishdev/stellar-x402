@@ -267,6 +267,20 @@ describe("a payment one RPC refused while another may have taken it", () => {
     expect(signed).toHaveLength(1);
   });
 
+  it("sends the same envelope through the next RPC when one is behind and refuses its number", async () => {
+    const { result, signed, sends } = await submit(["ERROR_BAD_SEQ"]);
+    expect(sends).toEqual(["a", "b"]);
+    expect(result).toMatchObject({ status: "success", hash: signed[0] });
+    expect(signed).toHaveLength(1);
+  });
+
+  it("signs a new envelope once two sends were refused for its number", async () => {
+    const { result, signed, sends } = await submit(["ERROR_BAD_SEQ", "ERROR_BAD_SEQ"]);
+    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
+    expect(result).toMatchObject({ status: "success", hash: signed[1] });
+    expect(signed).toHaveLength(2);
+  });
+
   // One RPC refuses the old sequence, the other is busy: a new envelope is signed in both orders.
   it.each([
     { first: "is busy", aIsBusy: true },
@@ -277,10 +291,10 @@ describe("a payment one RPC refused while another may have taken it", () => {
       busy: aIsBusy ? "a" : "b",
       sequenceIsOld: true,
     });
-    expect(sends.slice(0, 3)).toEqual(["a", "b", "a"]);
+    expect(sends.slice(0, 2)).toEqual(["a", "b"]);
     expect(signed).toHaveLength(2);
-    // Once a answers, not after the next ledger.
-    expect(signedAt[1]! - signedAt[0]!).toBeLessThan(1_000);
+    // After the second refusal, one ledger later.
+    expect(signedAt[1]! - signedAt[0]!).toBeLessThan(6_000);
     expect(result).toMatchObject({ status: "success", hash: signed[1] });
   });
 

@@ -15,6 +15,8 @@ type SendScript =
   | "TRY_AGAIN_LATER"
   | "ERROR_INSUFFICIENT_FEE"
   | "ERROR_TOO_LATE"
+  /** Refused by an RPC that hasn't seen the channel's last transaction yet. */
+  | "ERROR_BAD_SEQ"
   | "THROW"
   /** Accepts the transaction, then loses the reply (the caller sees an error). */
   | "ACCEPT_THEN_THROW";
@@ -140,6 +142,8 @@ export class FakeRpc implements SorobanRpc {
       return { ...base, status: "ERROR", errorResult: result("txInsufficientFee") };
     if (script === "ERROR_TOO_LATE")
       return { ...base, status: "ERROR", errorResult: result("txTooLate") };
+    if (script === "ERROR_BAD_SEQ")
+      return { ...base, status: "ERROR", errorResult: result("txBadSeq") };
     // Still queued: DUPLICATE. Already applied: its sequence is used up, so txBadSeq, as on
     // the real network.
     if (this.pending.has(hash)) return { ...base, status: "DUPLICATE" };
