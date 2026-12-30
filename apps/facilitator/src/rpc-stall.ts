@@ -27,8 +27,7 @@ export interface RpcStallTracker {
  * changed (0027 AD-5). That age is `now − lastChangeAt` at the read, so frozen RPCs, failing checks
  * or a dead poller all show as a rising value; before the first fresh ledger it counts from
  * `start()`. Logs `rpc_endpoint_down` (warn, with a URL-free `reason`) when an RPC stops giving a
- * fresh ledger and `rpc_endpoint_up` (info) when it gives one again. A tick that finds a check still
- * under way is skipped, so checks never stack.
+ * fresh ledger and `rpc_endpoint_up` (info) when it gives one again.
  */
 export function createRpcStallTracker(deps: {
   rpc: Pick<FallbackRpc, "checkAll">;
@@ -45,7 +44,6 @@ export function createRpcStallTracker(deps: {
   let lastChangeAt = now();
   let checked = false;
   let answering = false;
-  let checking = false;
   let running = false;
   let timer: unknown;
 
@@ -76,11 +74,7 @@ export function createRpcStallTracker(deps: {
   function tick() {
     if (!running) return;
     timer = schedule.setTimeout(tick, RPC_STALL_POLL_MS);
-    if (checking) return;
-    checking = true;
-    void check().finally(() => {
-      checking = false;
-    });
+    void check();
   }
 
   return {

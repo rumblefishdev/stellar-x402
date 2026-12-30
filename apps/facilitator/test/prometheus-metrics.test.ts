@@ -7,7 +7,6 @@ import {
   prometheusMetrics,
   type MetricIssue,
 } from "../src/adapters/prometheus-metrics.js";
-import type { MetricsWriter } from "../src/metrics.js";
 
 const NET = "stellar:testnet";
 const T = 1_700_000_000_000;
@@ -107,23 +106,6 @@ describe("prometheus adapter", () => {
     net.registerGauge("pool_queued", () => ({ value: 2, labels: { channels: 5, busy: 3 } }));
     const s = scrape();
     expect(s.get(`pool_queued{network="${NET}"}`)).toBe(2);
-  });
-
-  it("keeps one stamp per gauge registration when its labels change", () => {
-    // The old labels' stamp must go, or its age rule would fire while the gauge reads fine.
-    const { m, scrape, tick } = setup();
-    let network = "stellar:pubnet";
-    (m as unknown as MetricsWriter).registerGauge("pool_queued", () => ({
-      value: 1,
-      labels: { network },
-    }));
-    scrape();
-    network = NET;
-    tick(60_000);
-    const s = scrape();
-    const stamps = [...s.keys()].filter((k) => k.startsWith("pool_queued_last_read"));
-    expect(stamps).toEqual([`pool_queued_last_read_timestamp_seconds{network="${NET}"}`]);
-    expect(s.get(stamps[0]!)).toBe((T + 60_000) / 1000);
   });
 
   it("counts a line only when a when on a label that is no dim holds", () => {

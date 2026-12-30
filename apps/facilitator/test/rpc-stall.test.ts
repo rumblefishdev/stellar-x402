@@ -198,30 +198,6 @@ describe("createRpcStallTracker", () => {
     tracker.stop();
   });
 
-  test("a read still pending skips the next tick, so reads never stack", async () => {
-    const { rpc, timers, tracker, step } = setup();
-    let release!: () => void;
-    rpc.held = new Promise((resolve) => (release = resolve));
-    tracker.start();
-    await settle();
-    expect(rpc.checks).toBe(1);
-    await step();
-    await step();
-    // Still one read in flight, and the ticks keep coming.
-    expect(rpc.checks).toBe(1);
-    expect(timers.pending()).toBe(1);
-    expect(tracker.stalledSeconds()).toBe(60);
-
-    rpc.held = undefined;
-    release();
-    await settle();
-    // The read that landed is the first good one: the baseline starts at its landing.
-    expect(tracker.stalledSeconds()).toBe(0);
-    await step();
-    expect(rpc.checks).toBe(2);
-    tracker.stop();
-  });
-
   test("stop() ends the ticks; a read landing after it changes nothing", async () => {
     const { clock, rpc, timers, tracker, step } = setup();
     tracker.start();

@@ -7,7 +7,6 @@ import { settlementInclusionFee, type FeeSettings } from "./fees.js";
 import {
   UNEXPECTED_VERIFY_ERROR,
   UnexpectedVerifyError,
-  UpstreamTimeoutError,
   type UpstreamCheck,
   type UpstreamVerifier,
 } from "./verify.js";
@@ -47,7 +46,7 @@ export interface UpstreamSeams {
 /** A short, URL-free reason for the logs: an error's message can carry an RPC URL. */
 export function failureReason({ error }: { error: unknown }): string {
   if (error instanceof UnexpectedVerifyError) return UNEXPECTED_VERIFY_ERROR;
-  if (error instanceof UpstreamTimeoutError || error instanceof RpcTimeoutError) return "timeout";
+  if (error instanceof RpcTimeoutError) return "timeout";
   // What the SDK throws: an HTTP failure carries its response, a JSON-RPC error is a plain object.
   const { response, code } = (error ?? {}) as { response?: { status: number }; code?: unknown };
   if (response) return `http:${response.status}`;

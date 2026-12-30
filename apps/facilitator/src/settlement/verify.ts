@@ -1,6 +1,6 @@
 import { Address, MuxedAccount, StrKey, Transaction, xdr } from "@stellar/stellar-sdk";
 import type { StellarNetwork } from "@stellar-x402/config";
-import type { SorobanRpc } from "@stellar-x402/signer-pool";
+import { RpcTimeoutError, type SorobanRpc } from "@stellar-x402/signer-pool";
 import {
   DEFAULT_ESTIMATED_LEDGER_SECONDS,
   getAddressCredentials,
@@ -135,10 +135,6 @@ export class UnexpectedVerifyError extends Error {
   constructor(answer: VerifyResponse) {
     super(`upstream verify answered ${UNEXPECTED_VERIFY_ERROR}`, { cause: answer });
   }
-}
-
-export class UpstreamTimeoutError extends Error {
-  override readonly name = "UpstreamTimeoutError";
 }
 
 /**
@@ -683,16 +679,12 @@ function withStringPayer(response: VerifyResponse): VerifyResponse {
     : { ...response, payer: undefined };
 }
 
-/** `promise`, or an `UpstreamTimeoutError` naming `what` after `ms`. */
-export async function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  what = "upstream verify",
-): Promise<T> {
+/** `promise`, or an `RpcTimeoutError` naming `what` after `ms`. */
+export async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new UpstreamTimeoutError(`${what} gave no answer within ${ms} ms`)),
+      () => reject(new RpcTimeoutError(`${what} gave no answer within ${ms} ms`)),
       ms,
     );
   });

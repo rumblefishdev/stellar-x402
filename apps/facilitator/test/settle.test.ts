@@ -78,7 +78,6 @@ import {
   PAYER_AUTH_REASON,
   PAY_TO_BALANCE_MISSING,
   PAY_TO_BALANCE_MISSING_MESSAGE,
-  UpstreamTimeoutError,
   createChecker,
   payerNonce,
   type Check,
@@ -3850,25 +3849,19 @@ describe("createSettler", () => {
       expect(await store.get(key)).toBeUndefined();
     });
 
-    it.each([
-      new UpstreamTimeoutError("upstream verify gave no answer within 10000 ms"),
-      new RpcUnavailableError("every RPC endpoint failed"),
-    ])(
-      "answers rpc_unavailable without claiming when the checks' RPC gave no answer: $name",
-      async (error) => {
-        const check: Check = async () => {
-          throw error;
-        };
-        const { settle, store, submit } = setup(landing(), { check });
-        expect((await settle(payload(), requirements)).response).toMatchObject({
-          success: false,
-          errorReason: SETTLE_REASONS.rpcUnavailable,
-        });
-        expect(submit).not.toHaveBeenCalled();
-        // Nothing is recorded, so the same payment can be sent again as it is.
-        expect(await store.get(key)).toBeUndefined();
-      },
-    );
+    it("answers rpc_unavailable without claiming when the checks' RPC gave no answer", async () => {
+      const check: Check = async () => {
+        throw new RpcUnavailableError("every RPC endpoint failed");
+      };
+      const { settle, store, submit } = setup(landing(), { check });
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        success: false,
+        errorReason: SETTLE_REASONS.rpcUnavailable,
+      });
+      expect(submit).not.toHaveBeenCalled();
+      // Nothing is recorded, so the same payment can be sent again as it is.
+      expect(await store.get(key)).toBeUndefined();
+    });
 
     it("answers a timeout without claiming when the checks end just as the budget does", async () => {
       // The checks hold the thread for a whole budget, so their answer is in before the budget's

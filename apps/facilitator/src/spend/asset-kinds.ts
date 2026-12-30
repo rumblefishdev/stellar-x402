@@ -93,7 +93,7 @@ export function createAssetKinds(deps: {
         durability: xdr.ContractDataDurability.persistent,
       }),
     );
-    // A read that outruns the timeout fails like one that errs, with the `UpstreamTimeoutError`
+    // A read that outruns the timeout fails like one that errs, with the `RpcTimeoutError`
     // the payTo balance read's has, so `kind` answers `wasm` (unconfirmed) rather than stalling
     // the route; the underlying call is left to settle on its own. Never cached, so the next call
     // asks again.

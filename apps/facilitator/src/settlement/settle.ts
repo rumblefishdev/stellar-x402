@@ -63,7 +63,6 @@ import { AuthEntryRefusedError, receiverEntry, type AuthEntrySigner } from "./re
 import { UPTO_SIMULATION_REASONS, expectUptoSettlement, settleCall } from "./simulate-upto.js";
 import {
   PAY_TO_BALANCE_MISSING,
-  UpstreamTimeoutError,
   payerExpiration,
   payerNonce,
   type Check,
@@ -1224,7 +1223,7 @@ export function createSettler(deps: SettlerDeps): Settle & {
       if (error instanceof OutOfTimeError) return unclaimed();
       // An RPC that gave no answer judged nothing, as `/verify`'s 503 says: nothing is claimed, so
       // the same payment may be sent again as it is.
-      if (error instanceof UpstreamTimeoutError || error instanceof RpcUnavailableError) {
+      if (error instanceof RpcUnavailableError) {
         return { ...untouched, response: failure(SETTLE_REASONS.rpcUnavailable, undefined) };
       }
       throw error;

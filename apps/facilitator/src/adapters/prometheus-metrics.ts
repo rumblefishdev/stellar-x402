@@ -123,8 +123,7 @@ export function prometheusMetrics(opts: {
     string,
     { name: string; labels: Record<string, string>; value: number }
   >();
-  /** `stamp`: the key of the series the registration last read, whose stamp it moves. */
-  const gauges: { name: string; read: GaugeRead; stamp?: string }[] = [];
+  const gauges: { name: string; read: GaugeRead }[] = [];
   /** A gauge series' last successful read, in seconds, kept when a later read fails. */
   const lastRead = new Map<string, { name: string; labels: Record<string, string>; at: number }>();
   let startedAt: number | undefined;
@@ -223,12 +222,7 @@ export function prometheusMetrics(opts: {
       }
       const labels = written(def, r.labels ?? {});
       samples.push({ name, labels, value });
-      // One registration reads one series. A stamp under labels it no longer reads would stop moving
-      // and fire its age rule while the gauge reads fine, so it goes.
-      const key = keyOf(name, labels);
-      if (gauge.stamp !== undefined && gauge.stamp !== key) lastRead.delete(gauge.stamp);
-      gauge.stamp = key;
-      lastRead.set(key, { name, labels, at: now() / 1000 });
+      lastRead.set(keyOf(name, labels), { name, labels, at: now() / 1000 });
     }
     return samples;
   }

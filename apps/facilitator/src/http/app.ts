@@ -17,12 +17,7 @@ import type { Reconciliation } from "../settlement/reconcile.js";
 import { StoreUnavailableError } from "../settlement/refusals.js";
 import type { Settle } from "../settlement/settle.js";
 import { TRUSTLINE_REASONS } from "../settlement/trustline.js";
-import {
-  FEE_EXCEEDS_MAXIMUM,
-  UpstreamTimeoutError,
-  type Verify,
-  type VerifyTrace,
-} from "../settlement/verify.js";
+import { FEE_EXCEEDS_MAXIMUM, type Verify, type VerifyTrace } from "../settlement/verify.js";
 import type { BalanceReader } from "../spend/balance-floor.js";
 import { admit, callerOf } from "./admit.js";
 import { discoveryResources } from "./discovery.js";
@@ -283,9 +278,7 @@ export function createApp({
         return;
       }
       // `FallbackRpc` turns its own timeouts into `RpcUnavailableError` once every URL failed.
-      const noAnswer =
-        error instanceof UpstreamTimeoutError || error instanceof RpcUnavailableError;
-      if (!noAnswer) throw error;
+      if (!(error instanceof RpcUnavailableError)) throw error;
       logger.warn("verify_rpc_unavailable", {
         network: request.paymentRequirements.network,
         error,
