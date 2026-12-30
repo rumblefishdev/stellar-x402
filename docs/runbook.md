@@ -457,8 +457,8 @@ request to `develop` for each. Merging it restarts nothing.
 
 1. Read the release notes between the two versions.
 2. Dependabot raises the compose files only. On its branch, raise the same version and digest where
-   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. CI then tests the new
-   Postgres and OpenBao. Prometheus stands in `ci.yml` three times: raise the step that checks the
+   else it stands: `git grep -n "<image>:<old version>" -- .github deploy`. For Postgres and
+   OpenBao a test keeps the pull request red until `ci.yml` has the new image too. Prometheus stands in `ci.yml` three times: raise the step that checks the
    agent's config (`check config`), and leave the two that check the rules, and the rule tests, on the
    monitoring VM's version. No CI job starts cloudflared or node-exporter.
 3. After the merge it reaches the server as any change under `deploy/` (The playbook). The playbook
