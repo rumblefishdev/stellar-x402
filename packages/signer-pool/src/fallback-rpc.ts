@@ -31,6 +31,11 @@ export interface FallbackRpcOptions {
    * `undefined` when it was only slower than `to`. `by` is the method or caller that saw it.
    */
   onSwitch?: (from: string, to: string, error: unknown, by: string) => void;
+  /**
+   * Called for each endpoint that failed a send or gave it no answer in time, also when another one
+   * took the envelope. A send moves no calls, so {@link onSwitch} never tells of it.
+   */
+  onSendFailure?: (endpoint: string, error: unknown) => void;
   now?: () => number;
 }
 
@@ -163,8 +168,11 @@ export class FallbackRpc implements SorobanRpc {
   sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
     const previous = this.endpoints.findIndex(({ name }) => name === after);
     const start = previous === -1 ? this.current : previous + 1;
-    const first = await this.askInTurn(start, this.timeoutMs, async (i) =>
-      this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
+    const first = await this.askInTurn(
+      start,
+      this.timeoutMs,
+      async (i) => this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
+      this.opts.onSendFailure,
     );
     const { failures, silent } = first;
     const tookIt = ({ answer: { status } }: { answer: { status: string } }) =>
@@ -204,12 +212,14 @@ export class FallbackRpc implements SorobanRpc {
 
   /**
    * Asks the endpoints one after another from `start`, as the class describes, until one answers.
-   * `timeoutMs` bounds each endpoint, not the whole call.
+   * `timeoutMs` bounds each endpoint, not the whole call. `onFailure` hears of every endpoint that
+   * fails, also after another one answered.
    */
   private async askInTurn<T>(
     start: number,
     timeoutMs: number,
     ask: (index: number) => Promise<T>,
+    onFailure?: (endpoint: string, error: unknown) => void,
   ): Promise<First<T>> {
     const toAsk = this.endpoints.map((_, i) => (start + i) % this.endpoints.length);
     const asked = new Map<number, Promise<Outcome<T>>>();
@@ -222,7 +232,14 @@ export class FallbackRpc implements SorobanRpc {
           next,
           withTimeout(ask(next), timeoutMs).then(
             (answer) => ({ index: next, answer }),
-            (error: unknown) => ({ index: next, error }),
+            (error: unknown) => {
+              try {
+                onFailure?.(this.endpoints[next]!.name, error);
+              } catch {
+                // The hook only logs; one that throws must not hide the endpoint's own error.
+              }
+              return { index: next, error };
+            },
           ),
         );
       }

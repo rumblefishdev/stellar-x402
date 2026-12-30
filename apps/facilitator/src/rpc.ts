@@ -31,7 +31,8 @@ export const MAX_LEDGER_AGE_SECONDS = 15;
  * `ASK_NEXT_AFTER_MS`, or at once on a failure, the next one is asked too. A URL fails after
  * `UPSTREAM_TIMEOUT_MS`, a plain read after `READ_TIMEOUT_MS`, or on a latest ledger older than
  * `MAX_LEDGER_AGE_SECONDS`. Logs `rpc_failover` (warn) when calls move, with `component: "rpc"`, the
- * network, `by`, the method or caller that saw it, and `reason`, `slow` when the URL was only late.
+ * network, `by`, the method or caller that saw it, and `reason`, `slow` when the URL was only late;
+ * and `rpc_send_failed` (warn) for each URL that fails a send, also when another one takes it.
  * `makeRpc` and `timeoutMs` are test seams: the client of one URL, and how long a call may take on
  * it.
  */
@@ -56,6 +57,13 @@ export function buildRpc(
           from,
           to,
           reason: error === undefined ? "slow" : failureReason({ error }),
+        }),
+      onSendFailure: (endpoint, error) =>
+        logger.warn("rpc_send_failed", {
+          component: "rpc",
+          network: config.network,
+          rpc: endpoint,
+          reason: failureReason({ error }),
         }),
     },
   );

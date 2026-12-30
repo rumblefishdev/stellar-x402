@@ -62,6 +62,30 @@ describe("the RPC limits main() sets", () => {
   );
 
   it.each([
+    [
+      "answers 429",
+      async () => Promise.reject(Object.assign(new Error("x"), { response: { status: 429 } })),
+      "http:429",
+    ],
+    ["hangs", hang, "timeout"],
+  ])(
+    "logs the first URL when it %s on a send that the second one takes",
+    async (_, sendTransaction, reason) => {
+      const taken = async () => ({ status: "PENDING", latestLedger: 200 }) as never;
+      const { rpc, logger } = client({ sendTransaction }, { sendTransaction: taken });
+      const sent = rpc.sendTransaction({} as never);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await sent).toMatchObject({ status: "PENDING" });
+      expect(logger.warn).toHaveBeenCalledExactlyOnceWith("rpc_send_failed", {
+        component: "rpc",
+        network: "stellar:testnet",
+        rpc: expect.stringMatching(/^RPC_URLS\[0\]#/),
+        reason,
+      });
+    },
+  );
+
+  it.each([
     ["getLedgerEntries", 5_000],
     ["simulateTransaction", 10_000],
   ] as const)("%s that hangs on a URL is given up there after %d ms", async (method, ms) => {

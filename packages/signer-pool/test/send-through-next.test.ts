@@ -73,6 +73,32 @@ describe("a send over several RPCs", () => {
     expect(await send([520, 70, 0])).toEqual({ answer: "from a", asked: ["a at 0", "b at 500"] });
   });
 
+  it("tells of every RPC that failed it, and goes on when that listener throws", async () => {
+    const failed: string[] = [];
+    const endpoint = (name: string, sendTransaction: () => Promise<unknown>) => ({
+      name,
+      rpc: { sendTransaction } as unknown as SorobanRpc,
+    });
+    const rpc = new FallbackRpc(
+      [
+        endpoint("a", () => new Promise(() => {})),
+        endpoint("b", async () => Promise.reject(new Error("b failed"))),
+        endpoint("c", async () => ({ status: "PENDING", latestLedger: 100 })),
+      ],
+      {
+        ...LIMITS,
+        onSendFailure: (name, error) => {
+          failed.push(`${name}: ${(error as Error).message}`);
+          throw new Error("the listener broke");
+        },
+      },
+    );
+    const sent = rpc.sendTransaction({} as unknown as Transaction);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await sent).toMatchObject({ status: "PENDING", endpoint: "c" });
+    expect(failed).toEqual(["b: b failed", "a: no answer within 10000 ms"]);
+  });
+
   describe("when the faster RPC refuses the envelope", () => {
     type Late = "refuses" | "takes it" | "had it" | "is busy" | "fails" | "never answers";
 

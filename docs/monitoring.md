@@ -629,7 +629,8 @@ recovery.
    ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)). A restart needs every endpoint to
    answer, so a dead one also stops the next deploy.
 3. The check reads only the ledger number. An endpoint that hangs on heavier calls alone doesn't
-   fire this; `rpc_failover` with `reason: "slow"` shows it.
+   fire this; `rpc_failover` with `reason: "slow"` shows it. One that fails only sends shows as
+   `rpc_send_failed`.
 
 ### balance-stale
 
