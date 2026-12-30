@@ -20,15 +20,8 @@ import {
 import type { PaymentPayload, PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { describe, expect, it, vi } from "vitest";
 import { parseConfig, type Config } from "../src/config.js";
-import {
-  ASK_NEXT_AFTER_MS,
-  MAX_LEDGER_AGE_SECONDS,
-  buildChecks,
-  buildRpc,
-  buildVerifier,
-  settleCheck,
-  uptoSettlement,
-} from "../src/main.js";
+import { buildChecks, buildVerifier, settleCheck, uptoSettlement } from "../src/main.js";
+import { ASK_NEXT_AFTER_MS, MAX_LEDGER_AGE_SECONDS, buildRpc } from "../src/rpc.js";
 import { rpcEndpointName } from "../src/logger.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { feeSettings } from "../src/settlement/fees.js";

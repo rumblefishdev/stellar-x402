@@ -4,7 +4,8 @@ import { RpcUnavailableError, type SorobanRpc } from "@stellar-x402/signer-pool"
 import type { PaymentRequirements, VerifyResponse } from "@x402/core/types";
 import { describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
-import { buildRpc, buildVerifier } from "../src/main.js";
+import { buildVerifier } from "../src/main.js";
+import { buildRpc } from "../src/rpc.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { feeSettings } from "../src/settlement/fees.js";
 import { AMOUNT_ZERO_REASON } from "../src/settlement/verify.js";

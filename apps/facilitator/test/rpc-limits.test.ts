@@ -1,7 +1,7 @@
 import { RpcUnavailableError, type SorobanRpc } from "@stellar-x402/signer-pool";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.js";
-import { buildRpc } from "../src/main.js";
+import { buildRpc } from "../src/rpc.js";
 
 /** The limits `main()` gives its RPC client (0049), over a first URL under test and a healthy one, unless `second` says else. */
 function client(first: Partial<SorobanRpc>, second: Partial<SorobanRpc> = {}) {
