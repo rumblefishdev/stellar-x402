@@ -129,6 +129,28 @@ before the first outside seller's key works on mainnet.
 > the amount are on the public Stellar ledger, which nobody can erase. To remove your data sooner,
 > write to [contact].
 
+### After each network's deploy
+
+The release before serves between the migration and the restart, seconds as a rule and 120 s at most.
+A payment it catalogs then puts the client's path value, or a URL with an e-mail, back into the
+public listing, and nothing removes it until the route's next checked payment (seen on testnet, below).
+So once the new release serves, run on that network's database, and again after a rollback is undone,
+the migration's two catalog statements. Both may run any number of times, and 0 rows is the usual answer:
+
+```sql
+DELETE FROM catalog
+  WHERE replace(replace(resource_url, '%40', '@'), '%2540', '@')
+        ~ '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}';
+UPDATE catalog SET resource =
+    CASE jsonb_typeof(resource #> '{extensions,bazaar,schema,properties,input,required}')
+      WHEN 'array' THEN jsonb_set(resource #- '{extensions,bazaar,info,input,pathParams}',
+        '{extensions,bazaar,schema,properties,input,required}',
+        (resource #> '{extensions,bazaar,schema,properties,input,required}') - 'pathParams')
+      ELSE resource #- '{extensions,bazaar,info,input,pathParams}' END
+  WHERE resource #> '{extensions,bazaar,info,input,pathParams}' IS NOT NULL
+     OR resource #> '{extensions,bazaar,schema,properties,input,required}' ? 'pathParams';
+```
+
 ## Acceptance Criteria
 
 - [x] A written decision, per place in the table: what it keeps and for how long
@@ -205,5 +227,12 @@ before the first outside seller's key works on mainnet.
   load, and passed 3 of 3 and 6 of 6 alone. Not seen without load.
 - The rebase merged two breaks without a conflict: `ListingRefusal` in the SDK (0163) had no
   `email_in_url`, so the build failed, and `infra`'s alarm count, 114 on both sides, is 116.
-- Not measured on testnet's database: count `settlements` there, read-only, before the deploy, to
-  check the index build stays under the migration's 1 s.
+- **Production's counts,** read-only on 2026-12-31, both at 0024: testnet 472 settlements and 5 of 10
+  listings to rewrite; mainnet 4 settlements and 4 of 1,556 listings. Far under the limits above. Mainnet's
+  1,556 listing attempts, most likely its seeding of 2026-12-17, go at the first prune once a week old.
+- **A live upgrade on testnet, 2026-12-31,** with the built release of production (`d8486f38`) and this
+  branch on one database, and a seller with `/screen/email/:email` and an untemplated `/flat/ewa@x.pl`.
+  Production's release listed the e-mail publicly. After the migration it kept settling, and so it did
+  after a rollback onto cleared records. This branch listed no e-mail of its own payments, refused the
+  flat URL as `email_in_url` with the payment settled, and logged no e-mail; its pruner cleared the
+  payloads aged past a day and the listing URL aged past 31. The one leak is the window above.
