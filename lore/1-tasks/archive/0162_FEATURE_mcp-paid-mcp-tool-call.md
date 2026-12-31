@@ -2,7 +2,7 @@
 id: "0162"
 title: "Pay for a seller's MCP tool from the MCP server: call_paid_mcp_tool"
 type: FEATURE
-status: active
+status: completed
 owner: akot
 related_adr: []
 related_tasks: ["0037", "0137", "0041", "0044", "0102", "0163"]
@@ -41,6 +41,13 @@ history:
     note: >
       Started. The catalog still lists no paid MCP tool that we know of; the tool goes into the
       SDK's 0.1.0 (0163), and our own test seller is what it pays.
+  - date: "2026-12-31"
+    status: completed
+    who: akot
+    note: >
+      PR #431 merged (18926b78): `createPayingToolCall` in the SDK and `call_paid_mcp_tool` in the
+      MCP server, 52 new tests. The review's eleven points were fixed before the merge (961280c0) and
+      not reviewed again; the testnet run is from before those fixes.
 ---
 
 # Pay for a seller's MCP tool from the MCP server: `call_paid_mcp_tool`
