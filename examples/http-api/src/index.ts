@@ -1,5 +1,5 @@
 import type { AddressInfo } from "node:net";
-import { checkTrustline } from "@stellar-x402/sdk/seller";
+import { checkTrustline } from "@rumblefishdev/stellar-x402/seller";
 import { USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";

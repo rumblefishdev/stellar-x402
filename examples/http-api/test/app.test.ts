@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { validateListing } from "@stellar-x402/sdk/seller";
+import { validateListing } from "@rumblefishdev/stellar-x402/seller";
 import {
   decodePaymentRequiredHeader,
   decodePaymentResponseHeader,

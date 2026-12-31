@@ -17,7 +17,7 @@
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@stellar-x402/bazaar": "workspace:*",
     "@stellar-x402/config": "workspace:*",
-    "@stellar-x402/sdk": "workspace:*",
+    "@rumblefishdev/stellar-x402": "workspace:*",
     "@stellar-x402/seller-fetch": "workspace:*",
     "@x402/core": "~2.35.0",
     "@x402/stellar": "~2.35.0",

@@ -85,7 +85,7 @@ proposal describes is complete.
 ## Acceptance Criteria
 
 - [ ] Each item above is built, or the owner has dropped it in writing with the reason
-- [ ] `@stellar-x402/sdk` installs from npm, and the guide names it
+- [ ] `@rumblefishdev/stellar-x402` installs from npm, and the guide names it
 - [x] Given a listing the catalog would refuse, when a seller runs `validateListing`, then it gets
       the catalog's reason before any payment, and a test covers it
 - [x] Given a 402 whose terms `call_paid_http` can pay, when an agent calls `get_resource`, then it
@@ -108,6 +108,17 @@ proposal describes is complete.
 - `readPaymentTerms` in `packages/sdk/src/buyer/terms.ts`, exported from `/buyer`: `createPayingFetch`
   pays from it and `get_resource` shows it. A test sends each odd 402 through both tools.
 
+### The npm package
+
+- `@stellar-x402/sdk` is now `@rumblefishdev/stellar-x402`, 0.1.0-rc.0 and no longer `private`, with
+  a changelog and a version policy. The milestone 2 evidence keeps the name it was submitted with.
+- `packages/sdk/scripts/check-package.mjs`, in CI on Node 22 and 24: `publint`, `attw`, then an install
+  from the tarball in an empty project. It fails when a dependency is left out of `package.json`.
+- Testnet, 2026-12-31 (`pnpm mcp:e2e`, 32 scenarios, 154 checks, 0 failed): the MCP server pays through
+  the package under its new name, HTTP resources and an MCP tool.
+- Left: the release workflow, `0.1.0-rc.0` by hand by akot, who may publish in the scope, then trusted
+  publishing.
+
 ## Design Decisions
 
 ### Emerged
@@ -127,3 +138,8 @@ proposal describes is complete.
 7. **A broken offer is skipped, not fatal,** for both tools. Before, one on another network hid the
    whole 402 from `get_resource`.
 8. **The facilitator's own check of a seller stays strict**: a listing needs the whole shape.
+9. **The version is `0.1.0-rc.0` until the release's pull request.** Trusted publishing needs a
+   package that exists, so the first upload is by hand, and it is not the version people install.
+10. **The declaration maps are not built.** They name `src/`, which the package doesn't carry.
+11. **`publishConfig` names npm's registry.** A `~/.npmrc` that sends `@rumblefishdev` to GitHub
+    Packages, as akot's does, would publish it there.

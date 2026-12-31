@@ -1,4 +1,4 @@
-import type { CheckRpc } from "@stellar-x402/sdk/buyer";
+import type { CheckRpc } from "@rumblefishdev/stellar-x402/buyer";
 import type { SchemeNetworkClient } from "@x402/core/types";
 import { vi } from "vitest";
 

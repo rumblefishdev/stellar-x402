@@ -3,7 +3,7 @@ import {
   MAX_AUTHORIZATION_LEDGERS,
   type PaymentCheck,
   type StellarNetwork,
-} from "@stellar-x402/sdk/buyer";
+} from "@rumblefishdev/stellar-x402/buyer";
 import { StrKey } from "@stellar/stellar-sdk";
 import { getRpcClient } from "@x402/stellar";
 import { z } from "zod";

@@ -55,6 +55,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # The SDK as npm would serve it, installed in an empty project (0163).
+      - run: pnpm --filter @rumblefishdev/stellar-x402 check:package
       # The board script stops on an owner that isn't in team.yaml (0144): here, so a typo fails
       # the pull request instead of every board deploy after it.
       - run: pnpm board

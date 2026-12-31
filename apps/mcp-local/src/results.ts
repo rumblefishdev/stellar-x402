@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { SentPayment } from "@stellar-x402/sdk/buyer";
+import type { SentPayment } from "@rumblefishdev/stellar-x402/buyer";
 import { SellerFetchError, type SellerFetchCode } from "@stellar-x402/seller-fetch";
 /** Closed set of error codes; an agent branches on `error.code`, never on the message. */
 export type ErrorCode =

@@ -1,5 +1,9 @@
 import { LIMITS } from "@stellar-x402/bazaar";
-import { PaymentError, readPaymentTerms, type PaymentTerms } from "@stellar-x402/sdk/buyer";
+import {
+  PaymentError,
+  readPaymentTerms,
+  type PaymentTerms,
+} from "@rumblefishdev/stellar-x402/buyer";
 import { z } from "zod";
 import { checkUrl, guardedFetch, type SellerLimits } from "@stellar-x402/seller-fetch";
 import { ToolError } from "./results.js";
