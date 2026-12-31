@@ -13,8 +13,13 @@ export interface FakeMcpSeller {
   url: string;
   price: string;
   payTo: string;
-  /** Answers a paid call: settled, refused with the terms again, or no answer in time. */
-  settle: "success" | "refused" | "slow";
+  /**
+   * Answers a paid call: settled, refused with the terms again, no answer in time, or the tool's own
+   * error, which upstream's wrapper doesn't settle.
+   */
+  settle: "success" | "refused" | "slow" | "tool_error";
+  /** The `result` or `error` a `tools/call` gets as it is, where the MCP SDK's server would not send it. */
+  raw?: (paid: boolean) => Record<string, unknown> | undefined;
   /** The answer's text. */
   text: string;
   /** Payments received, in order. */
@@ -50,8 +55,20 @@ export async function startFakeMcpSeller(): Promise<FakeMcpSeller> {
       }
       let raw = "";
       for await (const chunk of req) raw += String(chunk);
-      const body = JSON.parse(raw) as { method: string };
-      if (body.method === "tools/call") seller.calls += 1;
+      const body = JSON.parse(raw) as {
+        id?: number;
+        method: string;
+        params?: { _meta?: Record<string, unknown> };
+      };
+      if (body.method === "tools/call") {
+        seller.calls += 1;
+        const answer = seller.raw?.(body.params?._meta?.["x402/payment"] !== undefined);
+        if (answer) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, ...answer }));
+          return;
+        }
+      }
 
       const mcp = new McpServer({ name: "seller", version: "0.0.0" });
       mcp.registerTool("free", { inputSchema: {} }, () => ({
@@ -86,6 +103,9 @@ export async function startFakeMcpSeller(): Promise<FakeMcpSeller> {
               structuredContent: terms,
               content: [{ type: "text", text: JSON.stringify(terms) }],
             };
+          }
+          if (seller.settle === "tool_error") {
+            return { isError: true, content: [{ type: "text", text: `no such city: ${city}` }] };
           }
           return {
             content: [{ type: "text", text: `${city}: ${seller.text}` }],

@@ -27,11 +27,15 @@ export function cannotPay(error: unknown): PaymentError {
 }
 
 /** The signed payment left this process and whether the seller settled it is unknown. */
-export function outcomeUnknown(cause: unknown, payment: SentPayment): PaymentError {
+export function outcomeUnknown(
+  cause: unknown,
+  payment: SentPayment,
+  toolError?: string,
+): PaymentError {
   return new PaymentError(
     "payment_unknown",
     "The payment's outcome is unknown; it counts as spent.",
-    { cause, payment },
+    { cause, payment, toolError },
   );
 }
 

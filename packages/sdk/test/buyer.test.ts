@@ -770,6 +770,11 @@ describe("createPayingToolCall", () => {
     expect(await unspent()).toBe(true);
   });
 
+  it("drops a payment the seller put in an unpaid answer", async () => {
+    const { call } = tool({ ...answer, payment: { transaction: HASH } } as ToolResult);
+    expect((await call(weather)).payment).toBeUndefined();
+  });
+
   it("refuses a price over the limit before anything is signed", async () => {
     const dear = { ...toolTerms, accepts: [{ ...offer, amount: "10001" }] };
     const { call, calls } = tool({ ...asked, structuredContent: dear });
@@ -784,6 +789,11 @@ describe("createPayingToolCall", () => {
 
   it.each<[string, ToolResult | Error, string]>([
     ["the terms again", asked, "payment_rejected"],
+    [
+      "the terms again in error 402",
+      Object.assign(new Error("Payment required"), { code: 402, data: toolTerms }),
+      "payment_rejected",
+    ],
     [
       "a settlement that failed",
       settled({ success: false, errorReason: "insufficient_funds" }),
@@ -813,6 +823,17 @@ describe("createPayingToolCall", () => {
   ])("returns a paid answer with %s, its transaction null", async (_, second) => {
     const { call } = tool(asked, second);
     expect((await call(weather)).payment).toMatchObject({ transaction: null, amount: "10000" });
+  });
+
+  it("gives the tool's own error text, cut, when the payment was not settled", async () => {
+    const texts = ["no such city", "x".repeat(600)].map((text) => ({ type: "text", text }));
+    const { call } = tool(asked, { isError: true, content: texts });
+    const error = await call(weather).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "payment_unknown", payment: { nonce: "7" } });
+    const { toolError, message } = error as PaymentError;
+    expect(toolError).toBe(`no such city\n${"x".repeat(600)}`.slice(0, 500));
+    // The message stays this library's own.
+    expect(message).not.toContain("no such city");
   });
 
   it("returns a tool's error that was settled: it was paid for", async () => {

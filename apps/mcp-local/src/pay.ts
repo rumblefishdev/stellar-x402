@@ -147,7 +147,8 @@ const NOT_WITHOUT_LISTING =
 /**
  * The tool error for what the SDK's paying call threw, or `undefined` when it is not the SDK's: a
  * seller-fetch refusal before any payment passes through it unchanged. The code and the message
- * are the SDK's; what a seller or a library wrote (`cause`) goes to the log only.
+ * are the SDK's; what a seller or a library wrote (`cause`) goes to the log only, but for a paid
+ * MCP tool's own error text (`toolError`).
  */
 export function paymentToolError(error: unknown, deadline: AbortSignal): ToolError | undefined {
   // A payment signed after the deadline is never sent: the SDK gives the amount back and throws
@@ -173,7 +174,7 @@ export function paymentToolError(error: unknown, deadline: AbortSignal): ToolErr
       : below
         ? `${below.code}: ${below.detail ?? below.message}`
         : String(cause);
-  return new ToolError(error.code, message, detail, payment);
+  return new ToolError(error.code, message, detail, payment, error.toolError);
 }
 
 export async function callPaidHttp(
