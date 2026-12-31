@@ -34,4 +34,20 @@ describe("supportedResponse", () => {
       signers: { "stellar:*": [facilitator] },
     });
   });
+
+  it("adds upto with the facilitator key as its receiver authorizer where it is judged (0015)", () => {
+    const facilitator = Keypair.random().publicKey();
+    const { kinds, ...rest } = supportedResponse("stellar:testnet", facilitator, { upto: true });
+    const { kinds: exact, ...without } = supportedResponse("stellar:testnet", facilitator);
+    expect(kinds).toEqual([
+      ...exact,
+      {
+        x402Version: 2,
+        scheme: "upto",
+        network: "stellar:testnet",
+        extra: { areFeesSponsored: true, receiverAuthorizer: facilitator },
+      },
+    ]);
+    expect(rest).toEqual(without);
+  });
 });

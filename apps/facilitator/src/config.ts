@@ -357,8 +357,8 @@ const envFields = z.object({
    */
   /**
    * `upto` payments (task 0015): `/verify` judges them, and `/settle` settles them, in both
-   * receiver authorizer modes. Off by default until `upto` settles end to end and `/supported`
-   * lists it; testnet only, the one network with a canonical UptoProxy.
+   * receiver authorizer modes, and `/supported` lists it, so turning it on makes `upto` public.
+   * Off by default; testnet only, the one network with a canonical UptoProxy.
    */
   UPTO_VERIFY: oneOf(["true", "false"])
     .default("false")

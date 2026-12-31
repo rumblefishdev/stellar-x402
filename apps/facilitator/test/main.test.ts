@@ -378,6 +378,12 @@ describe("main()", () => {
       UPTO_VERIFY: "true",
     });
     try {
+      // With the switch on, `/supported` lists `upto`; "serves /supported for the key it checked the
+      // channels against" has it off, and `exact` alone.
+      const supported = await fetch(`http://127.0.0.1:${app.port}/supported`);
+      expect(await supported.json()).toEqual(
+        supportedResponse("stellar:testnet", facilitator, { upto: true }),
+      );
       const payTo = Keypair.random().publicKey();
       // The fee account is the receiver authorizer: the facilitator signs, so the payTo's owner sets
       // the amount. The owner check comes before the checks, so the entry needn't be a real one.
