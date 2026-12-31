@@ -13,9 +13,11 @@ import { createApp } from "../src/app.js";
 const PAY_TO = "GAS7JQRKLXPO5L7OFYDEILAM6AZGPHFJKQ2UJV7TAT5BNXPCXX54L5IF";
 const BUYER = "GCPXX7YPXXKAFT2356FXZV3WUNMD35WYSCBTO5V62XV5YIIVSH64N66K";
 const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+const MAINNET_USDC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 const TRANSACTION = "a".repeat(64);
 
 let facilitator: Server;
+let facilitatorUrl: string;
 let seller: Server;
 let sellerUrl: string;
 /** The paths the seller called on the facilitator, reset before each test. */
@@ -54,20 +56,18 @@ async function paymentFor(path: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  // Answers `/supported` like the x402.org facilitator does for Stellar testnet, accepts every
+  // Answers `/supported` for both networks, as this project's facilitator does, accepts every
   // payment at `/verify` and settles it at `/settle`.
   facilitator = createServer((req, res) => {
     facilitatorCalls.push(req.url!);
     authorizations[req.url!] = req.headers.authorization;
     if (req.url === "/supported") {
-      const kinds = [
-        {
-          x402Version: 2,
-          scheme: "exact",
-          network: "stellar:testnet",
-          extra: { areFeesSponsored: true },
-        },
-      ];
+      const kinds = ["stellar:pubnet", "stellar:testnet"].map((network) => ({
+        x402Version: 2,
+        scheme: "exact",
+        network,
+        extra: { areFeesSponsored: true },
+      }));
       return json(res, { kinds, extensions: [], signers: {} });
     }
     if (req.url === "/verify") return json(res, verifyAnswer);
@@ -84,7 +84,7 @@ beforeAll(async () => {
     }
     res.writeHead(404).end();
   });
-  const facilitatorUrl = await listen(facilitator);
+  facilitatorUrl = await listen(facilitator);
   seller = createServer(
     createApp({
       payTo: PAY_TO,
@@ -239,6 +239,28 @@ describe("GET /weather", () => {
     expect(await response.json()).toEqual({ error: "city is required" });
     expect(facilitatorCalls).toContain("/verify");
     expect(facilitatorCalls).not.toContain("/settle");
+  });
+
+  it("asks 0.001 mainnet USDC, and nothing on testnet, when it sells on mainnet", async () => {
+    const mainnet = createServer(
+      createApp({ network: "stellar:pubnet", payTo: PAY_TO, facilitatorUrl, apiKey: "x402_key" }),
+    );
+    try {
+      const response = await fetch(`${await listen(mainnet)}/weather?city=Warsaw`);
+      expect(response.status).toBe(402);
+      const { accepts } = decodePaymentRequiredHeader(response.headers.get("payment-required")!);
+      expect(accepts).toEqual([
+        expect.objectContaining({
+          scheme: "exact",
+          network: "stellar:pubnet",
+          amount: "10000",
+          asset: MAINNET_USDC,
+          payTo: PAY_TO,
+        }),
+      ]);
+    } finally {
+      mainnet.close();
+    }
   });
 
   it("serves nothing else", async () => {

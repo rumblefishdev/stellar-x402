@@ -3,7 +3,8 @@ import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Address, Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { decodePaymentRequiredHeader } from "@x402/core/http";
 import { USDC_TESTNET_ADDRESS } from "@x402/stellar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -70,14 +71,12 @@ beforeAll(async () => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
       JSON.stringify({
-        kinds: [
-          {
-            x402Version: 2,
-            scheme: "exact",
-            network: "stellar:testnet",
-            extra: { areFeesSponsored: true },
-          },
-        ],
+        kinds: ["stellar:pubnet", "stellar:testnet"].map((network) => ({
+          x402Version: 2,
+          scheme: "exact",
+          network,
+          extra: { areFeesSponsored: true },
+        })),
         extensions: [],
         signers: {},
       }),
@@ -105,7 +104,8 @@ afterAll(async () => {
 async function startSeller(
   rpcPath: string,
   listenHost: string | null = "127.0.0.1",
-): Promise<{ host: string; port: string; warnings: string }> {
+  settings: Record<string, string> = {},
+): Promise<{ host: string; port: string; warnings: string; output: string }> {
   const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     cwd: PACKAGE,
     env: {
@@ -115,12 +115,13 @@ async function startSeller(
       ...(listenHost !== null && { LISTEN_HOST: listenHost }),
       FACILITATOR_URL: facilitatorUrl,
       STELLAR_RPC_URL: `${facilitatorUrl}${rpcPath}`,
+      ...settings,
     },
   });
   sellers.push(child);
   let warnings = "";
+  let output = "";
   const [host, port] = await new Promise<[string, string]>((resolve, reject) => {
-    let output = "";
     child.stdout!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
       // seller.ts reads the port the same way, slash included: stdout can arrive cut mid-number.
@@ -133,7 +134,7 @@ async function startSeller(
     });
     child.on("exit", (code) => reject(new Error(`example seller exited ${code}: ${output}`)));
   });
-  return { host, port, warnings };
+  return { host, port, warnings, output };
 }
 
 describe("src/index.ts", () => {
@@ -179,6 +180,40 @@ describe("src/index.ts", () => {
     // Nothing connects: the port is on every interface, where 0175's hijack can reach it.
     const { host } = await startSeller("/no-rpc", null);
     expect(host).toBe("localhost");
+  }, 20_000);
+
+  // Mainnet's RPC is https only, so no stand-in answers: the trustline can't be checked here.
+  const MAINNET = {
+    STELLAR_NETWORK: "stellar:pubnet",
+    X402_API_KEY: "x402_key",
+    STELLAR_RPC_URL: "https://127.0.0.1:1",
+  };
+
+  it("sells on mainnet from settings alone, and says so", async () => {
+    const { port, output } = await startSeller("/no-rpc", "127.0.0.1", MAINNET);
+    expect(output).toContain(`paying ${PAY_TO} in mainnet USDC`);
+    const response = await fetch(`http://127.0.0.1:${port}/weather?city=Warsaw`);
+    const { accepts } = decodePaymentRequiredHeader(response.headers.get("payment-required")!);
+    expect(accepts.map((offer) => offer.network)).toEqual(["stellar:pubnet"]);
+  }, 20_000);
+
+  it("a buyer on testnet pays nothing to a seller on mainnet", async () => {
+    const { port } = await startSeller("/no-rpc", "127.0.0.1", MAINNET);
+    const buyer = spawn(process.execPath, ["--import", "tsx", "src/buy.ts"], {
+      cwd: PACKAGE,
+      env: {
+        PATH: process.env.PATH!,
+        BUYER_SECRET: Keypair.random().secret(),
+        SELLER_URL: `http://127.0.0.1:${port}/weather?city=Warsaw`,
+      },
+    });
+    let output = "";
+    buyer.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    buyer.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    const [code] = (await once(buyer, "close")) as [number];
+    expect(code).toBe(1);
+    expect(output).toContain("nothing paid");
+    expect(output).toContain("unsupported_payment");
   }, 20_000);
 
   it("stops before listening when SELLER_ADDRESS can't receive USDC", async () => {
