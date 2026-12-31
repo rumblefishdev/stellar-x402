@@ -47,11 +47,13 @@ proposal describes is complete.
    `@stellar-x402/bazaar`, which stays private.
 2. **The SQLite budget store stays in MCP.** 0041's examples didn't need it, and a buyer who wants a
    lasting budget implements `BudgetStore`. This closes the item without code.
-3. **The buyer's core is exported by 0162**, which is done before the first npm release.
+3. **The buyer's core is exported by 0162**, which is done before the first npm release: as
+   `createPayingToolCall`, not `startCall` (0162's decision 2).
 4. **`upto` helpers are our own, after the first npm release**, marked experimental, once 0015 lists
    `upto` in `/supported`. If 0015 is late, they move to a task of their own.
 5. **0192 comes before the npm release**, so that the peer dependencies match npm's latest.
 6. **Rumble Fish's npm scope**, not `@stellar-x402`: the package is `@rumblefishdev/stellar-x402`.
+   akot's manager agreed to it (akot, 2026-12-31).
 
 ## Implementation Plan
 
