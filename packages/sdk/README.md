@@ -104,7 +104,8 @@ too can't be paid.
 ## Errors
 
 A payment that is refused or fails is a `PaymentError`. Branch on `code`; `message` is this
-library's own text, and what a seller or another library wrote is in `cause` only.
+library's own text, and what a seller or another library wrote is in `cause`, and for an MCP tool in
+`toolError`, only.
 
 | `code`                     | When                                                                                                                                                                                                      | `paid`        |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -168,26 +169,34 @@ sent, its amount goes back, and the signal's reason is thrown.
 ## Pay for an MCP tool
 
 `createPayingToolCall` pays a tool on a seller's MCP server with the options, limits and errors
-above. Instead of `fetch` it takes `callTool`, your connected MCP client's call; the SDK depends on
-no MCP library.
+above. Instead of `fetch` it takes `callTool`, a request of your connected MCP client; the SDK
+depends on no MCP library.
 
 ```ts
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { createPayingToolCall } from "@stellar-x402/sdk/buyer";
 
 const callTool = createPayingToolCall({
   signer,
   network: "stellar:testnet",
   assets: { [USDC_TESTNET_ADDRESS]: { maxPerCall: 10_000n } },
-  callTool: (call) => client.callTool(call),
+  callTool: (call) => client.request({ method: "tools/call", params: call }, CallToolResultSchema),
 });
 const result = await callTool({ name: "get_weather", arguments: { city: "Warsaw" } });
 console.log(result.content, result.payment?.transaction);
 ```
 
+Don't pass `client.callTool()`: after `listTools()` it checks the payment terms against the tool's
+output schema and throws, so a tool that has one can't be paid.
+
 The tool is called unpaid first, and once more with the payment when it asks for one; it never pays
 twice in one call. The result comes as the seller sent it, a tool's own `isError` too, with `payment`
-when one was sent. Give `callTool` a time limit of its own, and pass the same `signal` as the second
-argument: a payment signed after it aborted is not sent.
+when one was sent. An `isError` after the payment without a settlement, as upstream's wrapper answers
+when the tool fails, is `payment_unknown`: the seller still holds a valid payment. The tool's text, up
+to 500 characters and seller-written, is in the error's `toolError`.
+
+Give `callTool` a time limit of its own, and pass the same `signal` as the second argument: a payment
+signed after it aborted is not sent.
 
 ## Check a sent payment
 

@@ -33,10 +33,12 @@ const PAID: Partial<Record<PaymentErrorCode, Paid>> = {
 
 /**
  * A payment that was refused or failed. `message` is this library's own text, safe to show an
- * agent; what a seller or another library wrote is in `cause` only. The two trustline codes carry
- * the `account` without the trustline and the `asset`, both in an address's shape.
+ * agent; what a seller or another library wrote is in `cause`, and in `toolError`, only. The two
+ * trustline codes carry the `account` without the trustline and the `asset`, both in an address's
+ * shape.
  * `payment_unknown` and `payment_rejected` carry the `payment` that was sent, for the chain to
- * tell what became of it; no other code does.
+ * tell what became of it; no other code does. `toolError` is what a seller's MCP tool said went
+ * wrong, when it failed after the payment without a settlement: seller-written, at most 500 characters.
  */
 export class PaymentError extends Error {
   override readonly name = "PaymentError";
@@ -44,16 +46,24 @@ export class PaymentError extends Error {
   readonly account?: string;
   readonly asset?: string;
   readonly payment?: SentPayment;
+  readonly toolError?: string;
 
   constructor(
     readonly code: PaymentErrorCode,
     message: string,
-    options: { cause?: unknown; account?: string; asset?: string; payment?: SentPayment } = {},
+    options: {
+      cause?: unknown;
+      account?: string;
+      asset?: string;
+      payment?: SentPayment;
+      toolError?: string;
+    } = {},
   ) {
     super(message, "cause" in options ? { cause: options.cause } : undefined);
     this.paid = PAID[code] ?? "none";
     this.account = options.account;
     this.asset = options.asset;
     this.payment = options.payment;
+    this.toolError = options.toolError;
   }
 }

@@ -27,7 +27,8 @@ export type ErrorCode =
 /**
  * A failure with its code. `message` is safe to show the agent; `detail` (a library or seller error)
  * goes only to the server log. `payment` is the payment that was sent, with `payment_unknown` and
- * `payment_rejected`: the agent passes it to `check_payment`.
+ * `payment_rejected`: the agent passes it to `check_payment`. `toolError` is the one seller-written
+ * text the agent gets: why a paid MCP tool failed.
  */
 export class ToolError extends Error {
   constructor(
@@ -35,6 +36,7 @@ export class ToolError extends Error {
     message: string,
     readonly detail?: string,
     readonly payment?: SentPayment,
+    readonly toolError?: string,
   ) {
     super(message);
   }
@@ -71,10 +73,15 @@ export function asToolError(error: unknown): ToolError | undefined {
 /**
  * An error is text only: MCP clients check `structuredContent` against the tool's output schema even
  * on an error, so the code travels as JSON in the text, `{"error":{"code":…,"message":…}}`, with
- * the sent `payment` beside them when there is one.
+ * the sent `payment` and the seller's `toolError` beside them when there are any.
  */
-export function toolError(code: ErrorCode, message: string, payment?: SentPayment): CallToolResult {
-  const error = payment ? { code, message, payment } : { code, message };
+export function toolError(
+  code: ErrorCode,
+  message: string,
+  payment?: SentPayment,
+  toolError?: string,
+): CallToolResult {
+  const error = { code, message, payment, toolError };
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify({ error }) }],

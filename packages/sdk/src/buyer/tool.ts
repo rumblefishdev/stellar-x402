@@ -34,8 +34,10 @@ export interface ToolCallResult {
 
 export interface PayingToolCallConfig<Result extends ToolCallResult> extends BuyerConfig {
   /**
-   * Calls the seller's tool, such as `(call) => client.callTool(call)` of an MCP client connected
-   * to it. The unpaid call and the paid one go through it.
+   * Calls the seller's tool with an MCP client connected to it, as
+   * `client.request({ method: "tools/call", params: call }, CallToolResultSchema)`. Not with
+   * `client.callTool()`: once the tools are listed, it checks the terms against the tool's output
+   * schema and throws. The unpaid call and the paid one go through it.
    */
   callTool: (call: ToolCall) => Promise<Result>;
 }
@@ -59,6 +61,15 @@ function termsInResult(result: ToolCallResult): unknown {
   }
 }
 
+/** The text of a tool's own error, cut as a refusal's cause is. */
+function errorText({ content }: ToolCallResult): string {
+  const blocks: unknown[] = Array.isArray(content) ? content : [];
+  return blocks
+    .flatMap((block) => (isRecord(block) && typeof block.text === "string" ? [block.text] : []))
+    .join("\n")
+    .slice(0, 500);
+}
+
 /** The terms in a JSON-RPC error's data, directly or under `x402`. */
 function termsInError(error: unknown): unknown {
   if (typeof error !== "object" || error === null) return undefined;
@@ -72,7 +83,8 @@ function termsInError(error: unknown): unknown {
  * `quoted` terms and errors. The tool is called unpaid; when it answers with payment terms, one
  * payment is signed and the same call is sent once more with it. The result comes back as the
  * seller sent it, with `payment` when one was sent. A tool's own error (`isError`) before a payment
- * is returned, not thrown, and so is one that was settled.
+ * is returned, not thrown, and so is one that was settled; one that was not is `payment_unknown`,
+ * with the tool's text in `toolError`.
  *
  * A payment that is refused or fails is a `PaymentError`; what `callTool` throws before a payment
  * was sent is thrown as it is. A payment signed after `signal` aborted is never sent: its amount
@@ -95,7 +107,8 @@ export function createPayingToolCall<Result extends ToolCallResult>(
     try {
       const unpaid = await callTool(toolCall);
       terms = termsInResult(unpaid);
-      if (terms === undefined) return unpaid;
+      // A `payment` here would be the seller's own field: nothing was paid.
+      if (terms === undefined) return { ...unpaid, payment: undefined };
     } catch (error) {
       terms = termsInError(error);
       if (terms === undefined) throw error;
@@ -129,7 +142,11 @@ export function createPayingToolCall<Result extends ToolCallResult>(
     if (transaction === null) {
       const again = termsInResult(result);
       if (again !== undefined) throw sellerRefused(JSON.stringify(again), sent);
-      if (result.isError) throw outcomeUnknown("a tool error without a settlement", sent);
+      if (result.isError) {
+        const text = errorText(result);
+        const cause = `a tool error without a settlement: ${JSON.stringify(text)}`;
+        throw outcomeUnknown(cause, sent, text || undefined);
+      }
     }
     return { ...result, payment: paymentFor(paid, transaction) };
   };

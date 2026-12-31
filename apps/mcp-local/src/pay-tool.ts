@@ -1,6 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { createPayingToolCall, PaymentError, type StellarNetwork } from "@stellar-x402/sdk/buyer";
 import {
   checkUrl,
@@ -47,6 +50,17 @@ export interface PaidToolAnswer {
 }
 
 /**
+ * A tool's answer, its content blocks of any kind: the MCP SDK's own schema refuses one it doesn't
+ * know, which would lose an answer already paid for.
+ */
+const TOOL_RESULT = z.object({
+  content: z.array(z.unknown()).default([]),
+  structuredContent: z.record(z.unknown()).optional(),
+  isError: z.boolean().optional(),
+  _meta: z.record(z.unknown()).optional(),
+});
+
+/**
  * How long ending the seller's session may take, past the call's own deadline: the facilitator's
  * bound for the same request (`seller-check.ts`).
  */
@@ -86,8 +100,7 @@ export async function callPaidMcpTool(
     quoted,
     // A plain request, not the SDK's `callTool()`: that one can refuse an answer already paid for,
     // over an output schema.
-    callTool: (params) =>
-      mcp.request({ method: "tools/call", params }, CallToolResultSchema, options),
+    callTool: (params) => mcp.request({ method: "tools/call", params }, TOOL_RESULT, options),
   });
   try {
     await mcp.connect(transport, options);
@@ -109,11 +122,16 @@ export async function callPaidMcpTool(
     if (error instanceof PaymentError) throw paymentToolError(error, deadline) ?? error;
     if (error instanceof SellerFetchError || error instanceof ToolError) throw error;
     // Before any payment: whatever failed after one is a `PaymentError`.
+    if (error instanceof StreamableHTTPError && error.code === 404) {
+      throw new ToolError("resource_not_found", "The seller has no MCP server at this URL.");
+    }
     throw new ToolError(
       "upstream_error",
       deadline.aborted
         ? "The time limit passed before a payment was sent; nothing was sent."
-        : "The seller's MCP server did not answer the call.",
+        : error instanceof McpError
+          ? "The seller's MCP server answered the call with an error."
+          : "The seller's MCP server did not answer the call.",
       String(error),
     );
   } finally {

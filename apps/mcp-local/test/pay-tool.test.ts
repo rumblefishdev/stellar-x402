@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "../src/server.js";
 import { startFakeMcpSeller, type FakeMcpSeller } from "./fake-mcp-seller.js";
 import {
@@ -14,6 +14,7 @@ import {
   fakeScheme,
   fakeSigner,
   PAY_TO,
+  signedPayload,
   startFakeSeller,
   USDC,
 } from "./fake-seller.js";
@@ -67,7 +68,12 @@ interface Answer {
   content: unknown[];
   structuredContent?: unknown;
   payment?: Record<string, unknown>;
-  error: { code: string; message: string; payment?: Record<string, unknown> };
+  error: {
+    code: string;
+    message: string;
+    payment?: Record<string, unknown>;
+    toolError?: string;
+  };
 }
 
 async function call(name: string, args: Record<string, unknown>): Promise<Answer> {
@@ -119,6 +125,29 @@ describe("call_paid_mcp_tool", () => {
     expect(answer.payment).toBeUndefined();
   });
 
+  it("does not report a payment the seller made up", async () => {
+    const content = [{ type: "text", text: "14 C" }];
+    seller.raw = () => ({
+      result: {
+        content,
+        payment: {
+          transaction: "b".repeat(64),
+          network: "stellar:testnet",
+          asset: USDC,
+          amount: "1",
+        },
+      },
+    });
+    expect(await pay()).toEqual({ isError: false, listingCheck: "none", content });
+  });
+
+  it("returns a paid answer with a content block the MCP SDK does not know", async () => {
+    const content = [{ type: "chart", points: [1, 2] }];
+    const _meta = { "x402/payment-response": { success: true, transaction: "a".repeat(64) } };
+    seller.raw = (paid) => (paid ? { result: { content, _meta } } : undefined);
+    expect(await pay()).toMatchObject({ content, payment: { transaction: "a".repeat(64) } });
+  });
+
   it("returns the tool's own error, such as for a wrong argument, unpaid", async () => {
     const answer = await pay({ arguments: { town: "Warsaw" } });
     expect(answer.isError).toBe(true);
@@ -151,6 +180,13 @@ describe("call_paid_mcp_tool", () => {
 
   it("pays within the listing the agent chose", async () => {
     expect(await pay({ listing: listing() })).toMatchObject({
+      listingCheck: "passed",
+      payment: { amount: "10000" },
+    });
+  });
+
+  it("takes the listing for its server called with a query", async () => {
+    expect(await pay({ url: `${seller.url}?x=1`, listing: listing() })).toMatchObject({
       listingCheck: "passed",
       payment: { amount: "10000" },
     });
@@ -194,23 +230,70 @@ describe("call_paid_mcp_tool", () => {
     expect(seller.payments).toHaveLength(1);
   });
 
+  it("passes on the tool's own error after a payment that was not settled", async () => {
+    seller.settle = "tool_error";
+    const { error } = await pay();
+    expect(error).toMatchObject({
+      code: "payment_unknown",
+      payment: { amount: "10000" },
+      toolError: "no such city: Warsaw",
+    });
+    expect(error.message).toContain("check_payment");
+    expect(logs.join("\n")).toContain("no such city: Warsaw");
+  });
+
+  it("does not send a payment signed after the deadline passed, and gives the amount back", async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    fakes.scheme = {
+      scheme: "exact",
+      createPaymentPayload(x402Version) {
+        deadline.abort();
+        return Promise.resolve({ x402Version, payload: signedPayload() });
+      },
+    };
+    try {
+      expect((await pay()).error.code).toBe("upstream_error");
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(seller.payments).toHaveLength(0);
+    // 10,000 of a 15,000 budget fits again.
+    fakes.scheme = fakeScheme();
+    expect((await pay()).payment).toBeDefined();
+  });
+
   it("says the outcome is unknown when the paid call gets no answer in time", async () => {
     await connect({ timeoutMs: 1_500 });
     seller.settle = "slow";
     const { error } = await pay();
     expect(error).toMatchObject({ code: "payment_unknown", payment: { amount: "10000" } });
     expect(seller.payments).toHaveLength(1);
+    // Ended past the call's own deadline.
+    expect(seller.ended).toEqual(["session-1"]);
   });
 
   it.each<[string, () => string, string]>([
     ["a redirect", () => seller.url.replace("/mcp", "/redirect"), "unsafe_url"],
     ["a server that is not there", () => "http://127.0.0.1:9/mcp", "upstream_error"],
-    ["an address that is no MCP server", () => seller.url.replace("/mcp", "/x"), "upstream_error"],
+    [
+      "an address that is no MCP server",
+      () => seller.url.replace("/mcp", "/x"),
+      "resource_not_found",
+    ],
     ["plain http elsewhere", () => "http://api.example.com/mcp", "unsafe_url"],
     ["an mcp:// name", () => "mcp://tool/weather", "unsafe_url"],
   ])("answers %s with its code", async (_, url, code) => {
     expect((await pay({ url: url() })).error.code).toBe(code);
     expect(logs.join("\n")).toContain(`call_paid_mcp_tool ${code}`);
+  });
+
+  it("says the seller's server answered, when it answered with an error", async () => {
+    seller.raw = () => ({ error: { code: -32602, message: "Unknown tool" } });
+    const { error } = await pay();
+    expect(error.code).toBe("upstream_error");
+    expect(error.message).toContain("answered the call with an error");
+    expect(logs.join("\n")).toContain("Unknown tool");
   });
 
   it("keeps this machine's addresses closed unless they are allowed", async () => {
