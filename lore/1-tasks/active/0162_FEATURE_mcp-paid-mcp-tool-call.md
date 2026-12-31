@@ -109,7 +109,7 @@ search result of type `mcp` is as usable as an HTTP one.
   `callTool`. The signing both share moved from `fetch.ts` to `pay.ts`.
 - `call_paid_mcp_tool` in `apps/mcp-local/src/pay-tool.ts`: Streamable HTTP through the guarded
   fetch, one deadline, the daily budget of `call_paid_http`, and `quotedToolOffers` for the listing.
-- Tests: 19 in the SDK, 24 in the MCP server. Testnet, 2026-12-23 (`pnpm mcp:e2e`, E-29): a tool sold
+- Tests: 22 in the SDK, 30 in the MCP server. Testnet, 2026-12-23 (`pnpm mcp:e2e`, E-29): a tool sold
   with upstream's `@x402/mcp` wrapper was paid (`9d9238df…`), cataloged by our facilitator, and paid
   again with its catalog item as the listing (`95536772…`); a third call was `over_budget`.
 
@@ -126,5 +126,10 @@ search result of type `mcp` is as usable as an HTTP one.
    makes one payment per `startCall`, so a caller can't get it wrong.
 3. **The SDK takes a `callTool` function** and depends on no MCP library.
 4. **A tool's own error is a result with `isError: true`**, not an error code: its text tells the
-   agent which argument was wrong. `call_paid_http` drops an error answer's body.
+   agent which argument was wrong. `call_paid_http` drops an error answer's body. After a payment
+   that was not settled, as upstream's wrapper does when the tool fails, it is `payment_unknown`, and
+   the text comes in the error's `toolError` (review of #431): the seller still holds a valid payment.
 5. **`get_resource` still previews HTTP only.** The limits and the listing hold an MCP tool's price.
+6. **The MCP server reads a tool's answer with its own loose schema** (review of #431). The MCP SDK's
+   refuses a content block it doesn't know, which lost an answer already paid for. Fields it doesn't
+   name are dropped; the SDK also drops a `payment` the seller put in an unpaid answer.
