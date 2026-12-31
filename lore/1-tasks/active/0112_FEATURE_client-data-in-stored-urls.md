@@ -187,8 +187,8 @@ before the first outside seller's key works on mainnet.
    passes its own schema, as a new one does.
 10. **The clearing merges before the lawyer's answer.** Testnet needs nothing kept, and mainnet has
     only our own payment (0171). This task has to be deployed before the first outside seller's key
-    works on mainnet. 0191 was to hold that gate and closed on 2026-12-29 without it; 0196, which
-    brings the sellers, is proposed as its place.
+    works on mainnet. 0196, which brings the sellers, holds that gate; 0191, planned for it, closed
+    on 2026-12-29.
 11. **A `prune-failed` alarm** (not in the plan): without it a failing clear was silent.
 12. **The migration rewrites the catalog in one UPDATE, before it touches `settlements`.** As two
     UPDATEs after the `ALTER`, it took about 0.45 s at 1,553 listings and hit the 1.5 s transaction
