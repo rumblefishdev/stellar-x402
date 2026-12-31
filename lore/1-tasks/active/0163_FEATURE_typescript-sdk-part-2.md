@@ -6,7 +6,7 @@ status: active
 owner: akot
 milestone: 3
 related_adr: ["0001"]
-related_tasks: ["0102", "0162", "0075", "0041", "0015", "0034", "0140"]
+related_tasks: ["0102", "0162", "0075", "0041", "0015", "0034", "0140", "0217"]
 tags: [sdk, typescript, priority-medium, effort-medium, dev-tools]
 links:
   - ../archive/0102_FEATURE_sdk-helpers-from-the-rfp/notes/R-sdk-helper-survey.md
@@ -22,6 +22,12 @@ history:
     who: akot
     note: >
       Started with `validateListing`. The open choices are decided, see "Decisions".
+  - date: "2026-12-31"
+    status: active
+    who: akot
+    note: >
+      The `upto` helpers move to 0217, as decision 4 allows while 0015 is late. This task ends at the
+      npm release.
 ---
 
 # TypeScript SDK, part 2: validateListing, the buyer's core, upto and npm
@@ -72,8 +78,7 @@ proposal describes is complete.
   is stricter, so it can refuse terms that a payment accepts, as the tool's description says. The
   SDK reads the terms in one place, and both tools use it. Before the npm release: it adds to what
   the SDK exports.
-- **`upto` helpers**, seller and buyer, once the facilitator settles `upto` (0015) and upstream
-  has the scheme (0034). If either is late, this item waits and the rest ships.
+- **`upto` helpers**, seller and buyer: moved to 0217 (2026-12-31).
 - **Publish to npm**: the `@stellar-x402` scope's owner, the version policy, a release step in CI,
   and what the guide (0075) tells a developer to install. With the Rust crate's release (0140).
 
