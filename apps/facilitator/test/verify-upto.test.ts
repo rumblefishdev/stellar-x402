@@ -985,12 +985,16 @@ describe("createChecker's dispatch", () => {
     const rpc = { getLedgerEntries: vi.fn(async () => ({ entries: [], latestLedger: CURRENT })) };
     return {
       network,
-      upstream: { verify: vi.fn(async () => ({ isValid: false, invalidReason: "upstream" })) },
+      upstream: {
+        verify: vi.fn(async () => ({
+          answer: { isValid: false, invalidReason: "upstream" },
+          currentLedger: CURRENT,
+        })),
+      },
       facilitator,
       channels: [channel],
       minValidityLedgers: 12,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       metrics: memoryMetrics().for({ network }),

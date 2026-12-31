@@ -16,7 +16,8 @@ import { openBaoSigner } from "../src/adapters/openbao-signer.js";
 import { parseConfig, type Config, type Env } from "../src/config.js";
 import { jsonLogger, rpcEndpointName } from "../src/logger.js";
 import { LINK_VERIFIER } from "../src/links/c-proof.js";
-import { buildChecks, buildRpc, buildSettlement, compose } from "../src/main.js";
+import { buildChecks, buildSettlement, compose } from "../src/main.js";
+import { buildRpc } from "../src/rpc.js";
 import { prometheusMetrics, type MetricIssue } from "../src/adapters/prometheus-metrics.js";
 import { memoryMetrics, type ProcessMetrics } from "../src/metrics.js";
 import type { LeaseFence, SettlementStore, SpendScope } from "../src/ports/index.js";
@@ -264,36 +265,37 @@ describe("main()'s /settle wiring, with a hung RPC_URLS[0]", () => {
   const RPC_URLS = "https://rpc-a.example,https://rpc-b.example";
   const rpc = (i: number) => rpcEndpointName(RPC_URLS.split(",")[i]!, i);
   /** `RPC_URLS[0]` accepts the call and never answers; `RPC_URLS[1]` answers. */
-  const hungFirst = (timeoutMs: number): UpstreamSeams => ({
+  const hungFirst: UpstreamSeams = {
     makeScheme: (_signer, options) => ({
       verify: () =>
         options.rpcConfig?.url === "https://rpc-a.example"
           ? new Promise(() => {})
           : Promise.resolve({ isValid: true, payer }),
     }),
-    timeoutMs,
-  });
+  };
 
-  it("settles through RPC_URLS[1] once RPC_URLS[0]'s own timeout ends, and logs the switch", async () => {
-    const { settle, fake, upstreamLogger } = setup({ RPC_URLS }, hungFirst(50));
+  it("settles through RPC_URLS[1] while RPC_URLS[0] still hangs, and logs the switch", async () => {
+    const { settle, fake, upstreamLogger } = setup({ RPC_URLS }, hungFirst);
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: true, payer });
     expect(fake.sent).toHaveLength(1);
     expect(upstreamLogger.warn).toHaveBeenCalledWith(
       "rpc_failover",
-      expect.objectContaining({ from: rpc(0), to: rpc(1), reason: "timeout" }),
+      expect.objectContaining({ from: rpc(0), to: rpc(1), reason: "slow" }),
     );
   });
 
-  it("answers the retryable timeout and sends nothing when the budget ends before the failover", async () => {
-    // RPC_URLS[0]'s 2 s outlasts the 1 s budget, as 31 s of failover over three URLs outlasts 30 s.
-    const { settle, fake } = setup({ RPC_URLS, SETTLE_BUDGET_MS: "1000" }, hungFirst(2_000));
+  it("answers the retryable timeout and sends nothing when the budget ends before any RPC answers", async () => {
+    const { settle, fake } = setup(
+      { RPC_URLS, SETTLE_BUDGET_MS: "1000" },
+      { makeScheme: () => ({ verify: () => new Promise(() => {}) }), timeoutMs: 2_000 },
+    );
     const started = Date.now();
     const { response } = await settle(payload(fake.ledger + 30), requirements);
     expect(response).toMatchObject({ success: false, errorReason: SETTLE_REASONS.timeout });
     expect(fake.sent).toHaveLength(0);
     // About the 1 s budget, not a hang: 2 s over it is room for a loaded machine, not a measure.
-    // The timeout above already shows the budget ended before the failover.
+    // The timeout above already shows the budget ended first.
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
@@ -396,6 +398,27 @@ describe("main()'s /settle wiring, with the real pool", () => {
     expect(fake.sent.map((tx) => Buffer.from(tx.hash()).toString("hex"))).toContain(
       response.transaction,
     );
+  });
+
+  it("logs a channel's number that someone else used, and settles with the next one", async () => {
+    const { settle, fake, lines } = setup();
+    await settle(payload(fake.ledger + 30), requirements);
+    const refusedNumber = fake.sequences.get(channel)! + 1n;
+    fake.sequences.set(channel, 5000n);
+    const pay = payload(fake.ledger + 30, undefined, "8");
+    expect((await settle(pay, requirements)).response).toMatchObject({ success: true });
+    const refused = lines.map((line) => JSON.parse(line) as { event: string });
+    expect(refused.filter(({ event }) => event === "channel_sequence_refused")).toMatchObject([
+      {
+        level: "warn",
+        network: "stellar:testnet",
+        channel,
+        transaction: Buffer.from(fake.sent[1]!.hash()).toString("hex"),
+        rpc: expect.stringMatching(/^RPC_URLS\[0\]#/),
+        sequence: refusedNumber.toString(),
+        accountSequence: "5000",
+      },
+    ]);
   });
 
   it("stores why an included settlement failed, from the pool's result", async () => {

@@ -302,7 +302,7 @@ secrets:
   database-url.pubnet:
     file: ${SECRETS_DIR:-/run/x402/pubnet}/database-url.pubnet
   # Not a credential: the RPC URL list, kept beside this file as testnet's is (0117, ADR 0011).
-  # One public URL per line, each ending with a comma; its order is the priority.
+  # One public URL per line, each ending with a comma; calls start on the first one.
   rpc-urls.pubnet:
     file: ./rpc-urls.pubnet
   approle-role-id.pubnet:

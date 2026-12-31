@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Keypair, StrKey, rpc as stellarRpc, xdr } from "@stellar/stellar-sdk";
+import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import {
   PostgresAccountPlanStore,
   apiKeyHash,
@@ -42,13 +42,14 @@ import type { Config } from "./config.js";
 import type { AppDeps } from "./http/app.js";
 import { requiresApiKey } from "./http/api-key.js";
 import { supportedResponse } from "./http/supported.js";
-import { captureConsoleError, jsonLogger, rpcEndpointName, type Logger } from "./logger.js";
+import { captureConsoleError, jsonLogger, type Logger } from "./logger.js";
 import { memoryMetrics, type NetworkMetrics, type ProcessMetrics } from "./metrics.js";
 import type { LeaseFence, SettlementStore } from "./ports/index.js";
 import { createPruner } from "./pruner.js";
 import { checkCProof, linkVerifierFor, type CProofDeps } from "./links/c-proof.js";
 import { createVerifierTtlWatch, instanceKey } from "./links/verifier-ttl.js";
 import type { LinkDeps } from "./http/links.js";
+import { buildRpc } from "./rpc.js";
 import { createRpcStallTracker, type RpcStallTracker } from "./rpc-stall.js";
 import { createProxyTtl, type ProxyTtlReader } from "./settlement/proxy-ttl.js";
 import { checkChannels } from "./settlement/channel-check.js";
@@ -75,12 +76,7 @@ import {
 import { createNonceLookup } from "./settlement/nonce-used.js";
 import { simulateUpto, type UptoSimulateDeps } from "./settlement/simulate-upto.js";
 import { createTrustlineLookup } from "./settlement/trustline.js";
-import {
-  UPSTREAM_TIMEOUT_MS,
-  buildUpstream,
-  failureReason,
-  type UpstreamSeams,
-} from "./settlement/upstream.js";
+import { UPSTREAM_TIMEOUT_MS, buildUpstream, type UpstreamSeams } from "./settlement/upstream.js";
 import { createAssetKinds, type AssetKinds } from "./spend/asset-kinds.js";
 import { BALANCE_STALE_ALARM_MS, createBalanceFloor } from "./spend/balance-floor.js";
 import { longestSpendWindowMs } from "./spend/limits.js";
@@ -105,54 +101,8 @@ import {
   type UptoVerifyDeps,
 } from "./settlement/verify-upto.js";
 
-/** How often the shared `FallbackRpc` probes `RPC_URLS[0]` while calls are off it (AD-3). */
-export const PRIMARY_PROBE_INTERVAL_MS = 60_000;
-
-/** How many ledgers `RPC_URLS[0]` may trail the active URL by when calls return to it (AD-3). */
-export const FAILBACK_MAX_LAG_LEDGERS = 2;
-
 /** The statement timeout of the public listings' pool, against the other pools' 10 s. */
 export const DISCOVERY_STATEMENT_TIMEOUT_MS = 2_000;
-
-/**
- * The one RPC client over `RPC_URLS` (AD-3): the pool and the AD-22 ledger read go through it, and
- * upstream verify shares its active URL ({@link buildUpstream}), so one outage moves them all
- * once. Each URL is named `RPC_URLS[i]#<fingerprint>` (ADR 0011); a call
- * gives up on a URL after `UPSTREAM_TIMEOUT_MS`, and calls return to `RPC_URLS[0]` after a probe
- * every `PRIMARY_PROBE_INTERVAL_MS` finds it within `FAILBACK_MAX_LAG_LEDGERS`. Logs, each with
- * `component: "rpc"` and the network: `rpc_failover` (warn) on a switch, with `by`, the method or
- * caller that saw the failure; `rpc_failback` (info) on the return; `rpc_probe_failed` (warn).
- * `makeRpc` and `timeoutMs` are test seams: the client of one URL, and how long a call may take on
- * it.
- */
-export function buildRpc(
-  config: Config,
-  logger: Pick<Logger, "warn" | "info">,
-  makeRpc: (url: string) => SorobanRpc = (url) =>
-    new stellarRpc.Server(url, { allowHttp: url.startsWith("http:") }),
-  timeoutMs = UPSTREAM_TIMEOUT_MS,
-): FallbackRpc {
-  const fields = { component: "rpc", network: config.network };
-  return new FallbackRpc(
-    config.rpcUrls.map((url, i) => ({ name: rpcEndpointName(url, i), rpc: makeRpc(url) })),
-    {
-      timeoutMs,
-      failback: { intervalMs: PRIMARY_PROBE_INTERVAL_MS, maxLagLedgers: FAILBACK_MAX_LAG_LEDGERS },
-      onSwitch: (from, to, error, by) =>
-        logger.warn("rpc_failover", { ...fields, by, from, to, reason: failureReason({ error }) }),
-      onFailback: (from, to, lagLedgers) =>
-        logger.info("rpc_failback", { ...fields, from, to, lagLedgers }),
-      onProbeFailed: (rpc, failure) =>
-        logger.warn("rpc_probe_failed", {
-          ...fields,
-          rpc,
-          ...("lagLedgers" in failure
-            ? { reason: "lagging", lagLedgers: failure.lagLedgers }
-            : { reason: failureReason(failure) }),
-        }),
-    },
-  );
-}
 
 /**
  * Upstream's signer for `ExactStellarScheme`, which `/verify` uses only for the facilitator's
@@ -176,7 +126,7 @@ export function buildChecks(
   config: Config,
   rpc: Pick<
     FallbackRpc,
-    "getLatestLedger" | "begin" | "markFailed" | "simulateTransaction" | "getLedgerEntries"
+    "getLatestLedger" | "firstAnswer" | "freshLedger" | "simulateTransaction" | "getLedgerEntries"
   >,
   fees: FeeSettings,
   logger: Pick<Logger, "warn" | "info">,
@@ -199,12 +149,11 @@ export function buildChecks(
   });
   return {
     network: config.network,
-    ...buildUpstream(config, fees, logger, facilitator, rpc, seams),
+    upstream: buildUpstream(config, fees, logger, facilitator, rpc, seams),
     facilitator: facilitator.address,
     channels: config.channels,
     minValidityLedgers: config.settlement.minValidityLedgers,
     maxValidityLedgers: config.settlement.maxValidityLedgers,
-    latestLedger: async () => (await rpc.getLatestLedger()).sequence,
     missingTrustline: createTrustlineLookup(rpc, config.network, logger),
     nonceUsed: createNonceLookup(rpc, config.network, logger),
     metrics,
@@ -239,8 +188,8 @@ export function linkContracts(
     verifier,
     latestLedger: async () => (await rpc.getLatestLedger()).sequence,
     check: async (proof) => {
-      // The endpoint calls are on once the simulation answered: the one that answered, unless
-      // another call moved them in that instant. The logger names it by its place in RPC_URLS.
+      // The endpoint calls start on once the simulation answered: the one that answered, unless
+      // another call moved them meanwhile. The logger names it by its place in RPC_URLS.
       let endpoint: string | undefined;
       const outcome = await checkCProof(proof, {
         ...deps,
@@ -425,6 +374,17 @@ export function buildSettlement(
           ? { type: event.type, status: event.result.status }
           : { type: event.type },
       );
+      if (event.type === "sequence-resync") {
+        // A transaction we don't know of used the channel's number, maybe with a stolen key.
+        logger.warn("channel_sequence_refused", {
+          network,
+          channel: event.channel,
+          transaction: event.hash,
+          rpc: event.rpc,
+          sequence: event.sequence.toString(),
+          accountSequence: event.accountSequence.toString(),
+        });
+      }
       if (event.type === "resolved") {
         logger.info("settlement_resolved", {
           network,
@@ -454,7 +414,7 @@ export function buildSettlement(
     ...uptoSettlement(config, deps.checks, deps),
     settleTimeoutMs: config.settlement.settleTimeoutMs,
     budgetMs: config.settlement.settleBudgetMs,
-    latestLedger: deps.checks.latestLedger,
+    latestLedger: async () => (await deps.rpc.getLatestLedger()).sequence,
     nonceUsed: deps.checks.nonceUsed,
     records,
     lease: deps.lease,
@@ -547,7 +507,7 @@ export function compose(
   // The model's health whether anyone searches or not (ADR 0014): each run of the vectors' loop
   // asks it, every 30 s at least. The model serves every network.
   root.registerGauge("search_model_up", () => ({ value: vectors.up() }));
-  // One client for every RPC_URLS read and send, whose active URL upstream verify shares (AD-3).
+  // One client for every RPC_URLS read, send and upstream verify (AD-3).
   // A test's `rpc` serves every URL.
   const rpc = buildRpc(config, logger, opts.rpc && (() => opts.rpc!));
   // Cataloging plugs into `/settle` through `extensionResponses` and `onSuccess` (AD-8). The
@@ -567,17 +527,14 @@ export function compose(
       limits: { timeoutMs: SELLER_TIMEOUT_MS, allowInsecureLocal: config.catalog.listLocal },
     }),
   });
-  // 1 while calls are off `RPC_URLS[0]` (0027 AD-5). `active` is a plain read; `begin()` could
-  // start a probe. The label is the endpoint's name, as `buildRpc` names it, never its URL.
-  const primary = rpcEndpointName(config.rpcUrls[0]!, 0);
-  metrics.registerGauge("rpc_on_fallback", () => {
-    const active = rpc.active;
-    return { value: active === primary ? 0 : 1, labels: { rpc: active } };
-  });
-  // The time since the ledger sequence last changed, on the client settlement uses (0027 AD-5).
-  // The poll's own reads may move `active`; that is what settlement would see.
-  const rpcStall = createRpcStallTracker({ rpc, now: Date.now });
+  // Every RPC_URLS entry's latest ledger, for `ready` and two gauges (0027 AD-5, 0049).
+  const rpcStall = createRpcStallTracker({ rpc, network: config.network, logger, now: Date.now });
   metrics.registerGauge("rpc_stalled_seconds", () => ({ value: rpcStall.stalledSeconds() }));
+  // No sample before the first check, rather than a 0 that reads as every RPC up.
+  metrics.registerGauge("rpc_endpoints_down", () => {
+    const value = rpcStall.endpointsDown();
+    return value === undefined ? undefined : { value };
+  });
   // One fee configuration: `/verify` and `/settle` check with it, and the pool pays with it, so
   // they share one ceiling and one bid (AD-10).
   const fees = feeSettings(config.fees);
@@ -704,7 +661,7 @@ export function compose(
           network: config.network,
           store: stores.settlements,
           logger,
-          latestLedger: checks.latestLedger,
+          latestLedger: async () => (await rpc.getLatestLedger()).sequence,
         }),
         { policy, logger, metrics },
       ),
@@ -713,6 +670,7 @@ export function compose(
       supported: supportedResponse(config.network, checks.facilitator),
       reconciliation,
       lease,
+      rpcAnswering: rpcStall.answering,
       floor,
       drain,
       signerState: signer.state,
@@ -759,10 +717,10 @@ export async function main(
   /** `/metrics`'s listener, for the catch: a start that failed closes it. */
   let metricsServer: Server | undefined;
   try {
-    // stellar-sdk's RPC and Horizon clients use the global fetch with no timeout of their own, and
-    // an upstream call cut off by its deadline can't be cancelled. undici's defaults would hold its
-    // socket for 300 s; these end it after 10 s without headers or body data. Process-wide: any
-    // other `fetch` in this process gets the same bounds (the facilitator makes no other).
+    // stellar-sdk's RPC client uses the global fetch with no timeout of its own, and an upstream
+    // call cut off by its deadline can't be cancelled. undici's defaults would hold its socket for
+    // 300 s; these end it after 10 s without headers or body data. Process-wide: any other `fetch`
+    // in this process gets the same bounds (the facilitator makes no other).
     setGlobalDispatcher(
       new Agent({ headersTimeout: UPSTREAM_TIMEOUT_MS, bodyTimeout: UPSTREAM_TIMEOUT_MS }),
     );

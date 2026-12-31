@@ -659,6 +659,8 @@ describe("maxLedger", () => {
     // The network includes it only in maxLedger.
     const close = fake.getLatestLedger.bind(fake);
     fake.getLatestLedger = async () => {
+      // A ledger closes only once the reads and sends of the last one are done, as 5 s would.
+      await new Promise((resolve) => setImmediate(resolve));
       fake.stalled = fake.ledger + 1 < maxLedger;
       return close();
     };

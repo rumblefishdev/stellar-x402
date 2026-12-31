@@ -15,6 +15,8 @@ type SendScript =
   | "TRY_AGAIN_LATER"
   | "ERROR_INSUFFICIENT_FEE"
   | "ERROR_TOO_LATE"
+  /** Refused by an RPC that hasn't seen the channel's last transaction yet. */
+  | "ERROR_BAD_SEQ"
   | "THROW"
   /** Accepts the transaction, then loses the reply (the caller sees an error). */
   | "ACCEPT_THEN_THROW";
@@ -27,7 +29,8 @@ type StatusScript = "THROW";
  * An in-memory stand-in for Soroban RPC with the rules the submitter depends on:
  * - a transaction's sequence must be the source account's sequence + 1 (else `txBadSeq`);
  * - at most one pending transaction per source account (else `TRY_AGAIN_LATER`);
- * - resending a queued transaction gives `DUPLICATE`, an applied one `txBadSeq`;
+ * - resending a queued transaction gives `DUPLICATE`, an applied one `TRY_AGAIN_LATER` for ten
+ *   ledgers, then `txBadSeq` (stellar-core bans an applied hash: `TransactionQueue::removeApplied`);
  * - a send after the transaction's time bound or ledger bound gives `txTooLate` (checked before
  *   the sequence);
  * - each `getLatestLedger` call closes one ledger, which includes every pending transaction
@@ -35,7 +38,8 @@ type StatusScript = "THROW";
  */
 export class FakeRpc implements SorobanRpc {
   ledger = 100;
-  closeTime = 1_000_000;
+  /** From the present on: `FallbackRpc` can refuse an old latest ledger (0049). */
+  closeTime = Math.floor(Date.now() / 1000);
   readonly ledgerSeconds = 5;
   readonly sequences = new Map<string, bigint>();
   /** Each account's balance in stroops, where it isn't `accountEntry`'s default. */
@@ -139,9 +143,11 @@ export class FakeRpc implements SorobanRpc {
       return { ...base, status: "ERROR", errorResult: result("txInsufficientFee") };
     if (script === "ERROR_TOO_LATE")
       return { ...base, status: "ERROR", errorResult: result("txTooLate") };
-    // Still queued: DUPLICATE. Already applied: its sequence is used up, so txBadSeq, as on
-    // the real network.
+    if (script === "ERROR_BAD_SEQ")
+      return { ...base, status: "ERROR", errorResult: result("txBadSeq") };
     if (this.pending.has(hash)) return { ...base, status: "DUPLICATE" };
+    const applied = this.done.get(hash);
+    if (applied && this.ledger - applied.ledger < 10) return { ...base, status: "TRY_AGAIN_LATER" };
     const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
     const maxTime = Number(inner.timeBounds?.maxTime ?? 0);
     // Exclusive, as on the network: the transaction can land only in ledgers below it.
@@ -224,7 +230,7 @@ export class FakeRpc implements SorobanRpc {
 }
 
 /** A transaction result with the given code; `inner` wraps it as a failed fee bump. */
-function result(code: string, inner = false): xdr.TransactionResult {
+export function result(code: string, inner = false): xdr.TransactionResult {
   const fee = xdr.Int64.fromString("41000");
   const make = (c: string) =>
     (

@@ -25,12 +25,14 @@ import type { PaymentPayload, PaymentRequirements } from "@x402/core/types";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
 import { rpcEndpointName } from "../src/logger.js";
-import { buildChecks, buildRpc, buildVerifier, settleCheck } from "../src/main.js";
+import { buildChecks, buildVerifier, settleCheck } from "../src/main.js";
+import { buildRpc } from "../src/rpc.js";
 import { memoryMetrics } from "../src/metrics.js";
 import { feeSettings } from "../src/settlement/fees.js";
 import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import { createVerifier, type VerifyTrace } from "../src/settlement/verify.js";
 import { signerEnv } from "./fake-openbao.js";
+import { health, latestLedger as freshLedger } from "./rpc-stub.js";
 import realTrustlineMissing from "./fixtures/trustline-missing.json" with { type: "json" };
 
 const MAX_FEE = 250_000;
@@ -59,7 +61,8 @@ function simulation() {
 }
 
 /**
- * Answers upstream's `simulateTransaction`; upstream makes no other RPC call before its fee check.
+ * Answers upstream's `simulateTransaction`; upstream makes no other RPC call before its fee check,
+ * and ours reads the latest ledger before upstream (0049).
  */
 let server: Server;
 let rpcUrl: string;
@@ -81,6 +84,8 @@ beforeAll(async () => {
       res.setHeader("content-type", "application/json");
       const { events, error, instance, latestLedger: ledger } = realTrustlineMissing;
       const answers: Record<string, unknown> = {
+        getLatestLedger: freshLedger(),
+        getHealth: health(),
         simulateTransaction: trustlineMissing
           ? { id: "1", latestLedger: ledger, events, error }
           : simulation(),
@@ -141,7 +146,10 @@ const poolRpc = {
     entries: [{ val: { type: "account", account: { seqNum: 1000n } } }],
   }),
   getLatestLedger: async () =>
-    ({ sequence: ++latestLedger }) as unknown as rpc.Api.GetLatestLedgerResponse,
+    ({
+      sequence: ++latestLedger,
+      closeTime: String(Date.now() / 1000),
+    }) as unknown as rpc.Api.GetLatestLedgerResponse,
   simulateTransaction: async () => rpc.parseRawSimulation(simulation()),
 } as unknown as SorobanRpc;
 
@@ -303,7 +311,7 @@ describe("real upstream refusing a payment with no trustline (0078)", () => {
 });
 
 describe("real upstream with a down first RPC URL (AD-3)", () => {
-  it("answers from the second URL, and leaves the shared client on the first (decision 22)", async () => {
+  it("answers from the second URL, and moves every call there", async () => {
     const config = parseConfig({
       ...signerEnv(facilitator.publicKey()),
       DATABASE_URL: "postgres://db.internal/x402",
@@ -334,9 +342,12 @@ describe("real upstream with a down first RPC URL (AD-3)", () => {
       invalidReason: "invalid_exact_stellar_payload_no_transfer_events",
     });
     expect(trace).toEqual({ rpc: rpc(1) });
-    // Upstream answers a refused connection with unexpected_verify_error, which moves nothing.
-    expect(logger.warn).not.toHaveBeenCalled();
-    expect(shared.active).toBe(rpc(0));
+    // Upstream answers a refused connection with unexpected_verify_error, which is no verdict.
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      "rpc_failover",
+      expect.objectContaining({ by: "verify", reason: "unexpected_verify_error" }),
+    );
+    expect(shared.active).toBe(rpc(1));
   });
 });
 

@@ -8,7 +8,7 @@
 //   label that is no dim still decides whether the line counts (`spend_budget_nearing_total`'s
 //   `budget`, as `seriesDims` says).
 // - A field with closed values in the catalog's `fieldValues` is a label too, after the dims; any
-//   other field stays in the app line (0139 step 4). `rpc` is written as its `RPC_URLS` index.
+//   other field stays in the app line (0139 step 4).
 // - Every counter starts at 0 for every closed label value, so a missing series is a fault.
 // - Gauges are read at scrape time; each series has `<name>_last_read_timestamp_seconds`, which
 //   stops moving when its read fails or has no value.
@@ -67,9 +67,6 @@ export function labelKeys(def: MetricDef): string[] {
 /** A label's closed values: a dim's `values` or a field's `fieldValues`; none for an open dim. */
 const closedValues = (def: MetricDef, key: string) => def.values?.[key] ?? def.fieldValues?.[key];
 
-// ponytail: the one label rewritten here; main.ts could pass the index itself.
-const RPC_INDEX = /^RPC_URLS\[(\d+)\]#/;
-
 /**
  * Whether the line counts: some set's `when`, on the labels that are no dim of the metric, holds.
  * A `when` on a dim never filters here (the label is written instead), and a set without one holds.
@@ -126,8 +123,7 @@ export function prometheusMetrics(opts: {
     string,
     { name: string; labels: Record<string, string>; value: number }
   >();
-  /** `stamp`: the key of the series the registration last read, whose stamp it moves. */
-  const gauges: { name: string; read: GaugeRead; stamp?: string }[] = [];
+  const gauges: { name: string; read: GaugeRead }[] = [];
   /** A gauge series' last successful read, in seconds, kept when a later read fails. */
   const lastRead = new Map<string, { name: string; labels: Record<string, string>; at: number }>();
   let startedAt: number | undefined;
@@ -156,7 +152,7 @@ export function prometheusMetrics(opts: {
         out[key] = "other";
         continue;
       }
-      const s = key === "rpc" ? (RPC_INDEX.exec(String(raw))?.[1] ?? String(raw)) : String(raw);
+      const s = String(raw);
       const closed = closedValues(def, key);
       const ok =
         key === "network"
@@ -226,12 +222,7 @@ export function prometheusMetrics(opts: {
       }
       const labels = written(def, r.labels ?? {});
       samples.push({ name, labels, value });
-      // One registration reads one series. A stamp under labels it no longer reads (`rpc` before a
-      // failover) would stop moving and fire its age rule while the gauge reads fine, so it goes.
-      const key = keyOf(name, labels);
-      if (gauge.stamp !== undefined && gauge.stamp !== key) lastRead.delete(gauge.stamp);
-      gauge.stamp = key;
-      lastRead.set(key, { name, labels, at: now() / 1000 });
+      lastRead.set(keyOf(name, labels), { name, labels, at: now() / 1000 });
     }
     return samples;
   }

@@ -699,13 +699,11 @@ export const CATALOG = [
   },
   {
     namespace: FAC,
-    name: "rpc_on_fallback",
+    name: "rpc_endpoints_down",
     kind: "gauge",
-    unit: "None",
+    unit: "Count",
     scope: "network",
     sets: PLAIN,
-    fields: ["rpc"],
-    fieldValues: { rpc: ["0", "1", "2", "other"] },
   },
   {
     namespace: FAC,

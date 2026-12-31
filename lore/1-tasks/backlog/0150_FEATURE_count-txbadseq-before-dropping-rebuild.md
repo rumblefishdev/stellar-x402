@@ -37,7 +37,9 @@ the rebuild may have no case left. Measure before deciding.
   process's sends on that channel could fail with `txBadSeq` and rebuild.
 - The first deploy that ships 0090 can still see such rebuilds, as hashes stored before 0090 carry
   no channel (0090, code review D2). Count after that deploy.
-- Nothing counts `txBadSeq` today.
+- Since 0049 a `txBadSeq` on a number that was used already is counted
+  (`pool_events_total{type="sequence-resync"}`) and logged (`channel_sequence_refused`). One from an
+  RPC that is behind is neither: the same envelope goes out again.
 
 ## Implementation
 

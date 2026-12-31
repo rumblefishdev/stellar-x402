@@ -24,7 +24,7 @@ function addUptimeAlarms(f: Alarms, c: EnvironmentConfig, network: StellarNetwor
     // A missing point counts as down (decision 5): a broken probe alarms rather than going quiet.
     missing: "breaching",
     description: {
-      what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
+      what: `${network}'s facilitator was not ready to settle for ${t.uptimeFailingMinutes} minutes in a row, as the uptime probe reads ${c.uptime.url} through Cloudflare: the process is down or in a crash loop that stays down that long, it holds no lease, no RPC gives it a fresh ledger, or the tunnel or Cloudflare is failing. A deploy's usual downtime stays under this window; uptime-flapping covers a loop that comes up in between.`,
       next: `Open the URL: its body names each network's state under networks. On the server check the router, x402-router@${c.envName} (systemctl status, /var/log/x402/${c.envName}/router.log), then x402@${suffix} (/var/log/x402/${suffix}/facilitator.log, facilitator.err.log) and cloudflared.log; the probe's own log names what it read.`,
       noData:
         "A missing point counts as down, so a probe that stops publishing fires this too: the probe, its schedule or eu-central-1 may be the fault.",
@@ -123,8 +123,8 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
       comparison: ">",
       threshold: t.rpcStalledSeconds,
       description: {
-        what: `The latest ledger on ${network}, read through the facilitator's RPC, has not moved for over ${t.rpcStalledSeconds} s for 5 minutes: the active endpoint is frozen or unreachable, and verify and settle read stale state. ready does not show this.`,
-        next: "Read rpc_failover and rpc_failback in the app logs and check the endpoints in RPC_URLS by their RPC_URLS[i]#fingerprint names; fix or reorder them.",
+        what: `The latest ledger on ${network}, read through the facilitator's RPC, has not moved for over ${t.rpcStalledSeconds} s for 5 minutes: every endpoint in RPC_URLS is frozen or unreachable, or the network has stopped, and verify and settle answer rpc_unavailable. ready is 0 meanwhile, so uptime fires too.`,
+        next: "Read rpc_exhausted and rpc_failover in the app logs and check the endpoints in RPC_URLS by their RPC_URLS[i]#fingerprint names; fix or reorder them.",
         noData: FACILITATOR_SILENT,
       },
     });
@@ -139,8 +139,8 @@ export function addAvailabilityAlarms(f: Alarms, c: EnvironmentConfig): void {
       comparison: ">",
       threshold: t.balanceStaleSeconds,
       description: {
-        what: `The fee account's last good balance reading on ${network} is older than ${t.balanceStaleSeconds} s: the balance floor fails closed and settle refuses every payment with facilitator_underfunded, while ready stays 1 and the balance read off the server looks fine.`,
-        next: "Check the RPC (rpc-stalled, rpc-on-fallback) and the floor's failed reads in the app logs; a floor bound other than 300 s logs balance_stale_threshold_mismatch at startup.",
+        what: `The fee account's last good balance reading on ${network} is older than ${t.balanceStaleSeconds} s: the balance floor fails closed and settle refuses every payment with facilitator_underfunded, while ready can stay 1 and the balance read off the server looks fine.`,
+        next: "Check the RPC (rpc-stalled, rpc-endpoint-down) and the floor's failed reads in the app logs; a floor bound other than 300 s logs balance_stale_threshold_mismatch at startup.",
         noData: FACILITATOR_SILENT,
       },
     });

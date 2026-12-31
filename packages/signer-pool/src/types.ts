@@ -7,12 +7,20 @@ import type { FailureCause } from "./failure-cause.js";
  */
 export type SorobanRpc = Pick<
   rpc.Server,
-  | "getLedgerEntries"
-  | "simulateTransaction"
-  | "sendTransaction"
-  | "getTransaction"
-  | "getLatestLedger"
->;
+  "getLedgerEntries" | "simulateTransaction" | "getTransaction"
+> & {
+  /**
+   * Over several endpoints, the answer names the one that gave it, and is `uncertain` when another
+   * one failed or is still silent, so it may have taken the envelope. The send starts with the
+   * endpoint that follows `after`.
+   */
+  sendTransaction(
+    tx: Parameters<rpc.Server["sendTransaction"]>[0],
+    after?: string,
+  ): Promise<rpc.Api.SendTransactionResponse & { endpoint?: string; uncertain?: boolean }>;
+  /** The latest closed ledger, and when it closed in Unix seconds. */
+  getLatestLedger(): Promise<Pick<rpc.Api.GetLatestLedgerResponse, "sequence" | "closeTime">>;
+};
 
 /**
  * Signs whole transactions as the facilitator (SEP-43 `signTransaction` shape, the same as
@@ -64,7 +72,7 @@ export interface Attempt {
   /**
    * - `yes`: the network answered a send (accepted it, or refused it with an error);
    * - `no`: never sent, or only answered `TRY_AGAIN_LATER` (not taken);
-   * - `unknown`: a send threw and nothing answered since, so the network may have taken it.
+   * - `unknown`: an RPC failed a send or never answered it, so the network may have taken it.
    */
   sent: "yes" | "no" | "unknown";
 }

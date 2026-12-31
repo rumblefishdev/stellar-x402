@@ -975,7 +975,7 @@
             }
           },
           "503": {
-            "description": "The default network is not ready: it is starting, stopping or gives no answer. Another network may still be ready",
+            "description": "The default network is not ready: it is starting, stopping, has no working RPC or gives no answer. Another network may still be ready",
             "content": {
               "application/json": {
                 "schema": {
@@ -1504,7 +1504,7 @@
         "properties": {
           "ready": {
             "type": "boolean",
-            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+            "description": "Whether `/settle` serves: the instance may send transactions, isn't shutting down and an RPC gave it a fresh ledger.",
             "example": true
           },
           "signer": {
@@ -1537,7 +1537,7 @@
         "properties": {
           "ready": {
             "type": "boolean",
-            "description": "Whether `/settle` serves: the instance may send transactions and isn't shutting down.",
+            "description": "Whether `/settle` serves: the instance may send transactions, isn't shutting down and an RPC gave it a fresh ledger.",
             "example": true
           },
           "signer": {

@@ -456,8 +456,8 @@ Labels come from closed sets; addresses are in log lines only.
 
 - Every store is PostgreSQL, tests included. A leftover `STORE` is refused at startup.
 - `DATABASE_URL`: a `postgres://` URL, required.
-- `RPC_URLS`: the Stellar RPC servers, comma-separated, tried in order, at most 3, required on every
-  network. For a local run on testnet: `https://soroban-testnet.stellar.org`.
+- `RPC_URLS`: the Stellar RPC servers, comma-separated, at most 3, required on every network. Calls start
+  on the first one, then on the one that answered last; the next in order is asked when it is late. For a local run on testnet: `https://soroban-testnet.stellar.org`.
 - A deploy passes `DATABASE_URL` and `RPC_URLS` as files instead: `DATABASE_URL_FILE` and
   `RPC_URLS_FILE` name Compose `file:` secrets, so the values never show in `docker inspect`
   (ADR 0011). Setting a value both ways refuses to start.
@@ -528,8 +528,9 @@ default).
 
 - `GET /health` is liveness: 200 while the server is up, whatever the lease or the store. The
   container healthcheck calls it (ADR 0011).
-- Its body is `{ "ready": …, "signer": …, "listed": … }`. `ready`: the process holds the lease and
-  isn't shutting down, so `/settle` serves. `listed`: a sweep has listed the open settlement records
+- Its body is `{ "ready": …, "signer": …, "listed": … }`. `ready`: the process holds the lease,
+  isn't shutting down, and at least one RPC gave a fresh ledger in the last check, every 30 s (0049),
+  so `/settle` serves. `listed`: a sweep has listed the open settlement records
   (0019). A deploy waits for both and rolls back without them. `signer`: `unchecked`, `ok` or
   `failed`, from the check after start and each signature since (0036); only a deploy waits for it.
 - The process starts only on a schema with every migration it knows applied, and names the
@@ -839,7 +840,7 @@ unlocks one response.
 | `settle_exact_stellar_payer_busy`                    | —                       | another payment from this payer in this asset is settling; nothing was recorded for this one                                                                                                     | send the same payment again                                                                               |
 | `settle_exact_stellar_interrupted`                   | —                       | the facilitator restarted before anything was signed; nothing was or will be                                                                                                                     | repeat the same payment while `extra.retryable` (see below)                                               |
 | `settle_exact_stellar_shutting_down`                 | an earlier hash, if any | the facilitator was stopping; nothing was applied, and nothing more will be sent                                                                                                                 | repeat the same payment while `extra.retryable` (see below)                                               |
-| `settle_exact_stellar_rpc_unavailable`               | an earlier hash, if any | no RPC endpoint answered (refused, failed or timed out); in the checks, a timeout only                                                                                                           | repeat the same payment while `extra.retryable` (see below)                                               |
+| `settle_exact_stellar_rpc_unavailable`               | an earlier hash, if any | no RPC endpoint gave a good answer (refused, failed, timed out or behind), in the checks too                                                                                                     | repeat the same payment while `extra.retryable` (see below)                                               |
 | `settle_exact_stellar_no_channel_in_time`            | —                       | every channel was busy until the deadline                                                                                                                                                        | repeat the same payment while `extra.retryable` (see below)                                               |
 | `settle_exact_stellar_no_channels`                   | —                       | every channel is out of the pool                                                                                                                                                                 | repeat the same payment while `extra.retryable` (see below)                                               |
 | `settle_exact_stellar_lease_lost`                    | an earlier hash, if any | this process lost the channel lease before it sent; another process holds it, or none does                                                                                                       | repeat the same payment while `extra.retryable` (see below)                                               |

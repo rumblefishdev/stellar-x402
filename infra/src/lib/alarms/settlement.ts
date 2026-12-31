@@ -326,18 +326,18 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
       },
     });
 
-    f.level("rpc-on-fallback", {
+    f.level("rpc-endpoint-down", {
       group: "facilitator",
       network,
-      signal: { catalog: "rpc_on_fallback", dims: on },
+      signal: { catalog: "rpc_endpoints_down", dims: on },
       statistic: "Minimum",
       periodMinutes: 1,
       periods: 15,
       comparison: ">=",
       threshold: 1,
       description: {
-        what: `The facilitator's RPC on ${network} has run on a fallback endpoint for 15 minutes, every sample: a lagging fallback answers valid payments with rejections. Its OK is the recovery.`,
-        next: "Read rpc_failover in the app logs for why endpoint 0 failed, then fix it or reorder RPC_URLS.",
+        what: `At least one endpoint in RPC_URLS on ${network} has given no fresh ledger for 15 minutes, every sample: it is down, frozen or refusing us. Payments go on through the others, with fewer left if one more fails. Its OK is the recovery.`,
+        next: "Read rpc_endpoint_down in the app logs: it names the endpoint and why it failed. Replace it in RPC_URLS if it doesn't come back.",
         noData: SILENT_LEVEL,
       },
     });
@@ -345,13 +345,14 @@ export function addSettlementAlarms(f: Alarms, c: EnvironmentConfig): void {
     f.event("pool-health", {
       group: "facilitator",
       network,
+      severity: "critical",
       signal: { catalog: "pool_events_total", dims: { network, type: "sequence-resync" } },
       periodMinutes: 5,
       periods: 3,
       threshold: t.sequenceResyncCount,
       description: {
-        what: `Channels on ${network} resynced their sequence numbers ${t.sequenceResyncCount} or more times in 5 minutes: something else uses the channel accounts, or submissions keep failing.`,
-        next: "pool_events_total with type sequence-resync shows when; the log doesn't name the channels yet (task 0125), so read the channel accounts' transactions on Horizon. Make sure no other process holds the facilitator key.",
+        what: `A transaction we have no record of used a channel's sequence number on ${network}: a payment of ours that landed unseen, or something else sending from the channel accounts, maybe with a stolen facilitator key.`,
+        next: "Read channel_sequence_refused in the app logs: it names the channel, our transaction and the number. Look up the channel's transactions on Horizon. If ours is there, the payment settled: reconcile it with the payer. Treat one that the facilitator didn't send and no one explains as a theft of the key. Right after a start it can be the facilitator's own last one.",
         noData: SILENT_EVENT,
       },
     });

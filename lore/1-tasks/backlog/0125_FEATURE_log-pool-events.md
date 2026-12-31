@@ -46,7 +46,7 @@ lines' `type` field for the others). The events and their fields are `SubmitterE
 
 - In the submitter's `onEvent` in `apps/facilitator/src/main.ts`, beside the counter, log with
   `event` set to the type and the `network`:
-  - `sequence-resync` (`channel`) at `warn`;
+  - `sequence-resync` at `warn`: done in 0049, as `channel_sequence_refused`;
   - `send-retry` (`channel`, `hash`, `reason`) at `info`.
 - Keep the per-event volume in mind: `send-retry` can repeat under load, and
   `log-volume` caps the app group at 200 MB an hour. Decide whether either needs a sample or a

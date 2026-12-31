@@ -23,7 +23,7 @@ export type IsNonceUsed = (payer: string, nonce: string) => Promise<boolean>;
  * Then a front-run keeps the old reason and its advice to sign a new payment, which needs every
  * RPC URL down in that second. The same happens when the URL that answers is a few ledgers behind
  * the one where the other transaction used the nonce: it shows no entry yet. Healthy URLs agree to
- * within a ledger, and nothing here checks the answer's `latestLedger`; an accepted risk.
+ * within a ledger, and `FallbackRpc` refuses an answer over 3 ledgers behind; an accepted risk.
  *
  * With `strict`, a failed read is logged and thrown instead: for `upto` the read is the check
  * itself, so "couldn't read" must not pass as "unused". `FallbackRpc`'s `RpcUnavailableError`

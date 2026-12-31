@@ -58,13 +58,30 @@ history:
       Started with hedged reads: a read the active endpoint hasn't answered in 2 s goes to the next
       one too, and the first answer wins. Production logged 79 timeouts of the first testnet URL in
       3.5 days. The items above follow in later PRs of this task.
+  - date: "2026-12-22"
+    status: active
+    who: karolkow
+    note: >
+      Hedged reads dropped and PR #233 closed unmerged: it removed the probe, the one way off a
+      frozen fallback. Replaced by three rules that send no extra health checks (replaced on
+      2026-12-29). Mainnet's first URL hung 30 times from 2026-12-20 to 2026-12-21.
+  - date: "2026-12-29"
+    status: active
+    who: karolkow
+    note: >
+      The choice of the RPC written anew (section "How a call chooses its RPC"): the one that
+      answered last is asked first, and the next one after 0.5 s. The alarm on running on a fallback
+      became one on an RPC that is down.
 ---
 
 # Finish `FallbackRpc`'s switching: frozen endpoints, transport-only errors, URL-free `fromUrls` names, the `Attempt.sent` split
 
 ## Summary
 
-**Left to do:** leave a frozen endpoint, wrap only transport failures in `RpcUnavailableError`,
+**Done on 2026-12-29:** a frozen, hung or failing endpoint is left (section "How a call chooses its
+RPC").
+
+**Left to do:** wrap only transport failures in `RpcUnavailableError`,
 name `fromUrls`' endpoints without their URL, and split `Attempt.sent`. 0045 fixed the late
 answer and the return to the first URL; the two paragraphs below describe the problem as it was
 before 0045.
@@ -162,7 +179,66 @@ transport-only `RpcUnavailableError`, `fromUrls`' names (no longer used by `main
     `rpc_exhausted` for a request already answered. Stop it once the caller gives up, for example
     with an abort signal or a deadline passed in.
 
-## Hedged reads (2026-11-10)
+## How a call chooses its RPC (2026-12-29)
+
+Replaces the `STALE_AFTER_MS` and probe items above, and the hedged reads below.
+
+1. Only one thing is remembered: the RPC calls start on. When it is over 0.5 s late the next one is
+   asked too, and when it fails, at once. The first good answer wins, and later calls start on the
+   RPC that gave it. Nothing returns calls to the first RPC by itself. Measured from the server on
+   2026-12-28 and 2026-12-29, one payment check (latest ledger, simulation, upstream's own ledger
+   read) took 0.28 s in the median and 0.44 s at p99, over 2303 checks.
+2. A payment check reads the latest ledger and upstream's answer from the same RPC, and the expiry is
+   judged against that ledger. A ledger that closed over 15 s ago is a failed answer: healthy
+   endpoints answered with one at most 9.4 s old (210 reads of 5 URLs, 2026-12-21). Upstream's
+   `unexpected_verify_error` is a failed answer too, and calls move when another RPC then judges the
+   payment (it replaces 0045 decision 22). Any other read, simulation or send, from whichever RPC,
+   counts only when the ledger it names is at most 3 behind the newest one an RPC named in an answer to a call. That
+   costs no request.
+3. Every call gets 10 s on each RPC, as before. It matters only when all of them are silent, since
+   the next one is asked after 0.5 s. When every RPC fails the call fails with
+   `RpcUnavailableError`: the payment isn't judged and can be sent again.
+4. A send goes to one RPC, and the same envelope to the next one after 0.5 s of silence or at once
+   on a failure. It moves no calls. An RPC that failed or hasn't answered yet may have taken the
+   envelope, so a refusal or a busy answer from another one proves nothing: the pool asks by hash
+   after each new ledger until the payment lands or can't any more. stellar-core answers "busy" for
+   ten ledgers to an envelope that already landed; taken at its word, that kept a paid settlement
+   open for 61 s in a simulation, now 6 s (2026-12-30). With no such RPC a refusal is final,
+   except `txBadSeq`. A channel's number comes from its last landed transaction or from its account,
+   so it is never too high: it was used already, or the RPC is behind. The pool reads the account to
+   tell:
+   - used: a new envelope is signed with the next number, once, `channel_sequence_refused` is logged,
+     and `pool-health` fires at the first one, as `critical`;
+   - behind: the same envelope is sent again after the next ledger.
+
+   A payment that expires while its result is read by hash gets the same check, so a use while an RPC
+   was in doubt is reported too. When every RPC stays busy until the bound, the next payment on the
+   channel reports it; one that a sweep finishes after a restart doesn't (0127 watches the accounts).
+   In a simulation with 20 channels, as in production, 240 payments a minute and the second RPC 1, 2
+   or 4 s behind, this lost none of 1200 payments, with the first RPC dying or both slow in 1% or 5%
+   of calls; signing again at every `txBadSeq` lost up to 57 (2026-12-30). After each new ledger
+   without the envelope it is sent again, starting with the RPC after the one that answered last,
+   until it lands or can't any more. `random-faults.test.ts` puts random faults on two to four
+   simulated RPCs and checks that no payment lands twice, that every answer is true, and that none is
+   lost while one RPC works.
+   stellar-core drops a queued transaction after 4 ledgers and then refuses it for 10
+   (`HerderImpl.cpp:64-65`), so a resend goes to another node. On testnet, 4 envelopes sent through
+   three RPCs, twice through the first, landed once each, and 27 of 90 healthy transactions missed
+   the first new ledger, so about a third of payments are sent twice (2026-12-29).
+5. Every 30 s each RPC is asked for its latest ledger, also the ones calls don't go to, and no calls
+   move because of it. `/health` is `ready` only while at least one gave a fresh ledger. The alarm
+   `rpc-endpoint-down` fires when one or more gave none for 15 minutes. It replaces
+   `rpc-on-fallback`: with no return to the first RPC, working on another one is normal.
+6. The latest ledger is read from `getHealth`, not `getLatestLedger`: the same ledger and close time
+   without all that the ledger holds, 207 bytes against up to 2.2 MB on mainnet. From 2026-12-23 to
+   2026-12-28, 384 of mainnet's 385 switches were `getLatestLedger` (0214). `@x402/stellar` still
+   calls it itself in every `exact` verify, which is why a probe of `getHealth` brought calls back to
+   an RPC that hung there.
+7. The logged `reason` of a failed call names the HTTP status (`http:429`) or the JSON-RPC error code
+   (`rpc:-32603`), so a rate limit and a broken RPC no longer look the same; `slow` is an RPC that
+   was only late.
+
+## Hedged reads (2026-11-10, dropped on 2026-12-22)
 
 Production, 2026-11-06 19:46 to 2026-11-09 16:09 UTC: 79 `rpc_failover` events, all
 `RPC_URLS[0]` → `RPC_URLS[1]` on testnet, all `timeout`, by `getLatestLedger` (43) and
@@ -198,13 +274,23 @@ mainnet, sorobanrpc.com first: 0%; Ankr first: 3.4%.
 - [x] Given a call that began on an endpoint before another call switched away from it, when it
       answers late, then the active endpoint doesn't change and `onSwitch` isn't called (0045)
 - [x] A signer-pool test covers it, and fails with the old condition (0045)
-- [x] Given calls on a fallback, when a probe finds endpoint 0 answering within 2 ledgers, then
-      calls return to it; a probe that fails or lags keeps them on the fallback (0045)
-- [ ] Given an active endpoint whose ledger hasn't advanced for `STALE_AFTER_MS` while another
-      advances, when the pool confirms a pending transaction, then calls move to the live endpoint,
-      the switch is logged with reason `stale`, and the transaction ends `success`, `failed` or
-      `expired` from the live endpoint's answer
-- [ ] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
-      closed because of it
+- [x] Given an RPC that hangs, when a call starts on it, then the next RPC is asked after 0.5 s and
+      later calls start there (2026-12-29; replaces 0045's probe back to endpoint 0)
+- [x] Given an active endpoint whose latest ledger closed over 15 s ago, when it is read, then calls
+      move to the next endpoint and the switch is logged (2026-12-22)
+- [x] Given a frozen RPC that isn't in use, when the one in use is late or fails, then the frozen
+      one's answer to a simulation, an account read or a status check doesn't count; nor does one
+      from the RPC in use once another named a ledger over 3 newer (2026-12-29)
+- [x] A read that hangs is given up after 10 s, and a payment's expiry is judged against the ledger of
+      the RPC that checked it (2026-12-29)
+- [x] An envelope that isn't in the next ledger is sent again after each ledger, the same one, through
+      the next RPC, and never past its bound (2026-12-29)
+- [x] Given an RPC that hangs or fails on a send, then the next one gets the same envelope after 0.5 s
+      or at once, and a refusal ends the payment only when no RPC that send went to took it or may
+      have (2026-12-29)
+- [x] Given every endpoint frozen, then `GET /health` reports `ready` false and no settlement is
+      closed because of it (2026-12-29)
+- [x] Given one RPC of the list that gives no fresh ledger, then `rpc_endpoint_down` names it once and
+      `rpc_endpoints_down` counts it, also when calls don't go to it (2026-12-29)
 - [ ] No `FallbackRpc` name or log line contains an RPC URL, and each switch is logged (done for
       `main()`'s client in 0045; `fromUrls` still names by URL)

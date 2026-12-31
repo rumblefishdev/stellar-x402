@@ -1,8 +1,5 @@
-import { rpc } from "@stellar/stellar-sdk";
+import { rpcServer } from "./rpc-server.js";
 import type { SorobanRpc } from "./types.js";
-
-/** A probe started at once, after a failure, waits this long after the last one began. */
-const MIN_PROBE_GAP_MS = 5_000;
 
 export interface RpcEndpoint {
   /** A label for logs and events, e.g. the provider's name or URL. */
@@ -14,82 +11,112 @@ export interface FallbackRpcOptions {
   /** A call that takes longer counts as a failure of that endpoint. */
   timeoutMs?: number;
   /**
-   * Called when calls move to another endpoint, after `error` of the one they were on. `by` is the
-   * method whose call failed, or the caller that reported it through {@link FallbackRpc.markFailed}.
+   * How long an endpoint may take before the next one is asked too, while the first may still
+   * answer. Unset, the next one is asked only once an endpoint failed.
+   */
+  askNextAfterMs?: number;
+  /**
+   * A `getLatestLedger` answer whose ledger closed longer ago than this counts as a failure of that
+   * endpoint: a frozen one keeps answering, so nothing else moves calls off it. Compared with this
+   * machine's clock. Unset, the age is not checked.
+   */
+  maxLedgerAgeSeconds?: number;
+  /**
+   * Called when calls move to another endpoint. `error` is how the one they were on failed, or
+   * `undefined` when it was only slower than `to`. `by` is the method or caller that saw it.
    */
   onSwitch?: (from: string, to: string, error: unknown, by: string) => void;
   /**
-   * Return to the first endpoint while calls are off it. A call that finds a probe due starts one
-   * beside it, without waiting: the latest ledger of the first endpoint and of the active one, each
-   * within `timeoutMs`. Calls go back only if the first answers and trails the active one by at
-   * most `maxLagLedgers` (2 by default); an active endpoint that can't read its own ledger is no
-   * reason to stay on it. The first probe is due `intervalMs` (60 s by default) after calls left
-   * the first endpoint, and the next one `intervalMs` after it began. Only the probe returns calls
-   * to the first endpoint: a failure of the last one moves them to the next fallback, or, with none
-   * left, keeps them where they are and makes a probe due at once. A call that wraps around to the
-   * first endpoint returns its answer and counts as that failure, since the first can answer while
-   * it trails. A probe due at once waits 5 s after the last one began. Without `failback`, calls
-   * stay where they moved: a failure of the last endpoint moves them to the first, and a call
-   * that wraps around, to the endpoint that answered.
+   * Called for each endpoint that failed a send or gave it no answer in time, also when another one
+   * took the envelope. A send moves no calls, so {@link onSwitch} never tells of it.
    */
-  failback?: { intervalMs?: number; maxLagLedgers?: number };
-  /** A probe found the first endpoint healthy, and calls went back to it. */
-  onFailback?: (from: string, to: string, lagLedgers: number) => void;
-  /** A probe found the first endpoint down, or trailing by more than `maxLagLedgers`. */
-  onProbeFailed?: (name: string, failure: { error: unknown } | { lagLedgers: number }) => void;
+  onSendFailure?: (endpoint: string, error: unknown) => void;
   now?: () => number;
 }
 
-/** The endpoint calls go to, and the token that {@link FallbackRpc.markFailed} checks. */
-export interface ActiveEndpoint {
-  index: number;
-  token: number;
+/** What one endpoint answered when every one was asked for its latest ledger. */
+export type EndpointCheck = { name: string; sequence: number } | EndpointFailure;
+
+/** How one endpoint failed one call. */
+export interface EndpointFailure {
+  name: string;
+  error: unknown;
 }
+
+/**
+ * How many ledgers behind the newest one seen an answer may be: 15 s at 5 s a ledger. Healthy
+ * endpoints trailed by at most one (129 samples of each public RPC, 2026-11-23).
+ */
+const MAX_LEDGERS_BEHIND = 3;
 
 export class RpcTimeoutError extends Error {
   override readonly name = "RpcTimeoutError";
 }
 
-/**
- * Every endpoint failed one call: refused the connection, answered an error status, or timed out.
- * `cause` is the first endpoint's error.
- */
-export class RpcUnavailableError extends Error {
-  override readonly name = "RpcUnavailableError";
+/** An endpoint answered from a ledger too old to count: it is frozen or far behind. */
+export class StaleLedgerError extends Error {
+  override readonly name = "StaleLedgerError";
 }
 
 /**
- * A {@link SorobanRpc} over several endpoints. Calls go to the active endpoint; when it throws
- * or times out, the same call is tried on the next ones, and the first that answers becomes
- * active (with `failback`, the first endpoint only through its probe). If every endpoint fails,
- * the active one stays and an {@link RpcUnavailableError} is thrown with the first error as its
- * `cause`. An account that doesn't exist is an answer, not a failure: `getLedgerEntries` returns
- * no entry (see `readAccountEntry`).
+ * Every endpoint failed one call: refused the connection, answered an error status or a stale
+ * ledger, or timed out. `cause` is the first failure, and `failures` are all of them, in the order
+ * they came.
+ */
+export class RpcUnavailableError extends Error {
+  override readonly name = "RpcUnavailableError";
+  readonly failures: readonly EndpointFailure[];
+
+  constructor(
+    message: string,
+    options: { cause?: unknown; failures?: readonly EndpointFailure[] } = {},
+  ) {
+    super(message, { cause: options.cause });
+    this.failures = options.failures ?? [];
+  }
+}
+
+/** What one asked endpoint ended with. */
+type Outcome<T> = { index: number; answer: T } | { index: number; error: unknown };
+
+/** The first answer, and how the other asked endpoints stood by then. */
+interface First<T> {
+  index: number;
+  answer: T;
+  failures: (EndpointFailure & { index: number })[];
+  /** Whether another one had not answered yet. */
+  othersSilent: boolean;
+}
+
+/**
+ * A {@link SorobanRpc} over several endpoints. A call goes to one of them; when that one takes
+ * longer than `askNextAfterMs`, the next one is asked too, and when it fails, at once. The first
+ * answer is the result. If every endpoint fails, an {@link RpcUnavailableError} is thrown.
  *
- * `sendTransaction` is the exception: it is never retried here, because a failed send may still
- * have reached the network. It moves the active endpoint and rethrows, and the submitter decides
- * how to resend (it resends the same envelope and settles uncertainty by hash).
+ * It remembers two things. One is the endpoint calls start on, the first one to begin with: a read
+ * moves it to the endpoint that answered first, so a hung, slow or frozen endpoint costs one read
+ * `askNextAfterMs`, and the next reads nothing. The other is the newest ledger any answer to a call
+ * named: an answer read from a ledger over `MAX_LEDGERS_BEHIND` older is a failure of its endpoint,
+ * since old state can refuse a good payment. An account that doesn't exist is an answer, not a
+ * failure: `getLedgerEntries` returns no entry (see `readAccountEntry`).
+ *
+ * `sendTransaction` may reach several endpoints, because the network applies one signed envelope at
+ * most once. Its answer is `uncertain` when another endpoint may have taken the envelope too: it
+ * failed, or hasn't answered yet. A send says nothing about an endpoint's reads, so it moves no
+ * calls.
  *
  * A response from a lagging endpoint is still correct for the submitter: `NOT_FOUND` carries that
  * endpoint's own latest ledger and close time, so lag cannot report a transaction as expired too
  * early. An endpoint near a bound can miss one that landed in its last ledger, so the submitter
  * trusts `NOT_FOUND` only a margin past either bound, which relies on this class's timeout (0088).
- *
- * The active endpoint can be shared: a caller that reaches the same URLs another way, in the same
- * order, starts on {@link begin}'s endpoint and reports a failure there with {@link markFailed}, so
- * one outage moves both once. A call only moves the active endpoint if no other call moved it since
- * this call began (a switch counter, the token), so a late answer can't switch back, even after
- * A → B → A.
  */
 export class FallbackRpc implements SorobanRpc {
+  /** The endpoint calls start on. */
   private current = 0;
-  /** Counts switches, so a call can tell whether another one switched while it ran. */
-  private generation = 0;
-  /** When the next probe of the first endpoint is due, while calls are off it. */
-  private nextProbeAt = Infinity;
-  /** When the last probe began, so probes started at once stay `MIN_PROBE_GAP_MS` apart. */
-  private lastProbeAt = -Infinity;
-  private probing = false;
+  /** How many times calls moved. */
+  private moves = 0;
+  /** The newest ledger any answer to a call named. */
+  private newest = 0;
   private readonly timeoutMs: number;
   private readonly now: () => number;
 
@@ -102,182 +129,197 @@ export class FallbackRpc implements SorobanRpc {
     this.now = opts.now ?? Date.now;
   }
 
-  /** One endpoint per URL, using `rpc.Server` (http URLs allowed for local nodes). */
+  /** One endpoint per URL, using {@link rpcServer}. */
   static fromUrls(urls: readonly string[], opts?: FallbackRpcOptions): FallbackRpc {
     return new FallbackRpc(
-      urls.map((url) => ({
-        name: url,
-        rpc: new rpc.Server(url, { allowHttp: url.startsWith("http:") }),
-      })),
+      urls.map((url) => ({ name: url, rpc: rpcServer(url) })),
       opts,
     );
   }
 
-  /** Name of the endpoint calls go to now. */
+  /** Name of the endpoint calls start on now. */
   get active(): string {
     return this.endpoints[this.current]!.name;
   }
 
-  /** The endpoint a call starts on, with its token. Starts a due probe beside the call. */
-  begin(): ActiveEndpoint {
-    this.maybeProbe();
-    return { index: this.current, token: this.generation };
-  }
-
-  /**
-   * A call on endpoint `index` that began at `token` failed, made by a caller that reaches the
-   * endpoints another way (`by` names it): calls move to the next endpoint, unless they moved since
-   * `token`. Returns the token to report the next endpoint's failure with, or `undefined` if calls
-   * had moved or stayed (see {@link FallbackRpcOptions.failback}), and then the caller reports
-   * nothing more for this call.
-   */
-  markFailed(index: number, token: number, error: unknown, by: string): number | undefined {
-    if (this.endpoints.length < 2 || token !== this.generation || index !== this.current) {
-      return undefined;
-    }
-    return this.moveOn(error, by) ? this.generation : undefined;
-  }
-
   getLedgerEntries: SorobanRpc["getLedgerEntries"] = (...a) =>
-    this.call("getLedgerEntries", (r) => r.getLedgerEntries(...a));
+    this.firstAnswer("getLedgerEntries", this.timeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.getLedgerEntries(...a)),
+    );
   simulateTransaction: SorobanRpc["simulateTransaction"] = (...a) =>
-    this.call("simulateTransaction", (r) => r.simulateTransaction(...a));
+    this.firstAnswer("simulateTransaction", this.timeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.simulateTransaction(...a)),
+    );
   getTransaction: SorobanRpc["getTransaction"] = (...a) =>
-    this.call("getTransaction", (r) => r.getTransaction(...a));
-  getLatestLedger: SorobanRpc["getLatestLedger"] = (...a) =>
-    this.call("getLatestLedger", (r) => r.getLatestLedger(...a));
+    this.firstAnswer("getTransaction", this.timeoutMs, async (i) =>
+      this.notOld(await this.endpoints[i]!.rpc.getTransaction(...a)),
+    );
+  getLatestLedger: SorobanRpc["getLatestLedger"] = () =>
+    this.firstAnswer("getLatestLedger", this.timeoutMs, (i) => this.freshLedger(i));
 
-  sendTransaction: SorobanRpc["sendTransaction"] = async (...a) => {
-    const { index: from, token } = this.begin();
-    try {
-      return await this.withTimeout(this.endpoints[from]!.rpc.sendTransaction(...a));
-    } catch (error) {
-      if (this.endpoints.length > 1 && this.generation === token) {
-        this.moveOn(error, "sendTransaction");
-      }
-      throw error;
-    }
+  sendTransaction: SorobanRpc["sendTransaction"] = async (tx, after) => {
+    const previous = this.endpoints.findIndex(({ name }) => name === after);
+    const start = previous === -1 ? this.current : previous + 1;
+    const { index, answer, failures, othersSilent } = await this.askInTurn(
+      start,
+      this.timeoutMs,
+      async (i) => this.notOld(await this.endpoints[i]!.rpc.sendTransaction(tx)),
+      this.opts.onSendFailure,
+    );
+    // One that failed, or hasn't answered yet, may have taken the envelope all the same.
+    const uncertain = failures.length > 0 || othersSilent;
+    return { ...answer, endpoint: this.endpoints[index]!.name, uncertain };
   };
 
-  private async call<T>(by: string, fn: (r: SorobanRpc) => Promise<T>): Promise<T> {
-    const { index: start, token } = this.begin();
-    let firstError: unknown;
-    for (let i = 0; i < this.endpoints.length; i++) {
-      const idx = (start + i) % this.endpoints.length;
-      try {
-        const result = await this.withTimeout(fn(this.endpoints[idx]!.rpc));
-        if (idx !== start && this.generation === token) {
-          // An answer says the first endpoint is up, not that it is caught up: the probe decides.
-          if (this.opts.failback && idx === 0) {
-            // A read that started on `[1]` has tried every fallback: there is nowhere to move.
-            if (start === 1) this.probeNow();
-            else this.moveOn(firstError, by);
-          } else this.switchTo(idx, firstError, by);
-        }
-        return result;
-      } catch (error) {
-        if (i === 0) firstError = error;
+  /**
+   * One read: `ask` gets an endpoint's index and must be safe to run on several at once. Later calls
+   * start on the endpoint that answered. `by` names the call in `onSwitch`. A caller that reaches
+   * the endpoints another way, in the same order, asks through this too, so one outage moves every
+   * call.
+   */
+  async firstAnswer<T>(
+    by: string,
+    timeoutMs: number,
+    ask: (index: number) => Promise<T>,
+  ): Promise<T> {
+    const start = this.current;
+    const moves = this.moves;
+    const { index, answer, failures } = await this.askInTurn(start, timeoutMs, ask);
+    // Not when another call moved calls meanwhile: its answer is as good, and newer.
+    if (this.moves === moves) {
+      const failure = failures.find((f) => f.index === start);
+      this.switchTo(index, failure?.error, by);
+    }
+    return answer;
+  }
+
+  /**
+   * Asks the endpoints one after another from `start`, as the class describes, until one answers.
+   * `timeoutMs` bounds each endpoint, not the whole call. `onFailure` hears of every endpoint that
+   * fails, also after another one answered.
+   */
+  private async askInTurn<T>(
+    start: number,
+    timeoutMs: number,
+    ask: (index: number) => Promise<T>,
+    onFailure?: (endpoint: string, error: unknown) => void,
+  ): Promise<First<T>> {
+    const toAsk = this.endpoints.map((_, i) => (start + i) % this.endpoints.length);
+    const asked = new Map<number, Promise<Outcome<T>>>();
+    const failures: First<T>["failures"] = [];
+
+    while (toAsk.length > 0 || asked.size > 0) {
+      const next = toAsk.shift();
+      if (next !== undefined) {
+        asked.set(
+          next,
+          withTimeout(ask(next), timeoutMs).then(
+            (answer) => ({ index: next, answer }),
+            (error: unknown) => {
+              try {
+                onFailure?.(this.endpoints[next]!.name, error);
+              } catch {
+                // The hook only logs; one that throws must not hide the endpoint's own error.
+              }
+              return { index: next, error };
+            },
+          ),
+        );
       }
+      const first = Promise.race(asked.values());
+      const outcome =
+        toAsk.length > 0 ? await within(first, this.opts.askNextAfterMs ?? timeoutMs) : await first;
+      if (outcome === "late") continue;
+      asked.delete(outcome.index);
+      if ("error" in outcome) {
+        failures.push({ ...outcome, name: this.endpoints[outcome.index]!.name });
+        continue;
+      }
+      return { ...outcome, failures, othersSilent: asked.size > 0 };
     }
+
+    const cause = failures[0]!.error;
     // `rpc.Server` throws a JSON-RPC error answer as the plain `{ code, message }` object.
-    const message = firstError instanceof Error ? firstError.message : JSON.stringify(firstError);
-    throw new RpcUnavailableError(`every RPC endpoint failed: ${message}`, { cause: firstError });
-  }
-
-  /**
-   * Moves calls past the active endpoint after its failure, and says whether they moved. With
-   * `failback` they never move to the first endpoint, whose return is the probe's alone: a dead
-   * first endpoint would otherwise be back after one failure of the last one (AD-3).
-   */
-  private moveOn(error: unknown, by: string): boolean {
-    let next = (this.current + 1) % this.endpoints.length;
-    if (this.opts.failback && next === 0) next = 1;
-    if (next === this.current) {
-      this.probeNow();
-      return false;
-    }
-    this.switchTo(next, error, by);
-    return true;
-  }
-
-  /**
-   * Makes a probe of the first endpoint due at once, or `MIN_PROBE_GAP_MS` after the last one
-   * began, and starts it unless one is running: a URL that keeps failing calls starts one probe
-   * per gap, not one per call.
-   */
-  private probeNow(): void {
-    const at = Math.max(this.now(), this.lastProbeAt + MIN_PROBE_GAP_MS);
-    this.nextProbeAt = Math.min(this.nextProbeAt, at);
-    this.maybeProbe();
-  }
-
-  private switchTo(idx: number, error: unknown, by: string): void {
-    const from = this.current;
-    this.current = idx % this.endpoints.length;
-    this.generation++;
-    // Probes run only while calls are off the first endpoint; a switch between the others keeps
-    // the time of the next one.
-    if (this.current === 0) this.nextProbeAt = Infinity;
-    else if (from === 0) this.nextProbeAt = this.now() + this.probeIntervalMs;
-    const [fromName, toName] = [this.endpoints[from]!.name, this.active];
-    notify(() => this.opts.onSwitch?.(fromName, toName, error, by));
-  }
-
-  private get probeIntervalMs(): number {
-    return this.opts.failback?.intervalMs ?? 60_000;
-  }
-
-  private maybeProbe(): void {
-    if (!this.opts.failback || this.current === 0 || this.probing) return;
-    if (this.now() < this.nextProbeAt) return;
-    this.probing = true;
-    this.lastProbeAt = this.now();
-    this.nextProbeAt = this.now() + this.probeIntervalMs;
-    void this.probe().finally(() => (this.probing = false));
-  }
-
-  private async probe(): Promise<void> {
-    const from = this.current;
-    const atStart = this.generation;
-    const first = this.endpoints[0]!.name;
-    const ledger = async (i: number) =>
-      (await this.withTimeout(this.endpoints[i]!.rpc.getLatestLedger())).sequence;
-    const [primary, active] = await Promise.allSettled([ledger(0), ledger(from)]);
-    if (primary.status === "rejected") {
-      notify(() => this.opts.onProbeFailed?.(first, { error: primary.reason }));
-      return;
-    }
-    // An active endpoint that can't say its ledger is no reason to stay on it.
-    const lagLedgers =
-      active.status === "fulfilled" ? Math.max(0, active.value - primary.value) : 0;
-    if (lagLedgers > (this.opts.failback?.maxLagLedgers ?? 2)) {
-      notify(() => this.opts.onProbeFailed?.(first, { lagLedgers }));
-      return;
-    }
-    if (this.generation !== atStart) return;
-    this.current = 0;
-    this.generation++;
-    this.nextProbeAt = Infinity;
-    notify(() => this.opts.onFailback?.(this.endpoints[from]!.name, first, lagLedgers));
-  }
-
-  private withTimeout<T>(p: Promise<T>): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new RpcTimeoutError(`no answer within ${this.timeoutMs} ms`)),
-        this.timeoutMs,
-      );
+    const message = cause instanceof Error ? cause.message : JSON.stringify(cause);
+    throw new RpcUnavailableError(`every RPC endpoint failed: ${message}`, {
+      cause,
+      failures: failures.map(({ name, error }) => ({ name, error })),
     });
-    return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  /** `answer`, unless it was read from a ledger too far behind the newest one seen. */
+  private notOld<T extends { latestLedger: number }>(answer: T): T {
+    const { latestLedger } = answer;
+    // Not `<`: an answer that names no ledger is refused too.
+    if (!(latestLedger >= this.newest - MAX_LEDGERS_BEHIND))
+      throw new StaleLedgerError(
+        `answered from ledger ${latestLedger} when ${this.newest} was known`,
+      );
+    this.newest = Math.max(this.newest, latestLedger);
+    return answer;
+  }
+
+  /**
+   * Asks every endpoint for its latest ledger at once, each within `timeoutMs`; a stale one is a
+   * failure. Moves no calls, so what it hears doesn't count as the newest ledger seen either.
+   */
+  checkAll(): Promise<EndpointCheck[]> {
+    return Promise.all(
+      this.endpoints.map(async ({ name }, i) => {
+        try {
+          const { sequence } = await withTimeout(this.recentLedger(i), this.timeoutMs);
+          return { name, sequence };
+        } catch (error) {
+          return { name, error };
+        }
+      }),
+    );
+  }
+
+  /** Endpoint `index`'s latest ledger; throws when it is too old to count. */
+  async freshLedger(index: number): ReturnType<SorobanRpc["getLatestLedger"]> {
+    const latest = await this.recentLedger(index);
+    this.notOld({ latestLedger: latest.sequence });
+    return latest;
+  }
+
+  /** Endpoint `index`'s latest ledger; throws when it is older than `maxLedgerAgeSeconds`. */
+  private async recentLedger(index: number): ReturnType<SorobanRpc["getLatestLedger"]> {
+    const latest = await this.endpoints[index]!.rpc.getLatestLedger();
+    const { maxLedgerAgeSeconds } = this.opts;
+    if (maxLedgerAgeSeconds === undefined) return latest;
+    const age = this.now() / 1000 - Number(latest.closeTime);
+    // Not `>`: an answer without a readable close time (NaN) is refused too.
+    if (!(age <= maxLedgerAgeSeconds))
+      throw new StaleLedgerError(`the latest ledger closed ${Math.round(age)} s ago`);
+    return latest;
+  }
+
+  private switchTo(index: number, error: unknown, by: string): void {
+    if (index === this.current) return;
+    const from = this.active;
+    this.current = index;
+    this.moves += 1;
+    try {
+      this.opts.onSwitch?.(from, this.active, error, by);
+    } catch {
+      // The hook only logs; one that throws must not turn an answer into a failure.
+    }
   }
 }
 
-/** Hooks only log; one that throws must not turn an answer into a failure. */
-function notify(hook: () => void): void {
-  try {
-    hook();
-  } catch {
-    // A failing logger has nowhere to report to.
-  }
+/** `p`, or an {@link RpcTimeoutError} after `timeoutMs`. */
+async function withTimeout<T>(p: Promise<T>, timeoutMs: number): Promise<T> {
+  const answer = await within(p, timeoutMs);
+  if (answer === "late") throw new RpcTimeoutError(`no answer within ${timeoutMs} ms`);
+  return answer;
+}
+
+/** `p`, or `"late"` after `ms`. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | "late"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }

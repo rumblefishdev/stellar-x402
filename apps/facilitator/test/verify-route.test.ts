@@ -13,7 +13,6 @@ import { PAYTO_TRUSTLINE_REASON } from "../src/settlement/trustline.js";
 import {
   PAY_TO_BALANCE_MISSING,
   PAY_TO_BALANCE_MISSING_MESSAGE,
-  UpstreamTimeoutError,
   type Verify,
 } from "../src/settlement/verify.js";
 import { registeredKey } from "./api-key.js";
@@ -308,11 +307,8 @@ describe("POST /verify", () => {
     expect(lines.join("")).toContain("http_error");
   });
 
-  it.each([
-    new UpstreamTimeoutError("upstream verify gave no answer within 10000 ms"),
-    new RpcUnavailableError("every endpoint failed"),
-  ])("answers 503 rpc_unavailable when the RPC gave no answer: $name", async (error) => {
-    verify.mockRejectedValueOnce(error);
+  it("answers 503 rpc_unavailable when the RPC gave no answer", async () => {
+    verify.mockRejectedValueOnce(new RpcUnavailableError("every endpoint failed"));
     const counted = { route: "/verify", status: "503" };
     const before = metrics.value("http_requests_total", counted);
     const response = await post(request);

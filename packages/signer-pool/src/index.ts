@@ -15,10 +15,13 @@ export {
   FallbackRpc,
   RpcTimeoutError,
   RpcUnavailableError,
-  type ActiveEndpoint,
+  StaleLedgerError,
+  type EndpointCheck,
+  type EndpointFailure,
   type FallbackRpcOptions,
   type RpcEndpoint,
 } from "./fallback-rpc.js";
+export { rpcServer } from "./rpc-server.js";
 export { failureCause, type FailureCause } from "./failure-cause.js";
 export { LedgerClock } from "./ledger-clock.js";
 export {

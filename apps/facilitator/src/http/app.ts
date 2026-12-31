@@ -17,12 +17,7 @@ import type { Reconciliation } from "../settlement/reconcile.js";
 import { StoreUnavailableError } from "../settlement/refusals.js";
 import type { Settle } from "../settlement/settle.js";
 import { TRUSTLINE_REASONS } from "../settlement/trustline.js";
-import {
-  FEE_EXCEEDS_MAXIMUM,
-  UpstreamTimeoutError,
-  type Verify,
-  type VerifyTrace,
-} from "../settlement/verify.js";
+import { FEE_EXCEEDS_MAXIMUM, type Verify, type VerifyTrace } from "../settlement/verify.js";
 import type { BalanceReader } from "../spend/balance-floor.js";
 import { admit, callerOf } from "./admit.js";
 import { discoveryResources } from "./discovery.js";
@@ -50,6 +45,8 @@ export interface AppDeps {
    * `/settle` answers 503; tests that pass no `lease` settle as if they held it.
    */
   lease?: LeaseKeeper;
+  /** Whether the last read of the latest ledger found a fresh one on any RPC, for `/health`. */
+  rpcAnswering?: () => boolean;
   /**
    * The fee account's balance floor (0024), read from before the lease is taken until the
    * server closes. `/settle` refuses below it, and before its first reading.
@@ -217,6 +214,7 @@ export function createApp({
   supported,
   reconciliation,
   lease,
+  rpcAnswering,
   closing,
   signerState,
   embedder,
@@ -280,9 +278,7 @@ export function createApp({
         return;
       }
       // `FallbackRpc` turns its own timeouts into `RpcUnavailableError` once every URL failed.
-      const noAnswer =
-        error instanceof UpstreamTimeoutError || error instanceof RpcUnavailableError;
-      if (!noAnswer) throw error;
+      if (!(error instanceof RpcUnavailableError)) throw error;
       logger.warn("verify_rpc_unavailable", {
         network: request.paymentRequirements.network,
         error,
@@ -364,13 +360,13 @@ export function createApp({
     res.json(supported);
   });
   // Liveness for the container healthcheck: 200 while the server is up, whatever the lease or the
-  // store (ADR 0011). The deploy waits for `ready`, the lease held outside a shutdown, as `/settle`
-  // needs (`main()` starts only on a migrated schema; 0049 adds the frozen RPCs), and `listed`, a
+  // store (ADR 0011). The deploy waits for `ready`, the lease held outside a shutdown and an RPC with
+  // a fresh ledger, as `/settle` needs (`main()` starts only on a migrated schema), and `listed`, a
   // sweep having listed the open records (0019 decision 36), and for `signer` ok, so an image that
   // can't sign doesn't become the last good one. Tests without them count as both.
   app.get("/health", (_req, res) => {
     res.json({
-      ready: !closing?.() && (lease?.held() ?? true),
+      ready: !closing?.() && (lease?.held() ?? true) && (rpcAnswering?.() ?? true),
       // Not part of `ready`: the service runs and verifies without OpenBao (0036 decision 4).
       ...(signerState && { signer: signerState() }),
       listed: reconciliation?.listed() ?? true,

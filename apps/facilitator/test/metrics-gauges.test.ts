@@ -4,8 +4,8 @@ import { SettlementSubmitter } from "@stellar-x402/signer-pool";
 import { FakeRpc } from "@stellar-x402/signer-pool/testing";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseConfig } from "../src/config.js";
-import { jsonLogger, rpcEndpointName } from "../src/logger.js";
-import { PRIMARY_PROBE_INTERVAL_MS, compose } from "../src/main.js";
+import { jsonLogger } from "../src/logger.js";
+import { compose } from "../src/main.js";
 import {
   memoryMetrics,
   scoped,
@@ -87,7 +87,7 @@ describe("gauge registration", () => {
     for (const name of [
       "pool_queued",
       "pool_quarantined",
-      "rpc_on_fallback",
+      "rpc_endpoints_down",
       "settlement_oldest_open_seconds",
       "rpc_stalled_seconds",
       "balance_reading_age_seconds",
@@ -97,8 +97,12 @@ describe("gauge registration", () => {
         gauges.filter((g) => g.name === name),
         name,
       ).toHaveLength(1);
-      // The oldest open age and the verifier's TTL have no value before their first reading.
-      if (name !== "settlement_oldest_open_seconds" && name !== "link_verifier_ttl_ledgers")
+      // These have no value before their first reading.
+      if (
+        name !== "settlement_oldest_open_seconds" &&
+        name !== "link_verifier_ttl_ledgers" &&
+        name !== "rpc_endpoints_down"
+      )
         expect(read(name)!.labels).toMatchObject({ network });
     }
     // No sweep has listed the records yet: no sample, rather than a 0 that reads as nothing open.
@@ -201,33 +205,32 @@ describe("pool gauges", () => {
   });
 });
 
-describe("rpc_on_fallback", () => {
-  test("rpc_on_fallback is 1 after a failover and 0 after failback, label is the active endpoint name", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const { read, rpc: shared, fake } = composed();
-    const name = (i: number) => rpcEndpointName(URLS[i]!, i);
+describe("rpc_endpoints_down", () => {
+  test("counts the RPC_URLS entries that gave no fresh ledger, with no sample before the first check", async () => {
+    const { read, fake, rpcStall } = composed();
+    expect(read("rpc_endpoints_down")).toBeUndefined();
+    vi.spyOn(fake, "getLatestLedger").mockRejectedValueOnce(new Error("down"));
+    rpcStall.start();
+    await vi.waitFor(() =>
+      expect(read("rpc_endpoints_down")).toEqual({ value: 1, labels: { network } }),
+    );
+    rpcStall.stop();
+  });
+});
 
-    expect(read("rpc_on_fallback")).toEqual({ value: 0, labels: { rpc: name(0), network } });
+describe("ready on /health", () => {
+  test("follows the check of every RPC", async () => {
+    const { deps, fake, rpcStall } = composed();
+    const down = vi.spyOn(fake, "getLatestLedger").mockRejectedValue(new Error("down"));
+    rpcStall.start();
+    await vi.waitFor(() => expect(rpcStall.endpointsDown()).toBe(URLS.length));
+    expect(deps.rpcAnswering!()).toBe(false);
+    rpcStall.stop();
 
-    const { index, token } = shared.begin();
-    shared.markFailed(index, token, new Error("down"), "test");
-    expect(read("rpc_on_fallback")).toEqual({ value: 1, labels: { rpc: name(1), network } });
-
-    // A probe is due, but reading the gauge never starts one.
-    vi.setSystemTime(Date.now() + PRIMARY_PROBE_INTERVAL_MS + 1);
-    const ledgers = fake.calls.getLatestLedger ?? 0;
-    read("rpc_on_fallback");
-    await Promise.resolve();
-    expect(fake.calls.getLatestLedger ?? 0).toBe(ledgers);
-    expect(read("rpc_on_fallback")!.value).toBe(1);
-
-    // A call starts the probe, which finds the first endpoint caught up.
-    shared.begin();
-    await vi.waitFor(() => expect(shared.active).toBe(name(0)));
-    const back = read("rpc_on_fallback");
-    expect(back).toEqual({ value: 0, labels: { rpc: name(0), network } });
-    // The label is the endpoint's name, never its URL (ADR 0011).
-    expect(JSON.stringify(back?.labels)).not.toContain("https://");
+    down.mockRestore();
+    rpcStall.start();
+    await vi.waitFor(() => expect(deps.rpcAnswering!()).toBe(true));
+    rpcStall.stop();
   });
 });
 

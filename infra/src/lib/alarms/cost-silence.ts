@@ -9,7 +9,7 @@ const GAUGES = {
   oldest: "settlement_oldest_open_seconds",
   queued: "pool_queued",
   quarantined: "pool_quarantined",
-  fallback: "rpc_on_fallback",
+  endpointsDown: "rpc_endpoints_down",
   stalled: "rpc_stalled_seconds",
   balance: "balance_reading_age_seconds",
 } as const satisfies Record<string, MetricName>;

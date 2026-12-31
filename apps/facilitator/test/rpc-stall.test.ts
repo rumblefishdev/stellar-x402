@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { RpcTimeoutError } from "@stellar-x402/signer-pool";
 import type { Scheduler } from "../src/timers.js";
 import { createRpcStallTracker } from "../src/rpc-stall.js";
 
@@ -29,20 +30,22 @@ function fakeScheduler() {
   return { schedule, tick, ms, pending: () => timers.size };
 }
 
-/** The shared client as the tracker reads it: its active endpoint's name and the latest ledger. */
+/** Two RPCs as the tracker asks them: each one's ledger, or `undefined` while it gives none. */
 function fakeRpc() {
   const rpc = {
-    active: "rpc-0",
-    sequence: 100,
-    fail: false,
-    reads: 0,
-    /** While set, each read waits for it. */
+    ledgers: [100, 100] as (number | undefined)[],
+    checks: 0,
+    /** While set, each check waits for it. */
     held: undefined as Promise<void> | undefined,
-    async getLatestLedger() {
-      rpc.reads++;
+    async checkAll() {
+      rpc.checks++;
       if (rpc.held) await rpc.held;
-      if (rpc.fail) throw new Error("fetch failed");
-      return { sequence: rpc.sequence };
+      return rpc.ledgers.map((sequence, i) => {
+        const name = `rpc-${i}`;
+        return sequence === undefined
+          ? { name, error: new RpcTimeoutError("no answer") }
+          : { name, sequence };
+      });
     },
   };
   return rpc;
@@ -55,8 +58,14 @@ function setup(start = 0) {
   const clock = { now: start };
   const rpc = fakeRpc();
   const timers = fakeScheduler();
+  const logs: unknown[] = [];
   const tracker = createRpcStallTracker({
     rpc,
+    network: "stellar:testnet",
+    logger: {
+      warn: (event, fields) => logs.push([event, fields]),
+      info: (event, fields) => logs.push([event, fields]),
+    },
     now: () => clock.now,
     schedule: timers.schedule,
   });
@@ -66,7 +75,7 @@ function setup(start = 0) {
     timers.tick();
     await settle();
   };
-  return { clock, rpc, timers, tracker, step };
+  return { clock, rpc, timers, tracker, step, logs };
 }
 
 describe("createRpcStallTracker", () => {
@@ -74,7 +83,7 @@ describe("createRpcStallTracker", () => {
     const { clock, rpc, timers, tracker, step } = setup();
     tracker.start();
     await settle();
-    expect(rpc.reads).toBe(1);
+    expect(rpc.checks).toBe(1);
     expect(tracker.stalledSeconds()).toBe(0);
     // Every 30 s by default.
     expect(timers.ms).toEqual([30_000]);
@@ -87,46 +96,67 @@ describe("createRpcStallTracker", () => {
     clock.now += 5_000;
     expect(tracker.stalledSeconds()).toBe(65);
 
-    rpc.sequence = 101;
+    rpc.ledgers = [101, 101];
     await step(25_000);
-    expect(rpc.reads).toBe(4);
+    expect(rpc.checks).toBe(4);
     expect(tracker.stalledSeconds()).toBe(0);
     clock.now += 10_000;
     expect(tracker.stalledSeconds()).toBe(10);
     tracker.stop();
   });
 
-  test("active endpoint change resets the baseline; a sequence drop resets it", async () => {
+  test("the newest ledger of any RPC counts, so one that moves is no stall", async () => {
     const { rpc, tracker, step } = setup();
     tracker.start();
     await settle();
+    rpc.ledgers = [100, 105];
     await step();
+    expect(tracker.stalledSeconds()).toBe(0);
+    rpc.ledgers = [undefined, 110];
     await step();
-    expect(tracker.stalledSeconds()).toBe(60);
+    expect(tracker.stalledSeconds()).toBe(0);
 
-    // A failover to an endpoint at the same sequence: a new baseline, not a stall carried over.
-    rpc.active = "rpc-1";
+    // Testnet's reset: the ledger drops, and counts from there.
+    rpc.ledgers = [50, 50];
     await step();
     expect(tracker.stalledSeconds()).toBe(0);
     await step();
     expect(tracker.stalledSeconds()).toBe(30);
+    tracker.stop();
+  });
 
-    // A lagging fallback, or testnet's reset: the sequence drops, and counts from there.
-    rpc.sequence = 50;
+  test("counts the RPCs that gave no fresh ledger, and logs each one's change once", async () => {
+    const { rpc, tracker, step, logs } = setup();
+    expect(tracker.endpointsDown()).toBeUndefined();
+    tracker.start();
+    await settle();
+    expect(tracker.endpointsDown()).toBe(0);
+    expect(logs).toEqual([]);
+
+    const fields = { component: "rpc", network: "stellar:testnet", rpc: "rpc-1" };
+    rpc.ledgers = [101, undefined];
     await step();
-    expect(tracker.stalledSeconds()).toBe(0);
     await step();
-    expect(tracker.stalledSeconds()).toBe(30);
-    rpc.sequence = 51;
+    expect(tracker.endpointsDown()).toBe(1);
+    expect(tracker.answering()).toBe(true);
+    expect(logs).toEqual([["rpc_endpoint_down", { ...fields, reason: "timeout" }]]);
+
+    rpc.ledgers = [undefined, undefined];
     await step();
-    expect(tracker.stalledSeconds()).toBe(0);
+    expect(tracker.endpointsDown()).toBe(2);
+    expect(tracker.answering()).toBe(false);
+
+    rpc.ledgers = [undefined, 103];
+    await step();
+    expect(tracker.endpointsDown()).toBe(1);
+    expect(logs.at(-1)).toEqual(["rpc_endpoint_up", fields]);
     tracker.stop();
   });
 
   test("failed reads leave the age rising", async () => {
     // Created at 1 000, started at 5 000: before a good read the age counts from start().
     const { clock, rpc, tracker, step } = setup(1_000);
-    rpc.fail = true;
+    rpc.ledgers = [undefined, undefined];
     clock.now = 5_000;
     tracker.start();
     await settle();
@@ -136,40 +166,35 @@ describe("createRpcStallTracker", () => {
     await step();
     expect(tracker.stalledSeconds()).toBe(60);
 
-    rpc.fail = false;
+    rpc.ledgers = [100, 100];
     await step();
     expect(tracker.stalledSeconds()).toBe(0);
 
     // After a good read, failures keep the age rising from the last change.
-    rpc.fail = true;
-    rpc.sequence = 999;
+    rpc.ledgers = [undefined, undefined];
     await step();
     await step();
     expect(tracker.stalledSeconds()).toBe(60);
     tracker.stop();
   });
 
-  test("a read still pending skips the next tick, so reads never stack", async () => {
-    const { rpc, timers, tracker, step } = setup();
-    let release!: () => void;
-    rpc.held = new Promise((resolve) => (release = resolve));
+  test("answering: whether the last read succeeded, false until the first one does", async () => {
+    const { rpc, tracker, step } = setup();
+    expect(tracker.answering()).toBe(false);
+    rpc.ledgers = [undefined, undefined];
     tracker.start();
     await settle();
-    expect(rpc.reads).toBe(1);
-    await step();
-    await step();
-    // Still one read in flight, and the ticks keep coming.
-    expect(rpc.reads).toBe(1);
-    expect(timers.pending()).toBe(1);
-    expect(tracker.stalledSeconds()).toBe(60);
+    expect(tracker.answering()).toBe(false);
 
-    rpc.held = undefined;
-    release();
-    await settle();
-    // The read that landed is the first good one: the baseline starts at its landing.
-    expect(tracker.stalledSeconds()).toBe(0);
+    rpc.ledgers = [100, 100];
     await step();
-    expect(rpc.reads).toBe(2);
+    expect(tracker.answering()).toBe(true);
+    rpc.ledgers = [undefined, undefined];
+    await step();
+    expect(tracker.answering()).toBe(false);
+    rpc.ledgers = [100, 100];
+    await step();
+    expect(tracker.answering()).toBe(true);
     tracker.stop();
   });
 
@@ -182,7 +207,7 @@ describe("createRpcStallTracker", () => {
 
     let release!: () => void;
     rpc.held = new Promise((resolve) => (release = resolve));
-    rpc.sequence = 101;
+    rpc.ledgers = [101, 101];
     await step();
     tracker.stop();
     expect(timers.pending()).toBe(0);
@@ -194,6 +219,6 @@ describe("createRpcStallTracker", () => {
     clock.now += 60_000;
     timers.tick();
     await settle();
-    expect(rpc.reads).toBe(3);
+    expect(rpc.checks).toBe(3);
   });
 });

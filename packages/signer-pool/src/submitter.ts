@@ -256,8 +256,8 @@ const LEDGER_SECONDS_ESTIMATE = 6;
  * How many ledgers past `maxLedger` a `NOT_FOUND` must be read to decide. stellar-rpc reads the
  * transaction and then the ledger range with no snapshot, so an answer can name ledgers that closed
  * after its read of the transaction. Three ledgers take about 15 s and an answer at most 10 s:
- * `FallbackRpc`'s timeout, the facilitator's `UPSTREAM_TIMEOUT_MS`. Keep this above that timeout. A
- * node catching up closes ledgers faster, so there the race stays (0088).
+ * `FallbackRpc`'s timeout, the facilitator's `UPSTREAM_TIMEOUT_MS`. Keep this above that timeout.
+ * A node catching up closes ledgers faster, so there the race stays (0088).
  */
 export const NOT_FOUND_MARGIN_LEDGERS = 3;
 
@@ -551,10 +551,9 @@ export class SettlementSubmitter {
         prepared = await this.prepare(channel.address, channel.sequence, call, opts);
       }
       const result = await this.sendAndConfirm(channel, prepared, opts, hold);
-      // A plain txBadSeq: nothing was applied and the sequence was dropped, so rebuild once.
+      // The channel's number was used already: nothing was applied, so rebuild once with the next.
       const badSeq = result.status === "rejected" && BAD_SEQ.has(result.errorCode ?? "");
       if (!badSeq || resynced) return result;
-      this.emit({ type: "sequence-resync", channel: channel.address });
       prepared = undefined;
     }
   }
@@ -585,7 +584,7 @@ export class SettlementSubmitter {
 
   /**
    * Reads a channel's sequence number, retrying once per new ledger for up to `timeoutSeconds`.
-   * Nothing has been sent yet, so retrying is safe. Under load the public RPC fails some reads
+   * Nothing that may land has been sent, so retrying is safe. Under load the public RPC fails some reads
    * of existing channels with 502 or a JSON-RPC error (0007 step 7, measured in 0051). Only a
    * channel the RPC still has no entry for after that is taken out of the pool, so later calls
    * don't draw it; a failed read keeps the channel.
@@ -806,18 +805,23 @@ export class SettlementSubmitter {
     }
 
     // Send. Resending the same signed envelope is always safe: it has the same hash, so the
-    // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means the network did not
-    // take it. A thrown send is uncertain: the network may have taken it without our seeing the
-    // reply, so from then on any error may follow an applied attempt (a txBadSeq because it used
-    // the sequence, a txTooLate because the resend crossed the time bound), and only the hash
-    // can tell.
+    // network answers DUPLICATE or applies it once. TRY_AGAIN_LATER means that RPC did not take
+    // it now. A send that some RPC failed, or hasn't answered yet, is uncertain: the network may
+    // have taken it without our seeing the reply. From then on another RPC's answer proves nothing:
+    // a refusal may follow an applied attempt, and a node answers TRY_AGAIN_LATER for ten ledgers
+    // to an envelope that already landed. Only the hash can tell.
     let uncertain = false;
     let accepted = false;
+    let answeredBy: string | undefined;
     for (let attempt = 1; ; attempt++) {
-      let sent: rpc.Api.SendTransactionResponse | undefined;
+      let sent: Awaited<ReturnType<SorobanRpc["sendTransaction"]>> | undefined;
       try {
-        sent = await this.rpc.sendTransaction(bump);
+        sent = await this.rpc.sendTransaction(bump, answeredBy);
+        answeredBy = sent.endpoint;
       } catch {
+        // No RPC answered: uncertain, below.
+      }
+      if (!sent || sent.uncertain) {
         uncertain = true;
         if (tried.sent === "no") tried.sent = "unknown";
       }
@@ -827,13 +831,30 @@ export class SettlementSubmitter {
         this.emit({ type: "sent", channel: channel.address, hash, attempts: attempt });
         break;
       }
+      if (sent && uncertain) break; // it may have landed; confirm by hash
       if (sent?.status === "ERROR") {
-        if (uncertain) break; // an earlier attempt may have landed; confirm by hash
         const errorCode = resultCode(sent.errorResult);
         // A bound passed before the send (signing and onSigned take time); nothing was applied.
         if (errorCode === "txTooLate") return { ...base, status: "expired", hash, errorCode };
-        if (errorCode !== undefined && BAD_SEQ.has(errorCode)) channel.sequence = undefined;
-        return { ...base, status: "rejected", hash, errorCode };
+        if (errorCode === undefined || !BAD_SEQ.has(errorCode))
+          return { ...base, status: "rejected", hash, errorCode };
+        // The envelope's number follows the last one the channel is known to have used, so it is
+        // never too high: either the number was used already, or the RPC hasn't seen the channel's
+        // last transaction yet. The account tells which. In the second case the envelope is good,
+        // and it is sent again below.
+        const accountSequence = await this.readSequence(channel, hold, opts.deadline);
+        if (accountSequence >= txSequence) {
+          channel.sequence = accountSequence;
+          this.emit({
+            type: "sequence-resync",
+            channel: channel.address,
+            hash,
+            rpc: answeredBy,
+            sequence: txSequence,
+            accountSequence,
+          });
+          return { ...base, status: "rejected", hash, errorCode };
+        }
       }
       if (pastBounds()) {
         if (uncertain) break;
@@ -843,7 +864,7 @@ export class SettlementSubmitter {
         type: "send-retry",
         channel: channel.address,
         hash,
-        reason: sent ? "try-again-later" : "send-error",
+        reason: sent?.status === "TRY_AGAIN_LATER" ? "try-again-later" : "send-error",
       });
       await this.clock.following((boundAt + 1) * 1000);
       if (pastBounds()) {
@@ -870,7 +891,7 @@ export class SettlementSubmitter {
 
     // Confirm by hash, but report `pending` if there is no answer by the time bound plus grace.
     // The confirmation keeps running, and the channel is let go only when it is final.
-    const confirmation = this.confirm(channel, prepared, uncertain);
+    const confirmation = this.confirm(channel, prepared, tried, answeredBy);
     if (await this.settlesBy(confirmation, dueAt)) return confirmation;
     hold.late = confirmation.then((result) => {
       // A `pending` from `confirm()` ended nothing: a sweep finishes that record (0088).
@@ -951,13 +972,40 @@ export class SettlementSubmitter {
     }
   }
 
-  /** One status check per new ledger until the transaction is final or provably never will be. */
+  /**
+   * Sends the same envelope again, starting with the RPC that follows `answeredBy`, and returns the
+   * one that answered. It applies at most once. The answer decides nothing: a `txBadSeq` can mean
+   * that an earlier send landed, so only the hash tells.
+   */
+  private async resend(
+    channel: Channel,
+    { bump, hash }: Prepared,
+    answeredBy: string | undefined,
+  ): Promise<string | undefined> {
+    this.emit({ type: "send-retry", channel: channel.address, hash, reason: "not-found" });
+    try {
+      const { endpoint } = await this.rpc.sendTransaction(bump, answeredBy);
+      return endpoint;
+    } catch {
+      // As uncertain as any failed send; the next status check asks by hash.
+      return answeredBy;
+    }
+  }
+
+  /**
+   * One status check per new ledger until the transaction is final or provably never will be. A
+   * ledger without it may mean that the RPC lost it, so it is sent again through the next one.
+   */
   private async confirm(
     channel: Channel,
-    { hash, innerHash, txSequence, maxTime, maxLedger, simLedger }: Prepared,
-    uncertain: boolean,
+    prepared: Prepared,
+    tried: Attempt,
+    answeredBy: string | undefined,
   ): Promise<Outcome> {
+    const { hash, innerHash, txSequence, maxTime, maxLedger, simLedger } = prepared;
     const base = { channel: channel.address };
+    // The clock's ledger is old when nobody waited lately; the simulation's was read just now.
+    const sentAtLedger = Math.max(this.clock.current, simLedger);
     let seen = this.clock.current;
     for (;;) {
       seen = await this.clock.next(seen);
@@ -968,7 +1016,15 @@ export class SettlementSubmitter {
         continue; // The transaction may still land; keep the sequence number and retry.
       }
       if (res.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
-        if (!cannotLand(res, { maxTime, maxLedger })) continue;
+        if (!cannotLand(res, { maxTime, maxLedger })) {
+          const pastBound =
+            (maxTime !== undefined && res.latestLedgerCloseTime > maxTime) ||
+            this.pastLedgerBound(maxLedger, res.latestLedger);
+          // The caller records an envelope no RPC took as dead, so that one must not go out again.
+          if (tried.sent !== "no" && res.latestLedger > sentAtLedger && !pastBound)
+            answeredBy = await this.resend(channel, prepared, answeredBy);
+          continue;
+        }
         // It can no longer be applied, but a node whose history starts after the envelope was
         // built can't tell whether it did. Reconciliation finishes the record (0088).
         if (res.oldestLedger > simLedger) {
@@ -995,8 +1051,23 @@ export class SettlementSubmitter {
           return { ...base, status: "pending", hash };
         }
         if (!cannotLand(rewrapped, { maxTime, maxLedger })) continue;
-        // After an uncertain send the cached sequence may be stale, and re-reading it is now safe.
-        if (uncertain) channel.sequence = undefined;
+        // Neither is found. If the channel's number is used all the same, a transaction we don't know
+        // of used it.
+        let account: xdr.AccountEntry | undefined;
+        try {
+          account = await readAccountEntry(this.rpc, channel.address);
+        } catch {
+          continue; // Unread: all three reads again on the next ledger.
+        }
+        channel.sequence = account?.seqNum;
+        if (account && account.seqNum >= txSequence)
+          this.emit({
+            type: "sequence-resync",
+            channel: channel.address,
+            hash,
+            sequence: txSequence,
+            accountSequence: account.seqNum,
+          });
         return { ...base, status: "expired", hash };
       }
       channel.sequence = txSequence;

@@ -61,7 +61,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-pending`                    | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-queue-waiting`              | `facilitator`       | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-channel-quarantined`        | `facilitator`       | 2026-11-25, the drill textfile: 14:21:15 to 14:42:00 UTC                                                                                                           |
-| `x402-rpc-on-fallback`            | `facilitator`       | 2026-11-25, the drill textfile: 14:35:15 to 14:42:00 UTC                                                                                                           |
+| `x402-rpc-endpoint-down`          | `facilitator`       | Not yet: it replaces `x402-rpc-on-fallback`, fired on 2026-11-25 (0049)                                                                                            |
 | `x402-sweeps-stopped`             | `facilitator`       | 2026-11-25, a flat counter in the drill textfile: 14:21:30 to 14:45:45 UTC                                                                                         |
 | `x402-openbao-down`               | `host`              | 2026-11-25, the drill textfile: 14:23:15 to 14:42:00 UTC                                                                                                           |
 | `x402-snapshot-age`               | `snapshots`         | 2026-11-26, the stamp's mtime set 27 h back, then restored: firing 16:14, resolved 16:19 UTC, seen in Slack                                                        |
@@ -237,8 +237,8 @@ the network. Both at once point at what they share: the router, the tunnel or Cl
 deploy's usual downtime stays under that. Missing points count as down, so a probe that stops publishing fires it too.
 
 1. Open the URL. A 502 or a Cloudflare error page points at the tunnel; a JSON body with
-   `"ready": false` under the network points at its facilitator (down, shutting down or without its
-   lease), and a body without the network at a router that doesn't list it. A signer that fails
+   `"ready": false` under the network points at its facilitator (down, shutting down, without its
+   lease, or with no RPC giving a fresh ledger: [rpc-stalled](#rpc-stalled)), and a body without the network at a router that doesn't list it. A signer that fails
    doesn't show in `ready`: [signer-failures](#signer-failures) tells of it.
 2. On the server, the [runbook's status commands](runbook.md#what-is-where):
    `systemctl list-units 'x402*'`, then the end of `/var/log/x402/testnet/facilitator.log`, or
@@ -395,8 +395,8 @@ meanwhile; the other section still published.
    Endpoint URLs are left out and shown as `rpc(<network>)` or `horizon(<network>)`.
 2. `no answer in 30000 ms` or a connection error: the RPC is down or slow. It was the first in
    that network's facilitator list (`deploy/<network>/rpc-urls.<network>`) at the Watch stack's
-   last deploy, so the facilitator is probably failing over too
-   ([rpc-on-fallback](#rpc-on-fallback)).
+   last deploy, so the facilitator probably misses it too
+   ([rpc-endpoint-down](#rpc-endpoint-down)).
 3. `Account not found`: the fee account doesn't exist. On testnet that follows testnet's reset;
    Friendbot creates it again ([OpenBao](runbook.md#openbao), step 6). On mainnet it is either not
    funded yet (the runbook's Opening mainnet, step 7) or a theft of the facilitator key (ADR 0013).
@@ -473,9 +473,9 @@ and sends it to the monitoring VM. Its alarms are rules there
 gauge is read at each scrape. A stopped process is scraped as down, so
 [facilitator-silent](#facilitator-silent) and `target-down` say so. The events named below are the
 `event` field of its log lines (The logs, above). The pool's own events (`channel-quarantined`,
-`sequence-resync`, `send-retry`) are counted in `pool_events_total`, not logged, so
-the log doesn't name their channel yet (task 0125); its `type` label tells them apart, in
-Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
+`sequence-resync`, `send-retry`) are counted in `pool_events_total`; of these only
+`sequence-resync` is also logged with its channel, as `channel_sequence_refused` (the others: task
+0125). The `type` label tells them apart, in Prometheus on the VM (`ssh -L 9090:localhost:9090 monitoring`):
 
 ```
 sum by (type) (increase(pool_events_total{project="x402"}[1h]))
@@ -501,7 +501,7 @@ names its network. [uptime](#uptime) reads the same process from outside, throug
 The CloudWatch alarm on a gauge with no point while the sweeps arrived, until 0139's switch. Since
 then a gauge whose read keeps throwing is [gauge-stale](#gauge-stale), which reads each gauge's
 last successful read: the gauges are `settlement_oldest_open_seconds`, `pool_queued`,
-`pool_quarantined`, `rpc_on_fallback`, `rpc_stalled_seconds` and `balance_reading_age_seconds`, and
+`pool_quarantined`, `rpc_endpoints_down`, `rpc_stalled_seconds` and `balance_reading_age_seconds`, and
 `channel_longest_hold_seconds` once the `channelHeld` group is on.
 
 ### http-500
@@ -523,10 +523,15 @@ are refused. A burst sends one message.
 
 1. In Logs Insights on `/x402/production/app`, the `verify_rpc_unavailable` and `rpc_exhausted`
    lines around that time: `rpc_exhausted` names each `RPC_URLS[i]#fingerprint` and why it failed.
-2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves: check Horizon
-   (`horizon.stellar.org` or `horizon-testnet.stellar.org`). Upstream's verify reads it on every
-   payment, with no timeout of its own, so a hung Horizon times out every RPC URL.
-3. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
+2. If every URL timed out and `rpc-stalled` stays quiet, the ledger still moves, and upstream's own
+   calls hang: `simulateTransaction` or `getLatestLedger`, whose answer is up to 2.2 MB on mainnet.
+   Time both on each URL.
+3. If a URL's reason stays `error:StaleLedgerError` for over two minutes, find its last
+   `rpc_endpoint_down` line. With one and no later `rpc_endpoint_up`, the URL is frozen: step 4.
+   Otherwise it works and is taken for a frozen one: an RPC once named a ledger far above the
+   network's, or testnet was reset, so every true answer now looks old. Only a restart ends it, while
+   `/settle` is idle: `sudo systemctl restart x402@testnet`, or `x402@pubnet`.
+4. Otherwise fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
 ### search-words-only
 
@@ -603,29 +608,38 @@ quiet minute ends it.
 ### rpc-stalled
 
 The latest ledger read through the facilitator's RPC hasn't moved for over 120 s, for 5 minutes:
-the active endpoint is frozen or unreachable, and verify and settle read stale state. `ready`
-doesn't show this.
+every endpoint in `RPC_URLS` is frozen or unreachable, or the network has stopped closing ledgers.
+Calls leave a single frozen endpoint on their own (0049). Verify and settle answer
+`rpc_unavailable`. `ready` is 0 meanwhile, so [uptime](#uptime) fires too.
 
-1. The `rpc_failover` and `rpc_failback` events say which endpoint is in use. The endpoints are
-   named `RPC_URLS[i]#fingerprint`, never by URL.
+1. The `rpc_endpoint_down` events name every endpoint that gave no fresh ledger, and why, also when
+   nobody pays; the reason `error:StaleLedgerError` is a frozen one. The endpoints are named
+   `RPC_URLS[i]#fingerprint`, never by URL.
 2. Fix the endpoint, or reorder the RPC URL list ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
 
-### rpc-on-fallback
+### rpc-endpoint-down
 
-The facilitator has run on a fallback RPC endpoint for 15 minutes, every sample: a fallback that
-lags answers valid payments with rejections. Its return to OK is the recovery.
+At least one endpoint in `RPC_URLS` has given no fresh ledger for 15 minutes, every sample: it is
+down, frozen or refusing us. Every endpoint is asked every 30 s, also the ones calls don't go to.
+Payments go on through the others, with fewer left if one more fails. Its return to OK is the
+recovery.
 
-1. The `rpc_failover` event says why endpoint 0 failed.
-2. Fix it, or reorder the RPC URL list so a healthy one comes first
-   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)).
+1. The `rpc_endpoint_down` event names the endpoint and says why; `rpc_endpoint_up` is its return.
+2. If it doesn't come back, replace it in the RPC URL list
+   ([runbook, The RPC URL list](runbook.md#the-rpc-url-list)). A restart needs every endpoint to
+   answer, so a dead one also stops the next deploy.
+3. The check reads only the ledger number. An endpoint that hangs on heavier calls alone doesn't
+   fire this; `rpc_failover` with `reason: "slow"` shows it. One that fails only sends shows as
+   `rpc_send_failed`.
 
 ### balance-stale
 
 The fee account's last good balance reading is older than 300 s. The balance floor then fails
-closed: settle refuses every payment with `facilitator_underfunded`, while `ready` stays 1 and
+closed: settle refuses every payment with `facilitator_underfunded`, while `ready` can stay 1 and
 the off-server check may read the balance as fine.
 
-1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-on-fallback](#rpc-on-fallback).
+1. Check the RPC first: [rpc-stalled](#rpc-stalled) and [rpc-endpoint-down](#rpc-endpoint-down). When
+   both are quiet, step 3 of [verify-rpc-unavailable](#verify-rpc-unavailable).
 2. The floor's failed reads are in the app logs. A floor set to anything but 300 s logs
    `balance_stale_threshold_mismatch` at startup.
 
@@ -658,7 +672,9 @@ mean submissions don't land.
 
 1. The `reconcile_finished` event and the record's `settlement_hashes` for its attempts.
 2. The `send-retry` count around that time (a count only, task 0125), and the RPC
-   ([rpc-stalled](#rpc-stalled)). In Prometheus on the VM
+   ([rpc-stalled](#rpc-stalled)). About one healthy payment in three adds 1 to it, because an
+   envelope that isn't in the next ledger is sent again after each ledger (0049). Many more than the
+   payments of that time mean sends that don't land. In Prometheus on the VM
    (`ssh -L 9090:localhost:9090 monitoring`):
 
    ```
@@ -791,14 +807,28 @@ channels.
 
 ### pool-health
 
-Channels resynced their sequence numbers 5 times or more in 5 minutes: something else uses the
-channel accounts, or submissions keep failing.
+A transaction we have no record of used a channel account's sequence number: a payment of ours that
+landed unseen, or something else sending from the channel accounts. The pool finds it when the
+network refuses the number (`txBadSeq`), and signs the payment again with the account's next one,
+once; or when a payment expired and its number is used all the same. One is enough to fire, as
+`critical`: 0 were counted in the load runs, so each has a cause. A refusal from an RPC that is only
+behind doesn't count here: the same payment is sent again after the next ledger.
 
-1. `pool_events_total` with `type` `sequence-resync` shows when they happened; the log doesn't
-   name the channels yet (task 0125). Each channel account's transactions on Horizon show who
-   else used it.
-2. Make sure no other process holds the facilitator key. A use no one on the team explains is a
-   theft of the key (ADR 0013).
+1. `channel_sequence_refused` in the app logs names the `channel`, the refused `sequence`,
+   `accountSequence`, the last one the account used, and the `rpc` that refused; no `rpc` when the
+   payment expired, minutes after the number was used.
+2. Look for `transaction`, our own hash, among the channel's transactions on Horizon. If it is there,
+   the payment settled and the seller may have been told it didn't: reconcile it with the payer, as in
+   [landed-after-expired](#landed-after-expired).
+3. Otherwise those transactions show who used the number. Right after a start it can be the
+   facilitator's own last transaction, when the first read came from an RPC that was behind.
+4. Otherwise make sure no other process holds the facilitator key. A use no one on the team explains
+   is a theft of the key (ADR 0013).
+
+Only a use that meets a payment of the running process shows here. When every RPC stays busy until the
+bound, or refuses the envelope as too late, the next payment on that channel shows it. One that a
+sweep finishes as expired after a restart gets no such check. A check of every transaction on our
+accounts is task 0127.
 
 ### breaker-opened
 
@@ -1126,13 +1156,13 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
   facilitator's own counters also fires on a count above 0 in a process of the same network
   started within the window: the process reports again at its start what the last one counted, as
-  `history-gone` does, and `increase()` sees no step when the value is the same. `pool-health` (5 in one period)
-  doesn't take this, nor do `facilitator-failed` and `watchdog-restart`, the host probe's
-  counters, which keep their totals across restarts.
+  `history-gone` does, and `increase()` sees no step when the value is the same. `facilitator-failed` and
+  `watchdog-restart` don't take this: they are the host probe's counters, which keep their totals
+  across restarts.
   `deploy/metrics/rules/event-restart-and-pool-health.test.yml` shows when a branch fires, ends
   and stays quiet, in `promtool`.
 - Every alert has `severity`: `critical` for what would page on mainnet (`pending`, the
-  `breaker-opened-*` alarms, `budget-nearing`, `sweeps-stopped`, `landed-after-expired`,
+  `breaker-opened-*` alarms, `budget-nearing`, `sweeps-stopped`, `landed-after-expired`, `pool-health`,
   `commit-unmatched`, `facilitator-silent`, `gauge-stale`), `warning` for the rest (lore 0139,
   decision 1). Until the phone route exists, both go to Slack.
 - Without data a rule doesn't keep its state as a CloudWatch alarm does: it resolves once its
@@ -1257,7 +1287,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `pool_quarantined`                          | `x402-facilitator` | gauge, Count   | `network`                                                | [channel-quarantined](#channel-quarantined), [gauges-silent](#gauges-silent)                                  |
 | `pool_channels`                             | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
 | `pool_busy`                                 | `x402-facilitator` | gauge, Count   | `network`                                                | none (registered at the 0139 switch)                                                                          |
-| `rpc_on_fallback`                           | `x402-facilitator` | gauge, None    | `network`                                                | [gauges-silent](#gauges-silent), [rpc-on-fallback](#rpc-on-fallback)                                          |
+| `rpc_endpoints_down`                        | `x402-facilitator` | gauge, Count   | `network`                                                | [gauges-silent](#gauges-silent), [rpc-endpoint-down](#rpc-endpoint-down)                                      |
 | `rpc_stalled_seconds`                       | `x402-facilitator` | gauge, Seconds | `network`                                                | [gauges-silent](#gauges-silent), [rpc-stalled](#rpc-stalled)                                                  |
 | `balance_reading_age_seconds`               | `x402-facilitator` | gauge, Seconds | `network`                                                | [balance-stale](#balance-stale), [gauges-silent](#gauges-silent)                                              |
 | `upto_proxy_ttl_ledgers`                    | `x402-facilitator` | gauge, None    | `network`                                                | [upto-proxy-ttl](#upto-proxy-ttl)                                                                             |

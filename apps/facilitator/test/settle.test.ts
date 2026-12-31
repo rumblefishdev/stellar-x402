@@ -78,7 +78,6 @@ import {
   PAYER_AUTH_REASON,
   PAY_TO_BALANCE_MISSING,
   PAY_TO_BALANCE_MISSING_MESSAGE,
-  UpstreamTimeoutError,
   createChecker,
   payerNonce,
   type Check,
@@ -2403,17 +2402,19 @@ describe("createSettler", () => {
       logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
-          isValid: false,
-          invalidReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
-          invalidMessage: "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
-          payer,
+          answer: {
+            isValid: false,
+            invalidReason: "invalid_exact_stellar_payload_fee_exceeds_maximum",
+            invalidMessage: "simulation-derived fee 302000 stroops exceeds ceiling 250000 stroops",
+            payer,
+          },
+          currentLedger: CURRENT,
         }),
       },
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "sac" },
@@ -2451,7 +2452,9 @@ describe("createSettler", () => {
     // Mainnet's own process behind the router, with its real checks: a testnet payment sent to it
     // by mistake is refused there, whatever the router did.
     const pubnet = STELLAR_NETWORKS.pubnet;
-    const upstream = { verify: vi.fn(async () => ({ isValid: true, payer })) };
+    const upstream = {
+      verify: vi.fn(async () => ({ answer: { isValid: true, payer }, currentLedger: CURRENT })),
+    };
     const check = createChecker({
       network: pubnet,
       metrics: memoryMetrics().for({ network: pubnet }),
@@ -2461,7 +2464,6 @@ describe("createSettler", () => {
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "sac" },
@@ -2552,16 +2554,18 @@ describe("createSettler", () => {
       logger: { warn: () => {} },
       upstream: {
         verify: async () => ({
-          isValid: false,
-          invalidReason: "invalid_exact_stellar_payload_wrong_recipient",
-          payer: 5 as unknown as string,
+          answer: {
+            isValid: false,
+            invalidReason: "invalid_exact_stellar_payload_wrong_recipient",
+            payer: 5 as unknown as string,
+          },
+          currentLedger: CURRENT,
         }),
       },
       facilitator: Keypair.random().publicKey(),
       channels: [Keypair.random().publicKey()],
       minValidityLedgers: 2,
       maxValidityLedgers: 66,
-      latestLedger: async () => CURRENT,
       missingTrustline: async () => undefined,
       nonceUsed: async () => false,
       assets: { kind: async () => "wasm" },
@@ -3845,25 +3849,19 @@ describe("createSettler", () => {
       expect(await store.get(key)).toBeUndefined();
     });
 
-    it.each([
-      new UpstreamTimeoutError("upstream verify gave no answer within 10000 ms"),
-      new RpcUnavailableError("every RPC endpoint failed"),
-    ])(
-      "answers rpc_unavailable without claiming when the checks' RPC gave no answer: $name",
-      async (error) => {
-        const check: Check = async () => {
-          throw error;
-        };
-        const { settle, store, submit } = setup(landing(), { check });
-        expect((await settle(payload(), requirements)).response).toMatchObject({
-          success: false,
-          errorReason: SETTLE_REASONS.rpcUnavailable,
-        });
-        expect(submit).not.toHaveBeenCalled();
-        // Nothing is recorded, so the same payment can be sent again as it is.
-        expect(await store.get(key)).toBeUndefined();
-      },
-    );
+    it("answers rpc_unavailable without claiming when the checks' RPC gave no answer", async () => {
+      const check: Check = async () => {
+        throw new RpcUnavailableError("every RPC endpoint failed");
+      };
+      const { settle, store, submit } = setup(landing(), { check });
+      expect((await settle(payload(), requirements)).response).toMatchObject({
+        success: false,
+        errorReason: SETTLE_REASONS.rpcUnavailable,
+      });
+      expect(submit).not.toHaveBeenCalled();
+      // Nothing is recorded, so the same payment can be sent again as it is.
+      expect(await store.get(key)).toBeUndefined();
+    });
 
     it("answers a timeout without claiming when the checks end just as the budget does", async () => {
       // The checks hold the thread for a whole budget, so their answer is in before the budget's

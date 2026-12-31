@@ -19,8 +19,20 @@ export type RefusalReason =
 export type SubmitterEvent =
   /** The network accepted the transaction (`PENDING` or `DUPLICATE`). */
   | { type: "sent"; channel: string; hash: string; attempts: number }
-  /** A plain `txBadSeq`: the sequence is re-read and the envelope rebuilt once. */
-  | { type: "sequence-resync"; channel: string }
+  /**
+   * A transaction the pool doesn't know of used the channel's `sequence`; `accountSequence` is the last one the account
+   * used. Either `rpc` refused the envelope with `txBadSeq`, and it is rebuilt once with the next
+   * number, or the envelope expired and there is no `rpc`. A refusal from an RPC that is behind sends
+   * no event.
+   */
+  | {
+      type: "sequence-resync";
+      channel: string;
+      hash: string;
+      rpc?: string;
+      sequence: bigint;
+      accountSequence: bigint;
+    }
   /**
    * The RPC still answered that a channel's account doesn't exist after `timeoutSeconds`, so the
    * channel was taken out of the pool. A read that fails keeps the channel.
@@ -30,12 +42,12 @@ export type SubmitterEvent =
   | { type: "resolved"; result: SubmitResult }
   /** Reading a channel's sequence number failed; it is retried on the next ledger. */
   | { type: "read-retry"; channel: string; message: string }
-  /** A send is retried on the next ledger. */
+  /** A send is retried on the next ledger, or an accepted one repeated while it is not found. */
   | {
       type: "send-retry";
       channel: string;
       hash: string;
-      reason: "try-again-later" | "send-error";
+      reason: "try-again-later" | "send-error" | "not-found";
     }
   /**
    * An envelope prepared while the channel's previous transaction was pending was sent (`used`)
@@ -61,7 +73,7 @@ export interface SubmitterStatsSnapshot {
   sendRetries: number;
   /** Failed reads of a channel's sequence number that were retried. */
   readRetries: number;
-  /** Plain `txBadSeq` rejections that were rebuilt with a re-read sequence. */
+  /** Envelopes whose sequence number a transaction the pool doesn't know of used. */
   sequenceResyncs: number;
   /** Channels taken out of the pool. */
   quarantined: number;

@@ -294,22 +294,17 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
 
 #### RPC steering
 
-- **Attack:** A client moves every user's `/verify`, `/settle` and pool traffic to a fallback RPC:
-  it exhausts `RPC_URLS[0]`'s per-key quota until it answers 429. Upstream reports that as
-  `unexpected_verify_error`, which moves nothing, but the shared client's next read (the AD-22
-  ledger read, a pool read) fails there and moves every caller (0045 decision 21). Keeping
-  traffic there needs only to keep `RPC_URLS[0]` failing.
-- **Mitigation:** Calls return to `RPC_URLS[0]` only when a probe (`getLatestLedger`, no client
-  payload) finds it healthy and at most 2 ledgers behind, so no payload can bring it back early or
-  keep traffic away once it answers. A failure of a fallback doesn't bring it back either: calls go
-  to the next fallback, or stay and probe at once (0045 decision 26). A verify call never moves the
-  shared URL on an answer, and an
-  odd payload's `unexpected_verify_error` doesn't move it either (0045 decision 22). A client's own
-  verdict can't be chosen this way: a rejection is never failed over.
-- **Residual risk:** Until the rate limit (0023), anyone can spend `RPC_URLS[0]`'s quota, and
-  traffic stays on the fallback while they do. Each probe interval then costs one probe, not a
-  user request. The trustline lookup (0078) adds to that: it runs on the shared client after
-  upstream's `simulation_failed`, so a client can trigger it, and with `RPC_URLS[0]` at its quota
+- **Attack:** A client moves every user's `/verify`, `/settle` and pool traffic to another RPC: it
+  exhausts the per-key quota of the one in use until it answers 429. The next call that fails there
+  moves every caller (0045 decision 21), and they stay on the new one.
+- **Mitigation:** Reads and payment checks move calls only to an RPC that has just answered, from a
+  ledger at most 3 behind the newest one an RPC named in an answer to a call. A send moves no calls. A payload no RPC can answer moves nothing: every URL then gives
+  `unexpected_verify_error`. A client's own verdict can't be chosen this way: a rejection is never
+  failed over.
+- **Residual risk:** Until the rate limit (0023), anyone can spend the quota of the RPC in use, then
+  the next one's. A payload that is slow to check costs up to one check on each URL, since the next
+  one is asked after 0.5 s. The trustline lookup (0078) adds to that: it runs on the shared client after
+  upstream's `simulation_failed`, so a client can trigger it, and with the RPC in use at its quota
   its failed read moves every caller sooner. A payload needs the payer's one auth entry to reach
   it, so one without costs upstream's 1 call; one with a junk entry costs 2, and only a real `#13`
   costs the 3rd.
@@ -321,11 +316,13 @@ Scope: upstream verify's failover across `RPC_URLS` (spine AD-3, task 0045).
   nonce is used on chain but not yet on that RPC, a balance spent since its ledger, a revoked SAC
   authorization.
 - **Mitigation:** For `exact`, `/verify` is advisory: `/settle` simulates again through
-  `FallbackRpc` before it submits, and AD-6 refuses a nonce already used. The probe only returns to
-  `RPC_URLS[0]` when it isn't lagging, and `verified` names the URL that answered, so false answers
-  can be traced to it.
-- **Residual risk:** A seller that serves on `/verify`'s answer alone, without `/settle`, can serve
-  a payment that never settles. For `upto` (0015) `/verify` carries more weight, so its rules must
+  `FallbackRpc` before it submits, and AD-6 refuses a nonce already used. An RPC whose latest ledger
+  is over 15 s old, or over 3 behind the newest one an RPC named in an answer to a call, judges nothing, and `verified` names the URL that answered, so false answers can
+  be traced to it.
+- **Residual risk:** An RPC that trails by at most 3 ledgers and answers fast stays in use. An RPC
+  that answers a call from a ledger far ahead of the network makes every true answer look old: calls
+  stay on it, or get `rpc_unavailable` once it fails, until the facilitator restarts. A seller that serves on `/verify`'s answer alone,
+  without `/settle`, can serve a payment that never settles. For `upto` (0015) `/verify` carries more weight, so its rules must
   not rely on a single RPC's view.
 
 ## Auth-entry expiry
