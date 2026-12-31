@@ -8,8 +8,11 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
+import type { Network } from "./network.js";
 
 export interface SellerConfig {
+  /** The network it is paid on; testnet by default. On `stellar:pubnet` it takes real money. */
+  network?: Network;
   /** Stellar account that receives the payments. */
   payTo: string;
   /** Facilitator that verifies and settles them; this project's by default. */
@@ -24,10 +27,11 @@ export interface SellerConfig {
 }
 
 /**
- * A paid weather API on Stellar testnet: `GET /weather?city=` costs 0.001 USDC and is described for
+ * A paid weather API on Stellar: `GET /weather?city=` costs 0.001 USDC and is described for
  * the Bazaar, so a facilitator that catalogs on settle lists it after the first payment.
  */
 export function createApp({
+  network = "stellar:testnet",
   payTo,
   facilitatorUrl,
   apiKey,
@@ -37,7 +41,7 @@ export function createApp({
     createFacilitatorConfig({ url: facilitatorUrl, apiKey }),
   );
   const resourceServer = new x402ResourceServer(facilitator)
-    .register("stellar:testnet", new ExactStellarScheme())
+    .register(network, new ExactStellarScheme())
     .registerExtension(bazaarResourceServerExtension);
   // The facilitator says with each settlement whether it took the route's listing: a refused one
   // is a payment that settled for a route no buyer will find in the Bazaar.
@@ -71,7 +75,7 @@ export function createApp({
     paymentMiddleware(
       {
         "GET /weather": {
-          accepts: { scheme: "exact", price: "$0.001", network: "stellar:testnet", payTo },
+          accepts: { scheme: "exact", price: "$0.001", network, payTo },
           description: "Current temperature for a city",
           mimeType: "application/json",
           extensions: declareDiscoveryExtension({
