@@ -51,7 +51,36 @@ copy it for a service of my own.
 
 ## Acceptance Criteria
 
-- [ ] The example runs on testnet and on mainnet from settings alone, and tests cover both
+- [x] The example runs on testnet and on mainnet from settings alone, and tests cover both
 - [ ] One payment to it settled on mainnet through our facilitator, and its transaction hash is
       recorded for the Tranche #3 evidence (0210)
 - [ ] Its README takes a developer from a clone to a paid request on either network
+
+## Implementation Notes
+
+- `STELLAR_NETWORK` picks the network, testnet by default. On `stellar:pubnet` the start stops
+  without `STELLAR_RPC_URL` (`https`) and `X402_API_KEY`. `src/network.ts` holds what differs.
+- `pnpm buy` (`src/buy.ts`) pays the route once, never above its price.
+- Tests: the settings of both sides, the mainnet offer, and as processes a seller on mainnet and a
+  testnet buyer that pays it nothing. Mainnet's RPC is `https` only, so no stand-in answers the
+  trustline check there. Checked by hand on 2026-12-31 against a public mainnet RPC, with no
+  payment: an account that doesn't exist stops the start, one with the trustline starts.
+
+## Design Decisions
+
+### From Plan
+
+1. **Run by hand, not hosted** (akot, 2026-12-31). What "mainnet gating" asks for was found neither
+   here nor in the submissions' repository. A hosted demo needs a server, a key and alarms, and its
+   first payment would list a made-up temperature in mainnet's Bazaar. On `localhost` a payment
+   settles and is never listed.
+
+### Emerged
+
+2. **The example has a buyer of its own.** Nothing else here pays a local seller on mainnet:
+   `stellar-x402-mcp` refuses `http` to this machine there, and `pay-per-request` knows its own
+   routes only.
+3. **The README says that the hub's keys work on testnet only**, until 0196's common registry. The
+   recorded payment needs a key issued on mainnet by hand.
+4. **Built from `develop`, beside #442**, which renames the SDK. Whichever merges second changes the
+   old name in `src/buy.ts` too: git shows no conflict in a new file.

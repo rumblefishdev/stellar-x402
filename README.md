@@ -41,7 +41,7 @@ and
 | `packages/sdk`          | TypeScript helpers `@stellar-x402/sdk`: a buyer pays a 402 within limits                |
 | `packages/sdk/rust`     | Rust crate `stellar-x402`: a seller charges for a route (axum layer)                    |
 | `contracts/upto-proxy`  | Soroban contract for the `upto` scheme                                                  |
-| `examples/`             | buyer `pay-per-request`, test seller `http-api`, stub `mcp-metered`                     |
+| `examples/`             | buyer `pay-per-request`, Express seller `http-api`, stub `mcp-metered`                  |
 | `conformance/`          | wire-level conformance runs and report                                                  |
 | `deploy/`               | per-network config and operational scripts                                              |
 | `docs/`                 | ADRs, runbook, monitoring, threat model, security reviews                               |
