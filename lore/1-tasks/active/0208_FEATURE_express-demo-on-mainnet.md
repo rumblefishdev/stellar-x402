@@ -2,7 +2,8 @@
 id: "0208"
 title: "Run the Express/TypeScript demo seller on mainnet"
 type: FEATURE
-status: backlog
+status: active
+owner: akot
 milestone: 3
 related_adr: []
 related_tasks: ["0041", "0196", "0195", "0163", "0210"]
@@ -16,6 +17,11 @@ history:
     note: >
       Created from a check of Tranche #3's line items against the open tasks: the Prices API and the
       explorer have 0196, the Express demo had no task.
+  - date: "2026-12-31"
+    status: active
+    who: akot
+    note: >
+      Started. The demo is run by hand on localhost for one recorded mainnet payment, not hosted.
 ---
 
 # Run the Express/TypeScript demo seller on mainnet
