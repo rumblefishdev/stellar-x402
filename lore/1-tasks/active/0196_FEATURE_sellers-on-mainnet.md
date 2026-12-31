@@ -5,7 +5,7 @@ type: FEATURE
 status: active
 milestone: 3
 related_adr: ["0012", "0016", "0018"]
-related_tasks: ["0191", "0194", "0195", "0171", "0126", "0172"]
+related_tasks: ["0191", "0194", "0195", "0171", "0126", "0172", "0112"]
 tags: [facilitator, router, portal, mainnet, priority-medium, effort-large, platform]
 links: []
 history:
@@ -143,6 +143,9 @@ Moved from 0171:
   misses a refused API key, a failing facilitator and a used-up account limit, which the seller
   answers with a `402`: an alarm on the errors the sellers log for these covers them. The facilitator
   raises none for an account at its own limit, by design (`budget-nearing` in `docs/monitoring.md`).
+- Before the first outside seller's key works on mainnet: 0112 is deployed there, its `prune-failed`
+  rule is on the monitoring VM, and the hub's privacy policy says what the facilitator keeps. That
+  seller's buyers send their URLs, which can hold an e-mail or ID number.
 - Before a seller's first payment on mainnet: all five channels are in `CHANNELS_PUBNET` (0195). With
   one channel payments wait in line, about one a ledger, and a seller stops waiting after 25 s while
   the facilitator can still send the payment. And each of our two sellers is on `basic` there, 10,000
