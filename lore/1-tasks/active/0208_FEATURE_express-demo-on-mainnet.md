@@ -65,6 +65,9 @@ copy it for a service of my own.
   testnet buyer that pays it nothing. Mainnet's RPC is `https` only, so no stand-in answers the
   trustline check there. Checked by hand on 2026-12-31 against a public mainnet RPC, with no
   payment: an account that doesn't exist stops the start, one with the trustline starts.
+- Paid on testnet on 2026-12-31, seller and `pnpm buy` on one machine, through our facilitator:
+  `c10242bb538dd90adab28b6aec33065c088c7210ec5488717346c2750380b29f`. Mainnet's payment is
+  still to be made.
 
 ## Design Decisions
 
