@@ -114,6 +114,8 @@ proposal describes is complete.
   a changelog and a version policy. The milestone 2 evidence keeps the name it was submitted with.
 - `packages/sdk/scripts/check-package.mjs`, in CI on Node 22 and 24: `publint`, `attw`, then an install
   from the tarball in an empty project. It fails when a dependency is left out of `package.json`.
+- Testnet, 2026-12-31 (`pnpm mcp:e2e`, 32 scenarios, 154 checks, 0 failed): the MCP server pays through
+  the package under its new name, HTTP resources and an MCP tool.
 - Left: the release workflow, `0.1.0-rc.0` by hand by akot, who may publish in the scope, then trusted
   publishing.
 
@@ -139,3 +141,5 @@ proposal describes is complete.
 9. **The version is `0.1.0-rc.0` until the release's pull request.** Trusted publishing needs a
    package that exists, so the first upload is by hand, and it is not the version people install.
 10. **The declaration maps are not built.** They name `src/`, which the package doesn't carry.
+11. **`publishConfig` names npm's registry.** A `~/.npmrc` that sends `@rumblefishdev` to GitHub
+    Packages, as akot's does, would publish it there.
