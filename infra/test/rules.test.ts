@@ -157,7 +157,8 @@ test("the host probe, the agent's scrape and the rules know the same networks (0
 test("every Event row is a branch of one rule, and the rule sets no check of its own", () => {
   const { rules } = checksOf();
   const events = rules.filter((r) => r.labels.shape === "event");
-  expect(events.map((r) => r.alert)).toEqual(["x402-event"]);
+  // The second is a server rule of its own: a gauge that turned to 1, which no Event row reads.
+  expect(events.map((r) => r.alert)).toEqual(["x402-event", "x402-reboot-required"]);
   expect(events[0]!.labels.check).toBeUndefined();
   for (const check of ["http-500", "store-outage", "breaker-opened-pay-to", "facilitator-failed"])
     expect(events[0]!.expr).toContain(`"check", "${check}"`);

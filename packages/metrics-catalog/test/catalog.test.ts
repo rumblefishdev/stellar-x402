@@ -284,6 +284,7 @@ describe("CATALOG", () => {
       snapshot_age_seconds: [g, "Seconds", proc],
       certificate_days_left: [g, "None", proc],
       host_probe_heartbeat: [g, "None", proc],
+      reboot_required: [g, "None", proc],
       credentials_age_seconds: [g, "Seconds", proc],
       watchdog_restarts_total: [c, "Count", proc],
       facilitator_failures_total: [c, "Count", proc],

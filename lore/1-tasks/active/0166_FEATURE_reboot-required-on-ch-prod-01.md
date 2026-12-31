@@ -1,6 +1,6 @@
 ---
 id: "0166"
-title: "A pending reboot of ch-prod-01: reboot_required in the host probe, a panel and a missed-slot rule"
+title: "A pending reboot of ch-prod-01: reboot_required in the host probe, one message and a light on the dashboard"
 type: FEATURE
 status: active
 owner: karolkow
@@ -25,21 +25,22 @@ history:
       Started: the owner of reboots, the procedure and 0115's reboot are done (explorer 0237).
 ---
 
-# A pending reboot of ch-prod-01: `reboot_required` in the host probe, a panel and a missed-slot rule
+# A pending reboot of ch-prod-01: `reboot_required` in the host probe, one message and a light on the dashboard
 
 ## Summary
 
 `unattended-upgrades` on ch-prod-01 installs security updates but doesn't reboot (the explorer's
 task 0227), so `/var/run/reboot-required` can sit for weeks unseen. The host probe reads it as
-`reboot_required`, Grafana shows it, and one rule pages only when a planned reboot slot was
-missed, not every time a kernel lands.
+`reboot_required`, a light in Grafana is red until the reboot, and one rule sends one message when
+the wait begins.
 
 ## Context
 
 - **Where it was decided.** soroban-block-explorer ADR 0062: host facts go to Prometheus on the
   monitoring VM through x402's agent and host probe, and the explorer adds nothing of its own. Its
-  task 0237 is the explorer side: it installs `update-notifier-common` (the hook that writes the
-  flag) and fails its play when the hook is missing, so a missing hook can't read as a fresh 0.
+  task 0237 is the explorer side: it is to install `update-notifier-common` (a hook that writes the
+  flag) and fail its play when the hook is missing. It is still open, so the probe checks for itself
+  (Design Decisions, 6).
 - **The gate is on the explorer side**, and this task waits for it: an owner for reboots and
   patching on ch-prod-01 (stkrolikiewicz, closing ADR 0011's "their owner is open") and a written
   planned-reboot procedure in the explorer's `infra-hetzner/README.md`. Its first use is the
@@ -83,14 +84,41 @@ missed, not every time a kernel lands.
 
 ## Acceptance Criteria
 
-- [ ] The explorer's 0237 gate is met: owner recorded, procedure written, 0115's reboot done.
+- [x] The explorer's 0237 gate is met: owner recorded, procedure written, 0115's reboot done.
 - [ ] `reboot_required` in the catalog, the probe and its test (both values); the EMF line lands
       in CloudWatch.
-- [ ] The rule is generated from a row in `host.ts`, listed by the VM at the new pin
-      (`/api/v1/rules`), and fired once into `#stellar-x402-bot` from a drill series, then
-      resolved (ADR 0062, rule 5).
-- [ ] The Grafana panel shows the flag and the days since boot.
-- [ ] `docs/monitoring.md` updated.
+- [ ] The rule is generated from `serverRules`, listed by the VM at the new pin
+      (`/api/v1/rules`), and fired once into `#stellar-x402-bot` (ADR 0062, rule 5). It posts no
+      resolved (Design Decisions, 2).
+- [ ] The Grafana panel is green or red by the flag.
+- [x] `docs/monitoring.md` updated.
+
+## Design Decisions
+
+### Emerged
+
+1. **The alarm is for an update that waits, not for a missed slot**: the plan's rule read the
+   server's uptime, not how long the update had waited, so after 10 days up it would fire the
+   moment an update landed. It also read the monitoring VM's uptime, whose own node_exporter
+   is in the same Prometheus. No weekly slot is agreed yet.
+2. **One message, and a light until the reboot**: the rule fires for 15 minutes when the flag
+   turns to 1, with `shape="event"`, which the VM's Alertmanager neither repeats within a day nor
+   follows with a resolved. This replaces the 24-hour repeat the task planned around.
+3. **A server rule, not a row in `host.ts`**: the change of a gauge from 0 to 1 is no shape the
+   CloudWatch rows have.
+4. **The VM gets the rule before the server gets the probe**, the reverse of Step 3: the rule fires
+   on the metric's first 1, so an update already waiting then sends its message, which is also the
+   live proof. The other way round it would never fire for that wait.
+5. **No days since boot on the panel**: the light alone says whether a reboot is due.
+6. **The probe reports 1 when nothing on the server can write the flag**: `unattended-upgrades` and
+   `update-notifier-common` each bring a script to `/etc/kernel/postinst.d` that writes it after a
+   kernel update (checked in Ubuntu 24.04), so only the two missing together would hide every
+   kernel. Without `update-notifier-common`, a `libc6` or `dbus` update alone writes no flag.
+7. **A break in the metric of under an hour sends no second message**: the rule compares with the
+   last value of the hour before the 15 minutes, since one failed scrape ends the series at once.
+8. **CloudWatch gets the metric and no alarm**: the server's alarms are the VM's since 0139.
+9. **The dashboard has its own pins**: Step 3 also re-pins `x402_dashboard_commit` and
+   `x402_dashboard_sha256`, or the message names a light that isn't there. The owner runs it.
 
 ## Notes
 

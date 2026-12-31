@@ -822,6 +822,15 @@ export const CATALOG = [
     scope: "process",
     sets: PLAIN,
   },
+  // 1 while an installed Ubuntu update waits for the server's reboot.
+  {
+    namespace: HOST,
+    name: "reboot_required",
+    kind: "gauge",
+    unit: "None",
+    scope: "process",
+    sets: PLAIN,
+  },
   // Since the signing helper last wrote the agent's credentials file; it runs hourly.
   {
     namespace: HOST,

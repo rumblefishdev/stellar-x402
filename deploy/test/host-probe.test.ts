@@ -51,6 +51,12 @@ const script = (name: string, body: string) => {
   writeFileSync(join(fakes, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(fakes, name), 0o755);
 };
+// Ubuntu's folder of kernel scripts, with these in it.
+const kernelScripts = (...names: string[]) => {
+  const folder = mkdtempSync(join(dir, "kernel-scripts-"));
+  for (const name of names) writeFileSync(join(folder, name), "");
+  return folder;
+};
 const listen = (path: string) =>
   new Promise<void>((ok) => {
     const s = createServer((_, res) => res.writeHead(health).end());
@@ -161,6 +167,8 @@ async function probe(
       X402_CREDENTIALS: credentials,
       X402_TEXTFILE: textfileDir,
       X402_METRICS_CERT: metricsCert,
+      X402_REBOOT_REQUIRED: join(dir, "no-reboot-required"),
+      X402_KERNEL_SCRIPTS: kernelScripts("unattended-upgrades", "update-notifier"),
       FAKE_PG_ID: "pg",
       FAKE_PSQL: "0",
       ...env,
@@ -376,6 +384,24 @@ describe.skipIf(process.platform !== "linux")("x402-host-probe", () => {
       ["not a certificate", PROBE],
     ])("certificate %s", async (_, path) => {
       expect((await probe({ X402_CERT: path })).values["certificate_days_left"]).toBe(-1);
+    });
+
+    test("reboot_required while Ubuntu's file is there, and not once it is gone", async () => {
+      const file = join(dir, "reboot-required");
+      writeFileSync(file, "*** System restart required ***\n");
+      const waiting = await probe({ X402_REBOOT_REQUIRED: file });
+      expect(waiting.values["reboot_required"]).toBe(1);
+      rmSync(file);
+      const rebooted = await probe({ X402_REBOOT_REQUIRED: file });
+      expect(rebooted.values["reboot_required"]).toBe(0);
+    });
+    test.each([
+      ["unattended-upgrades' script alone", ["unattended-upgrades"], 0],
+      ["update-notifier's script alone", ["update-notifier"], 0],
+      ["neither script, so nothing would make the file", ["zz-update-grub"], 1],
+    ])("reboot_required with %s", async (_, scripts, value) => {
+      const run = await probe({ X402_KERNEL_SCRIPTS: kernelScripts(...scripts) });
+      expect(run.values["reboot_required"]).toBe(value);
     });
 
     test("credentials_age_seconds from the credentials file", async () => {

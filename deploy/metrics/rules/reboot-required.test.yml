@@ -1,0 +1,67 @@
+# promtool test rules for x402-reboot-required (task 0166): one message when an update starts
+# waiting for a reboot, none while it waits on.
+# CI's command is in agent-behind.test.yml.
+rule_files: [x402-production.yml]
+evaluation_interval: 1m
+
+tests:
+  # The update lands at the 30th minute, the server reboots at the 90th, another lands at the 150th.
+  - name: "an update that waits fires once, and the next one after a reboot fires again"
+    interval: 1m
+    input_series:
+      - series: 'reboot_required{project="x402"}'
+        values: "0x29 1x59 0x59 1x30"
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: x402-reboot-required
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: x402-reboot-required
+        exp_alerts: &fired
+          - exp_labels: {check: reboot-required, severity: warning, shape: event, project: x402}
+            exp_annotations:
+              description: "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect, or the server has no script left that reports one. This is the only message; the dashboard's Reboot stays red until that is done. Next: See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. With no such file don't reboot: the script is missing, and the runbook says how to bring it back. No data: textfile-stale covers a stopped probe. Runbook: docs/monitoring.md, reboot-required."
+      - eval_time: 44m
+        alertname: x402-reboot-required
+        exp_alerts: *fired
+      - eval_time: 46m
+        alertname: x402-reboot-required
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: x402-reboot-required
+        exp_alerts: []
+      - eval_time: 151m
+        alertname: x402-reboot-required
+        exp_alerts: *fired
+
+  # The probe that first writes the metric finds an update that already waits.
+  - name: "an update already waiting when the metric starts fires"
+    interval: 1m
+    input_series:
+      - series: 'reboot_required{project="x402"}'
+        values: "_x30 1x60"
+    alert_rule_test:
+      - eval_time: 32m
+        alertname: x402-reboot-required
+        exp_alerts: *fired
+      - eval_time: 60m
+        alertname: x402-reboot-required
+        exp_alerts: []
+
+  # "stale" is what Prometheus writes when it can't read node_exporter. The metric is away for a
+  # minute at the 40th, for 30 minutes from the 101st and for 70 from the 201st.
+  - name: "a break in the metric sends no second message, unless it lasts over an hour"
+    interval: 1m
+    input_series:
+      - series: 'reboot_required{project="x402"}'
+        values: "1x39 stale 1x59 stale _x29 1x69 stale _x69 1x60"
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: x402-reboot-required
+        exp_alerts: []
+      - eval_time: 135m
+        alertname: x402-reboot-required
+        exp_alerts: []
+      - eval_time: 275m
+        alertname: x402-reboot-required
+        exp_alerts: *fired

@@ -5,7 +5,7 @@
 // its rule groups and joins by that label, which collection adds to the series the catalog has
 // without one (the agent's scrape, the host probe). Every Event row becomes one branch of a single
 // rule. The rules the CloudWatch shapes can't express (liveness, the gauges' stamps, the textfiles'
-// ages, the agent) are `serverRules`. Every series is the agent's, so every selector has
+// ages, the agent, a pending reboot) are `serverRules`. Every series is the agent's, so every selector has
 // `project="x402"` (deploy/metrics/prometheus.yml, `external_labels`), and every rule sets it as a
 // label too: an aggregation drops it, and the VM's routes tell projects apart by it.
 import type { StellarNetwork } from "@stellar-x402/config";
@@ -367,13 +367,14 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     d: Description,
     wait?: number,
     severity: Severity = "warning",
+    shape: Shape | "server" = "server",
   ): void => {
     if (!on[group]) return;
     rules.push({
       alert: `x402-${check}`,
       expr,
       ...(wait && { for: minutes(wait) }),
-      labels: { check, severity, shape: "server", project: PROJECT_NAME },
+      labels: { check, severity, shape, project: PROJECT_NAME },
       annotations: { description: describe(check, d) },
     });
   };
@@ -439,7 +440,7 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
     "host",
     `time() - ${mtime} > 300 or node_textfile_scrape_error{${PROJECT}} > 0 or ((${absentFiles.join(" or ")}) and on() ${nodeUp} == 1)`,
     {
-      what: "A host probe textfile ({{ $labels.file }}) is over 5 minutes old, missing, or unreadable, so the probe's rules read stale values: OpenBao, WAL, the backups, the snapshot and the certificates.",
+      what: "A host probe textfile ({{ $labels.file }}) is over 5 minutes old, missing, or unreadable, so the probe's rules read stale values: OpenBao, WAL, the backups, the snapshot, the certificates and the pending reboot.",
       next: "On the server: the x402-host-probe timer and its journal, and the files in /var/lib/x402/textfile.",
       noData: "A stopped agent sends nothing; server-silent fires instead.",
     },
@@ -490,6 +491,24 @@ export function serverRules(c: EnvironmentConfig): Rule[] {
       next: "Renew it as docs/runbook.md, The metrics agent, says.",
       noData: "textfile-stale covers a stopped probe.",
     },
+  );
+
+  // One message when an update starts waiting: it fires for the 15 minutes after the 0 turns to 1,
+  // and as an Event it neither repeats nor posts a resolved. The dashboard shows it until the reboot.
+  // It compares with the last value of the hour before, so a shorter break in the metric is no new wait.
+  const reboot = `reboot_required{${PROJECT}}`;
+  rule(
+    "reboot-required",
+    "host",
+    `${reboot} == 1 unless last_over_time(${reboot}[1h] offset 15m) == 1`,
+    {
+      what: "An Ubuntu update on ch-prod-01 is installed and waits for a reboot to take effect, or the server has no script left that reports one. This is the only message; the dashboard's Reboot stays red until that is done.",
+      next: "See which packages wait (cat /var/run/reboot-required.pkgs) and agree a reboot with the teams on the server: Planned reboot in soroban-block-explorer's infra-hetzner/README.md. With no such file don't reboot: the script is missing, and the runbook says how to bring it back.",
+      noData: "textfile-stale covers a stopped probe.",
+    },
+    undefined,
+    "warning",
+    "event",
   );
 
   return rules;

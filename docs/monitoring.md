@@ -77,6 +77,7 @@ On since 2026-11-25 13:43 UTC ([The Prometheus rules](#the-prometheus-rules)). T
 | `x402-disk-root`                  | `disk`              | Not fired: no scenario or live fill of the root disk yet; CloudWatch's `disk` on the same node_exporter-side reading fired on 2026-11-09                           |
 | `x402-memory`                     | `memory`            | Not fired live: a fake point can't hold a minimum over 5 minutes against the real ones                                                                             |
 | `x402-agent-certificate`          | `server`            | Not fired: every probe run writes the real days left                                                                                                               |
+| `x402-reboot-required`            | `host`              | Not fired yet: on with the next rules deploy                                                                                                                       |
 | `Watchdog`, `NotificationsFailed` | the VM's own        | 2026-11-24: the heartbeat ([Drills](#2026-11-25-the-heartbeat-again)) and a broken credential (soroban-infrastructure#19)                                          |
 
 `search-words-only` and `search-vector-failed` (task 0120) are two more checks of `x402-event`, on with the next rules deploy; neither has been fired on purpose yet.
@@ -838,12 +839,12 @@ disk come from node_exporter for the rules, and from the CloudWatch agent for `a
 failed check, or a job that never ran, writes a value past its threshold, so a broken check alarms
 rather than reading as healthy. What each network has of its own (its OpenBao socket, WAL folder,
 backup, facilitator and watchdog) carries `network` in the textfiles, and as a log field in the EMF
-lines; the snapshot, the certificates and the disk are the server's and carry none. The
+lines; the snapshot, the certificates, the pending reboot and the disk are the server's and carry none. The
 facilitator's own series get `network` from the agent's scrape target (`deploy/metrics/prometheus.yml`).
 
 With the probe stopped, node_exporter keeps serving the files it last wrote, so its rules
 (`x402-openbao-down`, `x402-snapshot-age`, `x402-agent-certificate`, `x402-wal-failing`, `x402-wal-stale` and `x402-backup-age`)
-read those last values and keep their state, rather than resolving, and
+read those last values and keep their state, rather than resolving (`x402-reboot-required` still ends after its 15 minutes, and its light keeps its colour), and
 [textfile-stale](#textfile-stale) fires after 5 minutes. Seen in the 2026-11-25 drill: the file
 aged to 630 s while `openbao_up` held its value. Its CloudWatch alarms (`certificate`,
 `credentials-stale`) get no line and keep their state too: `probe-silent` became that rule at the
@@ -1121,7 +1122,7 @@ Alarms stack builds those alone, so no check is both a rule and an alarm (`route
   `X402_NETWORKS`, the agent's scrape targets and infra's `networks` (`infra/test/rules.test.ts`
   holds them equal). `deploy/metrics/rules/two-networks.test.yml` shows one network's restart and
   faults beside the other, in `promtool`.
-- Every Event alarm is one branch of the single rule `x402-event`; its `check` label is the
+- Every Event alarm, except `x402-reboot-required`, is one branch of the single rule `x402-event`; its `check` label is the
   alarm's name. A branch fires on any increase in its window, or for a threshold above 1, on that
   many in one period at any 15-second step. A branch with a threshold of 1 on one of the
   facilitator's own counters also fires on a count above 0 in a process of the same network
@@ -1195,6 +1196,25 @@ timeout the VM or the way to it; then Caddy's log on the VM.
 
 The metrics agent's client certificate has under 30 days left. Renew it as the
 [runbook](runbook.md#the-metrics-agent) says.
+
+### reboot-required
+
+An Ubuntu update on ch-prod-01 is installed and waits for a reboot: the file
+`/var/run/reboot-required` is there. A kernel update makes it, and so does a `libc6` or `dbus` one
+when `update-notifier-common` is installed; the reboot clears it. One message when the wait begins,
+with no repeat and no resolved; **Reboot** on the dashboard is red until the reboot, also when more
+updates land meanwhile. A break of over an hour in the metric's series can send the message once
+more. A wait can go without a message, and then only the dashboard shows it, when it begins while
+the monitoring VM is down, while Slack is for about 20 minutes, or in a break of under an hour that
+also held the reboot before it. `cat /var/run/reboot-required.pkgs` names the packages. The reboot
+stops every project on the server, so agree it first: Planned reboot in soroban-block-explorer's
+`infra-hetzner/README.md`.
+
+With no such file, don't reboot: it would change nothing. The light is red because
+`/etc/kernel/postinst.d` holds neither `unattended-upgrades` nor `update-notifier`, the scripts that
+make the file after a kernel update, so a pending reboot would never show; the probe's journal says
+so. Bring the first one back:
+`apt-get install --reinstall -o Dpkg::Options::=--force-confmiss unattended-upgrades`.
 
 ## Every metric
 
@@ -1272,6 +1292,7 @@ CloudWatch from the host probe's EMF lines, and `x402-watch` and `AWS/*` are Clo
 | `snapshot_age_seconds`                      | `x402-host`        | gauge, Seconds | none                                                     | [snapshot-age](#snapshot-age)                                                                                 |
 | `certificate_days_left`                     | `x402-host`        | gauge, None    | none                                                     | [certificate](#certificate)                                                                                   |
 | `host_probe_heartbeat`                      | `x402-host`        | gauge, None    | none                                                     | [probe-silent](#probe-silent)                                                                                 |
+| `reboot_required`                           | `x402-host`        | gauge, None    | none                                                     | [reboot-required](#reboot-required)                                                                           |
 | `credentials_age_seconds`                   | `x402-host`        | gauge, Seconds | none                                                     | [credentials-stale](#credentials-stale)                                                                       |
 | `watchdog_restarts_total`                   | `x402-host`        | counter, Count | none                                                     | [watchdog-restart](#watchdog-restart)                                                                         |
 | `facilitator_failures_total`                | `x402-host`        | counter, Count | none                                                     | [facilitator-failed](#facilitator-failed)                                                                     |
